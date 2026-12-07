@@ -317,7 +317,9 @@ function planPath(G, type, ctrl, width, editOf) {
   const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : 0.45;
   if (mx > maxAllowed) { res.err = 'Zu steil' + (type === 'piste' ? ' – dort ist eine Felswand!' : ' für diesen Weg.'); return res; }
   if (type === 'rodel' && len > 1200) { res.err = 'Eine Rodelbahn darf höchstens 1,2 km lang sein.'; return res; }
-  if (res.drop < 15) { res.err = 'Zu wenig Gefälle.'; return res; }
+  // Mindestgefälle je nach Länge (ca. 2 %), damit auch kurze Übungshänge am Förderband gehen
+  const minDrop = Math.max(2, len * 0.02);
+  if (res.drop < minDrop) { res.err = 'Zu wenig Gefälle: Die Strecke fällt nur ' + Math.max(0, Math.round(res.drop)) + ' m, nötig sind mindestens ' + Math.ceil(minDrop) + ' m.'; return res; }
   // Grundstück
   for (const p of pts) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
