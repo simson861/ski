@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.11.0';
+const GAME_VERSION = '2.12.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
@@ -60,6 +60,7 @@ const Game = {
     $('#s-help').onclick = () => { const h = $('#s-helpbox'); h.hidden = !h.hidden; };
     $('#s-helpbox').innerHTML = HELP_HTML;
     $('#s-install').onclick = () => this.install();
+    $('#s-import').onclick = () => SaveFile.import();
   },
   loading(on, text) {
     $('#loading').hidden = !on;
@@ -118,7 +119,10 @@ const Game = {
   },
   load() {
     const s = Store.get(SAVE_KEY);
-    if (!s) return;
+    if (s) this.loadString(s);
+  },
+  loadString(s) {
+    $('#start').hidden = true;
     this.loading(true, 'Spielstand wird geladen …');
     setTimeout(() => {
       try {
