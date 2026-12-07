@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Gipfelglück – Baue dein Skigebiet</title>
 <meta name="description" content="Baue dein eigenes Skigebiet in 3D: Lifte, Pisten, Hütten, Schneekanonen, Après-Ski und Bergsommer. Läuft im Browser und offline als App.">
-<meta name="theme-color" content="#2f6b4f">
+<meta name="theme-color" content="#eef3f8">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Gipfelglück">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -21,22 +21,22 @@
 
 <div id="hud" hidden>
   <div class="hud-row">
-    <button class="pill" id="h-money" aria-label="Geld">💰 <b></b></button>
-    <button class="pill" id="h-date" aria-label="Datum">📅 <b></b></button>
-    <button class="pill" id="h-weather" aria-label="Wetter"><span></span> <b></b></button>
-    <button class="pill" id="h-guests" aria-label="Gäste am Berg">⛷️ <b></b></button>
-    <button class="pill" id="h-rating" aria-label="Bewertung">⭐ <b></b></button>
+    <button class="pill" id="h-money" aria-label="Geld"><i data-i="money"></i><b></b></button>
+    <button class="pill" id="h-date" aria-label="Datum"><i data-i="date"></i><b></b></button>
+    <button class="pill" id="h-weather" aria-label="Wetter"><span></span><b></b></button>
+    <button class="pill" id="h-guests" aria-label="Gäste am Berg"><i data-i="guests"></i><b></b></button>
+    <button class="pill" id="h-rating" aria-label="Bewertung"><i data-i="star" class="gold"></i><b></b></button>
   </div>
   <div class="hud-right">
-    <button class="round" id="b-play" aria-label="Pause">⏸</button>
+    <button class="round" id="b-play" aria-label="Pause"><i data-i="pause"></i></button>
     <button class="round" id="b-speed" aria-label="Tempo">1×</button>
-    <button class="round" id="b-skip" aria-label="Bis morgen vorspulen">⏭</button>
-    <button class="round" id="b-menu" aria-label="Menü">☰</button>
+    <button class="round" id="b-skip" aria-label="Bis morgen vorspulen"><i data-i="skip"></i></button>
+    <button class="round" id="b-menu" aria-label="Menü"><i data-i="menu"></i></button>
   </div>
 </div>
 
 <div id="toasts"></div>
-<button class="round" id="b-compass" aria-label="Norden ausrichten">🧭</button>
+<button class="round" id="b-compass" aria-label="Norden ausrichten"><i data-i="compass"></i></button>
 <div id="tut" hidden></div>
 
 <div id="bottom">
@@ -46,24 +46,25 @@
 </div>
 
 <div id="sheet" hidden>
-  <div class="sheet-head"><h2></h2><button class="close" aria-label="Schließen">✕</button></div>
+  <div class="sheet-grab"></div><div class="sheet-head"><h2></h2><button class="close" aria-label="Schließen"><i data-i="close"></i></button></div>
   <div class="sheet-body"></div>
 </div>
 
 <div id="modal" hidden><div class="mcard"></div></div>
-<div id="skip" hidden><div class="sk-card"><div class="sk-t">⏩ Zeitraffer bis morgen früh</div><div class="sk-bar"><i></i></div><div class="sk-time"></div><button class="btn">Abbrechen</button></div></div>
-<div id="loading" hidden><div class="spin">🏔️</div><div class="lt">Lädt …</div></div>
+<div id="skip" hidden><div class="sk-card"><div class="sk-t">Zeitraffer bis morgen früh</div><div class="sk-bar"><i></i></div><div class="sk-time"></div><button class="btn">Abbrechen</button></div></div>
+<div id="loading" hidden><div class="spin"></div><div class="lt">Lädt …</div></div>
 
 <div id="start" hidden>
   <div class="start-card">
+    <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0a84ff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#lg1)"/><path d="M8 48l16-22 8 10 7-9 17 21z" fill="#fff"/><path d="M24 26l-4.5 6.2 4.5-2 4 3.2z" fill="#dbeeff"/><path d="M39 27l-3.6 4.6 3.6-1.4 3.2 2.4z" fill="#dbeeff"/></svg></div>
     <h1>Gipfelglück</h1>
     <p class="tag">Baue dein eigenes Skigebiet</p>
-    <button id="s-cont" class="btn primary big" hidden>▶ Weiterspielen</button>
-    <button id="s-new" class="btn big">⛷️ Karriere <small>300.000 € Startkapital · mit Tutorial</small></button>
-    <button id="s-sandbox" class="btn big">🏗️ Freies Bauen <small>unbegrenzt Geld · ganzes Gebiet</small></button>
+    <button id="s-cont" class="btn primary big" hidden>Weiterspielen</button>
+    <button id="s-new" class="btn big">Karriere <small>300.000 € Startkapital · mit Tutorial</small></button>
+    <button id="s-sandbox" class="btn big">Freies Bauen <small>unbegrenzt Geld · ganzes Gebiet</small></button>
     <div class="row2">
-      <button id="s-help" class="btn">❓ Anleitung</button>
-      <button id="s-install" class="btn" hidden>📲 Installieren</button>
+      <button id="s-help" class="btn">Anleitung</button>
+      <button id="s-install" class="btn" hidden>Installieren</button>
     </div>
     <div id="s-helpbox" hidden></div>
     <p id="s-old" class="muted small" hidden>ℹ️ Gipfelglück 2 ist ein neues Spiel in 3D – alte Spielstände aus Version 1 können nicht übernommen werden.</p>
@@ -82,6 +83,7 @@
 <script src="js/scene.js?v=2.4.0"></script>
 <script src="js/sound.js?v=2.4.0"></script>
 <script src="js/input.js?v=2.4.0"></script>
+<script src="js/icons.js?v=2.4.0"></script>
 <script src="js/ui.js?v=2.4.0"></script>
 <script src="js/photo.js?v=2.4.0"></script>
 <script src="js/tutorial.js?v=2.4.0"></script>

@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 function stat(k, v) { return '<div class="st"><span>' + k + '</span><b>' + v + '</b></div>'; }
 function btn(label, fn, cls) { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.onclick = fn; return b; }
-function bar(v, col) { return '<span class="bar"><i style="width:' + Math.round(clamp(v, 0, 1) * 100) + '%;background:' + (col || '#2f9d6a') + '"></i></span>'; }
+function bar(v, col) { return '<span class="bar"><i style="width:' + Math.round(clamp(v, 0, 1) * 100) + '%;background:' + (col || '#34c759') + '"></i></span>'; }
 function starsHtml(rep) {
   const s = rep * 5; let h = '';
   for (let i = 1; i <= 5; i++) h += s >= i - 0.25 ? '★' : s >= i - 0.75 ? '<span class="half">★</span>' : '<span class="off">★</span>';
@@ -26,9 +26,10 @@ const UI = {
   G: null, tool: null, cat: null, bcat: 'gastro', sheet: null, lastHud: 0, labels: new Map(),
 
   init() {
+    for (const i of document.querySelectorAll('i[data-i]')) i.outerHTML = ICON(i.dataset.i, i.className);
     const tb = $('#toolbar');
     for (const c of CATS) {
-      const b = el('button', 'tb', '<span class="i">' + c.icon + '</span><span class="t">' + c.name + '</span>');
+      const b = el('button', 'tb', '<span class="i">' + ICON(c.id) + '</span><span class="t">' + c.name + '</span>');
       b.dataset.cat = c.id; b.onclick = () => this.openCat(c.id);
       tb.appendChild(b);
     }
@@ -63,12 +64,13 @@ const UI = {
     this.lastHud = now;
     $('#h-money b').textContent = isSandbox(G) ? '∞' : fmtMoney(G.money);
     $('#h-money').classList.toggle('neg', !isSandbox(G) && G.money < 0);
-    $('#h-date b').textContent = (G.season === 'summer' ? '☀️ ' : '') + fmtDate(seasonDate(G)) + ' · ' + fmtTime(G.time);
+    $('#h-date b').textContent = fmtDate(seasonDate(G)) + ' · ' + fmtTime(G.time);
     $('#h-weather span').textContent = WEATHER[G.weather].icon;
     $('#h-weather b').textContent = G.temp + '°';
     $('#h-guests b').textContent = fmtNum(G.skiers.reduce((s, k) => s + (k.st !== 'gone' ? k.k : 0), 0));
     $('#h-rating b').textContent = (Math.round(G.reputation * 50) / 10).toLocaleString('de-DE', { minimumFractionDigits: 1 });
-    $('#b-play').textContent = G.speed === 0 ? '▶' : '⏸';
+    const ps = G.speed === 0 ? 'play' : 'pause';
+    if ($('#b-play').dataset.s !== ps) { $('#b-play').dataset.s = ps; $('#b-play').innerHTML = ICON(ps); }
     $('#b-play').classList.toggle('pulse', G.speed === 0);
     $('#b-speed').textContent = (G.speed || this.prevSpeed || 1) + '×';
     const hh = $('#hud').offsetHeight;
@@ -740,7 +742,7 @@ const UI = {
       const d = BUILDINGS[o.type];
       const dd = bDef(o), lv = o.level || 1;
       let h = '<div class="sub">' + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
-        (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#f2b134') + '</p>' : '') +
+        (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#ff9f0a') + '</p>' : '') +
         '<p class="muted">' + escapeHtml(d.desc) + '</p><div class="stats">';
       if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + dd.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'hotel') h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
@@ -778,7 +780,7 @@ const UI = {
     const mood = clamp(s.mood / 100, 0, 1);
     return '<div class="sub">' + type[0] + ' ' + type[1] + (s.k > 1 ? ' <small class="muted">(steht für ' + s.k + ' Gäste)</small>' : '') + '</div>' +
       '<p>' + escapeHtml(s.name) + ' ' + act + '.</p>' +
-      '<div class="meters"><div>😊 Laune ' + bar(mood, mood > 0.6 ? '#2f9d6a' : mood > 0.35 ? '#f2b134' : '#d6453a') + '</div>' +
+      '<div class="meters"><div>😊 Laune ' + bar(mood, mood > 0.6 ? '#34c759' : mood > 0.35 ? '#ff9f0a' : '#ff3b30') + '</div>' +
       '<div>🍽️ Hunger ' + bar(s.hunger, '#e07a2a') + '</div><div>⚡ Energie ' + bar(s.energy, '#2f74e0') + '</div></div>' +
       '<div class="sub">Gedanken</div>' + (s.thoughts.length ? '<ul class="thoughts">' + s.thoughts.map((t) => '<li>💭 ' + escapeHtml(t) + '</li>').join('') + '</ul>' : '<p class="muted">Noch keine.</p>') +
       '<p class="muted small">Fahrten heute: ' + s.runs + '</p>';
@@ -910,8 +912,8 @@ const UI = {
       if (!h.length) { c.innerHTML = '<p class="muted">Noch keine abgeschlossenen Tage.</p>'; return w; }
       const add = (title, vals, col, signed, max) => { const cv = document.createElement('canvas'); c.appendChild(el('div', 'sub', title)); c.appendChild(cv); setTimeout(() => drawChart(cv, vals, col, signed, max)); };
       add('Gäste pro Tag', h.map((e) => e.guests), '#2f74e0');
-      if (!isSandbox(G)) add('Betriebsergebnis pro Tag', h.map((e) => e.income - e.costs), '#2f9d6a', true);
-      add('Zufriedenheit (%)', h.map((e) => e.sat || 0), '#f2b134', false, 100);
+      if (!isSandbox(G)) add('Betriebsergebnis pro Tag', h.map((e) => e.income - e.costs), '#34c759', true);
+      add('Zufriedenheit (%)', h.map((e) => e.sat || 0), '#ff9f0a', false, 100);
       const lifts = G.lifts.map((l) => '<tr><td>' + escapeHtml(l.name) + '</td><td>' + fmtNum(l.ridesToday) + '</td><td>' + (l.waitN ? Math.round(l.waitSum / l.waitN) + ' min' : '–') + '</td></tr>').join('');
       if (lifts) c.insertAdjacentHTML('beforeend', '<div class="sub">Lifte heute</div><table class="tbl"><tr><th>Lift</th><th>Fahrten</th><th>Ø Warten</th></tr>' + lifts + '</table>');
       const paths = G.paths.filter((p) => p.type !== 'rodel').map((p) => '<tr><td>' + (p.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span>' : PATHS[p.type].icon + ' ') + escapeHtml(p.name) + '</td><td>' + fmtNum(p.len) + ' m</td><td>' + fmtNum(p.runsToday) + '</td></tr>').join('');
@@ -970,7 +972,7 @@ const UI = {
       const f = G.forecast || { f: {}, limits: {} };
       const d = seasonDate(G), hol = holidayName(d), wd = WEATHER[G.weather];
       const fac = f.f || {};
-      const row = (icon, name, v, hint) => '<div class="fac"><span>' + icon + ' ' + name + '</span>' + bar(v / 1.6, v >= 1 ? '#2f9d6a' : v >= 0.7 ? '#f2b134' : '#d6453a') + '<small>' + hint + '</small></div>';
+      const row = (icon, name, v, hint) => '<div class="fac"><span>' + icon + ' ' + name + '</span>' + bar(v / 1.6, v >= 1 ? '#34c759' : v >= 0.7 ? '#ff9f0a' : '#ff3b30') + '<small>' + hint + '</small></div>';
       const winter = G.season === 'winter';
       return '<div class="sub">' + (winter ? 'Wintersaison' : 'Sommersaison') + ' ' + G.year + ' · Tag ' + (G.day + 1) + '/' + seasonDays(G) + ' · ' + fmtDate(d) + (hol ? ' · 🎉 ' + hol : '') + '</div>' +
         '<div class="stats">' + stat('Wetter', wd.icon + ' ' + wd.name + ' ' + G.temp + ' °C') + stat('Gäste heute', fmtNum(G.today.guests) + ' / ' + fmtNum(f.total || 0)) +
@@ -1087,7 +1089,7 @@ function drawChart(cv, vals, col, signed, fixedMax) {
   const bw = W / vals.length;
   vals.forEach((v, i) => {
     const y = H - 14 - ((v - min) / range) * (H - 24);
-    ctx.fillStyle = v < 0 ? '#d6453a' : col;
+    ctx.fillStyle = v < 0 ? '#ff3b30' : col;
     ctx.beginPath(); ctx.roundRect(i * bw + 2, Math.min(y, zero), bw - 4, Math.max(1, Math.abs(zero - y)), 3); ctx.fill();
   });
   ctx.fillStyle = '#5b4a3e'; ctx.font = '10px system-ui'; ctx.fillText(signed ? fmtMoney(top) : fmtNum(top), 2, 10);
@@ -1106,12 +1108,13 @@ const Thumbs = {
     const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1, 2, 1.6); this.scene.add(d);
     this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
   },
-  shot(key, grp, look) {
+  shot(key, grp, look, focus) {
     if (!this.cache[key]) {
       this.init();
       this.scene.add(grp);
-      const box = new THREE.Box3().setFromObject(grp), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
-      const R = Math.max(sz.x, sz.y, sz.z) * (look || 1.25) + 1;
+      const box = new THREE.Box3().setFromObject(grp), sz = box.getSize(new THREE.Vector3());
+      const c = focus ? focus.c : box.getCenter(new THREE.Vector3());
+      const R = focus ? focus.R : Math.max(sz.x, sz.y, sz.z) * (look || 1.25) + 1;
       this.cam.position.set(c.x + R * 0.75, c.y + R * 0.55, c.z + R * 1.05); this.cam.lookAt(c);
       this.r.render(this.scene, this.cam);
       this.cache[key] = this.r.domElement.toDataURL();
@@ -1132,12 +1135,18 @@ const Thumbs = {
     if (def.carrier === 'belt') grp.add(S3.instModel(S3.model('st-' + type + 'b' + def.color, () => makeStation(type, false, def.color)), 0, 0, 0, 0, { ghost: true }));
     else {
       const m = makeCarrier(type, def.color, (def.opts || []).includes('hood') && def.seats >= 8);
-      const me = new THREE.Mesh(m.body, S3.matBody); me.rotation.y = 0.6; grp.add(me);
-      if (m.glass) { const g = new THREE.Mesh(m.glass, S3.matGlass); g.rotation.y = 0.6; grp.add(g); }
+      const rot = def.carrier === 'chair' || def.carrier === 'kombi' ? -0.55 : 0.6;
+      const me = new THREE.Mesh(m.body, S3.matBody); me.rotation.y = rot; grp.add(me);
+      if (m.glass) { const g = new THREE.Mesh(m.glass, S3.matGlass); g.rotation.y = rot; grp.add(g); }
       if (!def.rail) {
-        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-6, 0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6), new THREE.Vector3(6, -0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6)]);
+        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-6, 0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(6, -0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot)]);
         grp.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0x333333 })));
       }
+    }
+    // Sessel: auf den Sitz zoomen (das lange Gehänge würde ihn sonst winzig machen)
+    if (def.carrier === 'chair' || def.carrier === 'kombi') {
+      const y = -(STATION_H[def.station] - 0.5) / CARRIER_SCALE;
+      return this.shot(key, grp, 0.85, { c: new THREE.Vector3(0, y + 0.4, 0), R: def.seats * 0.65 * 1.25 + 2.4 });
     }
     return this.shot(key, grp, 0.85);
   },

@@ -503,10 +503,11 @@ function makeStation(type, top, color) {
   }
   if (st === 'fix') {
     // Stahlgerüst mit liegendem Umlaufrad, kleines Bedienhaus seitlich
+    const wy = STATION_H.fix;
     B.box(9, 0.8, tr * 2 + 5, 0, 0, 0, PAL.stoneD);
-    for (const z of [-tr - 1.5, tr + 1.5]) B.box(0.6, 7, 0.6, 1, 0.8, z, PAL.metal);
-    B.box(1.4, 0.8, tr * 2 + 4, 1, 7.5, 0, col);
-    B.cyl(tr, tr, 0.5, 22, 2.6, 7.1, 0, PAL.metalD); B.cyl(0.6, 0.6, 1.2, 8, 2.6, 7, 0, col);
+    for (const z of [-tr - 1.5, tr + 1.5]) B.box(0.6, wy - 0.4, 0.6, 1, 0.8, z, PAL.metal);
+    B.box(1.4, 0.8, tr * 2 + 4, 1, wy + 0.4, 0, col);
+    B.cyl(tr, tr, 0.5, 22, 2.6, wy - 0.25, 0, PAL.metalD); B.cyl(0.6, 0.6, 1.2, 8, 2.6, wy - 0.3, 0, col);
     B.box(4.5, 3, 3.6, -5.5, 0.8, -tr - 4, PAL.wood); R.roof(4.5, 3.6, 1.5, -5.5, 3.8, -tr - 4, PAL.snow, 0, 0.5);
     B.prism(4.45, 3.55, 1.45, -5.5, 3.8, -tr - 4, PAL.woodD); W.box(4, 1, 0.2, -5.5, 2, -tr - 2.15, PAL.win);
     lights.push([-5.5, 3, -tr - 1.6, 7]);
@@ -533,7 +534,7 @@ function makeStation(type, top, color) {
   const nose = L * 0.3;
   B.box(nose, H * 0.45, Wd * 0.95, L * 0.28, 1.4 + H * 0.5, 0, col);
   B.box(nose + 1, 0.4, Wd, L * 0.28, 1.4 + H * 0.95, 0, PAL.white);
-  B.cyl(tr, tr, 0.6, 24, L * 0.3, 1.4 + H * 0.42, 0, PAL.metalD);
+  B.cyl(tr, tr, 0.6, 24, L * 0.3, STATION_H[st] - 0.3, 0, PAL.metalD);
   for (const z of [-Wd * 0.4, Wd * 0.4]) B.box(1, H * 0.5, 1, L * 0.3, 1.4, z, PAL.metal);
   // Schriftband
   B.box(L * 0.5, 1.2, 0.15, -L * 0.12, 1.4 + H * 0.82, Wd / 2 + 0.12, 0x2a2a33);
@@ -573,17 +574,21 @@ function makeCarrier(type, color, hood) {
   const B = new GB(), Gl = new GB();
   const def = LIFTS[type];
   const col = color ?? def.color;
+  // Tiefe unter dem Seil, damit Sitzfläche bzw. Kabinenboden in der Station auf Einstiegshöhe liegen
+  const SH = STATION_H[def.station] || 5;
+  const seatY = -(SH - 0.5) / CARRIER_SCALE, floorY = -(SH - 0.3) / CARRIER_SCALE;
   const chair = (n) => {
-    const w = n * 1.1;
+    const w = n * 0.65, y = seatY;
     B.box(0.14, 0.2, 0.5, 0, -0.1, 0, PAL.metalD);
-    B.box(0.12, 3.3, 0.12, 0, -3.4, 0, PAL.dark);
-    B.box(0.12, 0.12, w, 0, -3.4, 0, PAL.dark);
-    B.box(1.2, 0.22, w, 0.2, -4.35, 0, col); B.box(0.22, 1.35, w, -0.42, -4.3, 0, col);
-    B.box(0.08, 0.08, w, 1.1, -3.55, 0, PAL.dark);
-    for (const z of [-w / 2, w / 2]) B.box(0.1, 0.95, 0.1, 0.25, -4.35, z, PAL.dark);
+    B.box(0.1, -y - 0.9, 0.1, 0, y + 0.9, 0, PAL.dark);
+    B.box(0.1, 0.1, w * 0.6, 0, y + 0.9, 0, PAL.dark);
+    for (const z of [-w * 0.3, w * 0.3]) B.box(0.08, 0.9, 0.08, -0.25, y, z, PAL.dark);
+    B.box(0.55, 0.12, w, 0.15, y - 0.12, 0, col); B.box(0.1, 0.75, w, -0.15, y - 0.05, 0, col, 0, 0, 0.12);
+    for (const z of [-w / 2, w / 2]) B.box(0.06, 0.5, 0.06, 0.15, y, z, PAL.dark);
+    B.box(0.05, 0.05, w, 0.55, y + 0.62, 0, PAL.metal); B.box(0.05, 0.05, w, 0.6, y - 0.45, 0, PAL.metal);
     if (hood) {
-      Gl.arc(0.3, -4.15, 1.45, -0.25, Math.PI * 0.62, -w / 2 - 0.1, w / 2 + 0.1, 10, 0xff9a40);
-      B.box(0.12, 0.12, w + 0.2, 0.3 + Math.cos(-0.25) * 1.45, -4.15 + Math.sin(-0.25) * 1.45, 0, PAL.dark);
+      Gl.arc(0.05, y + 0.1, 0.85, -0.3, Math.PI * 0.62, -w / 2 - 0.05, w / 2 + 0.05, 10, 0xff9a40);
+      B.box(0.06, 0.06, w + 0.1, 0.05 + Math.cos(-0.3) * 0.85, y + 0.1 + Math.sin(-0.3) * 0.85, 0, PAL.dark);
     }
   };
   const cabin = (L, Wd, H, y, glass = 0xcfe7ff) => {
@@ -595,23 +600,28 @@ function makeCarrier(type, color, hood) {
   switch (def.carrier) {
     case 'chair': chair(def.seats); break;
     case 'kombi': chair(def.seats); break;
-    case 'gondola': B.box(0.15, 2, 0.15, 0, -2.1, 0, PAL.dark); B.box(0.5, 0.3, 0.6, 0, -0.2, 0, PAL.metalD); cabin(2.4, 2.3, 2.5, -4.8); break;
-    case 'funitel':
+    case 'gondola': { const H = 2.3, top = floorY + H; B.box(0.15, -top - 0.2, 0.15, 0, top, 0, PAL.dark); B.box(0.5, 0.3, 0.6, 0, -0.2, 0, PAL.metalD); cabin(2.2, 2.0, H, floorY); break; }
+    case 'funitel': {
+      const H = 2.5, top = floorY + H;
       B.box(0.2, 0.2, 3.4, 0, -0.3, 0, PAL.metalD);
-      for (const z of [-1.5, 1.5]) B.box(0.15, 2.2, 0.15, 0, -2.3, z, PAL.dark);
-      cabin(3.2, 4.4, 2.6, -5.3); break;
-    case 'tri':
+      for (const z of [-1.5, 1.5]) B.box(0.15, -top - 0.3, 0.15, 0, top, z, PAL.dark);
+      cabin(3.0, 4.0, H, floorY); break;
+    }
+    case 'tri': {
+      const H = 2.6, top = floorY + H;
       B.box(2.8, 0.8, 2.2, 0, -0.1, 0, PAL.metalD);
       for (const x of [-1, 1]) for (const z of [-0.9, 0.9]) B.cyl(0.35, 0.35, 0.3, 10, x, 0.5, z, PAL.dark, Math.PI / 2);
-      B.box(0.25, 3, 0.25, 0, -3, 0, PAL.dark);
-      cabin(4.4, 3.4, 2.7, -5.9); break;
-    case 'tram':
+      B.box(0.25, -top, 0.25, 0, top, 0, PAL.dark);
+      cabin(4.2, 3.2, H, floorY); break;
+    }
+    case 'tram': {
+      const H = 3.3, top = floorY + H;
       B.box(4, 1, 2.6, 0, -0.2, 0, PAL.metalD);
       for (const x of [-1.5, -0.5, 0.5, 1.5]) for (const z of [-0.9, 0.9]) B.cyl(0.35, 0.35, 0.3, 10, x, 0.6, z, PAL.dark, Math.PI / 2);
-      B.box(0.35, 4.5, 0.35, 0, -4.7, 0, PAL.dark); B.box(5, 0.3, 0.3, 0, -4.7, 0, PAL.dark);
-      cabin(7.6, 4, 3.4, -8.6);
-      B.box(3, 0.9, 2, 0, -5.2 + 3.4 - 8.6 + 8.6 - 4.7, 0, col);
+      B.box(0.35, -top - 0.2, 0.35, 0, top, 0, PAL.dark); B.box(5, 0.3, 0.3, 0, top, 0, PAL.dark);
+      cabin(7.4, 3.8, H, floorY);
       break;
+    }
     case 'train':
       // Ursprung auf der Schiene
       B.box(9.5, 0.6, 2.6, 0, 0.3, 0, PAL.dark);

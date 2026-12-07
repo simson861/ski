@@ -19,16 +19,16 @@ const Photo = {
     document.body.classList.add('photo');
     const bar = el('div', '', '');
     bar.id = 'photobar';
-    bar.innerHTML = '<label class="ph-time">🕐 <span>Live</span><input type="range" min="420" max="1320" step="5"></label>' +
-      '<button class="btn ph-filter">🎨 ' + PHOTO_FILTERS[this.filter][1] + '</button>' +
-      '<button class="btn primary ph-shot">📸 Foto</button><button class="btn ph-close">✖</button>' +
+    bar.innerHTML = '<label class="ph-time">' + ICON('date') + '<span>Live</span><input type="range" min="420" max="1320" step="5"></label>' +
+      '<button class="btn ph-filter">' + PHOTO_FILTERS[this.filter][1] + '</button>' +
+      '<button class="btn primary ph-shot">' + ICON('camera') + 'Foto</button><button class="btn ph-close" aria-label="Schließen">' + ICON('close') + '</button>' +
       '<div class="ph-tip">Ziehen verschiebt, zwei Finger drehen und kippen – ganz flach geht es bis auf Augenhöhe. Tippe einen Gast an, um ihm zu folgen.</div>';
     document.body.appendChild(bar);
     this.bar = bar;
     const r = bar.querySelector('input'), lab = bar.querySelector('.ph-time span');
     r.value = Math.round(Game.G.time);
     r.oninput = () => { S3.photoT = +r.value; lab.textContent = fmtTime(S3.photoT); };
-    bar.querySelector('.ph-filter').onclick = (e) => { this.filter = (this.filter + 1) % PHOTO_FILTERS.length; e.target.textContent = '🎨 ' + PHOTO_FILTERS[this.filter][1]; S3.canvas.style.filter = PHOTO_FILTERS[this.filter][0]; };
+    bar.querySelector('.ph-filter').onclick = (e) => { this.filter = (this.filter + 1) % PHOTO_FILTERS.length; e.currentTarget.textContent = PHOTO_FILTERS[this.filter][1]; S3.canvas.style.filter = PHOTO_FILTERS[this.filter][0]; };
     bar.querySelector('.ph-shot').onclick = () => this.shot();
     bar.querySelector('.ph-close').onclick = () => this.close();
     S3.canvas.style.filter = PHOTO_FILTERS[this.filter][0];

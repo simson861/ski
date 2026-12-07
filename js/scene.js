@@ -8,7 +8,7 @@ const QUAL = {
   hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, sparkle: false, powder: true },
   ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, sparkle: true, powder: true },
 };
-const CARRIER_S = 1.7;
+const CARRIER_S = CARRIER_SCALE;
 
 function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -303,22 +303,7 @@ const S3 = {
       };
       if (p.type === 'piste') {
         if (winter) {
-          line(p.width + 5, ['', 'rgba(60,110,230,0.45)', 'rgba(215,60,50,0.45)', 'rgba(30,30,40,0.5)'][p.diff]);
-          line(p.width + 1, 'rgba(160,178,210,0.7)');
-          line(p.width - 1, '#ffffff');
-          // Rillen der Pistenraupe
-          x.save(); x.setLineDash([2, 3]); line(p.width * 0.55, 'rgba(205,218,238,0.55)'); x.restore();
-          line(p.width * 0.35, '#ffffff');
-          // Zustand
-          for (let i = 0; i < pts.length - 1; i++) {
-            const gr = p.groom[i], sd = snowAt(G, p, i);
-            let col = null;
-            if (ov === 'snow') col = sd < 15 ? 'rgba(170,110,60,0.75)' : sd < 30 ? 'rgba(240,190,60,0.6)' : 'rgba(60,170,90,0.5)';
-            else if (ov === 'groom') col = gr < 0.45 ? 'rgba(220,70,60,0.6)' : gr < 0.75 ? 'rgba(240,190,60,0.55)' : 'rgba(60,170,90,0.45)';
-            else if (sd < 15) col = 'rgba(150,130,100,' + clamp((15 - sd) / 15, 0, 0.6) + ')';
-            else if (gr < 0.45) col = 'rgba(175,190,215,' + ((0.45 - gr) * 1.3) + ')';
-            if (col) { x.strokeStyle = col; x.lineWidth = p.width * k * 0.9; x.beginPath(); x.moveTo(pts[i].x * k, pts[i].z * k); x.lineTo(pts[i + 1].x * k, pts[i + 1].z * k); x.stroke(); }
-          }
+          line(Math.max(4, p.width - 8), '#f6f8fb'); // Unterlage (schmaler als das scharfe Pistenband)
         } else {
           line(p.width, 'rgba(150,190,95,0.55)');
           line(3, 'rgba(140,115,80,0.7)');
@@ -374,6 +359,7 @@ const S3 = {
       for (let zz = VALLEY_Z; zz < PLAY_MAX; zz += 25) for (let xx = PLAY_MIN; xx < PLAY_MAX; xx += 25) if (inValley(G, xx + 12, zz + 12)) x.rect(Math.floor(xx * k), Math.floor(zz * k), Math.ceil(25 * k) + 1, Math.ceil(25 * k) + 1);
       x.fill();
     }
+    this.recolorRibbons();
     this.drawTracks();
     this.splatTex.needsUpdate = true;
   },
@@ -586,7 +572,9 @@ const S3 = {
     const G = this.G;
     for (const d of G.decor) {
       const m = d.kind === 'kirche' ? this.model('kirche', makeChurch) : d.kind === 'bus' ? this.model('bus', makeBusStop) : this.model('haus' + d.v, () => makeHouse(d.v));
-      this.root.add(this.instModel(m, d.x, th(G, d.x, d.z), d.z, d.rot, { extraRot: d.kind === 'kirche' ? Math.PI : 0 }));
+      const g = this.instModel(m, d.x, th(G, d.x, d.z), d.z, d.rot, { extraRot: d.kind === 'kirche' ? Math.PI : 0 });
+      if (d.kind === 'haus') g.scale.setScalar(1.25);
+      this.root.add(g);
     }
   },
 
@@ -602,7 +590,9 @@ const S3 = {
     const S = villageSites(G);
     for (let i = 0; i < V.houses && i < S.length; i++) {
       const o = S[i];
-      grp.add(this.instModel(this.model('haus' + o.v, () => makeHouse(o.v)), o.x, th(G, o.x, o.z), o.z, o.rot));
+      const g = this.instModel(this.model('haus' + o.v, () => makeHouse(o.v)), o.x, th(G, o.x, o.z), o.z, o.rot);
+      g.scale.setScalar(o.v >= 4 ? 1.15 : 1.25);
+      grp.add(g);
     }
     const rail = V.done.includes('rail') || (V.proj && V.proj.id === 'rail');
     if (rail) {
@@ -721,12 +711,14 @@ const S3 = {
     const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
     const grp = this.instModel(m, b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
+    const ms = BUILDINGS[b.type].ms || 1;
+    grp.scale.setScalar(ms);
     if (b.build) {
       const prog = 1 - b.build.days / b.build.total;
-      grp.scale.y = b.build.upgrade ? 1 : 0.15 + 0.7 * prog;
+      grp.scale.y = ms * (b.build.upgrade ? 1 : 0.15 + 0.7 * prog);
       const d = BUILDINGS[b.type];
       const site = this.siteProps(0, 0, Math.max(d.w, d.d) * 0.7 + 4);
-      site.position.set(0, 0, 0); site.scale.y = 1 / grp.scale.y;
+      site.position.set(0, 0, 0); site.scale.set(1 / ms, 1 / grp.scale.y, 1 / ms);
       grp.add(site);
     }
     if (b.type === 'teich' && !b.build) {
@@ -847,7 +839,7 @@ const S3 = {
   },
   syncPath(p) {
     const o = this.objs.get(p.id);
-    const sig = p.pts.length + ',' + p.width + ',' + p.pts[0].x + ',' + p.pts[p.pts.length - 1].z;
+    const sig = p.pts.length + ',' + p.width + ',' + p.pts[0].x + ',' + p.pts[p.pts.length - 1].z + ',' + this.G.season + ',' + p.pts[0].y;
     if (o && o.sig === sig) return;
     if (o) this.root.remove(o.group);
     const grp = new THREE.Group(); grp.userData.ref = p;
@@ -871,10 +863,114 @@ const S3 = {
       const col = p.type === 'piste' ? DIFF[p.diff].hex : tour ? 0xf07c28 : 0x8a5a33;
       B.cyl(0.15, 0.15, 4.5, 5, s0.x + ox, s0.y, s0.z + oz, 0x5a3a22); B.box(3.2, 2.2, 0.2, s0.x + ox, s0.y + 3.6, s0.z + oz, col, -ang + Math.PI / 2);
       grp.add(new THREE.Mesh(B.build(), this.matBody));
+      const winter = this.G.season === 'winter';
+      if ((winter && (p.type === 'piste' || p.type === 'tour')) || (!winter && p.type === 'trail')) {
+        const rb = this.buildRibbon(p);
+        grp.add(rb); grp.userData.ribbon = rb;
+      }
     }
     this.root.add(grp);
     this.objs.set(p.id, { group: grp, sig });
   },
+  // ---------- Pisten als scharfe Bänder auf dem Gelände ----------
+  // Höhe exakt auf den Dreiecken des Geländenetzes (damit das Band nirgends einsinkt)
+  surfH(x, z) {
+    const n = this.meshN, step = CELL / this.Q.mesh, P = this.terrainGeo.attributes.position.array;
+    const fx = clamp(x / step, 0, n - 1.0001), fz = clamp(z / step, 0, n - 1.0001);
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    const h = (ii, jj) => P[(jj * n + ii) * 3 + 1];
+    const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
+    return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
+  },
+  ribbonMaterial() {
+    if (this.ribbonMat && this.ribbonMat.userData.q === this.quality) return this.ribbonMat;
+    if (!this.cordTex) {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d'), img = x.createImageData(128, 128), D = img.data, nz = makeNoise(77);
+      for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) {
+        // Rillen der Pistenraupe (quer zur Textur-u-Achse) und feines Korn
+        const rib = 0.5 + 0.5 * Math.cos(i / 128 * Math.PI * 2 * 16), seam = i % 64 < 2 ? 0.06 : 0;
+        const v = 0.985 - rib * 0.05 - seam + (nz.n2(i / 9, j / 9) - 0.5) * 0.05;
+        const o = (j * 128 + i) * 4; D[o] = D[o + 1] = v * 255; D[o + 2] = Math.min(255, v * 262); D[o + 3] = 255;
+      }
+      x.putImageData(img, 0, 0);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      this.cordTex = t;
+    }
+    const o = { map: this.cordTex, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 };
+    this.ribbonMat = this.Q.std ? new THREE.MeshStandardMaterial({ ...o, roughness: 0.8, metalness: 0 }) : new THREE.MeshLambertMaterial(o);
+    this.ribbonMat.userData.q = this.quality;
+    return this.ribbonMat;
+  },
+  buildRibbon(p) {
+    const pts = p.pts, W = p.width, rows = [];
+    let s = 0;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k], b = pts[k + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(L / 4));
+      for (let q = 0; q < n; q++) { const t = q / n; rows.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, k: t < 0.5 ? k : k + 1, s: s + L * t }); }
+      s += L;
+    }
+    const e = pts[pts.length - 1]; rows.push({ x: e.x, z: e.z, k: pts.length - 1, s });
+    // Querschnitt: schmale Randstreifen (Farbe der Schwierigkeit), innen gleichmäßig
+    let us;
+    if (W < 12) us = [0, 0.5, 1];
+    else {
+      const e1 = 1.0 / W, e2 = 1.3 / W, m = Math.max(2, Math.ceil(W / 6));
+      us = [0, e1, e2];
+      for (let i = 1; i < m; i++) us.push(e2 + (1 - 2 * e2) * i / m);
+      us.push(1 - e2, 1 - e1, 1);
+    }
+    const R = rows.length, C = us.length;
+    const pos = new Float32Array(R * C * 3), uv = new Float32Array(R * C * 2), col = new Float32Array(R * C * 3);
+    for (let r = 0; r < R; r++) {
+      const a = rows[Math.max(0, r - 3)], b = rows[Math.min(R - 1, r + 3)];
+      let dx = b.x - a.x, dz = b.z - a.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      for (let c = 0; c < C; c++) {
+        const off = (us[c] - 0.5) * W, x = rows[r].x - dz * off, z = rows[r].z + dx * off, i = r * C + c;
+        pos[i * 3] = x; pos[i * 3 + 1] = this.surfH(x, z) + 0.12; pos[i * 3 + 2] = z;
+        uv[i * 2] = us[c] * W / 9; uv[i * 2 + 1] = rows[r].s / 40;
+      }
+    }
+    const idx = [];
+    for (let r = 0; r < R - 1; r++) for (let c = 0; c < C - 1; c++) { const a = r * C + c, b = a + 1, d = a + C, f = d + 1; idx.push(a, b, d, b, f, d); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, this.ribbonMaterial());
+    m.receiveShadow = true; m.renderOrder = 1;
+    m.userData.rib = { p, rowK: rows.map((q) => q.k), us };
+    this.colorRibbon(m);
+    return m;
+  },
+  colorRibbon(m) {
+    const { p, rowK, us } = m.userData.rib, G = this.G, ov = this.overlay;
+    const col = m.geometry.attributes.color.array, C = us.length;
+    const edgeCol = p.type === 'piste' ? [[0, 0, 0], [0.3, 0.52, 0.95], [0.9, 0.3, 0.27], [0.3, 0.3, 0.35]][p.diff] : p.type === 'tour' ? [0.95, 0.55, 0.2] : [0.42, 0.31, 0.21];
+    for (let r = 0; r < rowK.length; r++) {
+      const k = rowK[r];
+      let base;
+      if (p.type === 'piste') {
+        const gr = p.groom[k], sd = snowAt(G, p, k);
+        base = [0.99, 0.995, 1];
+        const mix = (c, f) => { f = clamp(f, 0, 1); base = base.map((v, i) => v + (c[i] - v) * f); };
+        if (ov === 'snow') mix(sd < 15 ? [0.75, 0.5, 0.3] : sd < 30 ? [0.98, 0.8, 0.35] : [0.45, 0.8, 0.5], 0.75);
+        else if (ov === 'groom') mix(gr < 0.45 ? [0.9, 0.35, 0.3] : gr < 0.75 ? [0.98, 0.8, 0.35] : [0.45, 0.8, 0.5], 0.7);
+        else { if (sd < 15) mix([0.66, 0.58, 0.48], (15 - sd) / 15 * 0.65); if (gr < 0.45) mix([0.8, 0.84, 0.92], (0.45 - gr) * 1.6); }
+        if (!p.open || p.closed) mix([0.85, 0.85, 0.88], 0.35);
+      } else if (p.type === 'tour') base = [0.86, 0.89, 0.95];
+      else base = [0.56, 0.43, 0.3];
+      for (let c = 0; c < C; c++) {
+        const edge = C > 3 && (c < 2 || c > C - 3);
+        const v = edge ? edgeCol : base, i = (r * C + c) * 3;
+        col[i] = v[0]; col[i + 1] = v[1]; col[i + 2] = v[2];
+      }
+    }
+    m.geometry.attributes.color.needsUpdate = true;
+  },
+  recolorRibbons() { for (const o of this.objs.values()) if (o.group.userData.ribbon) this.colorRibbon(o.group.userData.ribbon); },
   buildPoles() {
     const G = this.G;
     if (this.poles) { this.root.remove(this.poles); this.poles.geometry.dispose(); }
@@ -900,6 +996,7 @@ const S3 = {
   afterChange(terrainChanged) {
     if (terrainChanged) {
       this.updateTerrain();
+      for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = '';
       for (const b of this.G.buildings) b.y = th(this.G, b.x, b.z);
     }
     this.refreshTrees();
@@ -937,9 +1034,9 @@ const S3 = {
     }
   },
   _m: new THREE.Matrix4(), _q: new THREE.Quaternion(), _e: new THREE.Euler(0, 0, 0, 'YXZ'), _v: new THREE.Vector3(), _s: new THREE.Vector3(), _c: new THREE.Color(),
-  putFig(pose, x, y, z, yaw, pitch, roll, ci, scale = MAN) {
+  putFig(pose, x, y, z, yaw, pitch, roll, ci, scale = MAN, fixed) {
     const f = this.fig[pose];
-    scale *= this.figBoost || 1;
+    if (!fixed) scale *= this.figBoost || 1;
     if (f.n >= 1600) return;
     this._e.set(pitch, yaw, roll); this._q.setFromEuler(this._e);
     this._m.compose(this._v.set(x, y, z), this._q, this._s.set(scale, scale, scale));
@@ -949,7 +1046,8 @@ const S3 = {
   updateDynamic() {
     const G = this.G;
     for (const k in this.fig) this.fig[k].n = 0;
-    this.figBoost = clamp(this.cam.dist / 320, 1, 2.8);
+    // nah: echte Größe; weit weg werden Gäste vergrößert, damit man sie noch sieht
+    this.figBoost = this.photo ? 1 : clamp(1 + (this.cam.dist - 280) / 420, 1, 3);
     const winter = G.season === 'winter';
     // Lifte
     for (const l of G.lifts) {
@@ -983,9 +1081,10 @@ const S3 = {
         if (def.carrier === 'chair' || def.carrier === 'kombi') {
           const n = def.seats;
           c.riders.forEach((s, ri) => {
-            const lz = (ri - (n - 1) / 2) * 1.1 * CARRIER_S;
+            const lz = (ri - (n - 1) / 2) * 0.65 * CARRIER_S;
             const wx = p.x - l.g.dz * lz, wz = p.z + l.g.dx * lz;
-            this.putFig('sit', wx + l.g.dx * 0.4, y - 4.25 * CARRIER_S - 0.9, wz + l.g.dz * 0.4, Math.PI / 2 - l.g.ang, 0, 0, s.ci, MAN * 0.8);
+            const fw = p.up ? 1 : -1;
+            this.putFig('sit', wx + l.g.dx * 0.1 * fw, y - (STATION_H[def.station] - 0.5) - 0.45 * CARRIER_S, wz + l.g.dz * 0.1 * fw, Math.PI / 2 - l.g.ang + (p.up ? 0 : Math.PI), 0, 0, s.ci, CARRIER_S, true);
           });
         } else if (def.ground && !def.rail) {
           c.riders.forEach((s, ri) => {
@@ -1136,7 +1235,7 @@ const S3 = {
         const L = o.group.userData.lights || [];
         for (const [lx, ly, lz, sz] of L) {
           if (sz) continue;
-          const v = new THREE.Vector3(lx, ly, lz).applyEuler(o.group.rotation).add(o.group.position);
+          const v = new THREE.Vector3(lx, ly, lz).multiply(o.group.scale).applyEuler(o.group.rotation).add(o.group.position);
           if (b.type === 'kanone') {
             if (G.season === 'winter' && b.snowing !== false && G.temp <= 0 && (G.time > 1080 || G.time < 500)) for (let i = 0; i < 6; i++) { const d = new THREE.Vector3(1, 0.35, 0).applyEuler(o.group.rotation); this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: d.x * 26 + (Math.random() - 0.5) * 6, vy: d.y * 26, vz: d.z * 26 + (Math.random() - 0.5) * 6, life: 1.8, max: 1.8, size: 2.5, grow: 2, col: [1, 1, 1], g: -9 }); }
           } else if (b.type !== 'flutlicht') this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: 1.5, vy: 3, vz: 0.5, life: 4, max: 4, size: 3, grow: 2.5, col: [0.9, 0.9, 0.93], g: 0 });
@@ -1353,7 +1452,9 @@ const S3 = {
       const pl = spec.plan;
       const m = this.model('b-' + pl.type, () => makeBuilding(pl.type));
       const mat = new THREE.MeshBasicMaterial({ color: pl.ok ? 0x6fdc8c : 0xff6a5a, transparent: true, opacity: 0.55, depthWrite: false });
-      grp.add(this.instModel(m, pl.x, th(G, pl.x, pl.z), pl.z, pl.rot, { mat, ghost: true }));
+      const gm = this.instModel(m, pl.x, th(G, pl.x, pl.z), pl.z, pl.rot, { mat, ghost: true });
+      gm.scale.setScalar(BUILDINGS[pl.type].ms || 1);
+      grp.add(gm);
       const d = BUILDINGS[pl.type];
       const corners = rectCorners({ x: pl.x, z: pl.z, w: d.w, d: d.d, rot: pl.rot });
       const pts = [...corners, corners[0]].map(([x, z]) => new THREE.Vector3(x, th(G, x, z) + 0.8, z));

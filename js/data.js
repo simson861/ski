@@ -11,7 +11,7 @@ const VILLAGE = { x: 3200, z: 5480 };
 const SPAWN = { x: 3200, z: 5380 };
 const VALLEY_Z = 4780;
 const LAKE = { x: 2080, z: 5470, r: 165 };     // Bergsee im Tal          // ab hier Talboden (bebaubar für Talgebäude)
-const MAN = 2.6;                // Figuren werden vergrößert dargestellt
+const MAN = 1.1;                // Figurenmaßstab (aus der Ferne wird zusätzlich vergrößert)
 
 const DAYS_WINTER = 30, DAYS_SUMMER = 20;
 const MIN_PER_SEC = 1.25;       // Spielminuten pro Sekunde bei Tempo 1
@@ -68,11 +68,14 @@ const LIFTS = {
     desc: 'Zug auf Schienen am Hang – völlig unabhängig vom Wind. Ideal als Zubringer.' },
 };
 const LIFT_ALIAS = { sessel: 'sessel6' };
+// Sessel und Kabinen nur leicht vergrößert (passend zu den Figuren)
+const CARRIER_SCALE = 1.1;
+// Seilhöhe in den Stationen (Umlaufrad) – Sessel und Kabinen hängen so, dass man ebenerdig einsteigt
+const STATION_H = { hut: 4.5, fix: 5.2, modern: 5.6, large: 7.4, tram: 9.5, rail: 0 };
 // halber Abstand zwischen Berg- und Talseil
-const CARRIER_SCALE = 1.7;
 function liftTrack(type) {
   const d = LIFTS[type];
-  return { belt: 0, plate: 2.4, tbar: 2.8, chair: 1.2 + d.seats * 0.58 * CARRIER_SCALE, gondola: 4.2, kombi: 1.2 + d.seats * 0.58 * CARRIER_SCALE, funitel: 6.4, tri: 7.2, tram: 7.5, train: 2.9 }[d.carrier];
+  return { belt: 0, plate: 2.4, tbar: 2.8, chair: 1.4 + d.seats * 0.36 * CARRIER_SCALE, gondola: 3.4, kombi: 1.4 + d.seats * 0.36 * CARRIER_SCALE, funitel: 5.2, tri: 5.8, tram: 6.5, train: 2.9 }[d.carrier];
 }
 
 function liftCost(def, len, opts) {
@@ -119,6 +122,9 @@ const BUILDINGS = {
   aussicht:   { name: 'Aussichtsplattform', cat: 'sommer', w: 10, d: 10, cost: 35000, maint: 60, desc: 'Je höher gelegen, desto mehr Begeisterung. Im Sommer ein Magnet.' },
   bikeshop:   { name: 'Bike-Station', cat: 'sommer', w: 14, d: 12, cost: 30000, maint: 140, valley: true, season: 'summer', desc: 'Bikeverleih und Werkstatt. Mehr Mountainbiker kommen.' },
 };
+// Modellmaßstab: Gebäude in realistischer Größe (Grundfläche wächst mit)
+const BSCALE = { huette: 1.5, restaurant: 1.4, kiosk: 1.25, schirmbar: 1.3, hotel: 1.5, verleih: 1.35, skischule: 1.35, rettung: 1.35, bikeshop: 1.35, pistenraupe: 1.25, aussicht: 1.2, spielplatz: 1.15 };
+for (const k in BSCALE) { const d = BUILDINGS[k]; d.ms = BSCALE[k]; d.w = Math.round(d.w * d.ms); d.d = Math.round(d.d * d.ms); }
 // Ausbaustufen (Stufe 1 = Grundwerte aus BUILDINGS)
 const BLEVELS = {
   huette:     [{ name: 'Almhütte mit Terrasse', up: 30000, cap: 14, spend: 17, maint: 230 }, { name: 'Gourmethütte', up: 65000, cap: 20, spend: 25, maint: 380 }],

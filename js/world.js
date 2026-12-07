@@ -73,7 +73,7 @@ function villageSites(G) {
     if (Math.abs(x - VILLAGE.x) < 22) continue;                     // Straße
     if (Math.abs(z - RAIL_Z) < 22 || Math.hypot(x - STATION.x, z - STATION.z) < 45) continue; // Bahn
     if (inLake(x, z, 30) || tslope(G, x, z) > 0.12) continue;
-    const v = Math.floor(r() * 6), o = { x, z, rot: (r() - 0.5) * 0.4 + (r() < 0.5 ? 0 : Math.PI / 2), v, w: v >= 4 ? 18 : 14, d: v >= 4 ? 14 : 12 };
+    const v = Math.floor(r() * 6), o = { x, z, rot: (r() - 0.5) * 0.4 + (r() < 0.5 ? 0 : Math.PI / 2), v, w: v >= 4 ? 20 : 15, d: v >= 4 ? 16 : 13 };
     if (out.some((q) => obbOverlap(o, q, 5))) continue;
     out.push(o);
   }
@@ -396,7 +396,7 @@ function initLiftRuntime(G, l) {
   // Stützen
   const sp = def.pylonSp || 120;
   const n = def.pylon === 'none' ? 0 : Math.max(0, Math.round(len / sp) - 1);
-  const stH = { hut: 4.5, fix: 7.4, modern: 7.2, large: 8.5, tram: 9.5, rail: 0 }[def.station];
+  const stH = STATION_H[def.station];
   const S = [{ f: 0, x: l.a.x, z: l.a.z, ground: ay, top: ay + stH, station: true }];
   for (let k = 1; k <= n; k++) {
     const f = k / (n + 1), x = lerp(l.a.x, l.b.x, f), z = lerp(l.a.z, l.b.z, f), g = th(G, x, z);
