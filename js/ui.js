@@ -302,16 +302,16 @@ const UI = {
       } else {
         const p = t.plan;
         if (p && p.ok) {
-          s += (t.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span><b>' + DIFF[p.diff].name + 'e Piste</b> (' + DIFF[p.diff].long + ')' : d.icon + ' <b>' + d.name + '</b>') +
-            ' · ' + fmtNum(p.len) + ' m · ↓ ' + fmtNum(p.drop) + ' Hm · max. ' + Math.round(p.maxSlope * 100) + ' %<br>Kosten <b>' + fmtMoney(p.cost) + '</b>' + (p.trees.length ? ' (' + p.trees.length + ' Bäume)' : '') +
-            (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>');
+          s += (t.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span><b>' + DIFF[p.diff].name + '</b>' : d.icon + ' <b>' + d.name + '</b>') +
+            ' · ' + fmtNum(p.len) + ' m · ↓ ' + fmtNum(p.drop) + ' Hm · <b>' + fmtMoney(p.cost) + '</b>' +
+            (canAfford(G, p.cost) ? '' : ' <span class="negt">zu teuer</span>');
           const ends = [], sn = t.snaps || [];
           if (sn[0]) ends.push('Start: ' + escapeHtml(sn[0]));
           if (sn[sn.length - 1]) ends.push('Ende: ' + escapeHtml(sn[sn.length - 1]));
           if (inValley(G, p.pts[p.pts.length - 1].x, p.pts[p.pts.length - 1].z)) ends.push('endet im Tal ✅');
           if (ends.length) s += '<br><small>🔗 ' + ends.join(' · ') + '</small>';
         } else if (p) s += '⚠️ ' + escapeHtml(p.err);
-        s += '<br><small>Weitere Punkte antippen verlängert die Strecke. Punkte ziehen zum Anpassen.</small>';
+        s += '<br><small class="tipline">Strecke antippen: Punkt einfügen · daneben: verlängern · Punkt antippen: auswählen/entfernen · ziehen: verschieben</small>';
         if (p && p.pts && p.pts.length > 2) {
           let dist = 0; const pr = [], cum = [];
           const seg = p.slope || slopeInfo(p.pts).seg;
@@ -327,7 +327,7 @@ const UI = {
             return [cum[bk], p.pts[bk].y, (t.snaps && t.snaps[ci] ? 'snap' : '') + (ci === 0 ? ' first' : ci === t.ctrl.length - 1 ? ' last' : ''), ci + 1];
           });
           ex.insertAdjacentHTML('beforeend', profileSvg(pr, null, marks));
-          if (t.type === 'piste') ex.insertAdjacentHTML('beforeend', '<div class="leg"><span><i style="background:' + DIFF[1].col + '"></i>bis ' + Math.round(DIFF_LIM[0] * 100) + ' %</span><span><i style="background:' + DIFF[2].col + '"></i>bis ' + Math.round(DIFF_LIM[1] * 100) + ' %</span><span><i style="background:' + DIFF[3].col + '"></i>steiler</span><small>Farbe der Piste: überwiegende Steilheit</small></div>');
+          if (t.type === 'piste') ex.insertAdjacentHTML('beforeend', '<div class="leg" title="Die Farbe der Piste richtet sich nach der überwiegenden Steilheit"><span><i style="background:' + DIFF[1].col + '"></i>≤ ' + Math.round(DIFF_LIM[0] * 100) + ' %</span><span><i style="background:' + DIFF[2].col + '"></i>≤ ' + Math.round(DIFF_LIM[1] * 100) + ' %</span><span><i style="background:' + DIFF[3].col + '"></i>steiler</span>' + (p.ok ? '<span>max. ' + Math.round(p.maxSlope * 100) + ' %</span>' : '') + '</div>');
         }
         if (d.width[0] !== d.width[1]) {
           const lab = el('label', 'wslider', 'Breite <b>' + t.width + ' m</b>');
@@ -335,8 +335,11 @@ const UI = {
           r.oninput = () => { t.width = +r.value; lab.querySelector('b').textContent = t.width + ' m'; this.replan(); };
           lab.appendChild(r); ex.appendChild(lab);
         }
-        ok('↶', () => this.undoPoint(), 'sec').title = 'Punkt zurück';
-        if (p && p.ok && canAfford(G, p.cost)) ok('✓ Bauen', () => this.confirm());
+        if (t.sel !== null && t.sel !== undefined && t.ctrl[t.sel]) {
+          s = '<b>Punkt ' + (t.sel + 1) + ' ausgewählt</b>' + (t.snaps && t.snaps[t.sel] ? ' · 🔗 ' + escapeHtml(t.snaps[t.sel]) : '') + ' <small>– 🗑 entfernt ihn, Tippen daneben hebt die Auswahl auf</small><br>' + s;
+          ok('🗑', () => this.removePoint(t.sel), 'sec danger').title = 'Punkt entfernen';
+        } else ok('↶', () => this.undoPoint(), 'sec').title = 'Punkt zurück';
+        if (p && p.ok && canAfford(G, p.cost)) ok(t.editOf ? '✓ Übernehmen' : '✓ Bauen', () => this.confirm());
       }
     } else if (t.kind === 'lift') {
       const d = LIFTS[t.type];
@@ -457,6 +460,7 @@ const UI = {
     const g = S3.pickGround(px, py);
     if (!g) return;
     if (d.handle !== undefined) {
+      if (!d.moved) { const s0 = S3.toScreen(t.ctrl[d.handle][0], th(this.G, t.ctrl[d.handle][0], t.ctrl[d.handle][1]), t.ctrl[d.handle][1]); if (Math.hypot(s0.x - px, s0.y - py) < 8) return; d.moved = true; }
       t.ctrl[d.handle] = [g.x, g.z];
       if (t.snaps) t.snaps[d.handle] = '';
       this.replan(true);
@@ -474,7 +478,12 @@ const UI = {
     const t = this.tool, d = this.drag; this.drag = null;
     if (!t || !d) return;
     const G = this.G;
+    if (d.handle !== undefined && wasTap) {
+      t.sel = t.sel === d.handle ? null : d.handle;
+      this.replan(); return;
+    }
     if (d.handle !== undefined) {
+      t.sel = d.handle;
       // losgelassenen Punkt andocken
       const [x, z] = t.ctrl[d.handle], sn = snapAny(G, x, z, t.type, this.snapRadius(), t.editOf);
       t.snaps = t.snaps || t.ctrl.map(() => '');
@@ -494,6 +503,23 @@ const UI = {
   addPoint(g) {
     const t = this.tool, G = this.G;
     t.ctrl = t.ctrl || []; t.snaps = t.snaps || t.ctrl.map(() => '');
+    if (t.sel !== undefined && t.sel !== null) { t.sel = null; this.replan(); return; } // Auswahl aufheben
+    // Tipp auf die Strecke zwischen zwei Punkten: dort einen Punkt einfügen
+    const pl = t.plan;
+    if (t.ctrl.length >= 2 && pl && pl.pts && pl.pts.length > 2) {
+      let bk = -1, bd = Infinity;
+      pl.pts.forEach((q, k) => { const d = Math.hypot(q.x - g.x, q.z - g.z); if (d < bd) { bd = d; bk = k; } });
+      if (bd < t.width / 2 + this.snapRadius() * 0.35 && bk > 0 && bk < pl.pts.length - 1) {
+        // Abschnitt finden: Index des nächstgelegenen Streckenpunkts je gesetztem Punkt
+        const ci = t.ctrl.map(([cx, cz]) => { let b = 0, d2 = Infinity; pl.pts.forEach((q, k) => { const e = (q.x - cx) ** 2 + (q.z - cz) ** 2; if (e < d2) { d2 = e; b = k; } }); return b; });
+        let at = ci.findIndex((v) => v > bk);
+        if (at <= 0) at = t.ctrl.length - 1;
+        t.ctrl.splice(at, 0, [g.x, g.z]); t.snaps.splice(at, 0, '');
+        t.sel = at;
+        Sound.play('click');
+        this.replan(); return;
+      }
+    }
     const sn = snapAny(G, g.x, g.z, t.type, this.snapRadius(), t.editOf);
     const p = sn ? [sn.x, sn.z] : [g.x, g.z];
     // Punkt anhängen – liegt er höher als der Start, wird er vorne eingefügt
@@ -505,6 +531,13 @@ const UI = {
     Sound.play(sn ? 'build' : 'click');
     if (sn) this.toast('🔗 Angedockt: ' + escapeHtml(sn.what), 'good', null, 1800);
     this.replan(); Tutorial.check(G);
+  },
+  removePoint(i) {
+    const t = this.tool; if (!t || !t.ctrl || i === null || i === undefined) return;
+    if (t.ctrl.length <= 2) { this.toast('Eine Piste braucht mindestens zwei Punkte.', 'warn'); return; }
+    t.ctrl.splice(i, 1); if (t.snaps) t.snaps.splice(i, 1);
+    t.sel = null; Sound.play('click');
+    this.replan();
   },
   undoPoint() {
     const t = this.tool; if (!t || !t.ctrl) return;
@@ -521,8 +554,8 @@ const UI = {
     if (!t.ctrl || !t.ctrl.length) { S3.showGhost({ kind: 'path', ctrl: [], width: t.width, raw: [], docks, pathPts }); return; }
     if (t.ctrl.length < 2) { t.plan = null; S3.showGhost({ kind: 'path', ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: t.ctrl, docks, pathPts }); this.hint(); return; }
     t.plan = planPath(G, t.type, t.ctrl, t.width, t.editOf);
-    if (t.plan.ctrl !== t.ctrl) { t.ctrl = t.plan.ctrl; if (t.snaps) t.snaps.reverse(); }
-    S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: [], docks, pathPts });
+    if (t.plan.ctrl !== t.ctrl) { t.ctrl = t.plan.ctrl; if (t.snaps) t.snaps.reverse(); if (t.sel !== null && t.sel !== undefined) t.sel = t.ctrl.length - 1 - t.sel; }
+    S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: [], docks, pathPts, sel: t.sel });
     if (!fast || !this._lastHint || performance.now() - this._lastHint > 150) { this._lastHint = performance.now(); this.hint(); }
   },
   replanBuilding() {
@@ -742,11 +775,11 @@ const UI = {
     const row = el('div', 'btnrow');
     if (o.kind === 'lift') {
       row.appendChild(btn(o.open ? '⏸ Schließen' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
-      row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'lift', type: o.type, a: { ...o.a }, b: { ...o.b }, editOf: o, opts: { color: o.opts.color, extras: [...o.opts.extras] } }); this.tool.plan = planLift(G, o.type, o.a, o.b, o, this.tool.opts); S3.showGhost({ kind: 'lift', a: o.a, b: o.b, plan: this.tool.plan }); this.hint(); }));
+      row.appendChild(btn('✥ Punkte bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'lift', type: o.type, a: { ...o.a }, b: { ...o.b }, editOf: o, opts: { color: o.opts.color, extras: [...o.opts.extras] } }); this.tool.plan = planLift(G, o.type, o.a, o.b, o, this.tool.opts); S3.showGhost({ kind: 'lift', a: o.a, b: o.b, plan: this.tool.plan }); this.hint(); }));
       if (!o.build) row.appendChild(btn('🔧 Modernisieren', () => this.modernizeDlg(o), 'primary'));
     } else if (o.kind === 'path') {
       row.appendChild(btn(o.open ? '⏸ Sperren' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
-      row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), snaps: o.ctrl.map(() => ''), editOf: o }); this.replan(); }));
+      row.appendChild(btn('✥ Punkte bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), snaps: o.ctrl.map(() => ''), editOf: o }); this.replan(); }));
     } else {
       if ((o.level || 1) < maxLevel(o.type) && !o.build) {
         const nx = BLEVELS[o.type][(o.level || 1) - 1];

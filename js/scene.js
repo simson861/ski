@@ -1191,7 +1191,7 @@ const S3 = {
     m.geometry.attributes.position.needsUpdate = true;
     const edgeCol = p.type === 'piste' ? [[0, 0, 0], [0.3, 0.52, 0.95], [0.9, 0.3, 0.27], [0.3, 0.3, 0.35]][p.diff] : p.type === 'tour' ? [0.95, 0.55, 0.2] : [0.42, 0.31, 0.21];
     for (let r = 0; r < rowK.length; r++) {
-      const k = rowK[r];
+      const k = Math.min(rowK[r], p.pts.length - 1); // Band kann nach Bearbeiten kurz veraltet sein
       let base;
       if (p.type === 'piste') {
         const gr = p.groom[k], sd = snowAt(G, p, k);
@@ -1745,7 +1745,9 @@ const S3 = {
       }
       if (spec.ctrl) spec.ctrl.forEach(([x, z], i) => {
         const end = i === 0 || i === spec.ctrl.length - 1, snapped = spec.snaps && spec.snaps[i];
-        grp.add(this.handleMesh(x, z, snapped ? 0xffcc00 : i === 0 ? 0x2f9d6a : i === spec.ctrl.length - 1 ? 0xd6453a : 0xffffff, hs * (end ? 1.2 : 0.9)));
+        const sel = spec.sel === i;
+        grp.add(this.handleMesh(x, z, sel ? 0x0a84ff : snapped ? 0xffcc00 : i === 0 ? 0x2f9d6a : i === spec.ctrl.length - 1 ? 0xd6453a : 0xffffff, hs * (sel ? 1.4 : end ? 1.2 : 0.9)));
+        if (sel) grp.add(this.ringMesh(x, z, hs * 2.6, 0x0a84ff));
         if (snapped) grp.add(this.ringMesh(x, z, hs * 2.2, 0xffcc00));
       });
     } else if (spec.kind === 'lift') {
