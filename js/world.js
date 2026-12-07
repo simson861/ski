@@ -206,7 +206,7 @@ function obstacles(G, skip) {
 function liftStations(l) {
   const ang = Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x);
   const d = LIFTS[l.type], tr = liftTrack(l.type);
-  const s = { hut: [9, 7], fix: [12, 2 * tr + 5], modern: [20, 2 * tr + 8], large: [28, 2 * tr + 9], tram: [24, 2 * tr + 10], rail: [22, 10] }[d.station];
+  const s = { hut: [9, 7], fix: [12, 2 * tr + 7], modern: [24, 2 * tr + 9], large: [32, 2 * tr + 11], tram: [26, 2 * tr + 11], rail: [22, 10] }[d.station];
   return [{ x: l.a.x, z: l.a.z, w: s[0], d: s[1], rot: ang, end: 'a' }, { x: l.b.x, z: l.b.z, w: s[0], d: s[1], rot: ang, end: 'b' }];
 }
 
