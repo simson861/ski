@@ -4,7 +4,9 @@
 const hIdx = (i, j) => j * HN + i;
 
 function genTerrain(G) {
-  const nz = makeNoise(G.seed), nz2 = makeNoise(G.seed + 77), nz3 = makeNoise(G.seed + 123);
+  const nz = makeNoise(G.seed), nz2 = makeNoise(G.seed + 77), nz3 = makeNoise(G.seed + 123), nz4 = makeNoise(G.seed + 321);
+  // Grat-Rauschen: scharfe Kämme und Rinnen (ab Geländeversion 2)
+  const rid = (p, q) => { const n = 1 - Math.abs(nz4.n2(p, q) * 2 - 1); return n * n; };
   const pr = mulberry32(G.seed + 5);
   const peaks = [];
   for (let k = 0; k < 9; k++) {
@@ -24,6 +26,11 @@ function genTerrain(G) {
       for (const p of peaks) {
         const dd = (u - p.u) ** 2 + (v - p.v) ** 2;
         h += p.a * Math.exp(-dd / (2 * p.s * p.s));
+      }
+      if ((G.tgen || 1) >= 2) {
+        const amp = Math.pow(fade, 1.3) * (0.45 + 0.55 * t);
+        h += (rid(u * 7 + warp * 0.25, v * 7) * 150 + rid(u * 16 + 5, v * 16 + 3) * 50 - 95) * amp;
+        h += (rid(u * 30 + 2, v * 30 + 9) * 55 - 22) * smoothstep(0.62, 0.95, t);
       }
       // Berge am Rand (nicht bebaubar)
       const ex = Math.max(0, (PLAY_MIN - x) / PLAY_MIN, (x - PLAY_MAX) / (WORLD - PLAY_MAX));
@@ -104,7 +111,8 @@ function applyLevel(G, op, compute = true) {
 function genTrees(G) {
   const nz = makeNoise(G.seed + 300), nz2 = makeNoise(G.seed + 301);
   const r = mulberry32(G.seed + 302);
-  const S = 24;
+  const v2 = (G.tgen || 1) >= 2;
+  const S = v2 ? 18 : 24; // ab Geländeversion 2: dichtere Bestände mit Lichtungen
   const n = Math.floor(WORLD / S);
   const out = [];
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -119,7 +127,8 @@ function genTrees(G) {
     let dens = nz.fbm(u * 7 + 11, v * 7 + 3, 4);
     if (z > VALLEY_Z + 300) dens -= 0.1;
     const near = clamp((line - h) / 140, 0, 1);
-    const p = clamp((dens - 0.36) * 3.4, 0, 1) * near;
+    let p = clamp((dens - 0.36) * 3.4, 0, 1) * near;
+    if (v2) p = clamp((dens - 0.4) * 4.5, 0, 1) * near * smoothstep(0.28, 0.42, nz2.fbm(u * 34 + 7, v * 34 + 1, 2));
     if (r() > p) continue;
     out.push(x, z, 0.7 + r() * 0.6 * (0.6 + near * 0.4), Math.floor(r() * 4));
   }

@@ -258,3 +258,10 @@ body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .pill, .round, #toolbar, #tray, #hint, #sheet, .mcard, .start-card, .toast, .sk-card, .lbl, #photobar, .hud-right { background: rgba(255, 255, 255, 0.94); }
 }
+
+/* Höhenprofil beim Planen */
+.prof { width: 100%; height: 58px; display: block; margin: 2px 0 4px; }
+.profw { position: relative; }
+.profw span { position: absolute; left: 4px; font-size: 10px; color: var(--muted); font-weight: 600; }
+.profw .pt { top: 0; } .profw .pb { bottom: 4px; }
+.prof line { vector-effect: non-scaling-stroke; } .prof polyline { vector-effect: non-scaling-stroke; }

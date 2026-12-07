@@ -639,14 +639,17 @@ function makeCarrier(type, color, hood) {
 
 // Bäume (Fichte), Winter- und Sommerversion
 function makeTree(winter) {
+  // Schlanke Fichte: 6 hängende Etagen, oben spitz, Schnee auf den Zweigen
   const B = new GB();
-  B.add(new THREE.CylinderGeometry(0.25, 0.4, 2.2, 4, 1, true), 0x5a3a22, B.mat(0, 1.1, 0));
-  const tiers = [[3.4, 5.4, 1.4], [2.5, 4.8, 4.6], [1.5, 4, 7.6]];
-  tiers.forEach(([r, h, y], i) => {
-    B.add(new THREE.ConeGeometry(r, h, 6, 1, true), i % 2 ? 0x2c6146 : 0x285a40, B.mat(0, y + h / 2, 0, i * 0.5));
-    if (winter && i > 0) B.add(new THREE.ConeGeometry(r * 0.6, h * 0.42, 6, 1, true), 0xf2f6fb, B.mat(0, y + h * 0.79, 0, i * 0.5));
-  });
-  if (winter) B.add(new THREE.ConeGeometry(3.4 * 0.55, 5.4 * 0.3, 6, 1, true), 0xeef3fa, B.mat(0, 1.4 + 5.4 * 0.85, 0));
+  B.add(new THREE.CylinderGeometry(0.18, 0.32, 2.4, 5, 1, true), 0x4a3020, B.mat(0, 1.2, 0));
+  const N = 6;
+  for (let i = 0; i < N; i++) {
+    const f = i / (N - 1), r = 2.7 * (1 - f * 0.78) + 0.25, h = 3.3 - f * 0.9, y = 1.3 + i * 1.95;
+    const col = i % 2 ? 0x1d3a2b : 0x214232;
+    B.add(new THREE.ConeGeometry(r, h, 7, 1, true), col, B.mat(0, y + h / 2, 0, i * 0.7));
+    if (winter) B.add(new THREE.ConeGeometry(r * 0.72, h * 0.34, 7, 1, true), i % 2 ? 0xe9eef6 : 0xf2f5fa, B.mat(0, y + h * 0.84, 0, i * 0.7 + 0.2));
+  }
+  B.add(new THREE.ConeGeometry(0.35, 2.2, 5, 1, true), 0x1d3a2b, B.mat(0, 1.3 + N * 1.95 + 0.4, 0));
   return B.build();
 }
 function makeRock() {

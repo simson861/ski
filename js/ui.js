@@ -6,6 +6,18 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 function stat(k, v) { return '<div class="st"><span>' + k + '</span><b>' + v + '</b></div>'; }
 function btn(label, fn, cls) { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.onclick = fn; return b; }
 function bar(v, col) { return '<span class="bar"><i style="width:' + Math.round(clamp(v, 0, 1) * 100) + '%;background:' + (col || '#34c759') + '"></i></span>'; }
+// Höhenprofil als kleine Grafik: pts = [[Strecke, Höhe, Farbe]], cable = optional [[Strecke, Höhe]]
+function profileSvg(pts, cable) {
+  const W = 300, Hh = 58, d1 = pts[pts.length - 1][0] || 1;
+  const ys = pts.map((p) => p[1]).concat(cable ? cable.map((p) => p[1]) : []);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys), sy = (y) => Hh - 4 - (y - y0) / Math.max(1, y1 - y0) * (Hh - 14), sx = (d) => d / d1 * W;
+  let area = 'M0,' + Hh + ' ' + pts.map((p) => 'L' + sx(p[0]).toFixed(1) + ',' + sy(p[1]).toFixed(1)).join(' ') + ' L' + W + ',' + Hh + ' Z';
+  let lines = '';
+  for (let i = 0; i < pts.length - 1; i++) lines += '<line x1="' + sx(pts[i][0]).toFixed(1) + '" y1="' + sy(pts[i][1]).toFixed(1) + '" x2="' + sx(pts[i + 1][0]).toFixed(1) + '" y2="' + sy(pts[i + 1][1]).toFixed(1) + '" stroke="' + (pts[i][2] || '#0a84ff') + '" stroke-width="3" stroke-linecap="round"/>';
+  if (cable) lines += '<polyline points="' + cable.map((p) => sx(p[0]).toFixed(1) + ',' + sy(p[1]).toFixed(1)).join(' ') + '" fill="none" stroke="#1d1d1f" stroke-width="1.5" stroke-dasharray="4 3"/>';
+  return '<div class="profw"><svg class="prof" viewBox="0 0 ' + W + ' ' + Hh + '" preserveAspectRatio="none"><path d="' + area + '" fill="rgba(118,118,128,0.16)"/>' + lines + '</svg>' +
+    '<span class="pt">' + fmtNum(y1) + ' m</span><span class="pb">' + fmtNum(y0) + ' m</span></div>';
+}
 function starsHtml(rep) {
   const s = rep * 5; let h = '';
   for (let i = 1; i <= 5; i++) h += s >= i - 0.25 ? '★' : s >= i - 0.75 ? '<span class="half">★</span>' : '<span class="off">★</span>';
@@ -256,13 +268,14 @@ const UI = {
     else if (t.kind === 'land') S3.setOverlay('land');
     else if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
     if (t.kind === 'building') t.rot = S3.cam.yaw;
+    S3.setPlan(t.kind === 'path' || t.kind === 'lift' || t.kind === 'building');
     if (t.kind === 'lift' && !t.opts) t.opts = { color: LIFTS[t.type].color, extras: [] };
     this.hint();
     Tutorial.check(this.G);
   },
   cancelTool() {
     this.tool = null; this.drag = null;
-    S3.clearGhost();
+    S3.clearGhost(); S3.setPlan(false);
     if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
     $('#hint').hidden = true;
     this.closeTray(); this.markCat(null);
@@ -293,6 +306,16 @@ const UI = {
           if (ends.length) s += '<br><small>🔗 ' + ends.join(' · ') + '</small>';
         } else if (p) s += '⚠️ ' + escapeHtml(p.err);
         s += '<br><small>Punkte ziehen zum Anpassen.</small>';
+        if (p && p.pts && p.pts.length > 2) {
+          let dist = 0; const pr = [];
+          p.pts.forEach((q, i) => {
+            if (i) dist += Math.hypot(q.x - p.pts[i - 1].x, q.z - p.pts[i - 1].z);
+            const nx = p.pts[Math.min(p.pts.length - 1, i + 2)], pv = p.pts[Math.max(0, i - 2)];
+            const sl = Math.max(0, pv.y - nx.y) / (Math.hypot(nx.x - pv.x, nx.z - pv.z) || 1);
+            pr.push([dist, q.y, t.type === 'piste' ? (sl <= 0.25 ? DIFF[1].col : sl <= 0.42 ? DIFF[2].col : DIFF[3].col) : '#0a84ff']);
+          });
+          ex.insertAdjacentHTML('beforeend', profileSvg(pr));
+        }
         if (d.width[0] !== d.width[1]) {
           const lab = el('label', 'wslider', 'Breite <b>' + t.width + ' m</b>');
           const r = el('input'); r.type = 'range'; r.min = d.width[0]; r.max = d.width[1]; r.value = t.width;
@@ -313,6 +336,10 @@ const UI = {
         if (p.ok) {
           s = d.icon + ' <b>' + d.name + '</b> <small>(' + MAKERS[d.maker] + ')</small> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · ' + fmtNum(d.cap) + ' P/h · ' + Math.max(1, Math.round(p.len / (d.speed / 7) / 60)) + ' min Fahrzeit<br>Kosten <b>' + fmtMoney(p.cost) + '</b> · Betrieb ' + fmtMoney(d.op + d.opM * p.len) + '/Tag' + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>');
           s += '<br>' + this.buildTimeHtml(p);
+          const pr = [], N = 40;
+          for (let i = 0; i <= N; i++) { const f = i / N, x = lerp(p.a.x, p.b.x, f), z = lerp(p.a.z, p.b.z, f); pr.push([f * p.len, th(G, x, z), '#8e8e93']); }
+          const sh = STATION_H[d.station] || 5;
+          ex.insertAdjacentHTML('afterbegin', profileSvg(pr, [[0, pr[0][1] + sh], [p.len, pr[N][1] + sh]]));
           s += '<br><small>' + (p.inValley ? '✅ Talstation im Tal – hier steigen neue Gäste ein.' : G.lifts.some((l) => l !== t.editOf && inValley(G, l.a.x, l.a.z)) ? 'Talstation am Berg: Pisten sollten hierher führen.' : '⚠️ Nicht im Tal – Gäste brauchen einen Lift ab dem Tal.') + ' Punkte ziehen zum Anpassen.</small>';
         } else s = '⚠️ ' + escapeHtml(p.err) + '<br><small>Punkte ziehen zum Anpassen.</small>';
         if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.editOf ? 'Ändern' : 'Bauen'), () => this.confirm());

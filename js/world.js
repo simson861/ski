@@ -13,7 +13,7 @@ function newToday() {
 function newGame(mode, seed) {
   seed = seed || (Math.random() * 1e9) | 0;
   const G = {
-    v: 2, mode, seed, levels: [], treePlanted: [], treeCut: [],
+    v: 2, tgen: 2, mode, seed, levels: [], treePlanted: [], treeCut: [],
     owned: new Array(PARCELS * PARCELS).fill(mode === 'sandbox'), startOwned: 0,
     paths: [], lifts: [], buildings: [], decor: [], nextId: 1,
     money: mode === 'sandbox' ? Infinity : 300000, loan: 0, price: 39,
@@ -601,7 +601,7 @@ function serialize(G) {
   const cut = [];
   for (let k = 0; k < G.treeCount; k++) if (!G.treeAlive[k]) cut.push(k);
   return JSON.stringify({
-    format: 'gipfelglueck', v: 2, mode: G.mode, seed: G.seed,
+    format: 'gipfelglueck', v: 2, tgen: G.tgen || 1, mode: G.mode, seed: G.seed,
     levels: G.levels.slice(G.decorLevels || 0).map((o) => [o.x, o.z, o.w, o.d, +o.rot.toFixed(4), o.pad, +o.h.toFixed(2)].map((v) => Math.round(v * 100) / 100)),
     cut, planted: G.treePlanted, owned: G.owned.map((v) => (v ? 1 : 0)), startOwned: G.startOwned,
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
@@ -618,7 +618,7 @@ function serialize(G) {
 function deserialize(str) {
   const o = JSON.parse(str);
   if (o.format !== 'gipfelglueck' || o.v !== 2) throw new Error('Alter Spielstand');
-  const G = { v: 2, mode: o.mode, seed: o.seed, levels: [], treePlanted: [], decor: [], paths: [], lifts: [], buildings: [], today: newToday(), plan: null };
+  const G = { v: 2, tgen: o.tgen || 1, mode: o.mode, seed: o.seed, levels: [], treePlanted: [], decor: [], paths: [], lifts: [], buildings: [], today: newToday(), plan: null };
   G.owned = o.owned.map(Boolean); G.startOwned = o.startOwned;
   genTerrain(G); genTrees(G); genVillage(G);
   G.decorLevels = G.levels.length;
