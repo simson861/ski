@@ -3,10 +3,10 @@
 
 function newToday() {
   return {
-    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, land: 0, reward: 0,
-    costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0,
-    build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0,
-    cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0 },
+    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, land: 0, reward: 0,
+    costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0,
+    build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0,
+    cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0 },
   };
 }
 
@@ -22,6 +22,7 @@ function newGame(mode, seed) {
     reputation: 0.5, record: 0, today: newToday(), history: [], seasonLog: [], goalsDone: [], log: [],
     eventsHeld: 0, eventCool: {}, nextEvent: null, activeEvent: null,
     nightLifts: 0, plan: null, tutorial: mode === 'karriere' ? 0 : -1,
+    water: 0, village: newVillage(),
   };
   if (mode !== 'sandbox') { G.owned[parcelIdx(2, 4)] = true; G.owned[parcelIdx(2, 3)] = true; G.owned[parcelIdx(1, 4)] = true; }
   G.startOwned = G.owned.filter(Boolean).length;
@@ -57,6 +58,37 @@ function genVillage(G) {
   }
   for (const op of G.levels) applyLevel(G, op, true);
   for (const d of G.decor) for (const k of treesInRect(G, d.x, d.z, d.w, d.d, d.rot, 6)) G.treeAlive[k] = 0;
+}
+
+// Wachsendes Dorf: neue Ferienhäuser entstehen unterhalb des Skigebiets (außerhalb der Grundstücke)
+function newVillage() { return { houses: 0, xp: 0, done: [], proj: null }; }
+const RAIL_Z = 6150, STATION = { x: VILLAGE.x + 130, z: RAIL_Z - 26 };
+function villageSites(G) {
+  if (G._vsites) return G._vsites;
+  const r = mulberry32(G.seed + 950), out = [];
+  for (let k = 0; k < 900 && out.length < VILLAGE_MAX; k++) {
+    // Ringweise nach außen: erst nahe der Straße, dann weiter weg
+    const band = Math.min(1, out.length / VILLAGE_MAX + 0.08);
+    const x = VILLAGE.x + (r() - 0.5) * 2 * (180 + band * 520), z = PLAY_MAX + 40 + r() * (90 + band * 400);
+    if (Math.abs(x - VILLAGE.x) < 22) continue;                     // Straße
+    if (Math.abs(z - RAIL_Z) < 22 || Math.hypot(x - STATION.x, z - STATION.z) < 45) continue; // Bahn
+    if (inLake(x, z, 30) || tslope(G, x, z) > 0.12) continue;
+    const v = Math.floor(r() * 6), o = { x, z, rot: (r() - 0.5) * 0.4 + (r() < 0.5 ? 0 : Math.PI / 2), v, w: v >= 4 ? 18 : 14, d: v >= 4 ? 14 : 12 };
+    if (out.some((q) => obbOverlap(o, q, 5))) continue;
+    out.push(o);
+  }
+  // nach Abstand zum Dorfkern sortieren
+  out.sort((a, b) => Math.hypot(a.x - VILLAGE.x, (a.z - PLAY_MAX) * 1.6) - Math.hypot(b.x - VILLAGE.x, (b.z - PLAY_MAX) * 1.6));
+  G._vsites = out;
+  return out;
+}
+// Bäume auf den bebauten Dorfflächen entfernen
+function clearVillageTrees(G) {
+  const S = villageSites(G), n = G.village ? G.village.houses : 0;
+  let cut = 0;
+  for (let i = 0; i < n && i < S.length; i++) for (const k of treesInRect(G, S[i].x, S[i].z, S[i].w, S[i].d, S[i].rot, 4)) if (G.treeAlive[k]) { G.treeAlive[k] = 0; cut++; }
+  if (G.village && G.village.done.includes('rail')) for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k] && Math.abs(G.trees[k * 4 + 1] - RAIL_Z) < 12) { G.treeAlive[k] = 0; cut++; }
+  if (cut) G.treesDirty = true;
 }
 
 function rebuildIndex(G) {
@@ -240,7 +272,7 @@ function planPath(G, type, ctrl, width, editOf) {
   }
   res.maxSlope = mx;
   res.diff = mx <= 0.25 ? 1 : mx <= 0.42 ? 2 : 3;
-  const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : 0.45;
+  const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : 0.45;
   if (mx > maxAllowed) { res.err = 'Zu steil' + (type === 'piste' ? ' – dort ist eine Felswand!' : ' für diesen Weg.'); return res; }
   if (type === 'rodel' && len > 1200) { res.err = 'Eine Rodelbahn darf höchstens 1,2 km lang sein.'; return res; }
   if (res.drop < 15) { res.err = 'Zu wenig Gefälle.'; return res; }
@@ -275,7 +307,7 @@ function buildPath(G, plan, editOf) {
   let p = editOf;
   if (!p) {
     const used = new Set(G.paths.map((q) => q.name));
-    const list = plan.type === 'piste' ? PISTE_NAMES : plan.type === 'trail' ? TRAIL_NAMES : ['Alpine Coaster', 'Gipfelflitzer', 'Murmelbahn', 'Kurvenrausch'];
+    const list = plan.type === 'piste' ? PISTE_NAMES : plan.type === 'trail' ? TRAIL_NAMES : plan.type === 'tour' ? ['Gamsspur', 'Gipfelsteig', 'Fellweg', 'Steinbockroute', 'Morgenrot-Spur', 'Firnweg'] : ['Alpine Coaster', 'Gipfelflitzer', 'Murmelbahn', 'Kurvenrausch'];
     const free = list.filter((n) => !used.has(n));
     p = { id: G.nextId++, kind: 'path', type: plan.type, name: free.length ? pick(free) : def.name + ' ' + (G.paths.length + 1), open: true, closed: '', runsToday: 0, cost: 0 };
     G.paths.push(p); G.byId.set(p.id, p);
@@ -472,6 +504,7 @@ function placeBuilding(G, plan, moveOf) {
       b.name = plan.type === 'huette' ? n || 'Skihütte' : def.name + (n ? ' ' + n : '');
     }
     G.buildings.push(b); G.byId.set(b.id, b);
+    if (plan.type === 'teich' && !b.build) G.water = (G.water || 0) + def.water * 0.6;
   }
   Object.assign(b, { x: plan.x, z: plan.z, rot: plan.rot });
   const small = def.w <= 6;
@@ -579,6 +612,7 @@ function serialize(G) {
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
     goalsDone: G.goalsDone, log: G.log.slice(-40), eventsHeld: G.eventsHeld, eventCool: G.eventCool, nextEvent: G.nextEvent, tutorial: G.tutorial,
+    water: Math.round(G.water || 0), village: G.village,
   });
 }
 function deserialize(str) {
@@ -607,7 +641,9 @@ function deserialize(str) {
     avalancheRisk: o.avalancheRisk, wq: o.wq || [], reputation: o.reputation, record: o.record, history: o.history || [], seasonLog: o.seasonLog || [],
     goalsDone: o.goalsDone || [], log: o.log || [], eventsHeld: o.eventsHeld || 0, eventCool: o.eventCool || {}, nextEvent: o.nextEvent || null,
     tutorial: o.tutorial ?? -1, speed: 1, time: DAY_START, activeEvent: null,
+    water: o.water ?? 0, village: { ...newVillage(), ...(o.village || {}) },
   });
+  clearVillageTrees(G);
   rebuildIndex(G);
   for (const l of G.lifts) initLiftRuntime(G, l);
   startDay(G, true, true);

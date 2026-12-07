@@ -56,9 +56,11 @@ function buildNav(G) {
 
   for (const p of navPaths) {
     const b = pathBase.get(p.id), L = p.pts.length;
-    for (let k = 0; k < L - 1; k++) add(b + k, { to: b + k + 1, k: 0, id: p.id, len: Math.hypot(p.pts[k + 1].x - p.pts[k].x, p.pts[k + 1].z - p.pts[k].z) });
+    // Skitourenrouten werden bergauf begangen (gespeichert sind alle Wege von oben nach unten)
+    if (p.type === 'tour') for (let k = 0; k < L - 1; k++) add(b + k + 1, { to: b + k, k: 0, id: p.id, up: true, len: Math.hypot(p.pts[k + 1].x - p.pts[k].x, p.pts[k + 1].z - p.pts[k].z) });
+    else for (let k = 0; k < L - 1; k++) add(b + k, { to: b + k + 1, k: 0, id: p.id, len: Math.hypot(p.pts[k + 1].x - p.pts[k].x, p.pts[k + 1].z - p.pts[k].z) });
     for (let k = 0; k < L; k++) {
-      const end = k === L - 1;
+      const end = k === L - 1 || (p.type === 'tour' && k === 0);
       if (!end && k % 2) continue;
       const from = b + k, n = nodes[from];
       const best = new Map();
@@ -152,10 +154,65 @@ function buildNav(G) {
     l.topPref = pref; l.deadEnd = !any;
     l.noReturn = !isFinite(dist.ski[from]) && !isFinite(dist.hike[from]);
   }
+  // Freeride-Varianten ab Bergstationen und Gipfeln der Tourenrouten
+  const free = new Map();
+  const starts = G.lifts.map((l) => liftTop.get(l.id));
+  for (const p of navPaths) if (p.type === 'tour') starts.push(pathBase.get(p.id));
+  for (const st of starts) {
+    const lines = [];
+    for (const side of [-1, 1]) {
+      const L = traceFreeride(G, nodes, near, st, side, dist.ski);
+      if (L && !lines.some((o) => o.end === L.end && Math.abs(o.len - L.len) < 80)) lines.push(L);
+    }
+    if (lines.length) free.set(st, lines);
+  }
   for (const p of navPaths) {
-    const last = pathBase.get(p.id) + p.pts.length - 1;
-    p.deadEnd = !out[last].length && !nodes[last].valley;
+    const b = pathBase.get(p.id), last = b + p.pts.length - 1;
+    if (p.type === 'tour') p.deadEnd = !nodes[last].valley || (!out[b].some((e) => e.k === 1 && G.byId.get(e.id) && G.byId.get(e.id).type === 'piste') && !free.has(b));
+    else p.deadEnd = !out[last].length && !nodes[last].valley;
   }
   REAL.nightLifts = nightLifts;
-  REAL.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts };
+  REAL.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts, free };
+}
+
+// Abfahrt im freien Gelände: der Falllinie folgen, Pisten ausweichen, bis eine Piste oder das Tal erreicht ist
+function traceFreeride(G, nodes, near, st, side, dSki) {
+  const n0 = nodes[st];
+  if (!n0) return null;
+  let x = n0.x, z = n0.z, dx = 0, dz = 0, len = 0, end = -1, valley = false;
+  const y0 = th(G, x, z), pts = [{ x, z }];
+  for (let i = 0; i < 400; i++) {
+    const [gx, gz] = tgrad(G, x, z), gl = Math.hypot(gx, gz);
+    if (gl < 0.05) break;
+    let fx = -gx / gl, fz = -gz / gl;
+    const b = side * 0.55 * Math.max(0, 1 - i / 35), c = Math.cos(b), s = Math.sin(b);
+    [fx, fz] = [fx * c - fz * s, fx * s + fz * c];
+    const y = th(G, x, z), drop = y0 - y;
+    let bestQ = -1, bestD = 1e9, ax = 0, az = 0;
+    near(x, z, 60, (q, d) => {
+      const m = nodes[q];
+      if (!m.p || m.p.type !== 'piste') return;
+      const w = m.p.width / 2;
+      if (d < w + 28 && i > 3) { const k = (w + 28 - d) / (w + 28); ax += (x - m.x) / (d || 1) * k; az += (z - m.z) / (d || 1) * k; }
+      if (d < w + 10 && m.y <= y + 2 && isFinite(dSki[q]) && d < bestD) { bestD = d; bestQ = q; }
+    });
+    if (drop >= 120 && bestQ >= 0) { end = bestQ; break; }
+    fx += ax * 1.2; fz += az * 1.2;
+    const fl = Math.hypot(fx, fz) || 1;
+    dx = i ? dx * 0.6 + fx / fl * 0.4 : fx / fl; dz = i ? dz * 0.6 + fz / fl * 0.4 : fz / fl;
+    const dl = Math.hypot(dx, dz) || 1;
+    x += dx / dl * 10; z += dz / dl * 10; len += 10;
+    if (!inPlay(x, z) || !isOwned(G, x, z) || inLake(x, z) || inVillage(x, z) || th(G, x, z) > y + 3) return null;
+    pts.push({ x, z });
+    if (inValley(G, x, z) && drop >= 120) {
+      valley = true;
+      let bd = 140; near(x, z, 140, (q, d) => { if (nodes[q].valley && d < bd) { bd = d; end = q; } });
+      break;
+    }
+  }
+  const drop = y0 - th(G, x, z);
+  if ((end < 0 && !valley) || drop < 120 || len < 200) return null;
+  const cum = [0];
+  for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+  return { pts, cum, len: cum[cum.length - 1], drop, end, start: st, used: 0 };
 }

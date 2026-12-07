@@ -107,7 +107,7 @@ const UI = {
     }
     for (const b of G.buildings) if (b.build) want.set('b' + b.id, { x: b.x, y: b.y + 16, z: b.z, txt: '🏗️ ' + b.build.days + ' T', cls: 'lbl warn', obj: b });
     for (const p of G.paths) if (p.deadEnd && p.type !== 'rodel') {
-      const e = p.pts[p.pts.length - 1];
+      const e = p.type === 'tour' ? p.pts[0] : p.pts[p.pts.length - 1];
       want.set('p' + p.id, { x: e.x, y: e.y + 10, z: e.z, txt: '⚠️ Sackgasse', cls: 'lbl warn', obj: p });
     }
     if (this.tool && this.tool.kind === 'land') {
@@ -172,14 +172,15 @@ const UI = {
       S3.syncAll();
       this.refreshSheet();
     } else if (type === 'built') {
-      S3.syncAll();
-      const x = d.kind === 'lift' ? d.a.x : d.x, z = d.kind === 'lift' ? d.a.z : d.z;
+      S3.syncAll(); S3.renderSplat();
+      const x = d.kind === 'lift' ? d.a.x : d.kind === 'village' ? VILLAGE.x : d.x, z = d.kind === 'lift' ? d.a.z : d.kind === 'village' ? PLAY_MAX + 60 : d.z;
       S3.sparkle(x, z); Sound.play('fanfare');
     } else if (type === 'goal') {
       this.toast('🏆 Ziel erreicht: <b>' + escapeHtml(d.text) + '</b>' + (d.reward ? ' (+' + fmtMoney(d.reward) + ')' : ''), 'good', null, 6500);
       Sound.play('fanfare');
     } else if (type === 'seasonEnd') this.seasonReport(d);
-    else if (type === 'blast') { for (const p of G.paths.filter((q) => q.type === 'piste' && q.diff >= 2).slice(0, 3)) S3.puff(p.pts[0].x, p.pts[0].z - 60, 30, 18); Sound.play('boom'); }
+    else if (type === 'tracks') S3.tracksDirty = true;
+    else if (type === 'blast') { for (const b of G.buildings) if (b.type === 'sprengmast') S3.puff(b.x, b.z + 35, 25, 16); for (const p of G.paths.filter((q) => q.type === 'piste' && q.diff >= 2).slice(0, 3)) S3.puff(p.pts[0].x, p.pts[0].z - 60, 30, 18); Sound.play('boom'); }
     else if (type === 'avalanche') { if (Math.random() < 0.7) S3.puff(d.x + (Math.random() - 0.5) * 30, d.z + (Math.random() - 0.5) * 30, 4, 22); }
     else if (type === 'fall') { if (Math.random() < 0.5) S3.puff(d.x, d.z, 5, 3); }
     else if (type === 'fireworks') { for (let i = 0; i < 12; i++) setTimeout(() => { const p = pick(G.paths.filter((q) => q.night) .concat(G.paths)); if (p) S3.firework(p.pts[0].x, p.pts[0].z); Sound.play('pop'); }, i * 450); }
@@ -198,7 +199,7 @@ const UI = {
     const W = G.season === 'winter';
     if (id === 'path') for (const k in PATHS) {
       const d = PATHS[k];
-      const off = d.season === 'summer' && W ? ' (Sommer)' : '';
+      const off = d.season === 'summer' && W ? ' (Sommer)' : d.season === 'winter' && !W && k !== 'piste' ? ' (Winter)' : '';
       items.push({ name: d.name + off, price: d.attraction ? 'ab ' + fmtMoney(d.base) : (d.perM2 * d.defW * 1000 / 1000).toFixed(0) + ' €/m', icon: d.icon, tool: { kind: 'path', type: k, width: d.defW } });
     }
     if (id === 'lift') {
@@ -225,6 +226,8 @@ const UI = {
     if (id === 'view') {
       const views = [['', '🏔️', 'Normal'], ['snow', '❄️', 'Schneehöhe'], ['groom', '〰️', 'Präparierung'], ['valley', '🟩', 'Talboden'], ['land', '🗺️', 'Grundstücke']];
       for (const [k, ic, n] of views) items.push({ name: n, price: S3.overlay === k || (!S3.overlay && !k) ? 'aktiv' : '', icon: ic, action: () => { S3.setOverlay(k || null); this.closeTray(); this.markCat(null); } });
+      items.push({ name: 'Fotomodus', price: 'Bild speichern', icon: '📷', action: () => { this.closeTray(); this.markCat(null); Photo.open(); } });
+      items.push({ name: 'Dorf & Anreise', price: (G.village ? G.village.houses : 0) + ' Häuser', icon: '🏘️', action: () => { this.closeTray(); this.markCat(null); this.openMenu('village'); } });
     }
     const row = el('div', 'cards');
     for (const it of items) {
@@ -492,6 +495,7 @@ const UI = {
 
   onTap(px, py) {
     const G = this.G; if (!G) return;
+    if (Photo.active) { Photo.tap(px, py); return; }
     $('#tray').hidden = true;
     const t = this.tool;
     if (!t) { this.select(px, py); return; }
@@ -532,7 +536,7 @@ const UI = {
       this.afterBuild(p.pts[0].x, p.pts[0].z, t.plan.cost, false);
       updatePathStatus(G);
       if (p.type === 'piste' && p.closed && G.season === 'winter') this.toast('⚠️ ' + escapeHtml(p.name) + ': noch zu wenig Schnee – stelle Schneekanonen auf!', 'warn');
-      else this.toast(PATHS[p.type].icon + ' <b>' + escapeHtml(p.name) + '</b> ist ' + (t.editOf ? 'geändert' : 'eröffnet') + '!' + (p.deadEnd ? ' <br><small>⚠️ Sie endet in einer Sackgasse – verbinde sie mit einem Lift oder dem Tal.</small>' : ''), p.deadEnd ? 'warn' : 'good', p.deadEnd ? { x: p.pts[p.pts.length - 1].x, z: p.pts[p.pts.length - 1].z } : null);
+      else this.toast(PATHS[p.type].icon + ' <b>' + escapeHtml(p.name) + '</b> ist ' + (t.editOf ? 'geändert' : 'eröffnet') + '!' + (p.deadEnd ? ' <br><small>⚠️ ' + (p.type === 'tour' ? 'Die Route sollte im Tal beginnen und oben an einer Piste enden.' : 'Sie endet in einer Sackgasse – verbinde sie mit einem Lift oder dem Tal.') + '</small>' : ''), p.deadEnd ? 'warn' : 'good', p.deadEnd ? { x: p.pts[p.pts.length - 1].x, z: p.pts[p.pts.length - 1].z } : null);
       if (t.editOf) { this.cancelTool(); return; }
       t.ctrl = null; t.plan = null; t.raw = null; S3.clearGhost();
     } else if (t.kind === 'lift' && t.plan && t.plan.ok) {
@@ -717,6 +721,7 @@ const UI = {
         stat('Fahrten heute', fmtNum(o.ridesToday)) + stat('Ø Wartezeit', o.waitN ? Math.round(o.waitSum / o.waitN) + ' min' : '–') +
         stat('Betriebskosten', fmtMoney(def.op + def.opM * o.g.len) + '/Tag') + '</div>' +
         (o.deadEnd ? '<p class="warnt">⚠️ Oben beginnt keine Piste – zeichne eine Piste ab der Bergstation.</p>' : o.noReturn ? '<p class="warnt">⚠️ Von oben führt kein Weg zurück ins Tal.</p>' : '') +
+        (G.nav && G.nav.free && G.nav.free.has(G.nav.liftTop.get(o.id)) && G.season === 'winter' ? '<p class="muted">🏔️ Ab der Bergstation gibt es ' + G.nav.free.get(G.nav.liftTop.get(o.id)).length + ' Freeride-Variante(n) im Tiefschnee – Profis lieben das.</p>' : '') +
         (inValley(G, o.a.x, o.a.z) ? '<p class="muted">🏘️ Talstation im Tal – hier steigen neue Gäste ein.</p>' : '');
     } else if (o.kind === 'path') {
       const d = PATHS[o.type];
@@ -727,7 +732,8 @@ const UI = {
       html = '<div class="sub">' + head + ' · ' + status + (o.night ? ' · 💡' : '') + '</div><div class="stats">' +
         stat('Länge', fmtNum(o.len) + ' m') + stat('Gefälle', fmtNum(o.drop) + ' Hm') + stat('Breite', o.width + ' m') + stat('Fahrten heute', fmtNum(o.runsToday)) +
         (o.type === 'piste' && G.season === 'winter' ? stat('Schneehöhe', Math.round(sd) + ' cm') + stat('Präparierung', Math.round(gr * 100) + ' %') : '') + '</div>' +
-        (o.deadEnd ? '<p class="warnt">⚠️ Sackgasse: Das Ende führt weder zu einem Lift noch ins Tal.</p>' : '') +
+        (o.deadEnd ? '<p class="warnt">' + (o.type === 'tour' ? '⚠️ Die Route muss im Tal beginnen und oben an einer Piste (oder einem Freeride-Hang) enden.' : '⚠️ Sackgasse: Das Ende führt weder zu einem Lift noch ins Tal.') + '</p>' : '') +
+        (o.type === 'tour' ? '<p class="muted">Tourengeher steigen mit Fellen auf (12 € Tourenticket) und fahren über Pisten oder im Tiefschnee ab. Im Sommer ist die Route zu.</p>' : '') +
         (o.type === 'piste' && G.season === 'winter' && gr < 0.5 ? '<p class="muted">Buckelpiste! Eine Pistenraupen-Garage präpariert nachts.</p>' : '') +
         (o.type === 'piste' && G.season === 'winter' && sd < 25 ? '<p class="muted">Wenig Schnee – Schneekanonen helfen bei Frost.</p>' : '');
     } else {
@@ -755,10 +761,12 @@ const UI = {
   },
   guestLive(s) {
     const G = this.G;
-    const type = { ski: ['⛷️', ['Anfänger', 'Fortgeschritten', 'Profi'][s.skill]], hike: ['🥾', 'Wanderer'], bike: ['🚵', 'Mountainbiker'], family: ['👨‍👩‍👧', 'Familie'] }[s.type];
+    const type = { ski: ['⛷️', ['Anfänger', 'Fortgeschritten', 'Profi'][s.skill]], hike: ['🥾', 'Wanderer'], bike: ['🚵', 'Mountainbiker'], family: ['👨‍👩‍👧', 'Familie'], tour: ['🎿', 'Tourengeher'] }[s.type].slice();
+    if (s.free) type[1] += ' · Freerider';
     let act = '';
     const p = G.byId.get(s.pid), l = G.byId.get(s.lid);
-    if (s.st === 'move') act = (s.mode === 'ski' ? 'fährt' : s.mode === 'bike' ? 'radelt' : 'wandert') + ' auf ' + (p ? p.name : 'einem Weg');
+    if (s.st === 'move') act = (s.mode === 'ski' ? 'fährt' : s.mode === 'bike' ? 'radelt' : s.mode === 'tour' ? 'steigt auf' : 'wandert') + ' auf ' + (p ? p.name : 'einem Weg');
+    else if (s.st === 'free') act = 'fährt im Tiefschnee abseits der Piste 🏔️';
     else if (s.st === 'queue') act = 'wartet am ' + (l ? l.name : 'Lift') + ' (' + Math.round(s.wait) + ' min)';
     else if (s.st === 'ride') act = 'fährt mit dem ' + (l ? l.name : 'Lift');
     else if (s.st === 'inside') { const b = G.byId.get(s.building); act = 'kehrt ein: ' + (b ? b.name : 'Hütte'); }
@@ -783,7 +791,7 @@ const UI = {
     const diff = (k, lab, f = (v) => v) => (nd[k] !== undefined && nd[k] !== cur[k] ? '<li>' + lab + ': ' + f(cur[k] ?? 0) + ' → <b>' + f(nd[k]) + '</b></li>' : '');
     card.innerHTML = '<h2>⬆ ' + escapeHtml(bName(b)) + ' ausbauen</h2><p>Nächste Stufe: <b>' + escapeHtml(nx.name) + '</b></p><ul class="help">' +
       diff('cap', 'Plätze') + diff('spend', 'Umsatz pro Gast', fmtMoney) + diff('beds', 'Betten') + diff('night', 'Preis pro Nacht', fmtMoney) + diff('guests', 'Zusätzliche Gäste') +
-      diff('groom', 'Präparierung pro Nacht', (v) => fmtNum(v / 1000) + ' km') + diff('radius', 'Reichweite', (v) => v + ' m') + diff('attract', 'Attraktivität', (v) => '×' + v) + diff('maint', 'Unterhalt/Tag', fmtMoney) + '</ul>';
+      diff('water', 'Wasser', (v) => fmtNum(v) + ' m³') + diff('groom', 'Präparierung pro Nacht', (v) => fmtNum(v / 1000) + ' km') + diff('radius', 'Reichweite', (v) => v + ' m') + diff('attract', 'Attraktivität', (v) => '×' + v) + diff('maint', 'Unterhalt/Tag', fmtMoney) + '</ul>';
     const row = el('div', 'btnrow');
     const go = (express) => {
       const p = planUpgrade(G, b, express);
@@ -841,7 +849,7 @@ const UI = {
   menu(tab) {
     const G = this.G, w = el('div');
     const tabs = el('div', 'tabs');
-    const T = [['overview', 'Übersicht'], ['finance', 'Finanzen'], ['events', 'Events'], ['stats', 'Statistik'], ['goals', 'Ziele'], ['log', 'Meldungen'], ['game', 'Spiel']];
+    const T = [['overview', 'Übersicht'], ['finance', 'Finanzen'], ['village', 'Dorf'], ['events', 'Events'], ['stats', 'Statistik'], ['goals', 'Ziele'], ['log', 'Meldungen'], ['game', 'Spiel']];
     for (const [id, name] of T) {
       if (id === 'goals' && isSandbox(G)) continue;
       const b = el('button', tab === id ? 'on' : '', name);
@@ -851,6 +859,7 @@ const UI = {
     w.appendChild(tabs);
     const c = el('div', 'tabbody'); w.appendChild(c);
     if (tab === 'overview') { c.classList.add('live'); c.innerHTML = this.overviewHtml(); return w; }
+    if (tab === 'village') { this.villageTab(c); return w; }
     if (tab === 'finance') {
       const last = G.history[G.history.length - 1];
       const fair = G.forecast ? G.forecast.fair : null;
@@ -858,8 +867,8 @@ const UI = {
         '<label class="slider"><span>' + (G.season === 'winter' ? 'Tageskarte' : 'Bergbahn-Ticket') + ': <b id="pv">' + G.price + ' €</b> <small>(fair: ca. ' + (fair || '–') + ' €)</small></span><input type="range" min="10" max="95" step="1" value="' + G.price + '" id="price"></label>' +
         '<p class="muted">Ist der Preis höher als fair, kommen weniger Gäste und sie sind unzufriedener. Ist er niedriger, kommen mehr.</p>';
       const tbl = (title, T) => {
-        const inc = [['Tickets', T.tickets + T.night], ['Gastronomie', T.gastro], ['Hotel', T.hotel], ['Verleih & Schule', T.service], ['Parken', T.parking], ['Rodelbahn', T.rodel || 0], ['Zielprämien', T.reward || 0]];
-        const out = [['Liftbetrieb', T.costLift], ['Personal', T.costStaff], ['Unterhalt', T.costMaint], ['Beschneiung', T.costSnow], ['Präparierung', T.costGroom], ['Flutlicht', T.costLight], ['Zinsen', T.costInterest], ['Events & Reparaturen', T.costEvents]];
+        const inc = [['Tickets', T.tickets + T.night], ['Gastronomie', T.gastro], ['Hotel', T.hotel], ['Verleih & Schule', T.service], ['Parken', T.parking], ['Rodelbahn', T.rodel || 0], ['Tourengeher', T.tour || 0], ['Zielprämien', T.reward || 0]];
+        const out = [['Liftbetrieb', T.costLift], ['Personal', T.costStaff], ['Unterhalt', T.costMaint], ['Beschneiung', T.costSnow], ['Präparierung', T.costGroom], ['Flutlicht', T.costLight], ['Zinsen', T.costInterest], ['Events & Reparaturen', T.costEvents], ['Skibus', T.costVillage || 0]];
         const si = inc.reduce((s, [, v]) => s + v, 0), so = out.reduce((s, [, v]) => s + v, 0);
         let h = '<div class="sub">' + title + '</div><table class="tbl money">';
         for (const [n, v] of inc) if (v) h += '<tr><td>' + n + '</td><td class="pos">+' + fmtMoney(v) + '</td></tr>';
@@ -939,6 +948,8 @@ const UI = {
       c.appendChild(el('p', 'muted small', 'Ultra: weiche Schatten, glitzernder Schnee, weite Sicht – nur für starke Geräte. Auto senkt die Stufe, wenn das Spiel ruckelt.'));
       const r3 = el('div', 'btnrow');
       r3.appendChild(btn(Sound.on ? '🔊 Ton an' : '🔇 Ton aus', () => { Sound.toggle(); this.refreshSheet(); }));
+      r3.appendChild(btn(Sound.ambOn ? '🌲 Umgebung an' : '🌲 Umgebung aus', () => { Sound.toggleAmb(); this.refreshSheet(); }));
+      r3.appendChild(btn('📷 Fotomodus', () => { this.closeSheet(); Photo.open(); }));
       if (Game.installEvt) r3.appendChild(btn('📲 Als App installieren', () => Game.install()));
       c.appendChild(r3);
       c.insertAdjacentHTML('beforeend', HELP_HTML + '<p class="muted small">Gipfelglück · Version ' + GAME_VERSION + '</p>');
@@ -964,7 +975,10 @@ const UI = {
       return '<div class="sub">' + (winter ? 'Wintersaison' : 'Sommersaison') + ' ' + G.year + ' · Tag ' + (G.day + 1) + '/' + seasonDays(G) + ' · ' + fmtDate(d) + (hol ? ' · 🎉 ' + hol : '') + '</div>' +
         '<div class="stats">' + stat('Wetter', wd.icon + ' ' + wd.name + ' ' + G.temp + ' °C') + stat('Gäste heute', fmtNum(G.today.guests) + ' / ' + fmtNum(f.total || 0)) +
         stat('Zufriedenheit', G.today.satN ? Math.round(G.today.satSum / G.today.satN) + ' %' : '–') + stat('Bewertung', starsHtml(G.reputation)) +
-        (winter ? stat('Schnee im Tal', Math.round(G.snowBase) + ' cm') + stat('Lawinengefahr', G.avalancheRisk > 0.4 ? '🔴 hoch' : G.avalancheRisk > 0.15 ? '🟠 mittel' : '🟢 gering') : '') + '</div>' +
+        (winter ? stat('Schnee im Tal', Math.round(G.snowBase) + ' cm') + stat('Lawinengefahr', G.avalancheRisk > 0.4 ? '🔴 hoch' : G.avalancheRisk > 0.15 ? '🟠 mittel' : '🟢 gering') +
+          stat('Wasser (Teiche)', waterCap(G) ? fmtNum(G.water || 0) + ' / ' + fmtNum(waterCap(G)) + ' m³' : 'nur Bach') +
+          stat('Freeride', G.nav && G.nav.free && G.nav.free.size ? (G.freeClosed ? '🚫 gesperrt' : G.nav.free.size + ' Hänge') + (G.today.freeRuns ? ' · ' + fmtNum(G.today.freeRuns) + ' Abf.' : '') : '–') +
+          (G.today.tourers || G.paths.some((p) => p.type === 'tour') ? stat('Tourengeher', fmtNum(G.today.tourers)) : '') : '') + '</div>' +
         this.forecastHtml() +
         '<div class="sub">Attraktivität – was Gäste anlockt</div>' +
         row('⛷️', winter ? 'Pistenangebot' : 'Wege & Attraktionen', fac.offer || 0, (winter ? 'mehr km und alle Farben' : 'Wanderwege, Bike-Trails, Rodelbahn') ) +
@@ -975,9 +989,37 @@ const UI = {
         row('💶', 'Preis-Leistung', fac.price || 0, 'fair wären ca. ' + (f.fair || '–') + ' €') +
         row(wd.icon, 'Wetter', fac.weather || 0, wd.name) +
         (fac.holiday > 1 ? row('🎉', 'Ferien', fac.holiday, hol) : '') + (fac.event > 1 ? row('🎪', 'Event', fac.event, EVENTS[G.activeEvent.id].name) : '') +
-        '<div class="sub">Grenzen</div><div class="stats">' + stat('Nachfrage', fmtNum(f.limits.demand || 0)) + stat('Anreise / Parken', fmtNum(f.limits.arrive || 0)) + stat('Liftkapazität', fmtNum(f.limits.lifts || 0)) + stat('Hotelgäste', fmtNum(f.hotel || 0)) + '</div>' +
+        '<div class="sub">Grenzen</div><div class="stats">' + stat('Nachfrage', fmtNum(f.limits.demand || 0)) + stat('Anreise / Parken', fmtNum(f.limits.arrive || 0)) + stat('Liftkapazität', fmtNum(f.limits.lifts || 0)) + stat('Hotelgäste', fmtNum(f.hotel || 0)) + (f.vill ? stat('Ferienwohnungen', fmtNum(f.vill)) : '') + '</div>' +
         (f.reason ? '<p class="warnt">ℹ️ ' + escapeHtml(f.reason) + '</p>' : '') +
         (() => { const cm = topComplaints(G.today, 3); const lh = G.history[G.history.length - 1]; const list = cm.length ? cm : (lh && lh.cmp) || []; return list.length ? '<div class="sub">Was die Gäste stört</div><ul class="help">' + list.map((k) => '<li>' + COMPLAINTS[k].icon + ' <b>' + COMPLAINTS[k].text + '</b> – ' + COMPLAINTS[k].tip + '</li>').join('') + '</ul>' : ''; })();
+  },
+  villageTab(c) {
+    const G = this.G, V = G.village;
+    const beds = V.houses * VILLAGE_BEDS;
+    c.innerHTML = '<div class="stats">' + stat('Ferienhäuser', fmtNum(V.houses)) + stat('Gästebetten', fmtNum(beds)) + stat('Anreise pro Tag', fmtNum(arriveCap(G)) + ' Gäste') + '</div>' +
+      '<p class="muted">Je mehr Gäste eine Saison bringt, desto stärker wächst das Dorf unten im Tal. Neue Ferienwohnungen bringen Übernachtungsgäste, die jeden Tag Skipässe kaufen. Mit Infrastruktur kommen mehr Tagesgäste an.</p>' +
+      '<div class="sub">Infrastruktur</div>';
+    const list = el('div', 'modlist');
+    for (const id in VILLAGE_PROJECTS) {
+      const P = VILLAGE_PROJECTS[id], done = V.done.includes(id), busy = V.proj && V.proj.id === id;
+      const locked = P.minStars && !isSandbox(G) && G.reputation * 5 < P.minStars - 0.05;
+      const item = el('div', 'moditem');
+      item.innerHTML = '<b>' + P.icon + ' ' + P.name + '</b> <small>' + (P.arrive ? '+' + fmtNum(P.arrive) + ' Gäste/Tag · ' : '') + (done ? '✅ fertig' : busy ? '🏗️ noch ' + V.proj.days + ' Tage' : fmtMoney(P.cost) + ' · ' + P.days + ' Tage') + '</small><br><span class="muted small">' + P.desc + '</span>';
+      if (!done && !busy) {
+        const b = btn(locked ? '🔒 ab ' + P.minStars + ' ★' : 'Bauen', () => {
+          if (!startVillageProject(G, id)) { this.toast(V.proj ? 'Es läuft schon ein Bauprojekt im Dorf.' : 'Nicht genug Geld.', 'warn'); return; }
+          Sound.play('build'); S3.syncAll(); this.refreshSheet(); this.updateHud(true); Game.save();
+        }, 'primary');
+        if (locked || V.proj) b.disabled = true;
+        item.appendChild(b);
+      }
+      list.appendChild(item);
+    }
+    c.appendChild(list);
+    const r = el('div', 'btnrow');
+    r.appendChild(btn('🔭 Zum Dorf', () => { this.closeSheet(); S3.cam.x = VILLAGE.x; S3.cam.z = PLAY_MAX + 120; S3.cam.dist = 700; S3.cam.yaw = Math.PI; }));
+    if (isSandbox(G)) r.appendChild(btn('🏘️ +5 Häuser', () => { V.houses = Math.min(villageSites(G).length, V.houses + 5); clearVillageTrees(G); computePlan(G); S3.syncAll(); this.refreshSheet(); }));
+    c.appendChild(r);
   },
   seasonReport(r) {
     const G = this.G;
@@ -986,7 +1028,8 @@ const UI = {
     const next = G.season === 'summer' ? '☀️ Jetzt beginnt der <b>Bergsommer</b>! Der Schnee ist geschmolzen: Sessel- und Gondelbahnen bringen Wanderer und Mountainbiker auf den Berg. Baue Bike-Trails, eine Sommerrodelbahn, Spielplätze und Aussichtsplattformen.' : '❄️ Der Winter kommt zurück! Schneekanonen und Pistenraupen machen die Pisten bereit.';
     card.innerHTML = '<h2>' + (r.season === 'winter' ? '🏔️ Wintersaison ' : '☀️ Sommersaison ') + r.year + ' beendet!</h2><div class="stars">' + starsHtml(r.rating) + '</div>' +
       '<div class="stats">' + stat('Gäste', fmtNum(r.guests)) + stat('Bester Tag', fmtNum(r.best)) +
-      (isSandbox(G) ? '' : stat('Einnahmen', fmtMoney(r.income)) + stat('Betriebskosten', fmtMoney(r.costs)) + stat('Wartung (Pause)', fmtMoney(r.pause)) + stat('Ergebnis', fmtMoney(profit))) + '</div><p>' + next + '</p>';
+      (isSandbox(G) ? '' : stat('Einnahmen', fmtMoney(r.income)) + stat('Betriebskosten', fmtMoney(r.costs)) + stat('Wartung (Pause)', fmtMoney(r.pause)) + stat('Ergebnis', fmtMoney(profit))) + '</div>' +
+      (r.village ? '<p>🏘️ Das Dorf ist gewachsen: <b>' + r.village + ' neue Ferienhäuser</b> (' + r.village * VILLAGE_BEDS + ' Betten).</p>' : '') + '<p>' + next + '</p>';
     const b = btn(G.season === 'summer' ? '☀️ In den Sommer starten' : '❄️ Wintersaison starten', () => { $('#modal').hidden = true; G.speed = this.prevSpeed || 1; }, 'primary');
     card.appendChild(b);
     $('#modal').hidden = false;

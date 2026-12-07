@@ -93,6 +93,8 @@ const PATHS = {
     desc: 'Mit dem Finger den Hang hinunterziehen. Die Steilheit bestimmt die Farbe.' },
   trail: { name: 'Bike-Trail', icon: '🚵', perM2: 0.9, width: [4, 10], defW: 6, season: 'summer',
     desc: 'Mountainbike-Strecke für den Sommer. Bergab ziehen.' },
+  tour: { name: 'Skitourenroute', icon: '🥾', perM: 6, base: 1500, width: [3, 3], defW: 3, season: 'winter', attraction: true,
+    desc: 'Aufstiegsspur für Tourengeher: im Tal beginnen und bergauf bis zu einer Piste ziehen. Tourengeher zahlen 12 € und fahren über Pisten oder Tiefschnee ab.' },
   rodel: { name: 'Sommerrodelbahn', icon: '🛷', perM: 260, base: 40000, width: [4, 4], defW: 4, season: 'summer', attraction: true,
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Startpunkt oben, bergab ziehen (max. 1,2 km).' },
 };
@@ -108,7 +110,9 @@ const BUILDINGS = {
   skischule:  { name: 'Skischule', cat: 'service', w: 14, d: 12, cost: 24000, maint: 220, valley: true, desc: 'Kurse für 40 €. Anfänger lernen schneller und sind zufriedener.' },
   funpark:    { name: 'Funpark', cat: 'service', w: 30, d: 40, cost: 45000, maint: 160, onPiste: true, season: 'winter', desc: 'Schanzen und Rails auf der Piste. Lockt junge Profis an.' },
   rettung:    { name: 'Pistenrettung', cat: 'technik', w: 14, d: 12, cost: 38000, maint: 260, desc: 'Hilft gestürzten Gästen und sprengt nach Neuschnee Lawinen ab.' },
-  kanone:     { name: 'Schneekanone', cat: 'technik', w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht).' },
+  kanone:     { name: 'Schneekanone', cat: 'technik', w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht, 400 m³ Wasser).' },
+  teich:      { name: 'Speicherteich', cat: 'technik', w: 46, d: 34, cost: 85000, maint: 160, water: 12000, desc: 'Speichert Wasser für die Schneekanonen. Ohne Teich reicht der Bach nur für wenige Kanonen pro Nacht.' },
+  sprengmast: { name: 'Lawinensprengmast', cat: 'technik', w: 4, d: 4, cost: 32000, maint: 45, desc: 'Löst nach Neuschnee per Fernzündung Lawinen kontrolliert aus. Pisten und Freeride-Hänge bleiben offen.' },
   pistenraupe:{ name: 'Pistenraupen-Garage', cat: 'technik', w: 18, d: 14, cost: 65000, maint: 320, groom: 6000, desc: 'Zwei Pistenraupen präparieren jede Nacht bis zu 6 km Piste.' },
   flutlicht:  { name: 'Flutlicht', cat: 'technik', w: 4, d: 4, cost: 6000, maint: 18, radius: 85, onPiste: true, desc: 'Beleuchtet Pisten für Nachtskilauf bis 21 Uhr.' },
   spielplatz: { name: 'Abenteuerspielplatz', cat: 'sommer', w: 22, d: 18, cost: 26000, maint: 90, season: 'summer', desc: 'Familien bleiben länger und sind zufriedener (nur im Sommer).' },
@@ -126,6 +130,8 @@ const BLEVELS = {
   verleih:    [{ name: 'Sportshop', up: 30000, rent: 0.42, maint: 220 }, { name: 'Testcenter', up: 60000, rent: 0.55, maint: 320 }],
   skischule:  [{ name: 'Kinderland', up: 25000, lesson: 0.65, maint: 300 }, { name: 'Skiakademie', up: 55000, lesson: 0.8, maint: 420 }],
   rettung:    [{ name: 'Bergrettung mit Motorschlitten', up: 40000, maint: 360 }, { name: 'Heliport', up: 140000, maint: 700, heli: true }],
+  teich:      [{ name: 'Großer Speicherteich', up: 70000, water: 22000, maint: 230 }, { name: 'Speicherteich mit Pumpstation', up: 120000, water: 32000, refill: 2, maint: 320 }],
+  sprengmast: [{ name: 'Sprengmast-Netz', up: 26000, maint: 60, net: true }],
   kanone:     [{ name: 'Propellerkanone', up: 7000, radius: 90, power: 1.4, maint: 35 }, { name: 'Vollautomatische Anlage', up: 14000, radius: 110, power: 1.8, maint: 50, warm: true }],
   pistenraupe:[{ name: 'Garage mit Windenraupe', up: 70000, groom: 10000, maint: 450 }, { name: 'Pistenzentrum', up: 140000, groom: 16000, maint: 650 }],
   flutlicht:  [{ name: 'LED-Flutlicht', up: 5000, radius: 110, maint: 20 }, { name: 'Stadion-Flutlicht', up: 9000, radius: 140, maint: 28 }],
@@ -135,7 +141,7 @@ const BLEVELS = {
   bikeshop:   [{ name: 'Bike-Center', up: 30000, maint: 200 }, { name: 'E-Bike-Station', up: 55000, maint: 280 }],
 };
 // Bauzeit in Spieltagen
-const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, verleih: 2, skischule: 2, funpark: 2, rettung: 2, kanone: 1, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
+const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, verleih: 2, skischule: 2, funpark: 2, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
 const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
 const _bdefCache = new Map();
@@ -148,6 +154,19 @@ function bDef(b) {
 }
 function bName(b) { const lv = b.level || 1; return lv > 1 ? BLEVELS[b.type][lv - 2].name : BUILDINGS[b.type].name; }
 const maxLevel = (type) => 1 + (BLEVELS[type] ? BLEVELS[type].length : 0);
+
+// Beschneiung: Wasser je Kanone und Nacht, freie Entnahme aus dem Bach
+const WATER_GUN = 400, WATER_STREAM = 1600;
+
+// Dorf: Infrastruktur, die die Gemeinde mit deinem Geld ausbaut
+const VILLAGE_PROJECTS = {
+  bus:  { name: 'Skibus-Linie', icon: '🚌', cost: 25000, daily: 300, days: 3, arrive: 220, desc: 'Busse bringen Gäste aus dem Umland – auch ohne Parkplatz. Kostet 300 € pro Tag.' },
+  road: { name: 'Straßenausbau', icon: '🛣️', cost: 150000, days: 10, arrive: 320, desc: 'Breitere Zufahrt mit Kreisverkehr: weniger Stau, mehr Tagesgäste.' },
+  mkt:  { name: 'Tourismusverband', icon: '📣', cost: 60000, days: 2, growth: 1.6, desc: 'Werbung für den Ort: Das Dorf wächst schneller, es entstehen mehr Ferienwohnungen.' },
+  rail: { name: 'Bahnanschluss', icon: '🚆', cost: 450000, days: 20, arrive: 650, minStars: 3, desc: 'Ein Bahnhof im Dorf. Viele Gäste reisen klimafreundlich mit dem Zug an (+ Ruf).' },
+};
+const VILLAGE_MAX = 60;     // maximale Zahl neuer Ferienhäuser
+const VILLAGE_BEDS = 8;     // Gästebetten je Ferienhaus
 
 const BCATS = [
   ['gastro', '🍲 Gastro'], ['service', '🏨 Service'], ['technik', '❄️ Technik'], ['sommer', '☀️ Sommer'],
@@ -211,6 +230,7 @@ const COMPLAINTS = {
   cold:   { icon: '🥶', text: 'Kälte', tip: 'Hütten zum Aufwärmen helfen.' },
   boring: { icon: '🥱', text: 'Zu wenig Abwechslung', tip: 'Mehr Pisten und Wege in verschiedenen Farben bauen.' },
   crowd:  { icon: '👥', text: 'Überfüllte Pisten', tip: 'Mehr Pisten bauen, um die Gäste zu verteilen.' },
+  free:   { icon: '🏔️', text: 'Freeride-Hänge gesperrt', tip: 'Ein Lawinensprengmast hält die Hänge nach Neuschnee offen.' },
 };
 function topComplaints(T, n = 2) {
   const c = T.cmp || {};
@@ -236,6 +256,10 @@ const GOALS = [
   { id: 'hotel', text: 'Baue ein Hotel', reward: 30000, check: (G) => G.buildings.some((b) => b.type === 'hotel') },
   { id: 'km20', text: '20 km Pisten', reward: 40000, check: (G) => G.paths.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) >= 20000 },
   { id: 'g3000', text: '3.000 Gäste an einem Tag', reward: 100000, check: (G) => G.record >= 3000 },
+  { id: 'teich', text: 'Baue einen Speicherteich', reward: 15000, check: (G) => G.buildings.some((b) => b.type === 'teich') },
+  { id: 'tour', text: 'Lege eine Skitourenroute an', reward: 10000, check: (G) => G.paths.some((p) => p.type === 'tour') },
+  { id: 'dorf', text: 'Das Dorf wächst auf 15 Ferienhäuser', reward: 40000, check: (G) => G.village && G.village.houses >= 15 },
+  { id: 'bahn', text: 'Hol den Bahnanschluss ins Dorf', reward: 80000, check: (G) => G.village && G.village.done.includes('rail') },
   { id: 'mio', text: '1 Million € auf dem Konto', reward: 0, check: (G) => G.money >= 1e6 },
 ];
 

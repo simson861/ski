@@ -100,6 +100,7 @@ const S3 = {
     this.buildPanorama();
     this.buildLake();
     this.buildFigures();
+    this.buildTraffic();
     this.syncAll();
     this.seasonShown = G.season;
   },
@@ -108,7 +109,7 @@ const S3 = {
       this.scene.remove(this.root);
       this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
     }
-    this.objs.clear(); this.ghost = null; this.handles = [];
+    this.objs.clear(); this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null;
   },
 
   // ---------- Gelände ----------
@@ -327,6 +328,10 @@ const S3 = {
         if (!winter) line(p.width * 0.5, 'rgba(160,125,85,0.9)');
       } else if (p.type === 'rodel') {
         line(5, winter ? 'rgba(200,205,215,0.8)' : 'rgba(120,110,95,0.7)');
+      } else if (p.type === 'tour') {
+        x.save(); x.setLineDash([4 * k, 3 * k]);
+        line(3, winter ? 'rgba(120,140,180,0.85)' : 'rgba(140,120,90,0.5)');
+        x.restore();
       }
     }
     // Gebäudeflächen
@@ -369,7 +374,28 @@ const S3 = {
       for (let zz = VALLEY_Z; zz < PLAY_MAX; zz += 25) for (let xx = PLAY_MIN; xx < PLAY_MAX; xx += 25) if (inValley(G, xx + 12, zz + 12)) x.rect(Math.floor(xx * k), Math.floor(zz * k), Math.ceil(25 * k) + 1, Math.ceil(25 * k) + 1);
       x.fill();
     }
+    this.drawTracks();
     this.splatTex.needsUpdate = true;
+  },
+  // Spuren im Tiefschnee
+  drawTracks() {
+    const G = this.G, x = this.splatCtx, k = TEX / WORLD;
+    if (G.season !== 'winter' || !G.nav || !G.nav.free) return;
+    for (const lines of G.nav.free.values()) for (const L of lines) {
+      if (!L.used) continue;
+      const n = Math.min(4, 1 + Math.floor(L.used / 6));
+      for (let j = 0; j < n; j++) {
+        x.strokeStyle = 'rgba(160,174,200,0.6)'; x.lineWidth = 2.4 * k;
+        x.beginPath();
+        L.pts.forEach((q, i) => {
+          const a = L.pts[Math.max(0, i - 1)], b = L.pts[Math.min(L.pts.length - 1, i + 1)], dl = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          const off = Math.sin(i * 1.7 + j * 2.1) * 4 + (j - n / 2) * 5;
+          const px = q.x - (b.z - a.z) / dl * off, pz = q.z + (b.x - a.x) / dl * off;
+          if (i) x.lineTo(px * k, pz * k); else x.moveTo(px * k, pz * k);
+        });
+        x.stroke();
+      }
+    }
   },
   setOverlay(o) { if (this.overlay === o) return; this.overlay = o; this.renderSplat(); },
 
@@ -477,7 +503,7 @@ const S3 = {
       h *= 1 - Math.pow(south, 6) * smoothstep(9000, 3000, r) * 0.9 * (1 - smoothstep(5000, 9000, r) * 0.3);
       h += (nz2.fbm(a * 20, r / 600, 3) - 0.5) * 260 * smoothstep(3500, 6000, r);
       void ca;
-      return Math.max(960, h);
+      return Math.max(BASE_ALT - 3, h);
     };
     for (let ri = 0; ri < radii.length; ri++) for (let ai = 0; ai < NA; ai++) {
       const a = ai / NA * Math.PI * 2, r = radii[ri];
@@ -486,9 +512,12 @@ const S3 = {
       pos.push(x, h, z);
       const snowLine = 1950 + (nz2.n2(a * 9, r / 1000) - 0.5) * 300;
       const steep = Math.abs(hAt(a, r + 400) - h) / 400;
-      if (h > snowLine) c.setRGB(0.93, 0.95, 0.99); else if (h > 1550) c.setRGB(0.55, 0.6, 0.62); else c.setRGB(0.18, 0.3, 0.24);
+      const forest = clamp((nz2.n2(a * 30, r / 700) - 0.35) * 2.2, 0, 1);
+      if (h > snowLine) c.setRGB(0.93, 0.95, 0.99); else if (h > 1550) c.setRGB(0.55, 0.6, 0.62);
+      else if (G.season === 'winter') c.setRGB(0.9, 0.92, 0.95).lerp(new THREE.Color(0.2, 0.3, 0.26), forest * (h < 1150 ? 0.55 : 0.8));
+      else c.setRGB(0.18, 0.3, 0.24);
       if (steep > 0.7 && h > 1700) c.lerp(new THREE.Color(0.45, 0.45, 0.48), 0.6);
-      if (G.season !== 'winter' && h <= snowLine + 400 && h < 2600) c.setRGB(h > 1900 ? 0.45 : 0.3, h > 1900 ? 0.47 : 0.45, h > 1900 ? 0.42 : 0.22);
+      if (G.season !== 'winter' && h <= snowLine + 400 && h < 2600) c.setRGB(h > 1900 ? 0.45 : 0.3, h > 1900 ? 0.47 : 0.45, h > 1900 ? 0.42 : 0.22).lerp(new THREE.Color(0.14, 0.26, 0.17), h < 1900 ? forest * 0.6 : 0);
       col.push(c.r, c.g, c.b);
     }
     for (let ri = 0; ri < radii.length - 1; ri++) for (let ai = 0; ai < NA; ai++) {
@@ -510,6 +539,7 @@ const S3 = {
     const g = new THREE.CircleGeometry(LAKE.r + 12, 64); g.rotateX(-Math.PI / 2); g.scale(1, 1, 1 / 1.25);
     const mat = winter ? new THREE.MeshStandardMaterial({ color: 0xdce9f4, roughness: 0.35, metalness: 0 })
       : new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.92 });
+    this.waterMat = mat;
     this.lake = new THREE.Mesh(g, mat);
     this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
     this.root.add(this.lake);
@@ -560,6 +590,116 @@ const S3 = {
     }
   },
 
+  // ---------- Wachsendes Dorf, Bahn und Verkehr ----------
+  syncVillage() {
+    const G = this.G, V = G.village;
+    if (!V) return;
+    const sig = V.houses + '|' + V.done.join(',') + '|' + (V.proj ? V.proj.id + V.proj.days : '');
+    if (sig === this.villageSig) return;
+    this.villageSig = sig;
+    if (this.villageGrp) this.root.remove(this.villageGrp);
+    const grp = new THREE.Group(); this.villageGrp = grp;
+    const S = villageSites(G);
+    for (let i = 0; i < V.houses && i < S.length; i++) {
+      const o = S[i];
+      grp.add(this.instModel(this.model('haus' + o.v, () => makeHouse(o.v)), o.x, th(G, o.x, o.z), o.z, o.rot));
+    }
+    const rail = V.done.includes('rail') || (V.proj && V.proj.id === 'rail');
+    if (rail) {
+      // Gleis über die ganze Breite
+      const B = new GB(), N = 128;
+      for (let i = 0; i < N; i++) {
+        const x0 = i * WORLD / N, x1 = (i + 1) * WORLD / N, xm = (x0 + x1) / 2, y = th(G, xm, RAIL_Z);
+        B.box(x1 - x0 + 0.2, 0.6, 4.4, xm, y - 0.2, RAIL_Z, 0x8a8278);
+        for (const dz of [-0.75, 0.75]) B.box(x1 - x0 + 0.2, 0.18, 0.14, xm, y + 0.4, RAIL_Z + dz, 0x5a5f66);
+        for (let t = 0; t < 8; t++) B.box(0.3, 0.12, 2.6, x0 + (t + 0.5) * (x1 - x0) / 8, y + 0.32, RAIL_Z, 0x6b4229);
+      }
+      for (let x = 60; x < WORLD; x += 60) { const y = th(G, x, RAIL_Z - 4); B.cyl(0.12, 0.15, 7, 5, x, y, RAIL_Z - 4, 0x6b6f76); B.box(0.15, 0.15, 3.6, x, y + 6.6, RAIL_Z - 2.3, 0x6b6f76); }
+      const me = new THREE.Mesh(B.build(), this.matBody); me.receiveShadow = true; grp.add(me);
+      const st = this.instModel(this.model('bahnhof', makeTrainStation), STATION.x, th(G, STATION.x, RAIL_Z - 5), RAIL_Z - 5, 0);
+      if (!V.done.includes('rail')) { const site = this.siteProps(0, 0, 30); site.position.set(0, 0, -8); st.add(site); }
+      grp.add(st);
+    }
+    if (V.proj) {
+      const at = V.proj.id === 'road' ? { x: VILLAGE.x + 26, z: PLAY_MAX + 60 } : V.proj.id === 'bus' ? { x: SPAWN.x + 30, z: SPAWN.z + 22 } : null;
+      if (at) { const site = this.siteProps(0, 0, 14); site.position.set(at.x, th(G, at.x, at.z), at.z); grp.add(site); }
+    }
+    this.root.add(grp);
+  },
+  buildTraffic() {
+    const mk = (geo, n) => { const im = new THREE.InstancedMesh(geo, this.matBody, n); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.root.add(im); return im; };
+    this.carMesh = mk(makeCar(), 60);
+    this.busMesh = mk(makeBus(), 8);
+    const t = makeTrain();
+    this.train = new THREE.Group();
+    const b = new THREE.Mesh(t.body, this.matBody); b.castShadow = true;
+    this.train.add(b, new THREE.Mesh(t.win, this.matWin)); this.train.visible = false;
+    this.root.add(this.train);
+    this.cars = []; this.buses = []; this.trainSt = null; this.lastT = null;
+  },
+  updateTraffic(dt) {
+    const G = this.G, V = G.village;
+    if (!this.carMesh || !V) return;
+    const t = G.time, prev = this.lastT ?? t; this.lastT = t;
+    const dm = t >= prev ? t - prev : 0;
+    const move = G.speed > 0 ? Math.min(3, G.speed) : 0;
+    const roadEnd = SPAWN.z + 26, roadLen = WORLD - roadEnd;
+    // Autos: morgens Anreise, abends Abreise
+    const guests = G.plan ? G.plan.total : 0;
+    const rate = clamp(guests / 500, 0.15, 2.2) * (V.done.includes('road') ? 1.3 : 1);
+    const inb = t > 470 && t < 780, outb = t > 900 && t < 1110;
+    if ((inb || outb) && G.season && dm > 0 && Math.random() < dm * rate * 0.5 && this.cars.length < 60) {
+      this.cars.push({ d: 0, dir: inb ? 1 : -1, sp: 13 + Math.random() * 4, col: pick([0xc8443a, 0x2f74e0, 0xeeeeee, 0x3b3b4a, 0x7a8a99, 0x2f9d6a, 0xf2c230, 0x18202a]) });
+    }
+    // Skibus im Takt
+    if (V.done.includes('bus') && dm > 0) {
+      for (const T0 of [500, 540, 580, 620, 660, 960, 1000, 1040, 1080]) if (prev < T0 && t >= T0 && this.buses.length < 8) this.buses.push({ d: 0, dir: 1, sp: 11, wait: 0, back: T0 > 900 });
+    }
+    const c = this._c, m = this._m, q = this._q, e = this._e, v = this._v, sc = this._s.set(1, 1, 1);
+    let n = 0;
+    for (const a of this.cars) {
+      a.d += a.sp * move * dt;
+      if (a.d >= roadLen) a.dead = true;
+      const z = a.dir > 0 ? WORLD - a.d : roadEnd + a.d, x = VILLAGE.x + (a.dir > 0 ? -2.2 : 2.2);
+      e.set(0, a.dir > 0 ? Math.PI / 2 : -Math.PI / 2, 0); q.setFromEuler(e);
+      m.compose(v.set(x, th(G, x, z) + 0.1, z), q, sc);
+      this.carMesh.setMatrixAt(n, m); this.carMesh.setColorAt(n, c.set(a.col)); n++;
+    }
+    this.cars = this.cars.filter((a) => !a.dead);
+    this.carMesh.count = n; this.carMesh.instanceMatrix.needsUpdate = true; if (this.carMesh.instanceColor) this.carMesh.instanceColor.needsUpdate = true;
+    n = 0;
+    for (const b of this.buses) {
+      if (b.wait > 0) { b.wait -= dt * move; if (b.wait <= 0) { b.dir = -1; b.d = 0; } }
+      else {
+        b.d += b.sp * move * dt;
+        if (b.dir > 0 && b.d >= roadLen) { b.wait = 6; b.d = roadLen; }
+        else if (b.dir < 0 && b.d >= roadLen) b.dead = true;
+      }
+      const z = b.dir > 0 ? WORLD - b.d : roadEnd + b.d, x = VILLAGE.x + (b.dir > 0 ? -2.4 : 2.4);
+      e.set(0, b.dir > 0 ? Math.PI / 2 : -Math.PI / 2, 0); q.setFromEuler(e);
+      m.compose(v.set(x, th(G, x, z) + 0.1, z), q, sc);
+      this.busMesh.setMatrixAt(n++, m);
+    }
+    this.buses = this.buses.filter((b) => !b.dead);
+    this.busMesh.count = n; this.busMesh.instanceMatrix.needsUpdate = true;
+    // Zug: hält morgens und abends im Bahnhof
+    if (V.done.includes('rail')) {
+      if (!this.trainSt && dm > 0) for (const T0 of [490, 550, 610, 670, 730, 980, 1040, 1100]) if (prev < T0 && t >= T0) this.trainSt = { x: -150, wait: 0, stopped: false };
+      const T = this.trainSt;
+      if (T) {
+        const stopX = STATION.x + 30;
+        if (!T.stopped) {
+          const dist = stopX - T.x, sp = clamp(dist / 6, 3, 28);
+          T.x += sp * move * dt;
+          if (dist < 0.5) { T.stopped = true; T.wait = 10; }
+        } else if (T.wait > 0) T.wait -= dt * move;
+        else { T.sp = Math.min(28, (T.sp || 2) + dt * move * 3); T.x += T.sp * move * dt; if (T.x > WORLD + 200) this.trainSt = null; }
+        this.train.visible = true;
+        this.train.position.set(T.x, th(G, clamp(T.x, 0, WORLD), RAIL_Z) + 0.5, RAIL_Z);
+      } else this.train.visible = false;
+    } else this.train.visible = false;
+  },
+
   // ---------- Objekte abgleichen ----------
   syncAll() {
     const G = this.G;
@@ -569,11 +709,13 @@ const S3 = {
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
     for (const [id, o] of this.objs) if (!live.has(id)) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); this.objs.delete(id); }
     this.buildPoles();
+    this.syncVillage();
   },
   syncBuilding(b) {
     const o = this.objs.get(b.id);
     const lv = b.level || 1;
-    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '');
+    const cap = b.type === 'teich' ? waterCap(this.G) : 0, fill = cap ? clamp((this.G.water || 0) / cap, 0, 1) : 0;
+    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '');
     if (o && o.sig === sig) return;
     if (o) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); }
     const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
@@ -586,6 +728,13 @@ const S3 = {
       const site = this.siteProps(0, 0, Math.max(d.w, d.d) * 0.7 + 4);
       site.position.set(0, 0, 0); site.scale.y = 1 / grp.scale.y;
       grp.add(site);
+    }
+    if (b.type === 'teich' && !b.build) {
+      if (!this.pondGeo) { this.pondGeo = new THREE.CircleGeometry(1, 40); this.pondGeo.rotateX(-Math.PI / 2); this.pondGeo.shared = true; }
+      const w = new THREE.Mesh(this.pondGeo, this.waterMat);
+      const f = lerp(0.78, 0.9, fill);
+      w.scale.set(21 * f, 1, 15 * f); w.position.y = 0.32 + fill * 1.9; w.receiveShadow = true;
+      grp.add(w);
     }
     if (b.type === 'flutlicht' && !b.build) {
       const d = new THREE.Mesh(this.drapedDisc(b.x, b.z, bDef(b).radius), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
@@ -715,10 +864,11 @@ const S3 = {
     } else {
       // Startschild
       const B = new GB();
-      const s0 = p.pts[0], s1 = p.pts[Math.min(3, p.pts.length - 1)];
+      const L = p.pts.length, tour = p.type === 'tour';
+      const s0 = tour ? p.pts[L - 1] : p.pts[0], s1 = tour ? p.pts[Math.max(0, L - 4)] : p.pts[Math.min(3, L - 1)];
       const ang = Math.atan2(s1.z - s0.z, s1.x - s0.x);
       const ox = -Math.sin(ang) * (p.width / 2 + 3), oz = Math.cos(ang) * (p.width / 2 + 3);
-      const col = p.type === 'piste' ? DIFF[p.diff].hex : 0x8a5a33;
+      const col = p.type === 'piste' ? DIFF[p.diff].hex : tour ? 0xf07c28 : 0x8a5a33;
       B.cyl(0.15, 0.15, 4.5, 5, s0.x + ox, s0.y, s0.z + oz, 0x5a3a22); B.box(3.2, 2.2, 0.2, s0.x + ox, s0.y + 3.6, s0.z + oz, col, -ang + Math.PI / 2);
       grp.add(new THREE.Mesh(B.build(), this.matBody));
     }
@@ -766,7 +916,7 @@ const S3 = {
 
   // ---------- Figuren ----------
   buildFigures() {
-    const poses = ['ski', 'stand', 'walk', 'sit', 'bike', 'fallen'];
+    const poses = ['ski', 'stand', 'walk', 'sit', 'bike', 'fallen', 'tour'];
     this.fig = {};
     for (const p of poses) {
       const f = this.model('fig-' + p, () => { const r = makeFigure(p); return { body: r.other, roof: r.jacket }; });
@@ -852,16 +1002,17 @@ const S3 = {
       if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel') continue;
       let pose = 'stand', pitch = 0, roll = 0;
       const y = th(G, s.x, s.z);
-      if (s.st === 'move') {
-        if (s.mode === 'ski') pose = 'ski'; else if (s.mode === 'bike') pose = 'bike'; else pose = 'walk';
-        if (this.Q.powder && winter && s.mode === 'ski' && G.speed > 0 && Math.random() < 0.18 && Math.abs(s.x - this.cam.x) < 500 && Math.abs(s.z - this.cam.z) < 500) {
+      if (s.st === 'move' || s.st === 'free') {
+        const fr = s.st === 'free';
+        if (s.mode === 'ski') pose = 'ski'; else if (s.mode === 'bike') pose = 'bike'; else if (s.mode === 'tour') pose = 'tour'; else pose = 'walk';
+        if (this.Q.powder && winter && s.mode === 'ski' && G.speed > 0 && Math.random() < (fr ? 0.6 : 0.18) && Math.abs(s.x - this.cam.x) < 500 && Math.abs(s.z - this.cam.z) < 500) {
           const back = -2;
-          this.emit('soft', { x: s.x + Math.cos(s.head) * back, y: y + 0.6, z: s.z + Math.sin(s.head) * back, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 6, life: 0.8, max: 0.8, size: 2 + (G.newSnow > 10 ? 2 : 0), grow: 1.5, col: [1, 1, 1], g: -3 });
+          this.emit('soft', { x: s.x + Math.cos(s.head) * back, y: y + 0.6, z: s.z + Math.sin(s.head) * back, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * (fr ? 6 : 3), vz: (Math.random() - 0.5) * 6, life: fr ? 1.3 : 0.8, max: fr ? 1.3 : 0.8, size: 2 + (G.newSnow > 10 || fr ? 2.5 : 0), grow: 1.5, col: [1, 1, 1], g: -3 });
         }
         const fx = Math.cos(s.head), fz = Math.sin(s.head);
         pitch = Math.atan2(y - th(G, s.x + fx * 2, s.z + fz * 2), 2) * 0.9;
         roll = s.lean || 0;
-      } else if (s.st === 'walk') pose = 'walk';
+      } else if (s.st === 'walk') pose = s.mode === 'tour' ? 'tour' : 'walk';
       else if (s.st === 'queue' || s.st === 'idle') pose = winter && s.mode === 'ski' ? 'stand' : 'walk';
       else if (s.st === 'fallen' || s.st === 'buried') pose = 'fallen';
       else if (s.st === 'fade') pose = s.mode === 'ski' ? 'ski' : 'walk';
@@ -987,7 +1138,7 @@ const S3 = {
           if (sz) continue;
           const v = new THREE.Vector3(lx, ly, lz).applyEuler(o.group.rotation).add(o.group.position);
           if (b.type === 'kanone') {
-            if (G.season === 'winter' && G.temp <= 0 && (G.time > 1080 || G.time < 500)) for (let i = 0; i < 6; i++) { const d = new THREE.Vector3(1, 0.35, 0).applyEuler(o.group.rotation); this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: d.x * 26 + (Math.random() - 0.5) * 6, vy: d.y * 26, vz: d.z * 26 + (Math.random() - 0.5) * 6, life: 1.8, max: 1.8, size: 2.5, grow: 2, col: [1, 1, 1], g: -9 }); }
+            if (G.season === 'winter' && b.snowing !== false && G.temp <= 0 && (G.time > 1080 || G.time < 500)) for (let i = 0; i < 6; i++) { const d = new THREE.Vector3(1, 0.35, 0).applyEuler(o.group.rotation); this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: d.x * 26 + (Math.random() - 0.5) * 6, vy: d.y * 26, vz: d.z * 26 + (Math.random() - 0.5) * 6, life: 1.8, max: 1.8, size: 2.5, grow: 2, col: [1, 1, 1], g: -9 }); }
           } else if (b.type !== 'flutlicht') this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: 1.5, vy: 3, vz: 0.5, life: 4, max: 4, size: 3, grow: 2.5, col: [0.9, 0.9, 0.93], g: 0 });
         }
         if (b.type === 'schirmbar' && b.inside > 0 && Math.random() < 0.5) this.emit('glow', { x: b.x + (Math.random() - 0.5) * 12, y: b.y + 9, z: b.z + (Math.random() - 0.5) * 12, vx: 0, vy: 5, vz: 0, life: 1.5, max: 1.5, size: 2.5, col: pick([[1, 0.4, 0.5], [0.4, 0.7, 1], [1, 0.9, 0.3]]), g: 0 });
@@ -1023,7 +1174,7 @@ const S3 = {
   },
   sunset(t) { return Math.max(0, 1 - Math.abs(t - 1020) / 75) + Math.max(0, 1 - Math.abs(t - 470) / 35) * 0.6; },
   updateLighting(dt) {
-    const G = this.G, t = G.time, W = G.season === 'winter';
+    const G = this.G, t = this.photoT ?? G.time, W = G.season === 'winter';
     const n = this.dayLight(t), ss = this.sunset(t);
     this.night = n;
     const cloudy = ['wolken', 'schnee', 'nebel', 'sturm', 'regen', 'gewitter'].includes(G.weather);
@@ -1053,7 +1204,7 @@ const S3 = {
     this.hemi.groundColor.copy(mix(C(W ? 0xb8bfca : 0x7a8a60), C(0x1a1f35), n));
     if (this.sparkleU) { this.sparkleU.uCam.value.copy(this.camera.position); this.sparkleU.uSun.value.copy(dir); this.sparkleU.uAmt.value = (1 - n) * (cloudy ? 0.25 : 1) * (W ? 1 : 0.15); }
     // Schatten folgen der Kamera
-    const c = this.cam, R = clamp(c.dist * 0.95, 180, 1400);
+    const c = this.cam, R = this.photo ? 1300 : clamp(c.dist * 0.95, 180, 1400);
     this.sun.position.set(c.x + dir.x * 2500, c.y + dir.y * 2500, c.z + dir.z * 2500);
     this.sun.target.position.set(c.x, c.y, c.z);
     const sc = this.sun.shadow.camera;
@@ -1106,17 +1257,17 @@ const S3 = {
       else { c.x += (s.x - c.x) * 0.15; c.z += (s.z - c.z) * 0.15; }
     }
     c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
-    c.dist = clamp(c.dist, 60, 4200);
-    c.pitch = clamp(c.pitch, 0.2, 1.45);
+    c.dist = clamp(c.dist, this.photo ? 12 : 60, 4200);
+    c.pitch = clamp(c.pitch, this.photo ? 0.03 : 0.2, 1.45);
     const gy = th(this.G, c.x, c.z);
     c.y += (gy - c.y) * 0.25;
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const px = c.x - Math.sin(c.yaw) * cp * c.dist, pz = c.z + Math.cos(c.yaw) * cp * c.dist;
     let py = c.y + sp * c.dist;
-    const ground = th(this.G, px, pz) + 25;
+    const ground = th(this.G, px, pz) + (this.photo ? 3 : 25);
     if (py < ground) py = ground;
     this.camera.position.set(px, py, pz);
-    this.camera.lookAt(c.x, c.y, c.z);
+    this.camera.lookAt(c.x, c.y + (this.photo ? Math.min(12, c.dist * 0.08) : 0), c.z);
     this.camera.near = Math.max(1.5, c.dist * 0.01);
     this.camera.far = 26000;
     this.camera.updateProjectionMatrix();
@@ -1247,7 +1398,9 @@ const S3 = {
     this.updateTreeLod();
     this.updateLighting(dt);
     this.updateDynamic();
+    this.updateTraffic(dt);
     this.updateParticles(dt);
+    if (this.tracksDirty && this.lodTick % 60 === 0) { this.tracksDirty = false; this.renderSplat(); }
     this.renderer.render(this.scene, this.camera);
   },
 };

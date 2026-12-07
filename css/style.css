@@ -183,3 +183,16 @@ canvas + .sub, .tabbody canvas { width: 100%; display: block; }
 
 .modlist { max-height: 55vh; overflow-y: auto; }
 .mcard ul.help li { font-size: 14px; }
+
+/* Fotomodus */
+body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body.photo #toasts, body.photo #b-compass, body.photo #tut { display: none !important; }
+#photobar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--sab)); z-index: 8; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+  background: rgba(20, 24, 32, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding: 8px 10px; border-radius: 18px; width: min(560px, calc(100% - 20px)); color: #fff; }
+#photobar .ph-time { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; font-size: 13px; font-weight: 700; }
+#photobar .ph-time span { min-width: 38px; }
+#photobar input[type=range] { flex: 1; }
+#photobar .ph-tip { flex-basis: 100%; text-align: center; font-size: 12px; opacity: 0.85; transition: opacity 1s; }
+#photobar .ph-tip.fade { opacity: 0; height: 0; overflow: hidden; }
+.ph-flash { position: fixed; inset: 0; background: #fff; z-index: 20; pointer-events: none; animation: phflash 0.45s ease-out forwards; }
+@keyframes phflash { from { opacity: 0.85; } to { opacity: 0; } }
+.moditem .small { font-size: 12px; }

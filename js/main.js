@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.3.0';
+const GAME_VERSION = '2.4.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
@@ -23,7 +23,8 @@ const Game = {
         else if (this.skipping) this.skipTick();
         else if ($('#modal').hidden) simStep(G, dt);
         S3.frame(dt);
-        if (!this.demo) { UI.updateHud(); UI.updateLabels(); }
+        if (!this.demo) { UI.updateHud(); if (!Photo.active) UI.updateLabels(); }
+        if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); }
       }
       requestAnimationFrame(frame);
     };
