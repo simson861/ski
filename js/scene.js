@@ -30,7 +30,7 @@ const S3 = {
     this.canvas = canvas;
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.08;
     this.renderer = r;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 2, 24000);
@@ -74,7 +74,12 @@ const S3 = {
     this.sun.shadow.radius = q === 'ultra' ? 3 : 1;
     this.resize();
     if (this.G && prev && prev !== q) {
-      if (QUAL[prev].mesh !== Q.mesh || QUAL[prev].std !== Q.std) { this.root.remove(this.terrain); this.buildTerrainMesh(); }
+      if (QUAL[prev].mesh !== Q.mesh || QUAL[prev].std !== Q.std) {
+        this.root.remove(this.terrain); this.buildTerrainMesh();
+        this.buildPanorama(); this.buildClouds();
+        for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = '';
+        this.syncAll();
+      }
       this.buildTrees();
     }
   },
@@ -90,6 +95,7 @@ const S3 = {
   setGame(G) {
     this.clearGame();
     this.G = G;
+    this.contourCanvas = null;
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.buildTerrain();
     this.buildBaseColors();
@@ -98,7 +104,9 @@ const S3 = {
     this.buildRocks();
     this.buildDecor();
     this.buildPanorama();
+    this.buildClouds();
     this.buildLake();
+    if (this.terrU) this.terrU.uWinter.value = G.season === 'winter' ? 1 : 0;
     this.buildFigures();
     this.buildTraffic();
     this.syncAll();
@@ -180,30 +188,69 @@ const S3 = {
     this.terrainMat = this.Q.std
       ? new THREE.MeshStandardMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.9, roughness: 0.88, metalness: 0 })
       : new THREE.MeshLambertMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.8 });
-    if (this.Q.sparkle) this.addSparkle(this.terrainMat);
+    this.patchTerrain(this.terrainMat, { sparkle: this.Q.sparkle, forest: true });
     const m = new THREE.Mesh(g, this.terrainMat);
     m.receiveShadow = true;
     this.terrain = m;
     this.root.add(m);
   },
-  // Glitzern im Schnee (nur Ultra)
-  addSparkle(mat) {
+  // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
+  patchTerrain(mat, o = {}) {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
-    const U = this.sparkleU;
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null } };
+    const forest = !!o.forest;
+    const U = { ...this.sparkleU, ...this.terrU, uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    const sparkle = !!o.sparkle;
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt;')
-        .replace('#include <dithering_fragment>', `
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vWp; varying vec3 vWn;
+        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest;
+        float tHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+        float tFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * tNoise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+        // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
+        float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
+          return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        float tSlope = 1.0 - clamp(vWn.y, 0.0, 1.0);
+        vec2 tp = vWp.xz;
+        float tn = tFbm(tp * 0.009);
+        float tFar = smoothstep(500.0, 2200.0, length(uCam - vWp));
+        float tn2 = mix(tTri(vWp, vWn, 0.045), 0.35 + tn * 0.3, tFar);
+        float tLo = uRockLo - (1.0 - uWinter) * 0.1 - smoothstep(2400.0, 3200.0, vWp.y) * 0.05;
+        float rockAmt = smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.22 + (tn2 - 0.5) * 0.1) * uRockOn;
+        float strata = 0.5 + 0.5 * sin(vWp.y * 0.11 + tn * 7.0);
+        vec3 rockCol = mix(vec3(0.085, 0.09, 0.1), vec3(0.25, 0.25, 0.26), clamp(tn2 * 1.15 - 0.16, 0.0, 1.0));
+        // Schnee in Rinnen und auf flacheren Absätzen
+        float ledge = uWinter * smoothstep(0.5, 0.64 + tFar * 0.1, mix(tTri(vWp + 50.0, vWn, 0.022), tn, tFar * 0.6) + (1.0 - tSlope) * 0.3 - 0.12);
+        rockCol = mix(rockCol, vec3(0.88, 0.91, 0.97), ledge * 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockAmt);
+        diffuseColor.rgb *= 1.0 + (tNoise(tp * 0.05) - 0.5) * 0.06 * (1.0 - rockAmt);
+        ${forest ? `
+        float fDen = texture2D(uForest, vWp.xz / ${WORLD.toFixed(1)}).r;
+        float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
+        float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), uWinter) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);` : ''}
+        float tBump = rockAmt * tn2 * 4.5 * (1.0 - ledge * 0.7) * (1.0 - tFar);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifdef USE_BUMPMAP
+          normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(tBump), dFdy(tBump)) * uRelief, faceDirection);
+        #endif`);
+      if (sparkle) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
           float bright = dot(diffuseColor.rgb, vec3(0.333));
           vec3 cell = floor(vWp * 1.7 + floor(uCam * 0.05));
           float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
           vec3 vd = normalize(uCam - vWp);
           float glint = pow(max(dot(reflect(-uSun, normalize(vNormal)), vd), 0.0), 6.0);
-          float sp = step(0.985, h) * smoothstep(0.82, 0.95, bright) * uAmt;
+          float sp = step(0.985, h) * smoothstep(0.82, 0.95, bright) * uAmt * (1.0 - rockAmt);
           gl_FragColor.rgb += vec3(sp * (0.6 + glint * 2.5));
           #include <dithering_fragment>`);
     };
+    mat.customProgramCacheKey = () => 'terr' + (sparkle ? 's' : '') + (forest ? 'f' : '');
     mat.needsUpdate = true;
   },
   updateTerrain() {
@@ -229,6 +276,13 @@ const S3 = {
       fd[j * 128 + i] += 1;
     }
     const step = WORLD / R;
+    // Walddichte als kleine Textur für den Gelände-Shader (dunkler Bergwald aus der Ferne)
+    const fdt = new Uint8Array(128 * 128 * 4), fdiv = (G.tgen || 1) >= 2 ? 5.5 : 5;
+    for (let q = 0; q < 128 * 128; q++) { const v = Math.min(255, fd[q] / fdiv * 255); fdt[q * 4] = fdt[q * 4 + 1] = fdt[q * 4 + 2] = v; fdt[q * 4 + 3] = 255; }
+    if (!this.forestTex) { this.forestTex = new THREE.DataTexture(fdt, 128, 128, THREE.RGBAFormat); this.forestTex.magFilter = this.forestTex.minFilter = THREE.LinearFilter; }
+    else this.forestTex.image.data.set(fdt);
+    this.forestTex.needsUpdate = true;
+    if (this.terrU) this.terrU.uForest.value = this.forestTex;
     // Umgebungsverdeckung aus dem Höhenfeld (Horizont-Methode, 8 Richtungen)
     const AN = 129, AS = WORLD / (AN - 1), ao = new Float32Array(AN * AN);
     const dirs = []; for (let d = 0; d < 8; d++) dirs.push([Math.cos(d * Math.PI / 4), Math.sin(d * Math.PI / 4)]);
@@ -251,22 +305,23 @@ const S3 = {
       const h = th(G, wx, wz), sl = tslope(G, wx, wz);
       const occl = aoAt(wx, wz);
       const n1 = nz.fbm(wx / 300, wz / 300, 3), n2 = nz2.n2(wx / 40, wz / 40);
-      const forest = Math.min(1, fd[Math.min(127, Math.floor(wz / WORLD * 128)) * 128 + Math.min(127, Math.floor(wx / WORLD * 128))] / 5);
+      // Walddichte weich interpoliert (Kronendach beschattet den Boden)
+      const fx = clamp(wx / WORLD * 128 - 0.5, 0, 126.999), fz = clamp(wz / WORLD * 128 - 0.5, 0, 126.999), fi = Math.floor(fx), fj = Math.floor(fz), ftx = fx - fi, ftz = fz - fj;
+      const fdv = lerp(lerp(fd[fj * 128 + fi], fd[fj * 128 + fi + 1], ftx), lerp(fd[(fj + 1) * 128 + fi], fd[(fj + 1) * 128 + fi + 1], ftx), ftz);
+      const forest = Math.min(1, fdv / ((G.tgen || 1) >= 2 ? 5.5 : 5));
       let r, g, b;
       if (winter) {
         const v = 247 + (n1 - 0.5) * 14 + (n2 - 0.5) * 6;
         r = v - 6; g = v - 2; b = v + 6;
         if (h > 2300) { r -= 8; g -= 3; }
-        r -= forest * 10; g -= forest * 8; b -= forest * 4;
-        const rock = smoothstep(0.7, 1.2, sl) * (0.55 + n1 * 0.6);
-        if (rock > 0) { const rv = 118 + n1 * 30; r = lerp(r, rv, rock); g = lerp(g, rv - 6, rock); b = lerp(b, rv - 4, rock); }
+        const fo = forest * 0.22; r = lerp(r, 170, fo); g = lerp(g, 184, fo); b = lerp(b, 196, fo);
+        // steile Hänge leicht abdunkeln (Fels zeichnet der Gelände-Shader)
+        const sh = smoothstep(0.5, 1.1, sl) * 14; r -= sh; g -= sh; b -= sh * 0.6;
       } else {
         const alp = smoothstep(1700, 2200, h);
         r = lerp(104, 150, alp) + (n1 - 0.5) * 40; g = lerp(150, 152, alp) + (n1 - 0.5) * 30; b = lerp(66, 96, alp) + (n2 - 0.5) * 16;
         if (z2valley(G, wx, wz)) { const f = nz2.n2(wx / 90, wz / 90) > 0.5; r += f ? 18 : 0; g += f ? 10 : -4; }
         r -= forest * 30; g -= forest * 25; b -= forest * 15;
-        const rock = smoothstep(0.6, 0.95, sl) * (0.6 + n2 * 0.6);
-        if (rock > 0) { const rv = 128 + n1 * 30; r = lerp(r, rv, rock); g = lerp(g, rv - 4, rock); b = lerp(b, rv - 6, rock); }
         const snow = smoothstep(2650, 2900, h + (n2 - 0.5) * 120);
         if (snow > 0) { r = lerp(r, 240, snow); g = lerp(g, 244, snow); b = lerp(b, 250, snow); }
       }
@@ -329,11 +384,12 @@ const S3 = {
       x.restore();
     }
     // Grundstücke
+    if (this.plan) { if (!this.contourCanvas) this.buildContours(); x.drawImage(this.contourCanvas, 0, 0); }
     const land = ov === 'land' || (UI.tool && UI.tool.kind === 'land');
     for (let p = 0; p < PARCELS * PARCELS; p++) {
       const r = parcelRect(p);
       if (!G.owned[p]) {
-        x.fillStyle = land ? (parcelBuyable(G, p) ? 'rgba(240,180,40,0.25)' : 'rgba(30,40,70,0.32)') : 'rgba(30,40,70,0.16)';
+        x.fillStyle = land ? (parcelBuyable(G, p) ? 'rgba(240,180,40,0.25)' : 'rgba(30,40,70,0.32)') : this.plan ? this.hatchPattern(x) : 'rgba(30,40,70,0.06)';
         x.fillRect(r.x0 * k, r.z0 * k, PARCEL * k, PARCEL * k);
       }
     }
@@ -363,6 +419,38 @@ const S3 = {
     this.drawTracks();
     this.splatTex.needsUpdate = true;
   },
+  // ---------- Planungsansicht: Höhenlinien und schraffierte fremde Grundstücke ----------
+  setPlan(on) { if (this.plan === on) return; this.plan = on; if (this.G) this.renderSplat(); },
+  buildContours() {
+    const G = this.G, H = G.H, k = TEX / WORLD, c = document.createElement('canvas'); c.width = c.height = TEX;
+    const x = c.getContext('2d'), STEP = 25;
+    const minor = new Path2D(), major = new Path2D();
+    const P = (i, j) => [i * CELL * k, j * CELL * k];
+    for (let j = 0; j < HN - 1; j++) for (let i = 0; i < HN - 1; i++) {
+      const a = H[j * HN + i], b = H[j * HN + i + 1], d = H[(j + 1) * HN + i], e = H[(j + 1) * HN + i + 1];
+      const lo = Math.min(a, b, d, e), hi = Math.max(a, b, d, e);
+      for (let L = Math.ceil(lo / STEP) * STEP; L < hi; L += STEP) {
+        const pts = [];
+        const cut = (h0, h1, p0, p1) => { if ((h0 < L) !== (h1 < L)) { const t = (L - h0) / (h1 - h0); pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]); } };
+        cut(a, b, P(i, j), P(i + 1, j)); cut(b, e, P(i + 1, j), P(i + 1, j + 1)); cut(e, d, P(i + 1, j + 1), P(i, j + 1)); cut(d, a, P(i, j + 1), P(i, j));
+        const path = L % 100 === 0 ? major : minor;
+        for (let q = 0; q + 1 < pts.length; q += 2) { path.moveTo(pts[q][0], pts[q][1]); path.lineTo(pts[q + 1][0], pts[q + 1][1]); }
+      }
+    }
+    x.lineCap = 'round';
+    x.strokeStyle = 'rgba(40,50,70,0.26)'; x.lineWidth = 1; x.stroke(minor);
+    x.strokeStyle = 'rgba(30,40,60,0.5)'; x.lineWidth = 1.7; x.stroke(major);
+    this.contourCanvas = c;
+  },
+  hatchPattern(x) {
+    if (!this.hatchC) {
+      const c = document.createElement('canvas'); c.width = c.height = 12;
+      const h = c.getContext('2d'); h.strokeStyle = 'rgba(40,50,70,0.32)'; h.lineWidth = 1.2;
+      h.beginPath(); h.moveTo(-2, 14); h.lineTo(14, -2); h.moveTo(-2, 2); h.lineTo(2, -2); h.moveTo(10, 14); h.lineTo(14, 10); h.stroke();
+      this.hatchC = c;
+    }
+    return x.createPattern(this.hatchC, 'repeat');
+  },
   // Spuren im Tiefschnee
   drawTracks() {
     const G = this.G, x = this.splatCtx, k = TEX / WORLD;
@@ -383,7 +471,7 @@ const S3 = {
       }
     }
   },
-  setOverlay(o) { if (this.overlay === o) return; this.overlay = o; this.renderSplat(); },
+  setOverlay(o) { if (this.overlay === o) return; this.overlay = o; if (this.terrU) this.terrU.uRockOn.value = o ? 0 : 1; this.renderSplat(); },
 
   // ---------- Wald ----------
   // Fernbild eines Baums (zwei gekreuzte Flächen mit gemalter Silhouette)
@@ -392,22 +480,23 @@ const S3 = {
     if (this.modelCache[key]) return this.modelCache[key];
     const c = document.createElement('canvas'); c.width = 64; c.height = 128;
     const x = c.getContext('2d');
-    x.fillStyle = '#5a3a22'; x.fillRect(29, 112, 6, 16);
-    for (let k = 0; k < 4; k++) {
-      const y0 = 118 - k * 26, w = 30 - k * 6;
-      x.fillStyle = k % 2 ? '#2c6146' : '#285a40';
-      x.beginPath(); x.moveTo(32 - w, y0); x.lineTo(32, y0 - 44); x.lineTo(32 + w, y0); x.closePath(); x.fill();
-      if (winter) { x.fillStyle = 'rgba(242,246,251,0.95)'; x.beginPath(); x.moveTo(32 - w * 0.55, y0 - 26); x.lineTo(32, y0 - 44); x.lineTo(32 + w * 0.55, y0 - 26); x.closePath(); x.fill(); }
+    x.fillStyle = '#4a3020'; x.fillRect(30, 114, 4, 14);
+    for (let k = 0; k < 6; k++) {
+      const f = k / 5, w = 22 * (1 - f * 0.78) + 2, y0 = 120 - k * 17, hh = 26 - f * 7;
+      x.fillStyle = k % 2 ? '#1d3a2b' : '#214232';
+      x.beginPath(); x.moveTo(32 - w, y0); x.quadraticCurveTo(32 - w * 0.4, y0 - hh * 0.55, 32, y0 - hh); x.quadraticCurveTo(32 + w * 0.4, y0 - hh * 0.55, 32 + w, y0); x.closePath(); x.fill();
+      if (winter) { x.fillStyle = 'rgba(238,243,250,0.92)'; x.beginPath(); x.moveTo(32 - w * 0.62, y0 - hh * 0.62); x.lineTo(32, y0 - hh); x.lineTo(32 + w * 0.62, y0 - hh * 0.62); x.lineTo(32, y0 - hh * 0.5); x.closePath(); x.fill(); }
     }
+    x.fillStyle = '#1d3a2b'; x.beginPath(); x.moveTo(30, 22); x.lineTo(32, 2); x.lineTo(34, 22); x.closePath(); x.fill();
     // Transparente Pixel bekommen die Laubfarbe, damit die Mipmaps nicht zu schwarzen Punkten verdunkeln
-    const id = x.getImageData(0, 0, 64, 128), d = id.data, bg = winter ? [150, 175, 165] : [44, 94, 68];
+    const id = x.getImageData(0, 0, 64, 128), d = id.data, bg = winter ? [120, 140, 135] : [30, 58, 43];
     for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 8) { d[i] = bg[0]; d[i + 1] = bg[1]; d[i + 2] = bg[2]; d[i + 3] = 0; }
     // Leinwände speichern vormultipliert (transparent = schwarz) – daher als DataTexture, Zeilen gespiegelt
     const fl = new Uint8Array(d.length), row = 64 * 4;
     for (let r = 0; r < 128; r++) fl.set(d.subarray(r * row, (r + 1) * row), (127 - r) * row);
     const tex = new THREE.DataTexture(fl, 64, 128, THREE.RGBAFormat);
     tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
-    const g1 = new THREE.PlaneGeometry(8, 15); g1.translate(0, 7.5, 0);
+    const g1 = new THREE.PlaneGeometry(6.5, 15.5); g1.translate(0, 7.75, 0);
     const g2 = g1.clone(); g2.rotateY(Math.PI / 2);
     const pos = [...g1.attributes.position.array, ...g2.attributes.position.array], uv = [...g1.attributes.uv.array, ...g2.attributes.uv.array];
     const ix = [...g1.index.array, ...Array.from(g2.index.array, (v) => v + 4)];
@@ -477,7 +566,8 @@ const S3 = {
   // Bergpanorama rund um das Gebiet
   buildPanorama() {
     const G = this.G, nz = makeNoise(G.seed + 600), nz2 = makeNoise(G.seed + 601);
-    const NA = 240, radii = [3000, 3500, 4100, 4800, 5600, 6600, 7800, 9200, 11000, 13500, 16500];
+    const NA = 420, radii = [3000, 3350, 3750, 4200, 4700, 5300, 6000, 6800, 7700, 8800, 10000, 11500, 13500, 16500];
+    const nz3 = makeNoise(G.seed + 602), rid = (a, b) => { const q = 1 - Math.abs(nz3.n2(a, b) * 2 - 1); return q * q; };
     const cx = WORLD / 2, cz = WORLD / 2;
     const pos = [], col = [], idx = [];
     const c = new THREE.Color();
@@ -488,6 +578,9 @@ const S3 = {
       let h = 980 + smoothstep(3300, 7500, r) * (1400 + nz.fbm(a * 4 + 9, r / 2500, 5) * 2300 + ridge * 400);
       h *= 1 - Math.pow(south, 6) * smoothstep(9000, 3000, r) * 0.9 * (1 - smoothstep(5000, 9000, r) * 0.3);
       h += (nz2.fbm(a * 20, r / 600, 3) - 0.5) * 260 * smoothstep(3500, 6000, r);
+      // Grate und Rinnen
+      const big = smoothstep(3400, 6500, r) * (1 - Math.pow(south, 4) * 0.8);
+      h += (rid(a * 26, r / 900) * 420 + rid(a * 70 + 3, r / 380) * 140 - 230) * big;
       void ca;
       return Math.max(BASE_ALT - 3, h);
     };
@@ -499,11 +592,14 @@ const S3 = {
       const snowLine = 1950 + (nz2.n2(a * 9, r / 1000) - 0.5) * 300;
       const steep = Math.abs(hAt(a, r + 400) - h) / 400;
       const forest = clamp((nz2.n2(a * 30, r / 700) - 0.35) * 2.2, 0, 1);
-      if (h > snowLine) c.setRGB(0.93, 0.95, 0.99); else if (h > 1550) c.setRGB(0.55, 0.6, 0.62);
-      else if (G.season === 'winter') c.setRGB(0.9, 0.92, 0.95).lerp(new THREE.Color(0.2, 0.3, 0.26), forest * (h < 1150 ? 0.55 : 0.8));
-      else c.setRGB(0.18, 0.3, 0.24);
-      if (steep > 0.7 && h > 1700) c.lerp(new THREE.Color(0.45, 0.45, 0.48), 0.6);
-      if (G.season !== 'winter' && h <= snowLine + 400 && h < 2600) c.setRGB(h > 1900 ? 0.45 : 0.3, h > 1900 ? 0.47 : 0.45, h > 1900 ? 0.42 : 0.22).lerp(new THREE.Color(0.14, 0.26, 0.17), h < 1900 ? forest * 0.6 : 0);
+      if (G.season === 'winter') {
+        // verschneit, Wald unterhalb der Baumgrenze (Fels kommt aus dem Shader)
+        const fo = forest * (1 - smoothstep(1500, 1950, h)) * (h < 1150 ? 0.6 : 0.85);
+        c.setRGB(0.92, 0.94, 0.97).lerp(new THREE.Color(0.13, 0.22, 0.18), fo);
+      } else {
+        if (h > snowLine + 400) c.setRGB(0.93, 0.95, 0.99); else if (h > 1900) c.setRGB(0.45, 0.47, 0.42); else c.setRGB(0.3, 0.45, 0.22).lerp(new THREE.Color(0.14, 0.26, 0.17), forest * 0.6);
+        if (steep > 0.7 && h > 1700) c.lerp(new THREE.Color(0.45, 0.45, 0.48), 0.6);
+      }
       col.push(c.r, c.g, c.b);
     }
     for (let ri = 0; ri < radii.length - 1; ri++) for (let ai = 0; ai < NA; ai++) {
@@ -515,7 +611,12 @@ const S3 = {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx); g.computeVertexNormals();
     if (this.pano) this.root.remove(this.pano);
-    this.pano = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    if (!this.panoMat || this.panoMat.userData.q !== this.quality) {
+      this.panoMat = this.Q.std ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
+      this.panoMat.userData.q = this.quality;
+      this.patchTerrain(this.panoMat, { rockLo: 0.2, relief: 0 });
+    }
+    this.pano = new THREE.Mesh(g, this.panoMat);
     this.pano.receiveShadow = false;
     this.root.add(this.pano);
   },
@@ -898,7 +999,7 @@ const S3 = {
       t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
       this.cordTex = t;
     }
-    const o = { map: this.cordTex, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 };
+    const o = { map: this.cordTex, bumpMap: this.cordTex, bumpScale: this.Q.std ? 3 : 1.5, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 };
     this.ribbonMat = this.Q.std ? new THREE.MeshStandardMaterial({ ...o, roughness: 0.8, metalness: 0 }) : new THREE.MeshLambertMaterial(o);
     this.ribbonMat.userData.q = this.quality;
     return this.ribbonMat;
@@ -971,31 +1072,39 @@ const S3 = {
     m.geometry.attributes.color.needsUpdate = true;
   },
   recolorRibbons() { for (const o of this.objs.values()) if (o.group.userData.ribbon) this.colorRibbon(o.group.userData.ribbon); },
+  // Pistenmarkierungen: Stange mit runder Tafel in der Farbe der Piste (abwechselnd links/rechts)
   buildPoles() {
     const G = this.G;
-    if (this.poles) { this.root.remove(this.poles); this.poles.geometry.dispose(); }
+    for (const k of ['poles', 'discs']) if (this[k]) { this.root.remove(this[k]); this[k].geometry.dispose(); this[k] = null; }
     const list = [];
     if (G.season === 'winter') for (const p of G.paths) {
       if (p.type !== 'piste') continue;
-      for (let k = 1; k < p.pts.length - 1; k += 3) {
+      for (let k = 2, side = 1; k < p.pts.length - 1; k += 4, side = -side) {
         const a = p.pts[k - 1], b = p.pts[k + 1], q = p.pts[k];
         const L = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L;
-        for (const s of [-1, 1]) { const x = q.x + nx * s * (p.width / 2 + 1), z = q.z + nz * s * (p.width / 2 + 1); list.push([x, th(G, x, z), z, DIFF[p.diff].hex]); }
+        const x = q.x + nx * side * (p.width / 2 + 1.5), z = q.z + nz * side * (p.width / 2 + 1.5);
+        list.push([x, th(G, x, z), z, DIFF[p.diff].hex, Math.atan2(b.x - a.x, b.z - a.z)]);
       }
     }
-    const B = new GB(); B.cyl(0.12, 0.12, 3.2, 5, 0, 0, 0, 0xffffff); B.box(0.26, 0.5, 0.26, 0, 2.2, 0, 0xffffff);
-    const im = new THREE.InstancedMesh(B.build(), new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(1, list.length));
-    const m = new THREE.Matrix4(), c = new THREE.Color();
-    list.forEach(([x, y, z, col], i) => { m.makeTranslation(x, y - 0.2, z); im.setMatrixAt(i, m); im.setColorAt(i, c.set(col)); });
-    im.count = list.length;
-    if (list.length) im.computeBoundingSphere();
-    this.poles = im; this.root.add(im);
+    if (!list.length) return;
+    const P = new GB(); P.cyl(0.05, 0.06, 2.2, 5, 0, 0, 0, 0x2a2a30);
+    const D = new GB(); D.cyl(0.32, 0.32, 0.05, 14, 0, 1.9, 0, 0xffffff, Math.PI / 2); D.cyl(0.12, 0.12, 0.06, 10, 0, 1.9, 0, 0xffffff, Math.PI / 2);
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const poles = new THREE.InstancedMesh(P.build(), mat, list.length), discs = new THREE.InstancedMesh(D.build(), mat, list.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1.2, 1.2, 1.2), c = new THREE.Color();
+    list.forEach(([x, y, z, col, yaw], i) => {
+      e.set(0, yaw, 0); q.setFromEuler(e); m.compose(v.set(x, y - 0.15, z), q, sc);
+      poles.setMatrixAt(i, m); discs.setMatrixAt(i, m); discs.setColorAt(i, c.set(col));
+    });
+    poles.castShadow = discs.castShadow = true;
+    poles.computeBoundingSphere(); discs.computeBoundingSphere();
+    this.poles = poles; this.discs = discs; this.root.add(poles, discs);
   },
   refreshTrees() { if (this.G.treesDirty) this.buildTrees(); },
   // nach dem Bauen: Gelände, Textur, Bäume und Objekte aktualisieren
   afterChange(terrainChanged) {
     if (terrainChanged) {
-      this.updateTerrain();
+      this.updateTerrain(); this.contourCanvas = null;
       for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = '';
       for (const b of this.G.buildings) b.y = th(this.G, b.x, b.z);
     }
@@ -1009,6 +1118,7 @@ const S3 = {
     this.buildBaseColors(); this.renderSplat(); this.buildTrees(); this.buildPoles(); this.buildPanorama(); this.buildLake();
     const winter = this.G.season === 'winter';
     this.matRoof.color.set(winter ? 0xffffff : 0x8a4a3a);
+    if (this.terrU) this.terrU.uWinter.value = winter ? 1 : 0;
   },
 
   // ---------- Figuren ----------
@@ -1271,6 +1381,35 @@ const S3 = {
     if (t < 1110) return (t - 960) / 150;
     return 1;
   },
+  // Wolkenbänke an den umliegenden Bergen (nur Hoch/Ultra)
+  buildClouds() {
+    const G = this.G;
+    if (this.cloudBanks) { this.root.remove(this.cloudBanks); this.cloudBanks = null; }
+    if (!this.Q.std) return;
+    if (!this.cloudTex) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+      const x = c.getContext('2d'), r = mulberry32(5);
+      for (let i = 0; i < 26; i++) {
+        const cx = 30 + r() * 196, cy = 64 + (r() - 0.5) * 34, rad = 18 + r() * 34;
+        const g = x.createRadialGradient(cx, cy, 0, cx, cy, rad);
+        g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+        x.fillStyle = g; x.beginPath(); x.arc(cx, cy, rad, 0, Math.PI * 2); x.fill();
+      }
+      this.cloudTex = new THREE.CanvasTexture(c); this.cloudTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const grp = new THREE.Group(), r = mulberry32(G.seed + 77);
+    for (let i = 0; i < 18; i++) {
+      const a = r() * Math.PI * 2, rad = 3600 + r() * 3600;
+      const x = WORLD / 2 + Math.cos(a) * rad, z = WORLD / 2 + Math.sin(a) * rad;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.cloudTex, transparent: true, depthWrite: false, opacity: 0.8, fog: true }));
+      const w = 1400 + r() * 1600;
+      sp.scale.set(w, w * (0.28 + r() * 0.12), 1);
+      sp.position.set(x, BASE_ALT + 450 + r() * 900, z);
+      sp.userData.drift = (r() - 0.5) * 6;
+      grp.add(sp);
+    }
+    this.cloudBanks = grp; this.root.add(grp);
+  },
   sunset(t) { return Math.max(0, 1 - Math.abs(t - 1020) / 75) + Math.max(0, 1 - Math.abs(t - 470) / 35) * 0.6; },
   updateLighting(dt) {
     const G = this.G, t = this.photoT ?? G.time, W = G.season === 'winter';
@@ -1280,12 +1419,13 @@ const S3 = {
     const dim = cloudy ? 0.55 : 1;
     // Sonnenstand
     const dayF = clamp((t - 380) / (1080 - 380), 0, 1);
-    const az = lerp(-1.9, 1.9, dayF);
-    const el = Math.max(0.08, Math.sin(dayF * Math.PI) * (W ? 0.7 : 1.05));
+    // Sonne etwas seitlich und im Winter tief: Licht- und Schattenseiten der Hänge
+    const az = lerp(-1.9, 1.9, dayF) + 0.65;
+    const el = Math.max(0.08, Math.sin(dayF * Math.PI) * (W ? 0.52 : 0.95));
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
     const mix = (a, b, f) => a.clone().lerp(b, clamp(f, 0, 1));
     const C = (h) => new THREE.Color(h);
-    let sunCol = mix(C(0xfff6e8), C(0xffb070), ss);
+    let sunCol = mix(C(0xfff0d8), C(0xffa860), ss);
     let top = cloudy ? C(0x9aaabd) : C(0x4f8fdc), hor = cloudy ? C(0xd5dde6) : C(0xd8eaf8);
     if (!W && !cloudy) { top = C(0x3f86e0); hor = C(0xcfe6fb); }
     top = mix(top, C(0x6a6fb0), ss * 0.6); hor = mix(hor, C(0xf5b48c), ss * 0.8);
@@ -1295,13 +1435,19 @@ const S3 = {
     this.skyMat.uniforms.sunAmt.value = (1 - n) * (cloudy ? 0.25 : 1);
     this.stars.material.opacity = clamp((n - 0.4) * 1.6, 0, 1) * (cloudy ? 0.3 : 1);
     // Lichter
-    const sunI = (1 - n) * 2.1 * dim + n * 0.25;
+    const sunI = (1 - n) * 3.1 * dim + n * 0.25;
     this.sun.intensity = sunI;
     if (n > 0.6) { this.sun.color.set(0x8aa2ff); dir.set(-0.3, 0.8, 0.5).normalize(); } else this.sun.color.copy(sunCol);
-    this.hemi.intensity = lerp(1.05, 0.35, n) * (cloudy ? 1.1 : 1);
-    this.hemi.color.copy(mix(C(0xf0f6ff), C(0x3a4a8a), n));
-    this.hemi.groundColor.copy(mix(C(W ? 0xb8bfca : 0x7a8a60), C(0x1a1f35), n));
+    // Himmelslicht bläulich: Schatten im Schnee werden blau, die Sonne bleibt warm
+    this.hemi.intensity = (lerp(0.62, 0.32, n) + (1 - n) * clamp(1 - el / 0.32, 0, 1) * 0.4) * (cloudy ? 1.7 : 1);
+    this.hemi.color.copy(mix(cloudy ? C(0xdfe7f2) : C(0x9cc4ff), C(0x3a4a8a), n));
+    this.hemi.groundColor.copy(mix(C(W ? 0xd3dceb : 0x7a8a60), C(0x1a1f35), n));
     if (this.sparkleU) { this.sparkleU.uCam.value.copy(this.camera.position); this.sparkleU.uSun.value.copy(dir); this.sparkleU.uAmt.value = (1 - n) * (cloudy ? 0.25 : 1) * (W ? 1 : 0.15); }
+    if (this.cloudBanks) {
+      const cc = mix(C(0xffffff), C(0xffc8a0), ss * 0.8).lerp(C(0x2a3350), n * 0.85);
+      const op = (G.weather === 'nebel' || cloudy ? 0.95 : 0.6) * (1 - n * 0.5);
+      for (const sp of this.cloudBanks.children) { sp.material.color.copy(cc); sp.material.opacity = op; sp.position.x += sp.userData.drift * (dt || 0); }
+    }
     // Schatten folgen der Kamera
     const c = this.cam, R = this.photo ? 1300 : clamp(c.dist * 0.95, 180, 1400);
     this.sun.position.set(c.x + dir.x * 2500, c.y + dir.y * 2500, c.z + dir.z * 2500);

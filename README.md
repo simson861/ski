@@ -10,8 +10,11 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
 ## Funktionen
 
 - **Echtes 3D** mit three.js:
-  - weiches Gelände mit Licht, Schatten und Umgebungsverdeckung, Bergpanorama und Bergsee
-  - Pisten als scharfe Bänder mit Raupenrillen und farbigem Rand je Schwierigkeit
+  - alpines Gelände mit Graten, Rinnen und Felszacken; Fels und Schnee werden pixelgenau nach Hangneigung gezeichnet (mit Relief und Schneeresten in Rinnen)
+  - bläuliche Schatten und warmes, tiefes Wintersonnenlicht, Alpenglühen am Abend, Dunst und Wolkenbänke an den umliegenden Bergen
+  - Bergpanorama und Bergsee
+  - Bergwald aus dichten Beständen mit Lichtungen; aus der Ferne wirkt er als geschlossene dunkle Fläche
+  - Pisten als scharfe Bänder mit plastischen Raupenrillen, farbigem Rand und runden Pistenmarkierungen
   - realistische Größenverhältnisse von Gästen, Sesseln und Gebäuden (aus der Ferne werden Gäste vergrößert, damit man sie sieht)
   - Wald aus Fichten, Zirben und Lärchen mit Fernbildern
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
@@ -20,6 +23,7 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
 - **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln.
   - Bebaubar sind 5 × 5 km, aufgeteilt in 25 Grundstücke.
   - In der Karriere startest du mit drei Grundstücken im Tal und kaufst angrenzende dazu.
+- **Planungsansicht:** Beim Bauen zeigt die Karte Höhenlinien (alle 25 m) und schraffiert fremde Grundstücke. Für Pisten und Lifte erscheint ein Höhenprofil, bei Pisten farbig nach Steilheit.
 - **Freies Bauen ohne Raster:**
   - **Pisten, Bike-Trails und Sommerrodelbahn** zeichnest du mit dem Finger. Danach verschiebst du die Punkte und stellst die Breite ein. Start und Ende docken automatisch an Lifte und andere Pisten an. Die Steilheit bestimmt die Farbe (blau, rot, schwarz).
   - **Lifte**: 13 Bahntypen von drei erfundenen Herstellern, vom Förderband über fixe und kuppelbare Sesselbahnen, Kabinen-, Kombi- und Funitelbahnen bis zur 3S-, Pendel- und Standseilbahn. Optional mit Wetterschutzhaube und Sitzheizung. Du ziehst sie von der Tal- zur Bergstation und kannst sie später modernisieren.
