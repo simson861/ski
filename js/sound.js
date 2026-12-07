@@ -41,6 +41,7 @@ const Sound = {
       case 'boom': this.noise(0.5, 0.3, 500); break;
       case 'click': this.tone(660, 0.04, 'square', 0.03); break;
       case 'fanfare': [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.1, i * 0.12)); break;
+      case 'pop': this.noise(0.25, 0.15, 1500); this.tone(900 + Math.random() * 600, 0.3, 'sine', 0.04, 0.05); break;
       case 'bell': this.tone(1318, 0.6, 'sine', 0.06); this.tone(1975, 0.4, 'sine', 0.03, 0.02); break;
     }
   },

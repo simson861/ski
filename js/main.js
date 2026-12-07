@@ -1,14 +1,14 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '1.0.0';
+const GAME_VERSION = '2.0.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
 
   init() {
     Sound.init();
-    View.init($('#game'));
+    S3.init($('#game'));
     Input.init($('#game'));
     UI.init();
     this.setupStart();
@@ -18,11 +18,10 @@ const Game = {
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       const G = this.G;
       if (G) {
-        if (this.demo) {
-          View.cam.x += Math.sin(now / 9000) * 0.25 / View.cam.zoom;
-        } else if ($('#modal').hidden) simStep(G, dt);
-        View.draw(G, dt);
-        if (!this.demo) UI.updateHud();
+        if (this.demo) S3.cam.yaw += dt * 0.03;
+        else if ($('#modal').hidden) simStep(G, dt);
+        S3.frame(dt);
+        if (!this.demo) { UI.updateHud(); UI.updateLabels(); }
       }
       requestAnimationFrame(frame);
     };
@@ -44,39 +43,53 @@ const Game = {
     $('#s-helpbox').innerHTML = HELP_HTML;
     $('#s-install').onclick = () => this.install();
   },
-
+  loading(on, text) {
+    $('#loading').hidden = !on;
+    if (text) $('#loading .lt').textContent = text;
+  },
   showStart() {
     const has = !!Store.get(SAVE_KEY);
     $('#s-cont').hidden = !has;
     $('#s-nostore').hidden = Store.ok();
+    $('#s-old').hidden = !Store.get('gipfelglueck-save-v1') || has;
+    const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+    $('#s-install').hidden = standalone || location.protocol === 'file:';
     $('#start').hidden = false;
-    $('#toolbar').hidden = true; $('#hud').hidden = true; $('#hint').hidden = true; $('#tray').hidden = true;
+    for (const id of ['#toolbar', '#hud', '#hint', '#tray', '#tut']) $(id).hidden = true;
     UI.closeSheet();
-    // Hintergrund: Vorschau-Berg
-    const D = newGame('sandbox', 20261207);
-    D.time = 760; D.speed = 0; D.weather = 'sonne';
-    this.G = D; this.demo = true;
-    View.setGame(D);
-    View.cam.zoom = Math.max(0.3, Math.min(0.6, View.W / 1400));
-    View.centerOnTile(22, 22);
-    View.cam.y += 60;
+    for (const [, l] of UI.labels) l.remove(); UI.labels.clear();
+    if (!this.demoG) {
+      const D = newGame('sandbox', 20261207);
+      D.time = 700; D.speed = 0; D.weather = 'sonne';
+      // kleine Vorführung: ein Lift und eine Piste
+      const L = planLift(D, 'gondel', { x: 3160, z: 5020 }, { x: 3050, z: 3300 });
+      if (L.ok) buildLift(D, L);
+      buildNav(D);
+      this.demoG = D;
+    }
+    this.G = this.demoG; this.demo = true;
+    S3.setGame(this.demoG);
+    S3.cam.x = 3150; S3.cam.z = 3900; S3.cam.dist = 3600; S3.cam.pitch = 0.3; S3.cam.yaw = -0.2;
   },
-
   start(mode) {
-    const G = newGame(mode);
-    G.speed = 1;
-    this.use(G);
-    this.save();
-    UI.toast('🏔️ Willkommen in deinem Skigebiet! Baue zuerst einen <b>Lift, der im Tal startet</b> (vorne beim Dorf), und dann eine <b>Piste</b> zurück ins Tal.', 'good', null, 9000);
-    if (mode === 'sandbox') G.speed = 1;
+    this.loading(true, 'Berg wird erschaffen …');
+    setTimeout(() => {
+      const G = newGame(mode);
+      G.speed = mode === 'sandbox' ? 1 : 0;
+      this.use(G);
+      this.save();
+      this.loading(false);
+      if (mode === 'karriere') Tutorial.start(G);
+      else UI.toast('🏗️ Freies Bauen: Das ganze Gebiet gehört dir, Geld spielt keine Rolle.', 'good', null, 7000);
+    }, 30);
   },
   use(G) {
     this.G = G; this.demo = false;
-    View.setGame(G);
+    S3.setGame(G);
     UI.setGame(G);
     $('#start').hidden = true;
-    View.cam.zoom = View.W < 600 ? 0.48 : 0.55;
-    View.centerOnTile(36, 36);
+    S3.cam.x = 3200; S3.cam.z = 4650; S3.cam.dist = S3.W < 600 ? 1500 : 1300; S3.cam.pitch = 0.5; S3.cam.yaw = 0; S3.cam.follow = null;
+    if (G.tutorial >= 0) Tutorial.start(G);
   },
   save(manual) {
     if (!this.G || this.demo) return;
@@ -87,25 +100,27 @@ const Game = {
   load() {
     const s = Store.get(SAVE_KEY);
     if (!s) return;
-    try {
-      const G = deserialize(s);
-      G.speed = 1;
-      this.use(G);
-      UI.toast('Willkommen zurück! Saison ' + G.season + ', Tag ' + (G.day + 1) + '.', 'good');
-    } catch (e) {
-      console.error(e);
-      UI.toast('⚠️ Der Spielstand konnte nicht geladen werden.', 'bad');
-    }
+    this.loading(true, 'Spielstand wird geladen …');
+    setTimeout(() => {
+      try {
+        const G = deserialize(s);
+        G.speed = 0;
+        this.use(G);
+        UI.toast('Willkommen zurück! ' + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '. Drücke ▶ zum Weiterspielen.', 'good');
+      } catch (e) {
+        console.error(e);
+        UI.toast('⚠️ Der Spielstand konnte nicht geladen werden.', 'bad');
+      }
+      this.loading(false);
+    }, 30);
   },
 
   // ---------- PWA ----------
   setupPwa() {
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault(); this.installEvt = e;
-      $('#s-install').hidden = false;
-    });
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installEvt = e; });
     window.addEventListener('appinstalled', () => { this.installEvt = null; $('#s-install').hidden = true; });
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      const hadController = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.register('./sw.js').then((reg) => {
         const ask = (w) => {
           if (!navigator.serviceWorker.controller) return;
@@ -114,14 +129,9 @@ const Game = {
           $('#toasts').prepend(t);
         };
         if (reg.waiting) ask(reg.waiting);
-        reg.addEventListener('updatefound', () => {
-          const w = reg.installing;
-          w && w.addEventListener('statechange', () => { if (w.state === 'installed') ask(w); });
-        });
+        reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed') ask(w); }); });
         setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
       }).catch(() => {});
-      // nur bei einem Update neu laden, nicht bei der ersten Installation
-      const hadController = !!navigator.serviceWorker.controller;
       let reloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; location.reload(); });
     }
@@ -133,11 +143,14 @@ const Game = {
     }
     this.installEvt.prompt();
     await this.installEvt.userChoice.catch(() => {});
-    this.installEvt = null; $('#s-install').hidden = true;
+    this.installEvt = null;
   },
 };
 
 window.addEventListener('DOMContentLoaded', () => {
+  if (!window.THREE) { document.body.innerHTML = '<p style="padding:20px">Die 3D-Grafik konnte nicht geladen werden.</p>'; return; }
+  const test = document.createElement('canvas');
+  if (!(test.getContext('webgl2') || test.getContext('webgl'))) { $('#start .start-card').insertAdjacentHTML('beforeend', '<p class="warnt">⚠️ Dein Gerät unterstützt kein WebGL – das Spiel kann hier nicht laufen.</p>'); $('#start').hidden = false; return; }
   Game.init();
-  window.SKI = { Game, View, UI, get G() { return Game.G; } };
+  window.SKI = { Game, S3, UI, get G() { return Game.G; } };
 });

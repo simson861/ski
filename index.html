@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Gipfelglück – Baue dein Skigebiet</title>
-<meta name="description" content="Baue dein eigenes Skigebiet: Lifte, Pisten, Hütten, Schneekanonen und Après-Ski. Läuft im Browser und offline als App.">
+<meta name="description" content="Baue dein eigenes Skigebiet in 3D: Lifte, Pisten, Hütten, Schneekanonen, Après-Ski und Bergsommer. Läuft im Browser und offline als App.">
 <meta name="theme-color" content="#2f6b4f">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,10 +13,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=1.0.0">
+<link rel="stylesheet" href="css/style.css?v=2.0.0">
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="labels"></div>
 
 <div id="hud" hidden>
   <div class="hud-row">
@@ -34,9 +35,11 @@
 </div>
 
 <div id="toasts"></div>
+<button class="round" id="b-compass" aria-label="Norden ausrichten">🧭</button>
+<div id="tut" hidden></div>
 
 <div id="bottom">
-  <div id="hint" hidden><div class="hint-text"></div><div class="hint-btns"><button class="ok">✓</button><button class="no" aria-label="Abbrechen">✕</button></div></div>
+  <div id="hint" hidden><div class="hint-main"><div class="hint-text"></div><div class="hint-btns"></div></div><div class="hint-extra"></div></div>
   <div id="tray" hidden></div>
   <nav id="toolbar" hidden></nav>
 </div>
@@ -47,34 +50,38 @@
 </div>
 
 <div id="modal" hidden><div class="mcard"></div></div>
+<div id="loading" hidden><div class="spin">🏔️</div><div class="lt">Lädt …</div></div>
 
 <div id="start" hidden>
   <div class="start-card">
-    <div class="logo">🏔️</div>
     <h1>Gipfelglück</h1>
     <p class="tag">Baue dein eigenes Skigebiet</p>
     <button id="s-cont" class="btn primary big" hidden>▶ Weiterspielen</button>
-    <button id="s-new" class="btn big">⛷️ Karriere <small>300.000 € Startkapital</small></button>
-    <button id="s-sandbox" class="btn big">🏗️ Freies Bauen <small>unbegrenzt Geld</small></button>
+    <button id="s-new" class="btn big">⛷️ Karriere <small>300.000 € Startkapital · mit Tutorial</small></button>
+    <button id="s-sandbox" class="btn big">🏗️ Freies Bauen <small>unbegrenzt Geld · ganzes Gebiet</small></button>
     <div class="row2">
       <button id="s-help" class="btn">❓ Anleitung</button>
-      <button id="s-install" class="btn" hidden>📲 Als App installieren</button>
+      <button id="s-install" class="btn" hidden>📲 Installieren</button>
     </div>
     <div id="s-helpbox" hidden></div>
+    <p id="s-old" class="muted small" hidden>ℹ️ Gipfelglück 2 ist ein neues Spiel in 3D – alte Spielstände aus Version 1 können nicht übernommen werden.</p>
     <p id="s-nostore" class="muted small" hidden>⚠️ Dein Browser erlaubt hier kein Speichern – der Spielstand geht beim Schließen verloren.</p>
   </div>
 </div>
 
-<script src="js/util.js?v=1.0.0"></script>
-<script src="js/data.js?v=1.0.0"></script>
-<script src="js/world.js?v=1.0.0"></script>
-<script src="js/nav.js?v=1.0.0"></script>
-<script src="js/sim.js?v=1.0.0"></script>
-<script src="js/gfx.js?v=1.0.0"></script>
-<script src="js/render.js?v=1.0.0"></script>
-<script src="js/sound.js?v=1.0.0"></script>
-<script src="js/input.js?v=1.0.0"></script>
-<script src="js/ui.js?v=1.0.0"></script>
-<script src="js/main.js?v=1.0.0"></script>
+<script src="js/vendor/three.min.js?v=0.187.0"></script>
+<script src="js/util.js?v=2.0.0"></script>
+<script src="js/data.js?v=2.0.0"></script>
+<script src="js/terrain.js?v=2.0.0"></script>
+<script src="js/world.js?v=2.0.0"></script>
+<script src="js/nav.js?v=2.0.0"></script>
+<script src="js/sim.js?v=2.0.0"></script>
+<script src="js/models.js?v=2.0.0"></script>
+<script src="js/scene.js?v=2.0.0"></script>
+<script src="js/sound.js?v=2.0.0"></script>
+<script src="js/input.js?v=2.0.0"></script>
+<script src="js/ui.js?v=2.0.0"></script>
+<script src="js/tutorial.js?v=2.0.0"></script>
+<script src="js/main.js?v=2.0.0"></script>
 </body>
 </html>
