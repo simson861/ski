@@ -130,7 +130,7 @@ function winF(B, W, lights, x, y, z, ww, wh, face, o = {}) {
     B.mt(MT.BOARD); bx(B, ww + 0.2, 0.28, 0.3, 0, -0.48, 0.26, 0x6b4229); B.mt(MT.PLAIN);
     for (let i = 0; i < 4; i++) { const da = -ww / 2 + (i + 0.5) * ww / 4; if (ax) B.sphere(0.16, x + da, y - 0.14, z + n[1] * 0.3, i % 2 ? 0xd6453a : 0xe85a8a, 0.8, 6); else B.sphere(0.16, x + n[0] * 0.3, y - 0.14, z + da, i % 2 ? 0xd6453a : 0xe85a8a, 0.8, 6); }
   }
-  if (o.light !== false && lights) lights.push([x + n[0] * 1.3, y + wh * 0.5, z + n[1] * 1.3, o.glow ?? 5]);
+  if (o.glow && lights) lights.push([x + n[0] * 0.5, y + wh * 0.5, z + n[1] * 0.5, o.glow]);
 }
 // Tür mit Rahmen (face wie winF)
 function doorF(B, W, x, y, z, dw, dh, face, col = 0x5a3620) {
@@ -211,7 +211,6 @@ function makeBuilding(type, level = 1) {
       // Panoramaverglasung im Erdgeschoss
       W.mt(MT.PLAIN).box(w - 2, 2.2, 0.08, 0, 0.7, fz + 0.22, PAL.win);
       for (let i = 0; i <= 8; i++) B.mt(MT.PLAIN).box(0.14, 2.3, 0.2, -(w - 2) / 2 + i * (w - 2) / 8, 0.65, fz + 0.25, 0x3b3b44);
-      for (let i = 0; i < 8; i++) lights.push([-(w - 2) / 2 + (i + 0.5) * (w - 2) / 8, 1.8, fz + 1.4, 6]);
       for (let i = 0; i < 6; i++) winF(B, W, lights, -7.5 + i * 3, 4.0, fz + 0.06, 1.3, 1.4, 0, { frame: 0x5a3620, flowers: true, light: i % 2 === 0 });
       for (const sd of [2, 3]) for (const z of [zc - 2.5, zc + 2.5]) { winF(B, W, lights, sd === 2 ? w / 2 + 0.2 : -w / 2 - 0.2, 1.1, z, 1.6, 1.4, sd, { light: false }); winF(B, W, null, sd === 2 ? w / 2 + 0.06 : -w / 2 - 0.06, 4.0, z, 1.3, 1.3, sd, { frame: 0x5a3620 }); }
       // Sonnenterrasse auf Stützen mit Geländer
@@ -793,7 +792,9 @@ function makeStation(type, top, color) {
     B.mt(MT.PLAIN).box(4, 0.7, 0.1, N * (L / 2 - 5), 3.4, mz + 2.36, col);
     lights.push([N * (L / 2 - 5), 2.4, mz + 3.2, 8]);
   } else { B.mt(MT.PLAIN); for (const sg of [-1, 1]) B.box(8, 0.8, 0.05, L / 2 + 4, 0.2, sg * (Wd / 2 - 1), 0xd6453a); }
-  lights.push([0, eave, 0, 14], [-N * (L / 2), 2.5, 0, 8]);
+  // Leuchtbänder unter dem Hallendach (leuchten nachts über das Fenstermaterial)
+  for (const sg of [-1, 1]) W.mt(MT.PLAIN).box(L - 2, 0.12, 0.35, 0, eave - 0.25, sg * (span / 2 - 1.2), 0xfff2d0);
+  for (const fx of [-0.3, 0.1, 0.4]) lights.push([fx * L, eave - 0.6, 0, 3.5]);
   B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
