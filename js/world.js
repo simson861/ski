@@ -173,7 +173,8 @@ function obstacles(G, skip) {
 }
 function liftStations(l) {
   const ang = Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x);
-  const s = LIFTS[l.type].ground ? [9, 7] : [16, 12];
+  const d = LIFTS[l.type], tr = liftTrack(l.type);
+  const s = { hut: [9, 7], fix: [12, 2 * tr + 5], modern: [20, 2 * tr + 8], large: [28, 2 * tr + 9], tram: [24, 2 * tr + 10], rail: [22, 10] }[d.station];
   return [{ x: l.a.x, z: l.a.z, w: s[0], d: s[1], rot: ang, end: 'a' }, { x: l.b.x, z: l.b.z, w: s[0], d: s[1], rot: ang, end: 'b' }];
 }
 
@@ -291,19 +292,21 @@ function buildPath(G, plan, editOf) {
 }
 
 // ---------- Lifte ----------
-function planLift(G, type, a, b, editOf) {
+function planLift(G, type, a, b, editOf, opts) {
   const def = LIFTS[type];
-  const res = { ok: false, err: '', type, a: { ...a }, b: { ...b }, len: 0, rise: 0, cost: 0, warn: '' };
+  opts = opts || { color: def.color, extras: [] };
+  const res = { ok: false, err: '', type, a: { ...a }, b: { ...b }, len: 0, rise: 0, cost: 0, warn: '', opts };
   if (th(G, a.x, a.z) > th(G, b.x, b.z)) { res.a = { ...b }; res.b = { ...a }; }
   a = res.a; b = res.b;
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   res.len = len; res.rise = th(G, b.x, b.z) - th(G, a.x, a.z);
-  res.cost = Math.round(def.base + def.perM * len);
+  res.cost = liftCost(def, len, opts.extras);
   if (editOf) res.cost = Math.max(0, Math.round(res.cost - editOf.cost * 0.85) + 3000);
+  if (def.minStars && !isSandbox(G) && G.reputation * 5 < def.minStars - 0.05) { res.err = def.name + ' gibt es erst ab ' + String(def.minStars).replace('.', ',') + ' Sternen Bewertung.'; return res; }
   if (len < def.minLen) { res.err = 'Zu kurz (mind. ' + def.minLen + ' m).'; return res; }
   if (len > def.maxLen) { res.err = 'Zu lang für einen ' + def.name + ' (max. ' + fmtNum(def.maxLen) + ' m).'; return res; }
   if (res.rise < 8) { res.err = 'Der Lift muss bergauf führen.'; return res; }
-  if (res.rise / len > (def.ground ? 0.6 : 1.2)) { res.err = 'Zu steil für diesen Lift.'; return res; }
+  if (res.rise / len > (def.maxSlope || (def.ground ? 0.6 : 1.2))) { res.err = 'Zu steil für diese Anlage.'; return res; }
   for (const p of [a, b]) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe es unter „Land“.'; return res; }
@@ -327,6 +330,8 @@ function buildLift(G, plan, editOf) {
     l = { id: G.nextId++, kind: 'lift', type: plan.type, name: free.length ? pick(free) : 'Lift ' + (G.lifts.length + 1), open: true, cost: 0, ridesToday: 0, broken: 0 };
     G.lifts.push(l); G.byId.set(l.id, l);
   }
+  l.type = plan.type;
+  l.opts = { color: plan.opts.color, extras: [...plan.opts.extras] };
   l.a = { ...plan.a }; l.b = { ...plan.b };
   l.cost = (editOf ? editOf.cost : 0) + plan.cost;
   const def = LIFTS[l.type];
@@ -337,7 +342,7 @@ function buildLift(G, plan, editOf) {
   }
   if (def.ground) {
     const ang = Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x);
-    for (const t of treesInRect(G, (l.a.x + l.b.x) / 2, (l.a.z + l.b.z) / 2, Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), 10, ang, 2)) cutTree(G, t);
+    for (const t of treesInRect(G, (l.a.x + l.b.x) / 2, (l.a.z + l.b.z) / 2, Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), def.rail ? 14 : 10, ang, 2)) cutTree(G, t);
   }
   pay(G, plan.cost, 'build');
   initLiftRuntime(G, l);
@@ -350,9 +355,9 @@ function initLiftRuntime(G, l) {
   const len = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
   l.g = { ax: l.a.x, az: l.a.z, ay, bx: l.b.x, bz: l.b.z, by, len, dx: (l.b.x - l.a.x) / len, dz: (l.b.z - l.a.z) / len, ang: Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x) };
   // Stützen
-  const sp = def.ground ? 80 : l.type === 'gondel' ? 190 : 120;
-  const n = Math.max(0, Math.round(len / sp) - 1);
-  const stH = def.ground ? 4.5 : l.type === 'gondel' ? 9 : 7.5;
+  const sp = def.pylonSp || 120;
+  const n = def.pylon === 'none' ? 0 : Math.max(0, Math.round(len / sp) - 1);
+  const stH = { hut: 4.5, fix: 7.4, modern: 7.2, large: 8.5, tram: 9.5, rail: 0 }[def.station];
   const S = [{ f: 0, x: l.a.x, z: l.a.z, ground: ay, top: ay + stH, station: true }];
   for (let k = 1; k <= n; k++) {
     const f = k / (n + 1), x = lerp(l.a.x, l.b.x, f), z = lerp(l.a.z, l.b.z, f), g = th(G, x, z);
@@ -373,12 +378,17 @@ function initLiftRuntime(G, l) {
     }
   }
   l.supports = S;
-  const loop = len * 2;
-  const nc = Math.max(2, Math.floor(loop / def.spacing));
   l.cars = [];
-  for (let k = 0; k < nc; k++) l.cars.push({ s: (k * loop) / nc, riders: [] });
+  if (def.shuttle) {
+    l.cars.push({ pos: 0, dir: 1, riders: [] }, { pos: len, dir: -1, riders: [] });
+    l.phase = 'dwell'; l.t = def.dwell;
+  } else {
+    const loop = len * 2;
+    const nc = Math.max(2, Math.floor(loop / def.spacing));
+    for (let k = 0; k < nc; k++) l.cars.push({ s: (k * loop) / nc, riders: [], kind: def.carrier === 'kombi' && k % 3 === 2 ? 'gondola' : 'main' });
+  }
   l.queue = [];
-  l.ridesToday = l.ridesToday || 0;
+  l.ridesToday = l.ridesToday || 0; l.waitSum = l.waitSum || 0; l.waitN = l.waitN || 0;
 }
 // Seilhöhe (Welt-y) bei Anteil f
 function cableY(l, f) {
@@ -387,7 +397,8 @@ function cableY(l, f) {
     const a = S[i], b = S[i + 1];
     if (f <= b.f || i === S.length - 2) {
       const u = clamp((f - a.f) / (b.f - a.f || 1), 0, 1);
-      const sag = (LIFTS[l.type].ground ? 0.5 : 2.5) * 4 * u * (1 - u) * Math.min(3, (b.f - a.f) * l.g.len / 60);
+      const d = LIFTS[l.type];
+      const sag = (d.ground ? 0.5 : d.pylon === 'lattice' ? 6 : 2.5) * 4 * u * (1 - u) * Math.min(d.pylon === 'lattice' ? 6 : 3, (b.f - a.f) * l.g.len / 60);
       return lerp(a.top, b.top, u) - sag;
     }
   }
@@ -515,11 +526,11 @@ function serialize(G) {
     cut, planted: G.treePlanted, owned: G.owned.map((v) => (v ? 1 : 0)), startOwned: G.startOwned,
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
-    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost })),
+    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts })),
     buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {},
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
-    avalancheRisk: G.avalancheRisk, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
+    avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
     goalsDone: G.goalsDone, log: G.log.slice(-40), eventsHeld: G.eventsHeld, eventCool: G.eventCool, nextEvent: G.nextEvent, tutorial: G.tutorial,
   });
 }
@@ -541,12 +552,12 @@ function deserialize(str) {
     q.cannon = new Float32Array(q.pts.length).map((_, k) => p.cannon[k] ?? 0);
     G.paths.push(q);
   }
-  for (const l of o.lifts) G.lifts.push({ ...l, kind: 'lift', broken: 0, ridesToday: 0 });
+  for (const l of o.lifts) { const type = LIFT_ALIAS[l.type] || l.type; G.lifts.push({ ...l, type, opts: l.opts || { color: LIFTS[type].color, extras: [] }, kind: 'lift', broken: 0, ridesToday: 0 }); }
   for (const b of o.buildings) G.buildings.push({ ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: th(G, b.x, b.z) });
   Object.assign(G, {
     nextId: o.nextId, money: o.mode === 'sandbox' ? Infinity : o.money, loan: o.loan, price: o.price, prices: o.prices || {},
     year: o.year, season: o.season, day: o.day, weather: o.weather, temp: o.temp, wind: o.wind, snowBase: o.snowBase, newSnow: o.newSnow,
-    avalancheRisk: o.avalancheRisk, reputation: o.reputation, record: o.record, history: o.history || [], seasonLog: o.seasonLog || [],
+    avalancheRisk: o.avalancheRisk, wq: o.wq || [], reputation: o.reputation, record: o.record, history: o.history || [], seasonLog: o.seasonLog || [],
     goalsDone: o.goalsDone || [], log: o.log || [], eventsHeld: o.eventsHeld || 0, eventCool: o.eventCool || {}, nextEvent: o.nextEvent || null,
     tutorial: o.tutorial ?? -1, speed: 1, time: DAY_START, activeEvent: null,
   });

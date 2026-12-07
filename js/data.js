@@ -17,20 +17,74 @@ const MIN_PER_SEC = 1.25;       // Spielminuten pro Sekunde bei Tempo 1
 const DAY_START = 465, DAY_END = 1350;    // 7:30 – 22:30
 const LIFT_OPEN = 510, LIFT_CLOSE = 990, NIGHT_CLOSE = 1260;
 
-const LIFTS = {
-  teppich: { name: 'Zauberteppich', icon: '🧒', base: 8000, perM: 60, minLen: 30, maxLen: 160, seats: 1, spacing: 6, speed: 5,
-    op: 150, opM: 0.4, wind: 999, ground: true, summer: false, pylonH: 0, cap: 600, color: 0x3f9d7a,
-    desc: 'Förderband für Anfänger und Kinder. Kurz und günstig.' },
-  schlepp: { name: 'Schlepplift', icon: '🎿', base: 15000, perM: 32, minLen: 120, maxLen: 1100, seats: 2, spacing: 14, speed: 22,
-    op: 400, opM: 0.4, wind: 75, ground: true, summer: false, pylonH: 9, cap: 900, color: 0xe0a030,
-    desc: 'Robuster Bügellift. Fährt auch bei Wind, ist aber anstrengend.' },
-  sessel: { name: 'Sessellift', icon: '🚡', base: 60000, perM: 85, minLen: 200, maxLen: 2200, seats: 4, spacing: 16, speed: 34,
-    op: 1100, opM: 1.0, wind: 65, ground: false, summer: true, pylonH: 13, cap: 2400, color: 0x2f7fd0,
-    desc: 'Vierersessel. Bequem und schnell, schließt aber bei Sturm.' },
-  gondel: { name: 'Gondelbahn', icon: '🚠', base: 150000, perM: 150, minLen: 400, maxLen: 3800, seats: 8, spacing: 32, speed: 46,
-    op: 2200, opM: 1.4, wind: 95, ground: false, summer: true, pylonH: 18, cap: 2800, color: 0xd6453a,
-    desc: 'Kabinenbahn für lange Strecken. Fährt fast immer, auch im Sommer.' },
+// Seilbahnen und Lifte (Hersteller sind erfunden, die Bahntypen sind echte Systeme)
+const MAKERS = { alpitec: 'Alpitec', gipfelwerk: 'Gipfelwerk', tauern: 'Tauern-Seiltechnik' };
+const LIFT_GROUPS = [['schlepp', '🎿 Schlepp & Band'], ['sessel', '🚡 Sessel'], ['kabine', '🚠 Kabinen'], ['pendel', '🚞 Pendel & Bahn']];
+const LIFT_COLORS = [0xd6453a, 0x2f7fd0, 0x2f9d6a, 0xf2b134, 0x3b3b4a, 0xf07c28, 0x9b59d0, 0xe8e8e8];
+const L_OPTS = {
+  hood: { name: 'Wetterschutzhaube', icon: '🫧', cost: 0.1, comfort: 0.15 },
+  heat: { name: 'Sitzheizung', icon: '🔥', cost: 0.06, comfort: 0.1 },
 };
+const LIFTS = {
+  teppich: { name: 'Förderband', maker: 'alpitec', group: 'schlepp', icon: '🧒', base: 8000, perM: 60, minLen: 30, maxLen: 160, seats: 1, spacing: 6, speed: 5,
+    op: 150, opM: 0.4, wind: 999, ground: true, summer: false, carrier: 'belt', station: 'hut', pylon: 'none', pylonH: 0, cap: 600, comfort: 0.3, color: 0x2f9d6a,
+    desc: 'Für Anfänger und Kinder auf dem Übungshang.' },
+  teller: { name: 'Tellerlift', maker: 'gipfelwerk', group: 'schlepp', icon: '🥏', base: 10000, perM: 22, minLen: 80, maxLen: 700, seats: 1, spacing: 8, speed: 18,
+    op: 220, opM: 0.3, wind: 80, ground: true, summer: false, carrier: 'plate', station: 'hut', pylon: 'tube', pylonH: 7, pylonSp: 70, cap: 700, comfort: 0.15, color: 0xf2b134,
+    desc: 'Einsitziger Schlepplift mit Teller. Billig, ideal für kurze Hänge.' },
+  schlepp: { name: 'Bügelschlepplift', maker: 'gipfelwerk', group: 'schlepp', icon: '🎿', base: 15000, perM: 32, minLen: 120, maxLen: 1200, seats: 2, spacing: 14, speed: 22,
+    op: 400, opM: 0.4, wind: 75, ground: true, summer: false, carrier: 'tbar', station: 'hut', pylon: 'tube', pylonH: 9, pylonSp: 80, cap: 1000, comfort: 0.15, color: 0xe0a030,
+    desc: 'Klassischer Doppelbügel. Robust bei Wind, aber anstrengend.' },
+  sessel2: { name: 'Fixe 2er-Sesselbahn', maker: 'tauern', group: 'sessel', icon: '🪑', base: 35000, perM: 55, minLen: 200, maxLen: 1600, seats: 2, spacing: 12, speed: 16,
+    op: 700, opM: 0.7, wind: 60, summer: true, carrier: 'chair', station: 'fix', pylon: 'tube', pylonH: 11, pylonSp: 110, cap: 1200, comfort: 0.3, color: 0x2f9d6a,
+    desc: 'Nostalgischer Doppelsessel mit fester Klemme. Günstig, aber langsam und kalt.' },
+  sessel4: { name: 'Fixe 4er-Sesselbahn', maker: 'tauern', group: 'sessel', icon: '🚡', base: 50000, perM: 70, minLen: 200, maxLen: 1800, seats: 4, spacing: 16, speed: 18,
+    op: 900, opM: 0.8, wind: 60, summer: true, carrier: 'chair', station: 'fix', pylon: 'tube', pylonH: 12, pylonSp: 115, cap: 2000, comfort: 0.4, color: 0x2f7fd0,
+    desc: 'Vierersessel mit fester Klemme. Solide Förderleistung, gemütliches Tempo.' },
+  sessel6: { name: 'Kuppelbare 6er-Sesselbahn', maker: 'gipfelwerk', group: 'sessel', icon: '🚡', base: 120000, perM: 110, minLen: 300, maxLen: 2600, seats: 6, spacing: 22, speed: 36,
+    op: 1300, opM: 1.0, wind: 70, summer: true, carrier: 'chair', station: 'modern', pylon: 'tube', pylonH: 14, pylonSp: 130, cap: 3000, comfort: 0.7, detach: true, opts: ['hood', 'heat'], color: 0xd6453a,
+    desc: 'Kuppelbar: In der Station langsam, auf der Strecke schnell. Optional mit Haube und Sitzheizung.' },
+  sessel8: { name: 'Kuppelbare 8er-Sesselbahn', maker: 'alpitec', group: 'sessel', icon: '🚡', base: 170000, perM: 140, minLen: 300, maxLen: 2800, seats: 8, spacing: 26, speed: 38,
+    op: 1600, opM: 1.1, wind: 70, summer: true, carrier: 'chair', station: 'modern', pylon: 'tube', pylonH: 15, pylonSp: 135, cap: 3600, comfort: 0.8, detach: true, opts: ['hood', 'heat'], color: 0x3b3b4a,
+    desc: 'Die Königsklasse der Sesselbahnen. Höchste Förderleistung, optional mit Haube und Sitzheizung.' },
+  gondel: { name: '10er-Kabinenbahn', maker: 'alpitec', group: 'kabine', icon: '🚠', base: 170000, perM: 160, minLen: 400, maxLen: 4000, seats: 10, spacing: 36, speed: 42,
+    op: 1800, opM: 1.3, wind: 85, summer: true, carrier: 'gondola', station: 'modern', pylon: 'tube', pylonH: 18, pylonSp: 190, cap: 3200, comfort: 0.9, color: 0xd6453a,
+    desc: 'Einseilumlaufbahn mit 10er-Kabinen. Warm, bequem und auch im Sommer gefragt.' },
+  kombi: { name: 'Kombibahn', maker: 'alpitec', group: 'kabine', icon: '🚡', base: 210000, perM: 170, minLen: 400, maxLen: 3200, seats: 6, spacing: 24, speed: 38,
+    op: 2000, opM: 1.3, wind: 70, summer: true, carrier: 'kombi', station: 'modern', pylon: 'tube', pylonH: 16, pylonSp: 160, cap: 3200, comfort: 0.8, detach: true, opts: ['hood', 'heat'], color: 0x2f7fd0,
+    desc: 'Sessel und Kabinen gemischt auf einem Seil – Skifahrer nehmen den Sessel, Fußgänger die Kabine.' },
+  funitel: { name: 'Funitel', maker: 'tauern', group: 'kabine', icon: '🚠', base: 320000, perM: 240, minLen: 600, maxLen: 4200, seats: 24, spacing: 70, speed: 44,
+    op: 2600, opM: 1.6, wind: 110, summer: true, carrier: 'funitel', station: 'large', pylon: 'tube', pylonH: 20, pylonSp: 230, cables: 2, cap: 3200, comfort: 0.9, minStars: 3, color: 0xf07c28,
+    desc: 'Große Kabinen an zwei Seilen – extrem windstabil. Ab 3 Sternen.' },
+  dreis: { name: '3S-Bahn', maker: 'alpitec', group: 'kabine', icon: '🚠', base: 520000, perM: 330, minLen: 800, maxLen: 6000, seats: 32, spacing: 110, speed: 50,
+    op: 3600, opM: 2.0, wind: 120, summer: true, carrier: 'tri', station: 'large', pylon: 'lattice', pylonH: 48, pylonSp: 750, cables: 3, maxSlope: 1.6, cap: 4000, comfort: 1, minStars: 3.5, color: 0x3b3b4a,
+    desc: 'Dreiseilumlaufbahn: riesige Spannweiten, kaum Stützen, fährt fast bei jedem Wetter. Ab 3,5 Sternen.' },
+  pendel: { name: 'Pendelbahn', maker: 'tauern', group: 'pendel', icon: '🚞', base: 380000, perM: 260, minLen: 600, maxLen: 4500, seats: 70, spacing: 0, speed: 60, shuttle: true, dwell: 18,
+    op: 2400, opM: 1.4, wind: 95, summer: true, carrier: 'tram', station: 'tram', pylon: 'lattice', pylonH: 45, pylonSp: 900, cables: 3, maxSlope: 2.2, cap: 1100, comfort: 0.95, minStars: 3, color: 0xd6453a,
+    desc: 'Zwei große Kabinen pendeln hin und her – perfekt für steile Gipfel. Ab 3 Sternen.' },
+  standseil: { name: 'Standseilbahn', maker: 'gipfelwerk', group: 'pendel', icon: '🚞', base: 300000, perM: 420, minLen: 300, maxLen: 3000, seats: 55, spacing: 0, speed: 32, shuttle: true, dwell: 15,
+    op: 2000, opM: 1.2, wind: 999, summer: true, rail: true, ground: true, carrier: 'train', station: 'rail', pylon: 'none', pylonH: 0, maxSlope: 0.9, cap: 1500, comfort: 0.85, color: 0xf2b134,
+    desc: 'Zug auf Schienen am Hang – völlig unabhängig vom Wind. Ideal als Zubringer.' },
+};
+const LIFT_ALIAS = { sessel: 'sessel6' };
+// halber Abstand zwischen Berg- und Talseil
+const CARRIER_SCALE = 1.7;
+function liftTrack(type) {
+  const d = LIFTS[type];
+  return { belt: 0, plate: 2.4, tbar: 2.8, chair: 1.2 + d.seats * 0.58 * CARRIER_SCALE, gondola: 4.2, kombi: 1.2 + d.seats * 0.58 * CARRIER_SCALE, funitel: 6.4, tri: 7.2, tram: 7.5, train: 2.9 }[d.carrier];
+}
+
+function liftCost(def, len, opts) {
+  let f = 1;
+  for (const o of opts || []) if (L_OPTS[o]) f += L_OPTS[o].cost;
+  return Math.round((def.base + def.perM * len) * f);
+}
+function liftComfort(l) {
+  const d = LIFTS[l.type];
+  let c = d.comfort;
+  for (const o of (l.opts && l.opts.extras) || []) c += L_OPTS[o] ? L_OPTS[o].comfort : 0;
+  return Math.min(1, c);
+}
 
 // Wege: Pisten (Winter), Bike-Trails und Rodelbahn (Sommer)
 const PATHS = {
@@ -139,7 +193,8 @@ const GOALS = [
   { id: 'kanone', text: 'Stelle 5 Schneekanonen auf', reward: 10000, check: (G) => G.buildings.filter((b) => b.type === 'kanone').length >= 5 },
   { id: 'event', text: 'Veranstalte ein Event', reward: 8000, check: (G) => G.eventsHeld > 0 },
   { id: 'stern4', text: 'Erreiche 4 Sterne', reward: 25000, check: (G) => G.reputation >= 0.8 },
-  { id: 'gondel', text: 'Baue eine Gondelbahn', reward: 20000, check: (G) => G.lifts.some((l) => l.type === 'gondel') },
+  { id: 'gondel', text: 'Baue eine Kabinenbahn', reward: 20000, check: (G) => G.lifts.some((l) => LIFTS[l.type].group === 'kabine') },
+  { id: 'gipfel', text: 'Baue eine Pendel- oder 3S-Bahn', reward: 60000, check: (G) => G.lifts.some((l) => l.type === 'pendel' || l.type === 'dreis') },
   { id: 'sommer', text: 'Starte in die erste Sommersaison', reward: 15000, check: (G) => G.season === 'summer' },
   { id: 'nacht', text: 'Biete Nachtskilauf an', reward: 15000, check: (G) => G.nightLifts > 0 },
   { id: 'g1000', text: '1.000 Gäste an einem Tag', reward: 50000, check: (G) => G.record >= 1000 },

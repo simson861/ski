@@ -39,6 +39,7 @@ const S3 = {
     this.matRoof = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: 0xffffff });
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
     this.matFig = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.matFigJ = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.glowTex = radialTexture([[0, 'rgba(255,240,200,1)'], [0.25, 'rgba(255,200,120,0.6)'], [1, 'rgba(255,180,100,0)']]);
@@ -400,58 +401,82 @@ const S3 = {
   },
   syncLift(l) {
     const o = this.objs.get(l.id);
-    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type;
+    const opts = l.opts || { color: LIFTS[l.type].color, extras: [] };
+    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' : '');
     if (o && o.sig === sig) return;
     if (o) this.root.remove(o.group);
     const G = this.G, def = LIFTS[l.type], g = l.g;
     const grp = new THREE.Group(); grp.userData.ref = l;
-    const sb = this.model('st-' + l.type + 'b', () => makeStation(l.type, false)), st = this.model('st-' + l.type + 't', () => makeStation(l.type, true));
-    const top = this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang);
-    const bot = this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang);
-    grp.add(bot, top);
-    // Stützen + Querträger
+    const col = opts.color;
+    const sb = this.model('st-' + l.type + 'b' + col, () => makeStation(l.type, false, col)), st = this.model('st-' + l.type + 't' + col, () => makeStation(l.type, true, col));
+    grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang), this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    // Stützen
     const B = new GB();
-    const topGeo = this.model('pt-' + l.type, () => ({ body: makePylonTop(l.type) })).body;
-    for (const s of l.supports) {
-      if (s.station) continue;
-      B.cyl(0.35, 0.55, s.top - s.ground + 0.5, 6, s.x, s.ground - 0.5, s.z, 0x8a939e);
-    }
+    for (const s of l.supports) if (!s.station) addPylon(B, l.type, s.x, s.ground, s.top, s.z, g.ang);
     if (!B.empty) { const me = new THREE.Mesh(B.build(), this.matBody); me.castShadow = true; grp.add(me); }
-    for (const s of l.supports) {
-      if (s.station) continue;
-      const me = new THREE.Mesh(topGeo, this.matBody); me.position.set(s.x, s.top + 0.8, s.z); me.rotation.y = -g.ang; me.castShadow = true; grp.add(me);
-    }
+    const tr = liftTrack(l.type);
     // Seile
-    if (l.type !== 'teppich') {
+    if (def.carrier !== 'belt' && !def.rail) {
+      const offs = def.cables === 2 ? [tr - 1.5, tr + 1.5] : def.cables === 3 ? [tr - 0.9, tr + 0.9, tr] : [tr];
       const pts = [];
-      for (const side of [1, -1]) {
-        const off = def.ground ? 3 : 3.2;
-        const n = Math.max(12, Math.ceil(g.len / 15));
-        for (let k = 0; k < n; k++) {
-          for (const f of [k / n, (k + 1) / n]) pts.push(lerp(g.ax, g.bx, f) - g.dz * off * side, cableY(l, f), lerp(g.az, g.bz, f) + g.dx * off * side);
-        }
+      const n = Math.max(14, Math.ceil(g.len / 15));
+      for (const side of [1, -1]) for (const off of offs) {
+        const dy = def.cables === 3 && off === tr ? -1.4 : 0;
+        for (let k = 0; k < n; k++) for (const f of [k / n, (k + 1) / n]) pts.push(lerp(g.ax, g.bx, f) - g.dz * off * side, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off * side);
       }
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2a30 })));
-    } else {
-      // Förderband
+      grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x24242a })));
+    }
+    if (def.carrier === 'belt' || def.rail) {
+      // Förderband bzw. Gleis mit Schwellen
       const pos = [], n = Math.max(2, Math.ceil(g.len / 6));
-      for (let k = 0; k <= n; k++) {
-        const f = k / n, x = lerp(g.ax, g.bx, f), z = lerp(g.az, g.bz, f), y = th(G, x, z) + 0.35;
-        pos.push(x + g.dz * 1, y, z - g.dx * 1, x - g.dz * 1, y, z + g.dx * 1);
+      const halfs = def.rail ? [tr, -tr] : [0];
+      const w = def.rail ? 2.6 : 1;
+      const idx = [];
+      for (const hs of halfs) {
+        const base = pos.length / 3;
+        for (let k = 0; k <= n; k++) {
+          const f = k / n, x = lerp(g.ax, g.bx, f) - g.dz * hs, z = lerp(g.az, g.bz, f) + g.dx * hs, y = th(G, x, z) + (def.rail ? 0.25 : 0.35);
+          pos.push(x + g.dz * w, y, z - g.dx * w, x - g.dz * w, y, z + g.dx * w);
+        }
+        for (let k = 0; k < n; k++) { const q = base + k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
       }
-      const idx = []; for (let k = 0; k < n; k++) { const a = k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
       const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setIndex(idx); bg.computeVertexNormals();
-      const belt = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ color: 0x3e4452, side: THREE.DoubleSide })); belt.receiveShadow = true;
+      const belt = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ color: def.rail ? 0x6a5a4a : 0x3e4452, side: THREE.DoubleSide })); belt.receiveShadow = true;
       grp.add(belt);
+      if (def.rail) {
+        const rp = [];
+        for (const hs of halfs) for (const ro of [-0.8, 0.8]) for (let k = 0; k < n; k++) for (const f of [k / n, (k + 1) / n]) {
+          const x = lerp(g.ax, g.bx, f) - g.dz * (hs + ro), z = lerp(g.az, g.bz, f) + g.dx * (hs + ro);
+          rp.push(x, th(G, x, z) + 0.45, z);
+        }
+        const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+        grp.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0x9aa4ae })));
+      }
     }
     // Fahrzeuge
-    if (l.type !== 'teppich') {
-      const cg = this.model('car-' + l.type, () => ({ body: makeCarrier(l.type) })).body;
-      const im = new THREE.InstancedMesh(cg, this.matBody, l.cars.length);
-      im.castShadow = true; im.frustumCulled = false;
-      grp.add(im); grp.userData.cars = im;
+    if (def.carrier !== 'belt') {
+      const hood = opts.extras.includes('hood');
+      const mk = (kind) => {
+        const key = 'car-' + l.type + kind + col + (hood ? 'h' : '');
+        if (!this.modelCache[key]) {
+          const t = kind === 'gondola' ? 'gondel' : l.type;
+          const m = makeCarrier(t, col, hood && kind !== 'gondola');
+          m.body.shared = true; if (m.glass) m.glass.shared = true;
+          this.modelCache[key] = m;
+        }
+        const m = this.modelCache[key];
+        const n = l.cars.filter((c) => (c.kind || 'main') === kind).length || 1;
+        const im = new THREE.InstancedMesh(m.body, this.matBody, n); im.castShadow = true; im.frustumCulled = false;
+        grp.add(im);
+        let gl = null;
+        if (m.glass) { gl = new THREE.InstancedMesh(m.glass, this.matGlass, n); gl.frustumCulled = false; gl.renderOrder = 4; grp.add(gl); }
+        return { im, gl };
+      };
+      grp.userData.cars = { main: mk('main') };
+      if (def.carrier === 'kombi') grp.userData.cars.gondola = mk('gondola');
     }
+    if (l.build) grp.add(this.siteProps(l.a.x, l.a.z, 14), this.siteProps(l.b.x, l.b.z, 14));
     this.root.add(grp);
     this.objs.set(l.id, { group: grp, sig });
   },
@@ -563,38 +588,48 @@ const S3 = {
     // Lifte
     for (const l of G.lifts) {
       const o = this.objs.get(l.id); if (!o) continue;
-      const im = o.group.userData.cars;
+      const cars = o.group.userData.cars;
       const def = LIFTS[l.type];
-      if (im) {
-        l.cars.forEach((c, i) => {
-          const p = carPos(l, c);
-          const y = cableY(l, p.f);
-          this._e.set(0, -l.g.ang + (p.up ? 0 : Math.PI), 0); this._q.setFromEuler(this._e);
-          this._m.compose(this._v.set(p.x, y, p.z), this._q, this._s.set(CARRIER_S, CARRIER_S, CARRIER_S));
-          im.setMatrixAt(i, this._m);
-          if (!c.riders.length) return;
-          if (l.type === 'sessel') {
-            c.riders.forEach((s, ri) => {
-              const lz = (ri - (c.riders.length - 1) / 2) * 1.1 * CARRIER_S;
-              const wx = p.x - l.g.dz * lz, wz = p.z + l.g.dx * lz;
-              this.putFig('sit', wx + l.g.dx * 0.4, y - 4.25 * CARRIER_S - 0.9, wz + l.g.dz * 0.4, Math.PI / 2 - l.g.ang, 0, 0, s.ci, MAN * 0.8);
-            });
-          } else if (def.ground) {
-            c.riders.forEach((s, ri) => {
-              const back = ri * 2.2;
-              const x = p.x - l.g.dx * back, z = p.z - l.g.dz * back;
-              this.putFig(winter ? 'stand' : 'walk', x, th(G, x, z), z, Math.PI / 2 - l.g.ang, -0.15, 0, s.ci);
-            });
-          }
-        });
-        im.instanceMatrix.needsUpdate = true;
-      } else if (l.type === 'teppich') {
+      if (def.carrier === 'belt') {
         for (const c of l.cars) for (const s of c.riders) {
           const p = carPos(l, c);
           const x = lerp(l.g.ax, l.g.bx, p.f), z = lerp(l.g.az, l.g.bz, p.f);
           this.putFig('stand', x, th(G, x, z) + 0.4, z, Math.PI / 2 - l.g.ang, 0, 0, s.ci);
         }
+        continue;
       }
+      if (!cars) continue;
+      const cnt = { main: 0, gondola: 0 };
+      const slope = Math.atan2(l.g.by - l.g.ay, l.g.len);
+      for (const c of l.cars) {
+        const kind = c.kind || 'main';
+        const set = cars[kind]; if (!set) continue;
+        const i = cnt[kind]++;
+        const p = carPos(l, c);
+        let y = def.rail ? th(G, p.x, p.z) + 0.5 : cableY(l, p.f);
+        const yaw = -l.g.ang + (def.shuttle ? 0 : p.up ? 0 : Math.PI);
+        this._e.set(0, yaw, def.rail ? slope : 0, 'YXZ'); this._q.setFromEuler(this._e);
+        this._e.order = 'YXZ';
+        const sc = def.rail ? 1 : CARRIER_S;
+        this._m.compose(this._v.set(p.x, y, p.z), this._q, this._s.set(sc, sc, sc));
+        set.im.setMatrixAt(i, this._m); if (set.gl) set.gl.setMatrixAt(i, this._m);
+        if (!c.riders.length || kind === 'gondola') continue;
+        if (def.carrier === 'chair' || def.carrier === 'kombi') {
+          const n = def.seats;
+          c.riders.forEach((s, ri) => {
+            const lz = (ri - (n - 1) / 2) * 1.1 * CARRIER_S;
+            const wx = p.x - l.g.dz * lz, wz = p.z + l.g.dx * lz;
+            this.putFig('sit', wx + l.g.dx * 0.4, y - 4.25 * CARRIER_S - 0.9, wz + l.g.dz * 0.4, Math.PI / 2 - l.g.ang, 0, 0, s.ci, MAN * 0.8);
+          });
+        } else if (def.ground && !def.rail) {
+          c.riders.forEach((s, ri) => {
+            const back = ri * 2.2;
+            const x = p.x - l.g.dx * back, z = p.z - l.g.dz * back;
+            this.putFig(winter ? 'stand' : 'walk', x, th(G, x, z), z, Math.PI / 2 - l.g.ang, -0.15, 0, s.ci);
+          });
+        }
+      }
+      for (const k in cars) { const set = cars[k]; set.im.count = cnt[k]; set.im.instanceMatrix.needsUpdate = true; if (set.gl) { set.gl.count = cnt[k]; set.gl.instanceMatrix.needsUpdate = true; } }
     }
     // Gäste
     for (const s of G.skiers) {

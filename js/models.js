@@ -49,6 +49,17 @@ class GB {
     }
     return this;
   }
+  // gebogene Schale (Bogen in x-y um Mittelpunkt, Breite entlang z)
+  arc(cx, cy, r, a0, a1, z0, z1, seg, color) {
+    const g = new THREE.BufferGeometry(), P = [];
+    for (let i = 0; i < seg; i++) {
+      const t0 = a0 + (a1 - a0) * i / seg, t1 = a0 + (a1 - a0) * (i + 1) / seg;
+      const x0 = cx + Math.cos(t0) * r, y0 = cy + Math.sin(t0) * r, x1 = cx + Math.cos(t1) * r, y1 = cy + Math.sin(t1) * r;
+      P.push(x0, y0, z0, x1, y1, z0, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y0, z1);
+    }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    return this.add(g, color);
+  }
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -265,71 +276,151 @@ function makeBusStop() {
 }
 
 // Lifte: Stationen (lokal +x = bergauf)
-function makeStation(type, top) {
+function makeStation(type, top, color) {
   const B = new GB(), R = new GB(), W = new GB();
-  const col = LIFTS[type].color;
+  const def = LIFTS[type];
+  const col = color ?? def.color;
   const lights = [];
-  if (type === 'teppich') {
-    if (!top) { B.box(3, 2.4, 2.4, -2.5, 0, 0, PAL.wood); R.box(3.6, 0.3, 3, -2.5, 2.4, 0, PAL.snow); W.box(0.2, 0.8, 1.2, -0.95, 1.2, 0, PAL.win); lights.push([-1, 2, 0, 5]); }
-    else B.box(1, 0.6, 2, 1, 0, 0, col);
+  const st = def.station;
+  const tr = liftTrack(type);
+  if (st === 'hut') {
+    if (def.carrier === 'belt') {
+      if (!top) { B.box(3, 2.4, 2.4, -2.5, 0, 0, PAL.wood); R.box(3.6, 0.3, 3, -2.5, 2.4, 0, PAL.snow); W.box(0.2, 0.8, 1.2, -0.95, 1.2, 0, PAL.win); lights.push([-1, 2, 0, 5]); }
+      else B.box(1, 0.6, 2, 1, 0, 0, col);
+    } else {
+      B.box(4, 2.8, 3.2, -3.5, 0, top ? 3 : -3, PAL.wood); R.roof(4, 3.2, 1.4, -3.5, 2.8, top ? 3 : -3, PAL.snow, 0, 0.4);
+      B.prism(3.95, 3.15, 1.35, -3.5, 2.8, top ? 3 : -3, PAL.woodD);
+      W.box(0.2, 0.9, 1.4, -1.45, 1.3, top ? 3 : -3, PAL.win);
+      B.cyl(0.25, 0.3, 6.5, 6, 2, 0, 0, col); B.box(0.6, 0.5, tr * 2 + 1.5, 2, 6.3, 0, col);
+      B.cyl(tr, tr, 0.3, 18, 2, 6.8, 0, PAL.metalD);
+      lights.push([-1, 2.5, top ? 3 : -3, 6]);
+    }
     return { body: B.build(), roof: R.empty ? null : R.build(), win: W.empty ? null : W.build(), lights };
   }
-  if (type === 'schlepp') {
-    B.box(4, 2.8, 3.2, -3.5, 0, 0, PAL.wood); R.roof(4, 3.2, 1.4, -3.5, 2.8, 0, PAL.snow, 0, 0.4);
-    B.prism(3.95, 3.15, 1.35, -3.5, 2.8, 0, PAL.woodD);
-    W.box(0.2, 0.9, 1.4, -1.45, 1.3, 0, PAL.win);
-    B.cyl(0.25, 0.3, 6, 6, 2, 0, 0, col); B.box(0.5, 0.4, 7, 2, 6, 0, col);
-    B.cyl(1.4, 1.4, 0.3, 14, 2, 6.3, 0, PAL.metalD);
-    lights.push([-1, 2.5, 0, 6]);
+  if (st === 'fix') {
+    // Stahlgerüst mit liegendem Umlaufrad, kleines Bedienhaus seitlich
+    B.box(9, 0.8, tr * 2 + 5, 0, 0, 0, PAL.stoneD);
+    for (const z of [-tr - 1.5, tr + 1.5]) B.box(0.6, 7, 0.6, 1, 0.8, z, PAL.metal);
+    B.box(1.4, 0.8, tr * 2 + 4, 1, 7.5, 0, col);
+    B.cyl(tr, tr, 0.5, 22, 2.6, 7.1, 0, PAL.metalD); B.cyl(0.6, 0.6, 1.2, 8, 2.6, 7, 0, col);
+    B.box(4.5, 3, 3.6, -5.5, 0.8, -tr - 4, PAL.wood); R.roof(4.5, 3.6, 1.5, -5.5, 3.8, -tr - 4, PAL.snow, 0, 0.5);
+    B.prism(4.45, 3.55, 1.45, -5.5, 3.8, -tr - 4, PAL.woodD); W.box(4, 1, 0.2, -5.5, 2, -tr - 2.15, PAL.win);
+    lights.push([-5.5, 3, -tr - 1.6, 7]);
     return { body: B.build(), roof: R.build(), win: W.build(), lights };
   }
-  const g = type === 'gondel';
-  const L = g ? 16 : 13, Wd = g ? 12 : 10, H = g ? 7 : 5.5;
-  B.box(L, 1.2, Wd, 0, 0, 0, PAL.stoneD);
-  B.box(L * 0.7, H, Wd * 0.9, -L * 0.12, 1.2, 0, col);
-  B.box(L * 0.72, 0.5, Wd * 0.95, -L * 0.12, 1.2 + H, 0, PAL.white);
-  R.box(L * 0.8, 0.6, Wd, -L * 0.12, 1.7 + H, 0, PAL.snow);
-  for (const s of [-1, 1]) W.box(L * 0.5, H * 0.35, 0.2, -L * 0.12, 1.2 + H * 0.45, s * Wd * 0.45, 0xbfe0ff);
-  // Seilscheibe vorne
-  B.cyl(g ? 4 : 3.2, g ? 4 : 3.2, 0.5, 18, L * 0.32, H + 1.2, 0, PAL.metalD);
-  B.box(1.2, H, 1.2, L * 0.32, 1.2, 0, PAL.metal);
-  B.box(L * 0.4, 0.5, Wd * 0.9, L * 0.25, 1.2 + H * 0.7, 0, col);
-  lights.push([0, H + 2.5, 0, 10]);
+  if (st === 'rail') {
+    B.box(18, 1, 8, top ? 4 : -4, 0, 0, PAL.stoneD);
+    for (const x of [-4, 2, 8]) for (const z of [-3.5, 3.5]) B.box(0.4, 5, 0.4, (top ? 4 : -4) + x - 2, 1, z, PAL.metal);
+    R.box(20, 0.5, 9.5, top ? 4 : -4, 6, 0, PAL.snow); B.box(20, 0.4, 9.5, top ? 4 : -4, 5.6, 0, col);
+    B.box(6, 4.2, 4, top ? -3 : -10, 1, -6.5, PAL.cream); R.roof(6, 4, 1.6, top ? -3 : -10, 5.2, -6.5, PAL.snow, 0, 0.4);
+    W.box(5, 1.2, 0.2, top ? -3 : -10, 3, -4.45, PAL.win);
+    lights.push([top ? 4 : -4, 5, 0, 12]);
+    return { body: B.build(), roof: R.build(), win: W.build(), lights };
+  }
+  const big = st === 'large' || st === 'tram';
+  const L = st === 'tram' ? 22 : big ? 26 : 18, Wd = st === 'tram' ? 2 * tr + 9 : 2 * tr + 7, H = st === 'tram' ? 14 : big ? 10 : 7;
+  B.box(L + 2, 1.4, Wd + 2, 0, 0, 0, PAL.stoneD);
+  // Glasfront und Wände
+  B.box(L * 0.7, H, Wd, -L * 0.12, 1.4, 0, 0xe9edf2);
+  for (const sgn of [-1, 1]) W.box(L * 0.62, H * 0.55, 0.2, -L * 0.12, 1.4 + H * 0.2, sgn * Wd / 2 + sgn * 0.05, 0xbfe0ff);
+  B.box(L * 0.74, 0.6, Wd + 0.6, -L * 0.12, 1.4 + H, 0, col);
+  R.box(L * 0.8, 0.6, Wd + 1, -L * 0.12, 2 + H, 0, PAL.snow);
+  // Seilscheibenhaube vorne (offen nach bergauf)
+  const nose = L * 0.3;
+  B.box(nose, H * 0.45, Wd * 0.95, L * 0.28, 1.4 + H * 0.5, 0, col);
+  B.box(nose + 1, 0.4, Wd, L * 0.28, 1.4 + H * 0.95, 0, PAL.white);
+  B.cyl(tr, tr, 0.6, 24, L * 0.3, 1.4 + H * 0.42, 0, PAL.metalD);
+  for (const z of [-Wd * 0.4, Wd * 0.4]) B.box(1, H * 0.5, 1, L * 0.3, 1.4, z, PAL.metal);
+  // Schriftband
+  B.box(L * 0.5, 1.2, 0.15, -L * 0.12, 1.4 + H * 0.82, Wd / 2 + 0.12, 0x2a2a33);
+  if (st === 'tram') { B.box(6, H * 0.7, Wd * 0.7, L * 0.42, 1.4, 0, 0x5f6873); B.box(2, H, 2, -L * 0.45, 1.4 + H, Wd * 0.35, PAL.stone); }
+  lights.push([0, H + 3, 0, 12], [-L * 0.12, 3, Wd / 2 + 1.5, 8]);
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
-function makePylon(type) {
-  const B = new GB();
-  const col = LIFTS[type].color;
-  const h = 1; // wird skaliert
-  B.cyl(0.03, 0.05, h, 6, 0, 0, 0, PAL.metal);
-  return { geo: B.build(), col };
-}
-function makePylonTop(type) {
-  const B = new GB();
-  const w = type === 'gondel' ? 8 : type === 'sessel' ? 7.4 : 5;
-  B.box(0.8, 0.8, w, 0, -0.8, 0, LIFTS[type].color);
-  for (const s of [-1, 1]) B.cyl(0.4, 0.4, 1.4, 8, 0, -0.9, s * (w / 2 - 0.4), PAL.metalD, Math.PI / 2);
-  return B.build();
-}
-function makeCarrier(type) {
-  const B = new GB();
-  const col = LIFTS[type].color;
-  if (type === 'sessel') {
-    B.box(0.12, 3.4, 0.12, 0, -3.4, 0, PAL.dark);
-    B.box(0.12, 0.12, 4.2, 0, -3.4, 0, PAL.dark);
-    B.box(1.3, 0.25, 4.4, 0.2, -4.3, 0, col); B.box(0.25, 1.3, 4.4, -0.45, -4.2, 0, col);
-    B.box(0.15, 0.9, 0.15, 0.2, -4.3, 2.2, PAL.dark); B.box(0.15, 0.9, 0.15, 0.2, -4.3, -2.2, PAL.dark);
-  } else if (type === 'gondel') {
-    B.box(0.15, 2.2, 0.15, 0, -2.2, 0, PAL.dark);
-    B.box(2.6, 2.6, 2.6, 0, -4.8, 0, col);
-    B.box(2.66, 1.1, 2.3, 0, -3.6, 0, 0xcfe7ff); B.box(2.3, 1.1, 2.66, 0, -3.6, 0, 0xcfe7ff);
-    B.box(2.8, 0.25, 2.8, 0, -2.2, 0, 0xffffff);
-  } else if (type === 'schlepp') {
-    B.box(0.08, 3.5, 0.08, 0, -3.5, 0, PAL.dark); B.box(0.15, 0.15, 1.5, 0, -3.6, 0, PAL.dark);
+// Stütze (wird je Lift zusammengebaut): Rohr oder Gittermast
+function addPylon(B, type, x, y0, top, z, ang) {
+  const def = LIFTS[type];
+  const h = top - y0;
+  const tr = liftTrack(type);
+  const c = Math.cos(-ang), s = Math.sin(-ang);
+  const rot = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  if (def.pylon === 'lattice') {
+    const g = new THREE.CylinderGeometry(1.2, 3.2, h, 4, 1, true);
+    B.add(g, 0x7d8794, B.mat(x, y0 + h / 2, z, -ang + Math.PI / 4));
+    for (let yy = 6; yy < h - 2; yy += 7) {
+      const w = lerp(4.4, 1.7, yy / h);
+      B.add(new THREE.BoxGeometry(w, 0.3, w), 0x5f6873, B.mat(x, y0 + yy, z, -ang));
+    }
+    B.add(new THREE.BoxGeometry(2.4, 1.6, tr * 2 + 5), LIFTS[type].color, B.mat(x, top - 0.3, z, -ang));
+    for (const sz of [-tr, tr]) { const [px, pz] = rot(0, sz); B.add(new THREE.BoxGeometry(3.4, 1, 1.6), 0x4f5864, B.mat(px, top + 0.4, pz, -ang)); }
   } else {
-    B.box(0.1, 0.1, 0.1, 0, 0, 0, PAL.dark);
+    B.add(new THREE.CylinderGeometry(0.35, 0.6, h + 0.5, 8), 0x8a939e, B.mat(x, y0 - 0.5 + (h + 0.5) / 2, z));
+    B.add(new THREE.BoxGeometry(0.8, 0.8, tr * 2 + 1.2), def.color, B.mat(x, top - 0.8, z, -ang));
+    // Rollenbatterien
+    for (const sz of [-tr, tr]) for (let k = -1; k <= 1; k++) {
+      const [px, pz] = rot(k * 0.8, sz);
+      B.add(new THREE.CylinderGeometry(0.32, 0.32, 0.25, 10), 0x3c434d, B.mat(px, top - 0.1, pz, -ang, Math.PI / 2));
+    }
+    if (h > 6) { const [px, pz] = rot(0, 0); B.add(new THREE.BoxGeometry(0.15, h * 0.6, 0.6), 0x5f6873, B.mat(px + 0.4, y0 + h * 0.35, pz, -ang)); }
   }
-  return B.build();
+}
+// Fahrzeuge: Ursprung am Seil, +x = Fahrtrichtung
+function makeCarrier(type, color, hood) {
+  const B = new GB(), Gl = new GB();
+  const def = LIFTS[type];
+  const col = color ?? def.color;
+  const chair = (n) => {
+    const w = n * 1.1;
+    B.box(0.14, 0.2, 0.5, 0, -0.1, 0, PAL.metalD);
+    B.box(0.12, 3.3, 0.12, 0, -3.4, 0, PAL.dark);
+    B.box(0.12, 0.12, w, 0, -3.4, 0, PAL.dark);
+    B.box(1.2, 0.22, w, 0.2, -4.35, 0, col); B.box(0.22, 1.35, w, -0.42, -4.3, 0, col);
+    B.box(0.08, 0.08, w, 1.1, -3.55, 0, PAL.dark);
+    for (const z of [-w / 2, w / 2]) B.box(0.1, 0.95, 0.1, 0.25, -4.35, z, PAL.dark);
+    if (hood) {
+      Gl.arc(0.3, -4.15, 1.45, -0.25, Math.PI * 0.62, -w / 2 - 0.1, w / 2 + 0.1, 10, 0xff9a40);
+      B.box(0.12, 0.12, w + 0.2, 0.3 + Math.cos(-0.25) * 1.45, -4.15 + Math.sin(-0.25) * 1.45, 0, PAL.dark);
+    }
+  };
+  const cabin = (L, Wd, H, y, glass = 0xcfe7ff) => {
+    B.box(L, H, Wd, 0, y, 0, col);
+    Gl.box(L + 0.06, H * 0.45, Wd * 0.88, 0, y + H * 0.4, 0, glass); Gl.box(L * 0.88, H * 0.45, Wd + 0.06, 0, y + H * 0.4, 0, glass);
+    B.box(L + 0.2, 0.25, Wd + 0.2, 0, y + H, 0, 0xf4f4f4);
+    B.box(L * 0.9, 0.2, Wd * 0.9, 0, y - 0.2, 0, PAL.dark);
+  };
+  switch (def.carrier) {
+    case 'chair': chair(def.seats); break;
+    case 'kombi': chair(def.seats); break;
+    case 'gondola': B.box(0.15, 2, 0.15, 0, -2.1, 0, PAL.dark); B.box(0.5, 0.3, 0.6, 0, -0.2, 0, PAL.metalD); cabin(2.4, 2.3, 2.5, -4.8); break;
+    case 'funitel':
+      B.box(0.2, 0.2, 3.4, 0, -0.3, 0, PAL.metalD);
+      for (const z of [-1.5, 1.5]) B.box(0.15, 2.2, 0.15, 0, -2.3, z, PAL.dark);
+      cabin(3.2, 4.4, 2.6, -5.3); break;
+    case 'tri':
+      B.box(2.8, 0.8, 2.2, 0, -0.1, 0, PAL.metalD);
+      for (const x of [-1, 1]) for (const z of [-0.9, 0.9]) B.cyl(0.35, 0.35, 0.3, 10, x, 0.5, z, PAL.dark, Math.PI / 2);
+      B.box(0.25, 3, 0.25, 0, -3, 0, PAL.dark);
+      cabin(4.4, 3.4, 2.7, -5.9); break;
+    case 'tram':
+      B.box(4, 1, 2.6, 0, -0.2, 0, PAL.metalD);
+      for (const x of [-1.5, -0.5, 0.5, 1.5]) for (const z of [-0.9, 0.9]) B.cyl(0.35, 0.35, 0.3, 10, x, 0.6, z, PAL.dark, Math.PI / 2);
+      B.box(0.35, 4.5, 0.35, 0, -4.7, 0, PAL.dark); B.box(5, 0.3, 0.3, 0, -4.7, 0, PAL.dark);
+      cabin(7.6, 4, 3.4, -8.6);
+      B.box(3, 0.9, 2, 0, -5.2 + 3.4 - 8.6 + 8.6 - 4.7, 0, col);
+      break;
+    case 'train':
+      // Ursprung auf der Schiene
+      B.box(9.5, 0.6, 2.6, 0, 0.3, 0, PAL.dark);
+      for (let i = 0; i < 3; i++) { const x = -3 + i * 3; B.box(2.9, 2.6 - i * 0.25, 2.8, x, 0.9 + i * 0.35, 0, col); Gl.box(2.4, 1, 2.86, x, 1.9 + i * 0.35, 0, 0xcfe7ff); }
+      B.box(9.6, 0.25, 2.9, 0, 3.5 + 0.7, 0, 0xf4f4f4);
+      break;
+    case 'tbar':
+      B.box(0.08, 3.5, 0.08, 0, -3.5, 0, PAL.dark); B.box(0.15, 0.15, 1.5, 0, -3.6, 0, PAL.dark); break;
+    case 'plate':
+      B.box(0.06, 3.2, 0.06, 0, -3.3, 0, PAL.dark); B.cyl(0.32, 0.32, 0.1, 10, 0, -3.4, 0, col); break;
+    default: B.box(0.1, 0.1, 0.1, 0, 0, 0, PAL.dark);
+  }
+  return { body: B.build(), glass: Gl.empty ? null : Gl.build() };
 }
 
 // Bäume (Fichte), Winter- und Sommerversion

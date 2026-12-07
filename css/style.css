@@ -161,3 +161,22 @@ canvas + .sub, .tabbody canvas { width: 100%; display: block; }
 #tut:not([hidden]) ~ #b-compass { display: none; }
 #hint { font-size: 13px; }
 @media (max-width: 420px) { .hud-row { gap: 4px; } .pill { padding: 5px 7px; } #hint { padding: 6px 6px 6px 10px; } .hint-btns button { height: 40px; min-width: 40px; } }
+
+/* Version 3 */
+#skip { position: fixed; inset: 0; z-index: 9; display: grid; place-items: end center; padding: 0 16px calc(110px + var(--sab)); pointer-events: none; }
+.sk-card { pointer-events: auto; background: rgba(255,250,241,0.97); border-radius: 18px; padding: 12px 14px; width: min(360px, 100%); box-shadow: var(--shadow); text-align: center; border: 2px solid #fff; }
+.sk-t { font-weight: 800; margin-bottom: 8px; }
+.sk-bar { height: 10px; border-radius: 10px; background: #e6dccd; overflow: hidden; }
+.sk-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2f74e0, #2f9d6a); transition: width 0.2s; }
+.sk-time { font-size: 13px; color: var(--muted); margin: 6px 0; }
+.fc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fc > div { background: var(--cream2); border-radius: 12px; padding: 6px; display: flex; flex-direction: column; align-items: center; font-size: 13px; }
+.fc span { font-size: 24px; }
+.card .mk { font-size: 10px; color: var(--muted); font-style: italic; }
+.optrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px #0003; }
+.swatch.on { box-shadow: 0 0 0 3px var(--gold); }
+.chip { background: #eadccc; border-radius: 999px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; }
+.chip.on { background: var(--green); color: #fff; }
+.chip small { opacity: 0.75; }
+@media (max-width: 420px) { .round { width: 32px; height: 32px; font-size: 13px; } }

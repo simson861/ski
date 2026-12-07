@@ -15,36 +15,52 @@ const isWinter = (G) => G.season === 'winter';
 const countB = (G, type) => G.buildings.reduce((s, b) => s + (b.type === type ? 1 : 0), 0);
 
 // ---------- Wetter ----------
-function rollWeather(G) {
-  const d = seasonDate(G), m = d.getMonth();
+function genWeather(G, prev, day) {
+  const d = seasonDate(G, day), m = d.getMonth();
+  const W = isWinter(G);
   let p;
-  if (isWinter(G)) {
+  if (W) {
     p = { sonne: 0.3, wolken: 0.25, schnee: 0.24, nebel: 0.08, sturm: 0.06, foehn: 0.05 };
-    if (G.weather === 'schnee') { p.schnee += 0.12; p.sonne += 0.06; }
-    if (G.weather === 'sonne') p.sonne += 0.12;
+    if (prev === 'schnee') { p.schnee += 0.12; p.sonne += 0.06; }
+    if (prev === 'sonne') p.sonne += 0.12;
     if (m === 2) { p.foehn += 0.07; p.schnee -= 0.08; p.sonne += 0.06; }
   } else {
     p = { sonne: 0.45, wolken: 0.25, regen: 0.15, gewitter: 0.07, nebel: 0.05 };
-    if (G.weather === 'regen') p.regen += 0.1;
-    if (G.weather === 'sonne') p.sonne += 0.1;
+    if (prev === 'regen') p.regen += 0.1;
+    if (prev === 'sonne') p.sonne += 0.1;
   }
   let sum = 0; for (const k in p) sum += p[k];
   let r = rnd() * sum, w = 'wolken';
   for (const k in p) { r -= p[k]; if (r <= 0) { w = k; break; } }
-  G.weather = w;
-  if (isWinter(G)) {
+  const o = { weather: w };
+  if (W) {
     const baseT = { 11: -4, 0: -7, 1: -5, 2: -1, 3: 2 }[m] ?? 0;
     let t = baseT + (rnd() - 0.5) * 8;
     if (w === 'sonne') t += 1.5; if (w === 'schnee') t = Math.min(t, -1) - 1; if (w === 'foehn') t = 4 + rnd() * 6;
-    G.temp = Math.round(t);
-    G.wind = Math.round(w === 'sturm' ? 70 + rnd() * 45 : w === 'foehn' ? 35 + rnd() * 35 : 4 + rnd() * 28);
-    G.newSnow = w === 'schnee' ? Math.round(10 + rnd() * 35) : w === 'sturm' ? Math.round(rnd() * 18) : 0;
+    o.temp = Math.round(t);
+    o.wind = Math.round(w === 'sturm' ? 70 + rnd() * 45 : w === 'foehn' ? 35 + rnd() * 35 : 4 + rnd() * 28);
+    o.newSnow = w === 'schnee' ? Math.round(10 + rnd() * 35) : w === 'sturm' ? Math.round(rnd() * 18) : 0;
   } else {
     const baseT = { 5: 17, 6: 21, 7: 22, 8: 17 }[m] ?? 18;
-    G.temp = Math.round(baseT + (rnd() - 0.5) * 6 + (w === 'sonne' ? 3 : w === 'regen' ? -4 : 0));
-    G.wind = Math.round(w === 'gewitter' ? 60 + rnd() * 40 : 4 + rnd() * 22);
-    G.newSnow = 0;
+    o.temp = Math.round(baseT + (rnd() - 0.5) * 6 + (w === 'sonne' ? 3 : w === 'regen' ? -4 : 0));
+    o.wind = Math.round(w === 'gewitter' ? 60 + rnd() * 40 : 4 + rnd() * 22);
+    o.newSnow = 0;
   }
+  return o;
+}
+// Wetter für den (neuen) aktuellen Tag aus der Vorhersage nehmen
+function fillForecast(G) {
+  G.wq = G.wq || [];
+  while (G.wq.length < 3) {
+    const prev = G.wq.length ? G.wq[G.wq.length - 1].weather : G.weather;
+    G.wq.push(genWeather(G, prev, G.day + 1 + G.wq.length));
+  }
+}
+function rollWeather(G) {
+  G.wq = G.wq || [];
+  const w = G.wq.length ? G.wq.shift() : genWeather(G, G.weather, G.day);
+  G.weather = w.weather; G.temp = w.temp; G.wind = w.wind; G.newSnow = w.newSnow;
+  fillForecast(G);
 }
 
 // ---------- Tagesbeginn ----------
@@ -67,6 +83,7 @@ function startDay(G, first, loaded) {
   }
   buildNav(G);
   updatePathStatus(G);
+  fillForecast(G);
   if (!first) morningEvents(G);
   computePlan(G);
   if (G.activeEvent) {
@@ -96,7 +113,7 @@ function updatePathStatus(G) {
 const pathUsable = (p) => p && p.open && !p.closed;
 
 function liftSeasonOk(G, l) { return isWinter(G) || LIFTS[l.type].summer; }
-function liftWindOk(G, l) { return G.wind <= LIFTS[l.type].wind && !(G.weather === 'gewitter' && !LIFTS[l.type].ground && l.type !== 'gondel'); }
+function liftWindOk(G, l) { const d = LIFTS[l.type]; return G.wind <= d.wind && !(G.weather === 'gewitter' && (d.group === 'sessel' || d.carrier === 'kombi')); }
 function liftRunning(G, l) {
   if (!l.open || l.broken > 0 || !liftSeasonOk(G, l) || !liftWindOk(G, l)) return false;
   const t = G.time;
@@ -136,7 +153,7 @@ function computeDemand(G) {
     f.snow = 0.55 + 0.45 * (n ? q / n : 0);
   } else f.snow = 1;
   f.rep = 0.35 + G.reputation * 1.3;
-  const fair = (W ? 24 : 18) + km * 1.6 + diffs.size * 2.5 + (G.lifts.some((l) => l.type === 'gondel') ? 5 : 0) + Math.min(8, gastro.length * 1.2) + attractions * 2;
+  const fair = (W ? 24 : 18) + km * 1.6 + diffs.size * 2.5 + (G.lifts.some((l) => LIFTS[l.type].group === 'kabine' || LIFTS[l.type].group === 'pendel') ? 5 : 0) + G.lifts.reduce((m, l) => Math.max(m, liftComfort(l)), 0) * 4 + Math.min(8, gastro.length * 1.2) + attractions * 2;
   r.fair = Math.round(fair);
   f.price = clamp(1.35 - (G.price / fair - 1) * 1.4, 0.1, 1.6);
   f.weather = WEATHER[G.weather].guests * (G.newSnow >= 20 && G.weather !== 'sturm' ? 1.25 : 1);
@@ -314,7 +331,7 @@ function endSeason(G) {
   if (G.season === 'winter') { G.season = 'summer'; G.weather = 'sonne'; G.temp = 18; G.wind = 8; G.snowBase = 0; }
   else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = 22 + Math.round(rnd() * 22); }
   G.price = G.prices[G.season] || (G.season === 'summer' ? 24 : 39);
-  G.day = 0; G.newSnow = 0; G.avalancheRisk = 0;
+  G.day = 0; G.newSnow = 0; G.avalancheRisk = 0; G.wq = [];
   for (const p of G.paths) { p.cannon.fill(0); p.groom.fill(1); }
   checkGoals(G);
   Bus.emit('seasonEnd', rep);
@@ -479,6 +496,8 @@ function decide(G, s) {
       sc = 1.4 / (1 + l.queue.length / (LIFTS[l.type].seats * 6));
       sc *= l.topPref ? l.topPref[s.skill] : 0.5;
       if (l.type === 'teppich') sc *= s.skill === 0 && s.mode === 'ski' ? 2 : 0.08;
+      sc *= 0.8 + liftComfort(l) * 0.4;
+      if (s.mode !== 'ski' && LIFTS[l.type].group === 'schlepp') sc = 0;
       if (continues) sc *= 0.25;
       if (!isFinite(dA[e.to])) sc *= 0.05;
     }
@@ -737,6 +756,27 @@ function nearestNode(G, x, z) {
 }
 
 // ---------- Lifte ----------
+function boardRider(G, l, c, s) {
+  s.st = 'ride'; s.lid = l.id; c.riders.push(s); l.ridesToday += s.k;
+  l.waitSum += s.wait * s.k; l.waitN += s.k; G.today.waitSum += s.wait * s.k; G.today.waitN += s.k;
+  if (s.wait < 5) s.mood += 1;
+  const def = LIFTS[l.type], ex = (l.opts && l.opts.extras) || [];
+  s.mood += (liftComfort(l) - 0.45) * 2;
+  const open = def.group === 'sessel' && !ex.includes('hood');
+  if (isWinter(G) && open && (G.temp < -6 || G.wind > 30)) { s.cold += 0.25; if (rnd() < 0.15) think(s, 'Brr, ist das kalt auf dem ' + l.name + '! 🥶'); }
+  if (ex.includes('heat') && rnd() < 0.1) think(s, 'Sitzheizung am ' + l.name + ' – herrlich! 🔥');
+  if (def.group === 'pendel' && rnd() < 0.2) think(s, 'Was für eine Fahrt mit der ' + l.name + '! 🚠');
+}
+function unloadTop(G, l, c) {
+  const top = G.nav.liftTop.get(l.id);
+  for (const s of c.riders) {
+    s.node = top; s.st = 'idle'; s.timer = 0.01;
+    const tn = G.nav.nodes[top];
+    if (tn) { s.x = tn.x + (rnd() - 0.5) * 6; s.z = tn.z + (rnd() - 0.5) * 6; }
+    s.pid = 0; s.energy -= 0.01;
+  }
+  c.riders = [];
+}
 function updateLift(G, l, dt, dm) {
   const def = LIFTS[l.type];
   const running = liftRunning(G, l);
@@ -746,37 +786,52 @@ function updateLift(G, l, dt, dm) {
     for (const s of q) { s.st = 'idle'; s.timer = 0.01; s.node = -1; s.afterIdle = null; s.node = nearestNode(G, s.x, s.z); if (G.time >= LIFT_CLOSE) s.wantsHome = true; if (s.node < 0) goExit(G, s); }
   } else if (l.broken > 0) for (const s of l.queue) s.mood -= dm * 0.05;
   const hasRiders = l.cars.some((c) => c.riders.length);
-  if (l.broken > 0 || (!running && !hasRiders)) { l.moving = false; return; }
+  if (l.broken > 0 || (!running && !hasRiders && (!def.shuttle || l.phase === 'dwell'))) { l.moving = false; return; }
   l.moving = true;
-  const L = l.g.len, loop = L * 2, v = def.speed * dt;
+  const L = l.g.len;
+  if (def.shuttle) {
+    // Pendelbetrieb: beide Wagen warten, dann fahren sie gleichzeitig
+    if (l.phase === 'dwell') {
+      const bottom = l.cars.find((c) => c.pos < 1);
+      if (running && bottom) while (bottom.riders.length < def.seats && l.queue.length) boardRider(G, l, bottom, l.queue.shift());
+      l.t -= dt;
+      if (l.t <= 0 && (running || hasRiders)) l.phase = 'move';
+      else if (l.t <= 0) l.moving = false;
+      return;
+    }
+    let arrived = false;
+    for (const c of l.cars) {
+      // sanft anfahren und bremsen
+      const d = c.dir > 0 ? L - c.pos : c.pos;
+      const v = def.speed * clamp(Math.min(d, L - d) / 60 + 0.15, 0.15, 1) * dt;
+      c.pos += c.dir * v;
+      if ((c.dir > 0 && c.pos >= L) || (c.dir < 0 && c.pos <= 0)) {
+        c.pos = c.dir > 0 ? L : 0; arrived = true;
+        if (c.dir > 0) unloadTop(G, l, c);
+        c.dir = -c.dir;
+      }
+    }
+    if (arrived) { for (const c of l.cars) { c.pos = c.pos > L / 2 ? L : 0; if (c.pos === 0) c.dir = 1; else c.dir = -1; } l.phase = 'dwell'; l.t = def.dwell; }
+    return;
+  }
+  const loop = L * 2, v = def.speed * dt;
   for (const c of l.cars) {
     const prev = c.s;
     c.s += v;
-    if (prev < L && c.s >= L) {
-      const top = G.nav.liftTop.get(l.id);
-      for (const s of c.riders) {
-        s.node = top; s.st = 'idle'; s.timer = 0.01;
-        const tn = G.nav.nodes[top];
-        s.x = tn.x + (rnd() - 0.5) * 6; s.z = tn.z + (rnd() - 0.5) * 6;
-        s.pid = 0; s.energy -= 0.01;
-      }
-      c.riders = [];
-    }
+    if (prev < L && c.s >= L) unloadTop(G, l, c);
     if (c.s >= loop) {
       c.s -= loop;
-      if (running) for (let k = 0; k < def.seats && l.queue.length; k++) {
-        const s = l.queue.shift();
-        s.st = 'ride'; s.lid = l.id; c.riders.push(s); l.ridesToday += s.k;
-        l.waitSum += s.wait * s.k; l.waitN += s.k; G.today.waitSum += s.wait * s.k; G.today.waitN += s.k;
-        if (s.wait < 5) s.mood += 1;
-      }
+      if (running) for (let k = 0; k < def.seats && l.queue.length; k++) boardRider(G, l, c, l.queue.shift());
     }
   }
 }
 function carPos(l, c) {
-  const L = l.g.len, up = c.s < L, f = up ? c.s / L : (2 * L - c.s) / L, side = up ? 1 : -1;
-  const off = LIFTS[l.type].ground ? 3 : 3.2;
-  const x = lerp(l.g.ax, l.g.bx, f) - l.g.dz * off * side, z = lerp(l.g.az, l.g.bz, f) + l.g.dx * off * side;
+  const def = LIFTS[l.type], L = l.g.len;
+  const tr = liftTrack(l.type);
+  let f, up, side;
+  if (def.shuttle) { f = c.pos / L; up = c.dir > 0; side = c === l.cars[0] ? 1 : -1; }
+  else { up = c.s < L; f = up ? c.s / L : (2 * L - c.s) / L; side = up ? 1 : -1; }
+  const x = lerp(l.g.ax, l.g.bx, f) - l.g.dz * tr * side, z = lerp(l.g.az, l.g.bz, f) + l.g.dx * tr * side;
   return { x, z, f, up };
 }
 

@@ -19,6 +19,7 @@ const Game = {
       const G = this.G;
       if (G) {
         if (this.demo) S3.cam.yaw += dt * 0.03;
+        else if (this.skipping) this.skipTick();
         else if ($('#modal').hidden) simStep(G, dt);
         S3.frame(dt);
         if (!this.demo) { UI.updateHud(); UI.updateLabels(); }
@@ -114,6 +115,27 @@ const Game = {
       }
       this.loading(false);
     }, 30);
+  },
+
+  // ---------- Vorspulen ----------
+  skipDay() {
+    const G = this.G;
+    if (!G || this.demo || this.skipping || !$('#modal').hidden) return;
+    this.skipping = { day: G.day, season: G.season, from: G.time };
+    UI.cancelTool(); UI.closeSheet();
+    $('#skip').hidden = false;
+  },
+  stopSkip() { this.skipping = null; $('#skip').hidden = true; },
+  skipTick() {
+    const G = this.G, sk = this.skipping;
+    const t0 = performance.now();
+    while (performance.now() - t0 < 30) {
+      if (G.day !== sk.day || G.season !== sk.season || !$('#modal').hidden) { this.stopSkip(); return; }
+      step(G, 0.25);
+    }
+    const f = clamp((G.time - sk.from) / (DAY_END - sk.from), 0, 1);
+    $('#skip .sk-bar i').style.width = Math.round(f * 100) + '%';
+    $('#skip .sk-time').textContent = fmtTime(G.time) + ' Uhr · ' + fmtNum(G.today.guests) + ' Gäste';
   },
 
   // ---------- PWA ----------

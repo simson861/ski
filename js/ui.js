@@ -34,6 +34,8 @@ const UI = {
     }
     $('#b-play').onclick = () => this.togglePause();
     $('#b-speed').onclick = () => this.cycleSpeed();
+    $('#b-skip').onclick = () => Game.skipDay();
+    $('#skip .btn').onclick = () => Game.stopSkip();
     $('#b-menu').onclick = () => this.openMenu('overview');
     $('#b-compass').onclick = () => { S3.cam.yaw = 0; S3.cam.pitch = 0.62; };
     $('#h-money').onclick = () => this.openMenu('finance');
@@ -82,7 +84,7 @@ const UI = {
   cycleSpeed() {
     const G = this.G; if (!G) return;
     const cur = G.speed || this.prevSpeed || 1;
-    G.speed = cur === 1 ? 2 : cur === 2 ? 4 : 1;
+    G.speed = cur === 1 ? 2 : cur === 2 ? 4 : cur === 4 ? 8 : 1;
     this.prevSpeed = G.speed;
     this.updateHud(true);
   },
@@ -158,6 +160,7 @@ const UI = {
       if (G.newSnow) t += ', ' + G.newSnow + ' cm Neuschnee';
       if (G.wind > 60) t += ', Wind ' + G.wind + ' km/h';
       if (G.forecast && G.forecast.total) t += ' · erwartet: ' + fmtNum(G.forecast.total) + ' Gäste';
+      if (G.wq && G.wq.length) t += '<br><small>Vorhersage: ' + G.wq.map((w) => WEATHER[w.weather].icon).join(' ') + '</small>';
       if (G.day > 0 || G.history.length) this.toast(t, 'info');
       if (G.plan && G.plan.reason && G.lifts.length) this.toast('ℹ️ ' + escapeHtml(G.plan.reason), 'warn');
       const hn = holidayName(seasonDate(G));
@@ -191,7 +194,17 @@ const UI = {
       const off = d.season === 'summer' && W ? ' (Sommer)' : '';
       items.push({ name: d.name + off, price: d.attraction ? 'ab ' + fmtMoney(d.base) : (d.perM2 * d.defW * 1000 / 1000).toFixed(0) + ' €/m', icon: d.icon, tool: { kind: 'path', type: k, width: d.defW } });
     }
-    if (id === 'lift') for (const k in LIFTS) { const d = LIFTS[k]; items.push({ name: d.name, price: 'ab ' + fmtMoney(d.base + d.perM * d.minLen), thumb: k, icon: d.icon, tool: { kind: 'lift', type: k } }); }
+    if (id === 'lift') {
+      const tabs = el('div', 'tabs traytabs');
+      this.lcat = this.lcat || 'sessel';
+      for (const [c, n] of LIFT_GROUPS) { const b = el('button', this.lcat === c ? 'on' : '', n); b.onclick = () => { this.lcat = c; this.cat = null; this.openCat('lift'); }; tabs.appendChild(b); }
+      tray.appendChild(tabs);
+      for (const k in LIFTS) {
+        const d = LIFTS[k]; if (d.group !== this.lcat) continue;
+        const locked = d.minStars && !isSandbox(G) && G.reputation * 5 < d.minStars - 0.05;
+        items.push({ name: d.name, price: (locked ? '🔒 ab ' + String(d.minStars).replace('.', ',') + ' ★' : fmtNum(d.cap) + ' P/h · ab ' + fmtMoney(liftCost(d, d.minLen, []))), lthumb: k, sub: MAKERS[d.maker], tool: { kind: 'lift', type: k } });
+      }
+    }
     if (id === 'build') {
       const tabs = el('div', 'tabs traytabs');
       for (const [c, n] of BCATS) { const b = el('button', this.bcat === c ? 'on' : '', n); b.onclick = () => { this.bcat = c; this.cat = null; this.openCat('build'); }; tabs.appendChild(b); }
@@ -209,8 +222,9 @@ const UI = {
     const row = el('div', 'cards');
     for (const it of items) {
       const card = el('button', 'card');
-      if (it.bthumb) card.appendChild(Thumbs.building(it.bthumb)); else card.appendChild(el('div', 'ic', it.icon));
+      if (it.bthumb) card.appendChild(Thumbs.building(it.bthumb)); else if (it.lthumb) card.appendChild(Thumbs.lift(it.lthumb)); else card.appendChild(el('div', 'ic', it.icon));
       card.appendChild(el('div', 'nm', escapeHtml(it.name)));
+      if (it.sub) card.appendChild(el('div', 'mk', escapeHtml(it.sub)));
       card.appendChild(el('div', 'pr', escapeHtml(it.price)));
       card.onclick = () => { if (it.action) it.action(); else { this.setTool({ ...it.tool }); this.closeTray(); } };
       row.appendChild(card);
@@ -230,6 +244,7 @@ const UI = {
     else if (t.kind === 'land') S3.setOverlay('land');
     else if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
     if (t.kind === 'building') t.rot = S3.cam.yaw;
+    if (t.kind === 'lift' && !t.opts) t.opts = { color: LIFTS[t.type].color, extras: [] };
     this.hint();
     Tutorial.check(this.G);
   },
@@ -281,8 +296,9 @@ const UI = {
       else if (!t.plan) s = d.icon + ' Jetzt die <b>Bergstation</b> antippen.';
       else {
         const p = t.plan;
+        this.liftOptions(t, ex);
         if (p.ok) {
-          s = d.icon + ' <b>' + d.name + '</b> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · ' + fmtNum(d.cap) + ' P/h<br>Kosten <b>' + fmtMoney(p.cost) + '</b> · Betrieb ' + fmtMoney(d.op + d.opM * p.len) + '/Tag' + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>');
+          s = d.icon + ' <b>' + d.name + '</b> <small>(' + MAKERS[d.maker] + ')</small> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · ' + fmtNum(d.cap) + ' P/h · ' + Math.round(p.len / d.speed / (d.shuttle ? 1 : 1) * MIN_PER_SEC) + ' min Fahrt<br>Kosten <b>' + fmtMoney(p.cost) + '</b> · Betrieb ' + fmtMoney(d.op + d.opM * p.len) + '/Tag' + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>');
           s += '<br><small>' + (p.inValley ? '✅ Talstation im Tal – hier steigen neue Gäste ein.' : G.lifts.some((l) => l !== t.editOf && inValley(G, l.a.x, l.a.z)) ? 'Talstation am Berg: Pisten sollten hierher führen.' : '⚠️ Nicht im Tal – Gäste brauchen einen Lift ab dem Tal.') + ' Punkte ziehen zum Anpassen.</small>';
         } else s = '⚠️ ' + escapeHtml(p.err) + '<br><small>Punkte ziehen zum Anpassen.</small>';
         if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.editOf ? 'Ändern' : 'Bauen'), () => this.confirm());
@@ -309,6 +325,29 @@ const UI = {
     txt.innerHTML = s;
     ok('✕', () => this.cancelTool(), 'no');
     h.hidden = false;
+  },
+
+  liftOptions(t, ex) {
+    const d = LIFTS[t.type];
+    const row = el('div', 'optrow');
+    for (const c of LIFT_COLORS) {
+      const b = el('button', 'swatch' + (t.opts.color === c ? ' on' : ''));
+      b.style.background = '#' + c.toString(16).padStart(6, '0');
+      b.onclick = () => { t.opts.color = c; this.relift(); };
+      row.appendChild(b);
+    }
+    for (const o of d.opts || []) {
+      const on = t.opts.extras.includes(o);
+      const b = el('button', 'chip' + (on ? ' on' : ''), L_OPTS[o].icon + ' ' + L_OPTS[o].name + ' <small>+' + Math.round(L_OPTS[o].cost * 100) + ' %</small>');
+      b.onclick = () => { t.opts.extras = on ? t.opts.extras.filter((x) => x !== o) : [...t.opts.extras, o]; this.relift(); };
+      row.appendChild(b);
+    }
+    ex.appendChild(row);
+  },
+  relift() {
+    const t = this.tool, G = this.G;
+    if (t.a && t.b) { t.plan = planLift(G, t.type, t.a, t.b, t.editOf, t.opts); S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan }); }
+    this.hint();
   },
 
   // ---------- Werkzeug-Eingaben ----------
@@ -363,7 +402,7 @@ const UI = {
       this.replan(true);
     } else if (d.end) {
       t[d.end] = { x: g.x, z: g.z };
-      if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) { t.plan = planLift(this.G, t.type, t.a, t.b, t.editOf); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } }
+      if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) { t.plan = planLift(this.G, t.type, t.a, t.b, t.editOf, t.opts); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } }
       S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan });
       if (!d.live || performance.now() - d.live > 150) { d.live = performance.now(); this.hint(); }
     } else if (d.move) {
@@ -392,7 +431,7 @@ const UI = {
     } else if (d.handle !== undefined) this.replan();
     else if (d.end) {
       if (d.fresh && (wasTap || !t.b || Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) < 15)) { t.b = null; t.plan = null; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
-      if (t.a && t.b) { t.plan = planLift(G, t.type, t.a, t.b, t.editOf); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan }); }
+      if (t.a && t.b) { t.plan = planLift(G, t.type, t.a, t.b, t.editOf, t.opts); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan }); }
       this.hint(); Tutorial.check(G);
     } else if (d.move) this.hint();
     else if (d.trees) S3.afterChange(false);
@@ -437,7 +476,7 @@ const UI = {
       if (!g) return;
       if (!t.a) { t.a = { x: g.x, z: g.z }; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
       t.b = { x: g.x, z: g.z };
-      t.plan = planLift(G, t.type, t.a, t.b, t.editOf);
+      t.plan = planLift(G, t.type, t.a, t.b, t.editOf, t.opts);
       if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; }
       S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan });
       this.hint(); Tutorial.check(G);
@@ -528,7 +567,7 @@ const UI = {
     if (S3.cam.dist < 1400) {
       let best = null, bd = 26;
       for (const s of G.skiers) {
-        if (s.st === 'inside' || s.st === 'gone' || (s.st === 'ride' && G.byId.get(s.lid) && G.byId.get(s.lid).type === 'gondel')) continue;
+        if (s.st === 'inside' || s.st === 'gone' || (s.st === 'ride' && G.byId.get(s.lid) && !['chair', 'kombi', 'tbar', 'plate', 'belt'].includes(LIFTS[G.byId.get(s.lid).type].carrier))) continue;
         const y = s.st === 'ride' ? th(G, s.x, s.z) : th(G, s.x, s.z) + 2;
         const sc = S3.toScreen(s.x, y, s.z);
         const d = Math.hypot(sc.x - px, sc.y - py);
@@ -620,7 +659,7 @@ const UI = {
     const row = el('div', 'btnrow');
     if (o.kind === 'lift') {
       row.appendChild(btn(o.open ? '⏸ Schließen' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
-      row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'lift', type: o.type, a: { ...o.a }, b: { ...o.b }, editOf: o }); this.tool.plan = planLift(G, o.type, o.a, o.b, o); S3.showGhost({ kind: 'lift', a: o.a, b: o.b, plan: this.tool.plan }); this.hint(); }));
+      row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'lift', type: o.type, a: { ...o.a }, b: { ...o.b }, editOf: o, opts: { color: o.opts.color, extras: [...o.opts.extras] } }); this.tool.plan = planLift(G, o.type, o.a, o.b, o, this.tool.opts); S3.showGhost({ kind: 'lift', a: o.a, b: o.b, plan: this.tool.plan }); this.hint(); }));
     } else if (o.kind === 'path') {
       row.appendChild(btn(o.open ? '⏸ Sperren' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
       row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), editOf: o }); this.replan(); }));
@@ -640,7 +679,8 @@ const UI = {
       let status = liftRunning(G, o) ? '🟢 Fährt' : !o.open ? '⚪ Geschlossen' : o.broken > 0 ? '🔧 Störung' : !liftSeasonOk(G, o) ? '☀️ Im Sommer geschlossen' : !liftWindOk(G, o) ? '🌬️ Zu viel Wind' : '🌙 Betriebsschluss';
       if (o.night) status += ' · 💡 Flutlicht';
       const q = o.queue.reduce((s, k) => s + k.k, 0);
-      html = '<div class="sub">' + def.icon + ' ' + def.name + ' · ' + status + '</div><div class="stats">' +
+      const ex = (o.opts && o.opts.extras) || [];
+      html = '<div class="sub">' + def.icon + ' ' + def.name + ' · ' + status + '</div><p class="muted small">Hersteller: ' + MAKERS[def.maker] + (ex.length ? ' · ' + ex.map((k) => L_OPTS[k].icon + ' ' + L_OPTS[k].name).join(', ') : '') + ' · Komfort ' + bar(liftComfort(o), '#2f74e0') + ' · Wind bis ' + (def.wind > 200 ? '∞' : def.wind + ' km/h') + '</p><div class="stats">' +
         stat('Länge', fmtNum(o.g.len) + ' m') + stat('Höhenunterschied', fmtNum(o.g.by - o.g.ay) + ' m') +
         stat('Förderleistung', fmtNum(def.cap) + ' P/h') + stat('Warteschlange', fmtNum(q)) +
         stat('Fahrten heute', fmtNum(o.ridesToday)) + stat('Ø Wartezeit', o.waitN ? Math.round(o.waitSum / o.waitN) + ' min' : '–') +
@@ -803,6 +843,14 @@ const UI = {
     return w;
   },
 
+  forecastHtml() {
+    const G = this.G;
+    if (!G.wq || !G.wq.length) return '';
+    return '<div class="sub">Wettervorhersage</div><div class="fc">' + G.wq.map((w, i) => {
+      const d = seasonDate(G, G.day + 1 + i);
+      return '<div><small>' + fmtDate(d) + '</small><span>' + WEATHER[w.weather].icon + '</span><b>' + w.temp + '°</b>' + (w.newSnow ? '<small>❄️ ' + w.newSnow + ' cm</small>' : w.wind > 60 ? '<small>🌬️ ' + w.wind + '</small>' : '<small>&nbsp;</small>') + '</div>';
+    }).join('') + '</div>';
+  },
   overviewHtml() {
     const G = this.G;
       const f = G.forecast || { f: {}, limits: {} };
@@ -814,6 +862,7 @@ const UI = {
         '<div class="stats">' + stat('Wetter', wd.icon + ' ' + wd.name + ' ' + G.temp + ' °C') + stat('Gäste heute', fmtNum(G.today.guests) + ' / ' + fmtNum(f.total || 0)) +
         stat('Zufriedenheit', G.today.satN ? Math.round(G.today.satSum / G.today.satN) + ' %' : '–') + stat('Bewertung', starsHtml(G.reputation)) +
         (winter ? stat('Schnee im Tal', Math.round(G.snowBase) + ' cm') + stat('Lawinengefahr', G.avalancheRisk > 0.4 ? '🔴 hoch' : G.avalancheRisk > 0.15 ? '🟠 mittel' : '🟢 gering') : '') + '</div>' +
+        this.forecastHtml() +
         '<div class="sub">Attraktivität – was Gäste anlockt</div>' +
         row('⛷️', winter ? 'Pistenangebot' : 'Wege & Attraktionen', fac.offer || 0, (winter ? 'mehr km und alle Farben' : 'Wanderwege, Bike-Trails, Rodelbahn') ) +
         row('🚡', 'Lifte', fac.lifts || 0, 'Förderleistung') +
@@ -901,28 +950,50 @@ function drawChart(cv, vals, col, signed, fixedMax) {
 // Vorschaubilder der Gebäude (einmal mit three.js gerendert)
 const Thumbs = {
   cache: {},
-  building(type) {
-    if (!this.cache[type]) {
-      const size = 112;
-      if (!this.r) {
-        this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-        this.r.setSize(size, size); this.r.setPixelRatio(1);
-        this.scene = new THREE.Scene();
-        this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
-        const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1, 2, 1.6); this.scene.add(d);
-        this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
-      }
-      const m = S3.model('b-' + type, () => makeBuilding(type));
-      const grp = S3.instModel(m, 0, 0, 0, -0.5, { ghost: true });
+  init() {
+    if (this.r) return;
+    const size = 112;
+    this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.r.setSize(size, size); this.r.setPixelRatio(1);
+    this.scene = new THREE.Scene();
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
+    const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1, 2, 1.6); this.scene.add(d);
+    this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
+  },
+  shot(key, grp, look) {
+    if (!this.cache[key]) {
+      this.init();
       this.scene.add(grp);
-      const d = BUILDINGS[type], R = Math.max(d.w, d.d, m.h || 8) * 0.95 + 4;
-      this.cam.position.set(R * 1.1, R * 0.95, R * 1.5); this.cam.lookAt(0, (m.h || 6) * 0.35, 0);
+      const box = new THREE.Box3().setFromObject(grp), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+      const R = Math.max(sz.x, sz.y, sz.z) * (look || 1.25) + 1;
+      this.cam.position.set(c.x + R * 0.75, c.y + R * 0.55, c.z + R * 1.05); this.cam.lookAt(c);
       this.r.render(this.scene, this.cam);
-      this.cache[type] = this.r.domElement.toDataURL();
+      this.cache[key] = this.r.domElement.toDataURL();
       this.scene.remove(grp);
     }
-    const img = new Image(); img.src = this.cache[type]; img.className = 'thumb';
+    const img = new Image(); img.src = this.cache[key]; img.className = 'thumb';
     return img;
+  },
+  building(type) {
+    if (this.cache[type]) return this.shot(type);
+    const m = S3.model('b-' + type, () => makeBuilding(type));
+    return this.shot(type, S3.instModel(m, 0, 0, 0, -0.5, { ghost: true }), 0.95);
+  },
+  lift(type) {
+    const key = 'l-' + type;
+    if (this.cache[key]) return this.shot(key);
+    const def = LIFTS[type], grp = new THREE.Group();
+    if (def.carrier === 'belt') grp.add(S3.instModel(S3.model('st-' + type + 'b' + def.color, () => makeStation(type, false, def.color)), 0, 0, 0, 0, { ghost: true }));
+    else {
+      const m = makeCarrier(type, def.color, (def.opts || []).includes('hood') && def.seats >= 8);
+      const me = new THREE.Mesh(m.body, S3.matBody); me.rotation.y = 0.6; grp.add(me);
+      if (m.glass) { const g = new THREE.Mesh(m.glass, S3.matGlass); g.rotation.y = 0.6; grp.add(g); }
+      if (!def.rail) {
+        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-6, 0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6), new THREE.Vector3(6, -0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6)]);
+        grp.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0x333333 })));
+      }
+    }
+    return this.shot(key, grp, 0.85);
   },
 };
 
