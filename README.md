@@ -54,7 +54,7 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
   - Statistik pro Lift und Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
 - **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
-- **Speichern:** Das Spiel speichert automatisch im Browser.
+- **Speichern:** Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.gipfel`) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Spielstand laden“.
 
 ## Steuerung
 
@@ -105,6 +105,7 @@ Klassische `<script>`-Dateien ohne Module und ohne Build. Die Reihenfolge in `in
 | `js/icons.js` | Liniensymbole für Leiste, HUD und Knöpfe |
 | `js/ui.js` | HUD, Bauleiste, Werkzeuge und Editoren, Infofenster, Menü, Dorf, Beschriftungen |
 | `js/photo.js` | Fotomodus |
+| `js/savefile.js` | Spielstand als Datei exportieren und importieren |
 | `js/tutorial.js` | Geführter Einstieg |
 | `js/main.js` | Start, Spielschleife, PWA |
 | `sw.js` | Service Worker für den Offline-Betrieb |

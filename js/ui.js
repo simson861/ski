@@ -1031,9 +1031,12 @@ const UI = {
     } else if (tab === 'game') {
       const r = el('div', 'btnrow');
       r.appendChild(btn('💾 Speichern', () => Game.save(true)));
+      r.appendChild(btn('📤 Exportieren', () => SaveFile.export()));
+      r.appendChild(btn('📥 Laden', () => SaveFile.import()));
       r.appendChild(btn('🎓 Tutorial', () => { this.closeSheet(); Tutorial.start(G, true); }));
       r.appendChild(btn('🏠 Hauptmenü', () => { Game.save(); this.closeSheet(); Game.showStart(); }));
       c.appendChild(el('div', 'sub', 'Spielstand')); c.appendChild(r);
+      c.appendChild(el('p', 'muted small', 'Zum Umziehen auf ein anderes Gerät: <b>Exportieren</b> erzeugt eine Datei (auf dem Handy über das Teilen-Menü, z. B. AirDrop, Mail oder Dateien). Auf dem anderen Gerät öffnest du sie mit <b>Laden</b> – auch direkt auf dem Startbildschirm über „Spielstand laden“.'));
       const q = el('div', 'btnrow');
       const on = (k) => (k === 'auto' ? S3.autoQ : !S3.autoQ && S3.quality === k);
       for (const k of ['auto', 'niedrig', 'mittel', 'hoch', 'ultra']) {
