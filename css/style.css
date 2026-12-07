@@ -260,7 +260,7 @@ body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body
 }
 
 /* Höhenprofil beim Planen */
-.prof { width: 100%; height: 58px; display: block; margin: 2px 0 4px; }
+.prof { width: 100%; height: 44px; display: block; margin: 2px 0 2px; }
 .profw { position: relative; }
 .profw span { position: absolute; left: 4px; font-size: 10px; color: var(--muted); font-weight: 600; }
 .profw .pt { top: 0; } .profw .pb { bottom: 4px; }
@@ -272,3 +272,11 @@ body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body
 .leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--muted); margin: 0 0 6px; align-items: center; }
 .leg i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 .leg small { flex-basis: 100%; font-size: 11px; }
+.hint-btns .sec.danger { color: var(--red); }
+
+/* kompakter Bauhinweis */
+.hint-main { flex-wrap: wrap; row-gap: 6px; }
+.hint-text { flex: 1 1 240px; min-width: 0; }
+.hint-btns { margin-left: auto; }
+.tipline { display: block; line-height: 1.3; margin-top: 2px; }
+.leg small { display: none; }
