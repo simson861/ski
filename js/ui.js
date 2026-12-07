@@ -926,8 +926,17 @@ const UI = {
       r.appendChild(btn('🏠 Hauptmenü', () => { Game.save(); this.closeSheet(); Game.showStart(); }));
       c.appendChild(el('div', 'sub', 'Spielstand')); c.appendChild(r);
       const q = el('div', 'btnrow');
-      for (const [k, n] of [['hoch', 'Hoch'], ['mittel', 'Mittel'], ['niedrig', 'Niedrig']]) q.appendChild(btn((S3.quality === k ? '● ' : '') + n, () => { S3.setQuality(k); this.refreshSheet(); }, S3.quality === k ? 'primary' : ''));
-      c.appendChild(el('div', 'sub', 'Grafikqualität')); c.appendChild(q);
+      const on = (k) => (k === 'auto' ? S3.autoQ : !S3.autoQ && S3.quality === k);
+      for (const k of ['auto', 'niedrig', 'mittel', 'hoch', 'ultra']) {
+        const n = k === 'auto' ? 'Auto' : QUAL[k].name;
+        q.appendChild(btn((on(k) ? '● ' : '') + n, () => {
+          if (k === 'auto') { Store.set('gipfelglueck-quality', 'auto'); S3.autoQ = true; Game.aq = null; }
+          else S3.setQuality(k);
+          this.refreshSheet();
+        }, on(k) ? 'primary' : ''));
+      }
+      c.appendChild(el('div', 'sub', 'Grafikqualität' + (S3.autoQ ? ' (aktuell: ' + QUAL[S3.quality].name + ')' : ''))); c.appendChild(q);
+      c.appendChild(el('p', 'muted small', 'Ultra: weiche Schatten, glitzernder Schnee, weite Sicht – nur für starke Geräte. Auto senkt die Stufe, wenn das Spiel ruckelt.'));
       const r3 = el('div', 'btnrow');
       r3.appendChild(btn(Sound.on ? '🔊 Ton an' : '🔇 Ton aus', () => { Sound.toggle(); this.refreshSheet(); }));
       if (Game.installEvt) r3.appendChild(btn('📲 Als App installieren', () => Game.install()));

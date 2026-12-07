@@ -2,6 +2,12 @@
 // 3D-Darstellung mit three.js
 
 const TEX = 2048;
+const QUAL = {
+  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, sparkle: false, powder: false },
+  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, sparkle: false, powder: true },
+  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, sparkle: false, powder: true },
+  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, sparkle: true, powder: true },
+};
 const CARRIER_S = 1.7;
 
 function radialTexture(stops, size = 128) {
@@ -24,6 +30,7 @@ const S3 = {
     this.canvas = canvas;
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
     this.renderer = r;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 2, 24000);
@@ -50,17 +57,26 @@ const S3 = {
     this.makeParticles();
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    this.setQuality(Store.get('gipfelglueck-quality') || (/Mobi|Android/i.test(navigator.userAgent) ? 'mittel' : 'hoch'));
+    const saved = Store.get('gipfelglueck-quality');
+    this.autoQ = !saved || saved === 'auto';
+    this.setQuality(QUAL[saved] ? saved : (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mittel' : 'hoch'), true);
   },
-  setQuality(q) {
-    this.quality = q; Store.set('gipfelglueck-quality', q);
+  setQuality(q, initial, auto) {
+    const prev = this.quality;
+    this.quality = q; this.Q = QUAL[q];
+    if (!auto && !initial) { Store.set('gipfelglueck-quality', q); this.autoQ = false; }
+    const Q = this.Q;
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(Math.min(dpr, q === 'hoch' ? 2 : q === 'mittel' ? 1.5 : 1));
-    this.sun.castShadow = q !== 'niedrig';
-    if (this.treeGroup) for (const m of this.treeGroup.children) m.castShadow = q === 'hoch';
-    const ms = q === 'hoch' ? 2048 : 1024;
+    this.renderer.setPixelRatio(Math.min(dpr, Q.dpr));
+    this.sun.castShadow = Q.shadow > 0;
+    const ms = Q.shadow || 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+    this.sun.shadow.radius = q === 'ultra' ? 3 : 1;
     this.resize();
+    if (this.G && prev && prev !== q) {
+      if (QUAL[prev].mesh !== Q.mesh || QUAL[prev].std !== Q.std) { this.root.remove(this.terrain); this.buildTerrainMesh(); }
+      this.buildTrees();
+    }
   },
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -81,6 +97,8 @@ const S3 = {
     this.buildTrees();
     this.buildRocks();
     this.buildDecor();
+    this.buildPanorama();
+    this.buildLake();
     this.buildFigures();
     this.syncAll();
     this.seasonShown = G.season;
@@ -95,13 +113,53 @@ const S3 = {
 
   // ---------- Gelände ----------
   buildTerrain() {
-    const G = this.G, n = HN;
+    // Textur (Farben, Pisten, Grundstücke)
+    this.splat = document.createElement('canvas'); this.splat.width = this.splat.height = TEX;
+    this.splatCtx = this.splat.getContext('2d');
+    this.splatTex = new THREE.CanvasTexture(this.splat);
+    this.splatTex.colorSpace = THREE.SRGBColorSpace; this.splatTex.flipY = false;
+    this.splatTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    // Detail-Rauschen (Schneestruktur)
+    if (!this.bumpTex) {
+      const nc = document.createElement('canvas'); nc.width = nc.height = 256;
+      const nx = nc.getContext('2d'), id = nx.createImageData(256, 256);
+      const nz = makeNoise(7), nz2 = makeNoise(8);
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+        // Windrippel + feines Korn, kachelbar über Torus-Koordinaten
+        const a = x / 256 * Math.PI * 2, b = y / 256 * Math.PI * 2;
+        const u = Math.cos(a) * 3 + 10, w = Math.sin(a) * 3 + 10, p = Math.cos(b) * 3 + 20, q = Math.sin(b) * 3 + 20;
+        const v = 128 + (nz.fbm(u + p, w + q, 4) - 0.5) * 150 + Math.sin((x + y * 0.35) / 256 * Math.PI * 2 * 9 + nz2.n2(u, p) * 4) * 18;
+        const o = (y * 256 + x) * 4; id.data[o] = id.data[o + 1] = id.data[o + 2] = v; id.data[o + 3] = 255;
+      }
+      nx.putImageData(id, 0, 0);
+      const bump = new THREE.CanvasTexture(nc); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.channel = 1;
+      this.bumpTex = bump;
+    }
+    this.buildTerrainMesh();
+  },
+  // Höhe für das Darstellungsnetz: bikubisch geglättet + feine Details
+  meshHeight(x, z) {
+    const G = this.G, H = G.H;
+    const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+    const row = (jj) => {
+      const r = clamp(jj, 0, HN - 1) * HN;
+      return cr(H[r + clamp(i - 1, 0, HN - 1)], H[r + i], H[r + Math.min(HN - 1, i + 1)], H[r + Math.min(HN - 1, i + 2)], tx);
+    };
+    let h = cr(row(j - 1), row(j), row(j + 1), row(j + 2), tz);
+    if (this.detailN) h += (this.detailN.fbm(x / 22, z / 22, 2) - 0.5) * 1.2;
+    return h;
+  },
+  buildTerrainMesh() {
+    const f = this.Q.mesh, n = (HN - 1) * f + 1, step = CELL / f;
+    this.detailN = f > 1 ? makeNoise(this.G.seed + 404) : null;
     const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), uv1 = new Float32Array(n * n * 2);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * n + i;
-      pos[k * 3] = i * CELL; pos[k * 3 + 1] = G.H[k]; pos[k * 3 + 2] = j * CELL;
+      const k = j * n + i, x = i * step, z = j * step;
+      pos[k * 3] = x; pos[k * 3 + 1] = f > 1 ? this.meshHeight(x, z) : this.G.H[(j * HN) + i]; pos[k * 3 + 2] = z;
       uv[k * 2] = i / (n - 1); uv[k * 2 + 1] = j / (n - 1);
-      uv1[k * 2] = i * CELL / 7; uv1[k * 2 + 1] = j * CELL / 7;
+      uv1[k * 2] = x / 9; uv1[k * 2 + 1] = z / 9;
     }
     const idx = new Uint32Array((n - 1) * (n - 1) * 6);
     let q = 0;
@@ -115,32 +173,42 @@ const S3 = {
     g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeVertexNormals();
-    this.terrainGeo = g;
-    // Textur (Farben, Pisten, Grundstücke)
-    this.splat = document.createElement('canvas'); this.splat.width = this.splat.height = TEX;
-    this.splatCtx = this.splat.getContext('2d');
-    this.splatTex = new THREE.CanvasTexture(this.splat);
-    this.splatTex.colorSpace = THREE.SRGBColorSpace; this.splatTex.flipY = false;
-    this.splatTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    // Detail-Rauschen
-    const nc = document.createElement('canvas'); nc.width = nc.height = 256;
-    const nx = nc.getContext('2d'), id = nx.createImageData(256, 256);
-    const nz = makeNoise(7);
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-      const v = 128 + (nz.fbm(x / 16, y / 16, 3) - 0.5) * 160;
-      const o = (y * 256 + x) * 4; id.data[o] = id.data[o + 1] = id.data[o + 2] = v; id.data[o + 3] = 255;
-    }
-    nx.putImageData(id, 0, 0);
-    const bump = new THREE.CanvasTexture(nc); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.channel = 1;
-    this.terrainMat = new THREE.MeshLambertMaterial({ map: this.splatTex, bumpMap: bump, bumpScale: 0.8 });
+    if (this.terrainGeo) this.terrainGeo.dispose();
+    this.terrainGeo = g; this.meshN = n;
+    if (this.terrainMat) this.terrainMat.dispose();
+    this.terrainMat = this.Q.std
+      ? new THREE.MeshStandardMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.9, roughness: 0.88, metalness: 0 })
+      : new THREE.MeshLambertMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.8 });
+    if (this.Q.sparkle) this.addSparkle(this.terrainMat);
     const m = new THREE.Mesh(g, this.terrainMat);
     m.receiveShadow = true;
     this.terrain = m;
     this.root.add(m);
   },
+  // Glitzern im Schnee (nur Ultra)
+  addSparkle(mat) {
+    this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
+    const U = this.sparkleU;
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt;')
+        .replace('#include <dithering_fragment>', `
+          float bright = dot(diffuseColor.rgb, vec3(0.333));
+          vec3 cell = floor(vWp * 1.7 + floor(uCam * 0.05));
+          float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
+          vec3 vd = normalize(uCam - vWp);
+          float glint = pow(max(dot(reflect(-uSun, normalize(vNormal)), vd), 0.0), 6.0);
+          float sp = step(0.985, h) * smoothstep(0.82, 0.95, bright) * uAmt;
+          gl_FragColor.rgb += vec3(sp * (0.6 + glint * 2.5));
+          #include <dithering_fragment>`);
+    };
+    mat.needsUpdate = true;
+  },
   updateTerrain() {
     const G = this.G, pos = this.terrainGeo.attributes.position.array;
-    for (let k = 0; k < HN * HN; k++) pos[k * 3 + 1] = G.H[k];
+    const n = this.meshN, f = this.Q.mesh, step = CELL / f;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; pos[k * 3 + 1] = f > 1 ? this.meshHeight(i * step, j * step) : G.H[j * HN + i]; }
     this.terrainGeo.attributes.position.needsUpdate = true;
     this.terrainGeo.computeVertexNormals();
     this.terrainGeo.computeBoundingSphere();
@@ -160,9 +228,27 @@ const S3 = {
       fd[j * 128 + i] += 1;
     }
     const step = WORLD / R;
+    // Umgebungsverdeckung aus dem Höhenfeld (Horizont-Methode, 8 Richtungen)
+    const AN = 129, AS = WORLD / (AN - 1), ao = new Float32Array(AN * AN);
+    const dirs = []; for (let d = 0; d < 8; d++) dirs.push([Math.cos(d * Math.PI / 4), Math.sin(d * Math.PI / 4)]);
+    for (let j = 0; j < AN; j++) for (let i = 0; i < AN; i++) {
+      const x0 = i * AS, z0 = j * AS, h0 = th(G, x0, z0);
+      let occ = 0;
+      for (const [dx, dz] of dirs) {
+        let mx = 0;
+        for (const r of [40, 90, 180, 360]) { const a = (th(G, x0 + dx * r, z0 + dz * r) - h0) / r; if (a > mx) mx = a; }
+        occ += Math.atan(mx);
+      }
+      ao[j * AN + i] = 1 - clamp(occ / 8 / 0.55, 0, 1) * 0.42;
+    }
+    const aoAt = (x, z) => {
+      const fx = clamp(x / AS, 0, AN - 1.001), fz = clamp(z / AS, 0, AN - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+      return lerp(lerp(ao[j * AN + i], ao[j * AN + i + 1], tx), lerp(ao[(j + 1) * AN + i], ao[(j + 1) * AN + i + 1], tx), tz);
+    };
     for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
       const wx = (i + 0.5) * step, wz = (j + 0.5) * step;
       const h = th(G, wx, wz), sl = tslope(G, wx, wz);
+      const occl = aoAt(wx, wz);
       const n1 = nz.fbm(wx / 300, wz / 300, 3), n2 = nz2.n2(wx / 40, wz / 40);
       const forest = Math.min(1, fd[Math.min(127, Math.floor(wz / WORLD * 128)) * 128 + Math.min(127, Math.floor(wx / WORLD * 128))] / 5);
       let r, g, b;
@@ -183,6 +269,9 @@ const S3 = {
         const snow = smoothstep(2650, 2900, h + (n2 - 0.5) * 120);
         if (snow > 0) { r = lerp(r, 240, snow); g = lerp(g, 244, snow); b = lerp(b, 250, snow); }
       }
+      // Verschattung, Seeufer
+      r *= occl; g *= occl; b *= lerp(occl, 1, 0.35);
+      if (inLake(wx, wz, 25)) { const e = clamp((Math.hypot(wx - LAKE.x, (wz - LAKE.z) * 1.25) - LAKE.r) / 40, 0, 1); if (!winter) { r = lerp(110, r, e); g = lerp(100, g, e); b = lerp(80, b, e); } }
       const o = (j * R + i) * 4;
       D[o] = r; D[o + 1] = g; D[o + 2] = b; D[o + 3] = 255;
     }
@@ -285,35 +374,145 @@ const S3 = {
   setOverlay(o) { if (this.overlay === o) return; this.overlay = o; this.renderSplat(); },
 
   // ---------- Wald ----------
+  // Fernbild eines Baums (zwei gekreuzte Flächen mit gemalter Silhouette)
+  treeImpostor(winter) {
+    const key = 'imp' + (winter ? 'w' : 's');
+    if (this.modelCache[key]) return this.modelCache[key];
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+    const x = c.getContext('2d');
+    x.fillStyle = '#5a3a22'; x.fillRect(29, 112, 6, 16);
+    for (let k = 0; k < 4; k++) {
+      const y0 = 118 - k * 26, w = 30 - k * 6;
+      x.fillStyle = k % 2 ? '#2c6146' : '#285a40';
+      x.beginPath(); x.moveTo(32 - w, y0); x.lineTo(32, y0 - 44); x.lineTo(32 + w, y0); x.closePath(); x.fill();
+      if (winter) { x.fillStyle = 'rgba(242,246,251,0.95)'; x.beginPath(); x.moveTo(32 - w * 0.55, y0 - 26); x.lineTo(32, y0 - 44); x.lineTo(32 + w * 0.55, y0 - 26); x.closePath(); x.fill(); }
+    }
+    // Transparente Pixel bekommen die Laubfarbe, damit die Mipmaps nicht zu schwarzen Punkten verdunkeln
+    const id = x.getImageData(0, 0, 64, 128), d = id.data, bg = winter ? [150, 175, 165] : [44, 94, 68];
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 8) { d[i] = bg[0]; d[i + 1] = bg[1]; d[i + 2] = bg[2]; d[i + 3] = 0; }
+    // Leinwände speichern vormultipliert (transparent = schwarz) – daher als DataTexture, Zeilen gespiegelt
+    const fl = new Uint8Array(d.length), row = 64 * 4;
+    for (let r = 0; r < 128; r++) fl.set(d.subarray(r * row, (r + 1) * row), (127 - r) * row);
+    const tex = new THREE.DataTexture(fl, 64, 128, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    const g1 = new THREE.PlaneGeometry(8, 15); g1.translate(0, 7.5, 0);
+    const g2 = g1.clone(); g2.rotateY(Math.PI / 2);
+    const pos = [...g1.attributes.position.array, ...g2.attributes.position.array], uv = [...g1.attributes.uv.array, ...g2.attributes.uv.array];
+    const ix = [...g1.index.array, ...Array.from(g2.index.array, (v) => v + 4)];
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals();
+    g.shared = true;
+    const m = { geo: g, mat: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }) };
+    this.modelCache[key] = m;
+    return m;
+  },
   buildTrees() {
-    const G = this.G;
+    const G = this.G, Q = this.Q;
     if (!this.treeGeo) { this.treeGeo = { winter: makeTree(true), summer: makeTree(false) }; this.treeGeo.winter.shared = this.treeGeo.summer.shared = true; }
     if (this.treeGroup) this.root.remove(this.treeGroup);
     this.treeGroup = new THREE.Group();
+    this.treeChunks = [];
     this.root.add(this.treeGroup);
     const CS = 640, cn = Math.ceil(WORLD / CS);
     const buckets = Array.from({ length: cn * cn }, () => []);
     for (let k = 0; k < G.treeCount; k++) {
       if (!G.treeAlive[k]) continue;
+      if (Q.trees < 1 && ((k * 2654435761) >>> 0) / 4294967296 > Q.trees) continue;
       const i = Math.min(cn - 1, Math.floor(G.trees[k * 4] / CS)), j = Math.min(cn - 1, Math.floor(G.trees[k * 4 + 1] / CS));
       buckets[j * cn + i].push(k);
     }
-    const geo = this.treeGeo[G.season === 'winter' ? 'winter' : 'summer'];
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler();
-    for (const list of buckets) {
-      if (!list.length) continue;
-      const im = new THREE.InstancedMesh(geo, this.matTree, list.length);
-      list.forEach((k, i) => {
+    const winter = G.season === 'winter';
+    const geo = this.treeGeo[winter ? 'winter' : 'summer'];
+    const imp = this.treeImpostor(winter);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler(), c = new THREE.Color();
+    // Baumarten: Fichte, Zirbe (breit, dunkel, hoch oben), Lärche (schlank, hell)
+    const tint = [[1, 1, 1], [0.8, 0.93, 0.84], [1.07, 1.05, 0.88]];
+    const shape = [[1, 1], [1.25, 0.82], [0.78, 1.15]];
+    buckets.forEach((list, bi) => {
+      if (!list.length) return;
+      const near = new THREE.InstancedMesh(geo, this.matTree, list.length);
+      const far = new THREE.InstancedMesh(imp.geo, imp.mat, list.length);
+      list.forEach((k, idx) => {
         const x = G.trees[k * 4], z = G.trees[k * 4 + 1], sc = G.trees[k * 4 + 2], vr = G.trees[k * 4 + 3];
+        const y = th(G, x, z);
+        const sp = y > 1750 ? (vr < 2 ? 1 : 0) : y > 1350 && vr === 3 ? 2 : 0;
         e.set(0, (k * 2.39) % 6.28, 0); q.setFromEuler(e);
-        v.set(x, th(G, x, z) - 0.3, z); s.set(sc * (0.9 + vr * 0.06), sc * (0.85 + vr * 0.12), sc * (0.9 + vr * 0.06));
-        m.compose(v, q, s); im.setMatrixAt(i, m);
+        const sh = shape[sp];
+        v.set(x, y - 0.3, z); s.set(sc * sh[0] * (0.9 + vr * 0.05), sc * sh[1] * (0.85 + vr * 0.1), sc * sh[0] * (0.9 + vr * 0.05));
+        m.compose(v, q, s); near.setMatrixAt(idx, m); far.setMatrixAt(idx, m);
+        const t = tint[sp], jit = 0.92 + ((k * 7919) % 100) / 600;
+        c.setRGB(Math.min(1.2, t[0] * jit), Math.min(1.2, t[1] * jit), Math.min(1.2, t[2] * jit));
+        near.setColorAt(idx, c);
       });
-      im.castShadow = this.quality === 'hoch'; im.receiveShadow = false;
-      im.computeBoundingSphere();
-      this.treeGroup.add(im);
-    }
+      near.castShadow = Q.treeShadow; far.castShadow = false;
+      near.computeBoundingSphere(); far.computeBoundingSphere();
+      const cx = ((bi % cn) + 0.5) * CS, cz = (Math.floor(bi / cn) + 0.5) * CS;
+      this.treeGroup.add(near, far);
+      this.treeChunks.push({ near, far, x: cx, z: cz });
+    });
+    this.updateTreeLod(true);
     G.treesDirty = false;
+  },
+  updateTreeLod(force) {
+    if (!this.treeChunks) return;
+    this.lodTick = (this.lodTick || 0) + 1;
+    if (!force && this.lodTick % 15) return;
+    const p = this.camera.position, L = this.Q.lod;
+    for (const ch of this.treeChunks) {
+      const d = Math.hypot(ch.x - p.x, ch.z - p.z) - 320;
+      ch.near.visible = d < L; ch.far.visible = d >= L;
+    }
+  },
+  // Bergpanorama rund um das Gebiet
+  buildPanorama() {
+    const G = this.G, nz = makeNoise(G.seed + 600), nz2 = makeNoise(G.seed + 601);
+    const NA = 240, radii = [3000, 3500, 4100, 4800, 5600, 6600, 7800, 9200, 11000, 13500, 16500];
+    const cx = WORLD / 2, cz = WORLD / 2;
+    const pos = [], col = [], idx = [];
+    const c = new THREE.Color();
+    const hAt = (a, r) => {
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const south = clamp(sa, 0, 1); // Richtung Tal (z+)
+      const ridge = Math.abs(Math.sin(a * 3.3 + nz.fbm(r / 3000, a, 2) * 2));
+      let h = 980 + smoothstep(3300, 7500, r) * (1400 + nz.fbm(a * 4 + 9, r / 2500, 5) * 2300 + ridge * 400);
+      h *= 1 - Math.pow(south, 6) * smoothstep(9000, 3000, r) * 0.9 * (1 - smoothstep(5000, 9000, r) * 0.3);
+      h += (nz2.fbm(a * 20, r / 600, 3) - 0.5) * 260 * smoothstep(3500, 6000, r);
+      void ca;
+      return Math.max(960, h);
+    };
+    for (let ri = 0; ri < radii.length; ri++) for (let ai = 0; ai < NA; ai++) {
+      const a = ai / NA * Math.PI * 2, r = radii[ri];
+      const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+      const h = hAt(a, r) - (ri === 0 ? 40 : 0);
+      pos.push(x, h, z);
+      const snowLine = 1950 + (nz2.n2(a * 9, r / 1000) - 0.5) * 300;
+      const steep = Math.abs(hAt(a, r + 400) - h) / 400;
+      if (h > snowLine) c.setRGB(0.93, 0.95, 0.99); else if (h > 1550) c.setRGB(0.55, 0.6, 0.62); else c.setRGB(0.18, 0.3, 0.24);
+      if (steep > 0.7 && h > 1700) c.lerp(new THREE.Color(0.45, 0.45, 0.48), 0.6);
+      if (G.season !== 'winter' && h <= snowLine + 400 && h < 2600) c.setRGB(h > 1900 ? 0.45 : 0.3, h > 1900 ? 0.47 : 0.45, h > 1900 ? 0.42 : 0.22);
+      col.push(c.r, c.g, c.b);
+    }
+    for (let ri = 0; ri < radii.length - 1; ri++) for (let ai = 0; ai < NA; ai++) {
+      const a = ri * NA + ai, b = ri * NA + (ai + 1) % NA, cc = (ri + 1) * NA + ai, d = (ri + 1) * NA + (ai + 1) % NA;
+      idx.push(a, b, cc, b, d, cc);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    if (this.pano) this.root.remove(this.pano);
+    this.pano = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.pano.receiveShadow = false;
+    this.root.add(this.pano);
+  },
+  buildLake() {
+    const G = this.G, winter = G.season === 'winter';
+    if (this.lake) this.root.remove(this.lake);
+    const g = new THREE.CircleGeometry(LAKE.r + 12, 64); g.rotateX(-Math.PI / 2); g.scale(1, 1, 1 / 1.25);
+    const mat = winter ? new THREE.MeshStandardMaterial({ color: 0xdce9f4, roughness: 0.35, metalness: 0 })
+      : new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.92 });
+    this.lake = new THREE.Mesh(g, mat);
+    this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
+    this.root.add(this.lake);
   },
   buildRocks() {
     const G = this.G;
@@ -560,7 +759,7 @@ const S3 = {
   onSeason() {
     if (this.seasonShown === this.G.season) return;
     this.seasonShown = this.G.season;
-    this.buildBaseColors(); this.renderSplat(); this.buildTrees(); this.buildPoles();
+    this.buildBaseColors(); this.renderSplat(); this.buildTrees(); this.buildPoles(); this.buildPanorama(); this.buildLake();
     const winter = this.G.season === 'winter';
     this.matRoof.color.set(winter ? 0xffffff : 0x8a4a3a);
   },
@@ -655,6 +854,10 @@ const S3 = {
       const y = th(G, s.x, s.z);
       if (s.st === 'move') {
         if (s.mode === 'ski') pose = 'ski'; else if (s.mode === 'bike') pose = 'bike'; else pose = 'walk';
+        if (this.Q.powder && winter && s.mode === 'ski' && G.speed > 0 && Math.random() < 0.18 && Math.abs(s.x - this.cam.x) < 500 && Math.abs(s.z - this.cam.z) < 500) {
+          const back = -2;
+          this.emit('soft', { x: s.x + Math.cos(s.head) * back, y: y + 0.6, z: s.z + Math.sin(s.head) * back, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 6, life: 0.8, max: 0.8, size: 2 + (G.newSnow > 10 ? 2 : 0), grow: 1.5, col: [1, 1, 1], g: -3 });
+        }
         const fx = Math.cos(s.head), fz = Math.sin(s.head);
         pitch = Math.atan2(y - th(G, s.x + fx * 2, s.z + fz * 2), 2) * 0.9;
         roll = s.lean || 0;
@@ -842,12 +1045,13 @@ const S3 = {
     this.skyMat.uniforms.sunAmt.value = (1 - n) * (cloudy ? 0.25 : 1);
     this.stars.material.opacity = clamp((n - 0.4) * 1.6, 0, 1) * (cloudy ? 0.3 : 1);
     // Lichter
-    const sunI = (1 - n) * 2.3 * dim + n * 0.25;
+    const sunI = (1 - n) * 2.1 * dim + n * 0.25;
     this.sun.intensity = sunI;
     if (n > 0.6) { this.sun.color.set(0x8aa2ff); dir.set(-0.3, 0.8, 0.5).normalize(); } else this.sun.color.copy(sunCol);
-    this.hemi.intensity = lerp(1.55, 0.35, n) * (cloudy ? 1.1 : 1);
+    this.hemi.intensity = lerp(1.05, 0.35, n) * (cloudy ? 1.1 : 1);
     this.hemi.color.copy(mix(C(0xf0f6ff), C(0x3a4a8a), n));
     this.hemi.groundColor.copy(mix(C(W ? 0xb8bfca : 0x7a8a60), C(0x1a1f35), n));
+    if (this.sparkleU) { this.sparkleU.uCam.value.copy(this.camera.position); this.sparkleU.uSun.value.copy(dir); this.sparkleU.uAmt.value = (1 - n) * (cloudy ? 0.25 : 1) * (W ? 1 : 0.15); }
     // Schatten folgen der Kamera
     const c = this.cam, R = clamp(c.dist * 0.95, 180, 1400);
     this.sun.position.set(c.x + dir.x * 2500, c.y + dir.y * 2500, c.z + dir.z * 2500);
@@ -1040,6 +1244,7 @@ const S3 = {
     if (!this.G) return;
     this.onSeason();
     this.updateCamera();
+    this.updateTreeLod();
     this.updateLighting(dt);
     this.updateDynamic();
     this.updateParticles(dt);

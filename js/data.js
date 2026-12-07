@@ -9,7 +9,8 @@ const PARCEL = 1000, PARCELS = 5;       // 5×5 Grundstücke à 1 km²
 const BASE_ALT = 1000;
 const VILLAGE = { x: 3200, z: 5480 };
 const SPAWN = { x: 3200, z: 5380 };
-const VALLEY_Z = 4780;          // ab hier Talboden (bebaubar für Talgebäude)
+const VALLEY_Z = 4780;
+const LAKE = { x: 2080, z: 5470, r: 165 };     // Bergsee im Tal          // ab hier Talboden (bebaubar für Talgebäude)
 const MAN = 2.6;                // Figuren werden vergrößert dargestellt
 
 const DAYS_WINTER = 30, DAYS_SUMMER = 20;

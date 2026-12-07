@@ -249,6 +249,7 @@ function planPath(G, type, ctrl, width, editOf) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe das Grundstück unter „Land“.'; return res; }
     if (inVillage(p.x, p.z)) { res.err = 'Nicht durch das Dorf.'; return res; }
+    if (inLake(p.x, p.z)) { res.err = 'Nicht über den See.'; return res; }
   }
   // Hindernisse
   for (const o of obstacles(G)) {
@@ -315,6 +316,7 @@ function planLift(G, type, a, b, editOf, opts) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe es unter „Land“.'; return res; }
     if (inVillage(p.x, p.z)) { res.err = 'Nicht mitten ins Dorf bauen.'; return res; }
+    if (inLake(p.x, p.z)) { res.err = 'Nicht in den See bauen.'; return res; }
   }
   const fake = { type, a, b };
   const obs = obstacles(G, editOf);
@@ -432,6 +434,7 @@ function planBuilding(G, type, x, z, rot, moveOf) {
     if (!isOwned(G, cx, cz)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe es unter „Land“.'; return res; }
   }
   if (inVillage(x, z)) { res.err = 'Im Dorf ist kein Platz.'; return res; }
+  if (inLake(x, z, Math.max(def.w, def.d) / 2)) { res.err = 'Nicht in den See bauen.'; return res; }
   if (def.valley && !inValley(G, x, z)) { res.err = def.name + ' geht nur im Tal (grün markiert).'; return res; }
   let hmin = 1e9, hmax = -1e9;
   for (const [cx, cz] of rectCorners(o).concat([[x, z]])) { const h = th(G, cx, cz); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); }
@@ -511,7 +514,7 @@ function bDoor(b) {
 // ---------- Bäume ----------
 function cutTree(G, k) { if (G.treeAlive[k]) { G.treeAlive[k] = 0; G.treesDirty = true; } }
 function plantTree(G, x, z) {
-  if (!isOwned(G, x, z) || inVillage(x, z) || tslope(G, x, z) > 1) return false;
+  if (!isOwned(G, x, z) || inVillage(x, z) || inLake(x, z, 5) || tslope(G, x, z) > 1) return false;
   for (const p of G.paths) { const [d] = distToPath(p, x, z); if (d < p.width / 2 + 2) return false; }
   for (const o of obstacles(G)) if (pointInRect(o, x, z, 3)) return false;
   if (treesNear(G, x, z, 7).length) return false;

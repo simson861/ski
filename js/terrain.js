@@ -32,6 +32,9 @@ function genTerrain(G) {
       // Talboden
       const flat = smoothstep(0.66, 0.845, v) * (1 - smoothstep(0.2, 1, ex) * 0.6);
       h = lerp(h, BASE_ALT + (nz.n2(u * 14, v * 14) - 0.5) * 8, flat);
+      // Seebecken
+      const ld = Math.hypot(x - LAKE.x, (z - LAKE.z) * 1.25);
+      if (ld < LAKE.r + 60) h = lerp(h, BASE_ALT - 7, 1 - smoothstep(LAKE.r - 30, LAKE.r + 60, ld));
       H[hIdx(i, j)] = h;
     }
   }
@@ -66,6 +69,7 @@ function parcelRect(p) {
   return { x0: PLAY_MIN + px * PARCEL, z0: PLAY_MIN + pz * PARCEL, x1: PLAY_MIN + (px + 1) * PARCEL, z1: PLAY_MIN + (pz + 1) * PARCEL };
 }
 function inValley(G, x, z) { return inPlay(x, z) && z > VALLEY_Z && th(G, x, z) < BASE_ALT + 40; }
+function inLake(x, z, pad = 0) { return Math.hypot(x - LAKE.x, (z - LAKE.z) * 1.25) < LAKE.r + 15 + pad; }
 function inVillage(x, z) { return Math.hypot(x - VILLAGE.x, (z - VILLAGE.z) * 1.4) < 190; }
 
 // Gelände unter einem Rechteck einebnen (op: x, z, w, d, rot, pad, h)
@@ -111,11 +115,11 @@ function genTrees(G) {
     if (h > line) continue;
     const sl = tslope(G, x, z);
     if (sl > 0.95) continue;
-    if (inVillage(x, z) || Math.abs(x - VILLAGE.x) < 18 && z > VILLAGE.z) continue;
+    if (inVillage(x, z) || inLake(x, z, 8) || Math.abs(x - VILLAGE.x) < 18 && z > VILLAGE.z) continue;
     let dens = nz.fbm(u * 7 + 11, v * 7 + 3, 4);
     if (z > VALLEY_Z + 300) dens -= 0.1;
     const near = clamp((line - h) / 140, 0, 1);
-    const p = clamp((dens - 0.4) * 3.6, 0, 1) * near;
+    const p = clamp((dens - 0.36) * 3.4, 0, 1) * near;
     if (r() > p) continue;
     out.push(x, z, 0.7 + r() * 0.6 * (0.6 + near * 0.4), Math.floor(r() * 4));
   }

@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.2.0';
+const GAME_VERSION = '2.3.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
@@ -15,8 +15,9 @@ const Game = {
     this.showStart();
     let last = performance.now();
     const frame = (now) => {
-      const dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
       const G = this.G;
+      if (G && !this.demo && !this.skipping) this.autoQuality(raw);
       if (G) {
         if (this.demo) S3.cam.yaw += dt * 0.03;
         else if (this.skipping) this.skipTick();
@@ -28,6 +29,21 @@ const Game = {
     };
     requestAnimationFrame(frame);
     this.setupPwa();
+  },
+
+  // Automatische Grafikstufe: bei dauerhaft wenig Bildern pro Sekunde eine Stufe herunter
+  autoQuality(raw) {
+    if (!S3.autoQ || raw > 0.25 || document.hidden) return;
+    const A = this.aq || (this.aq = { t: 0, n: 0, warm: 6 });
+    if (A.warm > 0) { A.warm -= raw; return; }
+    A.t += raw; A.n++;
+    if (A.t < 4) return;
+    const fps = A.n / A.t; A.t = 0; A.n = 0;
+    const order = ['niedrig', 'mittel', 'hoch', 'ultra'], i = order.indexOf(S3.quality);
+    if (fps < 27 && i > 0) {
+      S3.setQuality(order[i - 1], false, true); A.warm = 5;
+      UI.toast('Grafik automatisch auf „' + QUAL[order[i - 1]].name + '“ gestellt, damit es flüssig läuft.', 'info');
+    }
   },
 
   setupStart() {
