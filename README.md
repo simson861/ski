@@ -45,6 +45,7 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
 - **Umgebungsgeräusche:** Wind, Stimmen, Liftantrieb, Schneekanonen, Après-Ski-Musik und Vögel, je nach Kameraposition.
 - **Bergsommer:** Nach der Wintersaison folgt eine Sommersaison mit Wanderern, Mountainbikern, Familien, Spielplatz, Aussichtsplattform und Rodelbahn.
 - **Events:** Skirennen, Fackelabfahrt mit Feuerwerk, Après-Ski-Party, Bergfest und Bike-Rennen.
+- **Pisten-Menü:** Alle Pisten und Wege mit Länge, Gefälle, Breite, Steilheit (mit Farbverlauf), Schnee, Präparierung, Fahrten, Start und Ziel; Filter nach Farbe und Problemen, Knöpfe zum Zeigen, Bearbeiten und Sperren. Die Gesamt-Pistenkilometer stehen oben neben der Uhrzeit.
 - **Überblick:**
   - Die Attraktivität wird in Einzelfaktoren aufgeschlüsselt.
   - Engpässe werden angezeigt (Anreise, Liftkapazität).

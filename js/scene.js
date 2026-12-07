@@ -748,7 +748,8 @@ const S3 = {
     for (const [lx, ly, lz, sz] of lights) {
       if (!sz) continue;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false }));
-      sp.position.set(lx, ly, lz); sp.scale.set(sz, sz, 1); sp.userData.glow = true;
+      const k = sz * 0.45; // kleine, warme Lichtpunkte statt großer Flecken
+      sp.position.set(lx, ly, lz); sp.scale.set(k, k, 1); sp.userData.glow = true;
       grp.add(sp);
     }
   },
@@ -971,6 +972,11 @@ const S3 = {
     const col = opts.color;
     const sb = this.model('st-' + l.type + 'b' + col, () => makeStation(l.type, false, col)), st = this.model('st-' + l.type + 't' + col, () => makeStation(l.type, true, col));
     grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang), this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    // nachts Lichtschein unter dem Stationsdach
+    if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of [l.a, l.b]) {
+      const d = new THREE.Mesh(this.drapedDisc(e.x, e.z, 20), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
+      d.userData.stationPool = true; d.renderOrder = 2; grp.add(d);
+    }
     // Stützen
     const B = new GB();
     const prog = l.build ? 1 - l.build.days / l.build.total : 1;
@@ -1625,7 +1631,8 @@ const S3 = {
     this.matWin.emissiveIntensity = n * 1.25;
     const nightOn = G.time >= LIFT_CLOSE && G.time < NIGHT_CLOSE + 30;
     this.root.traverse((o) => {
-      if (o.userData.glow) o.material.opacity = n * 0.95;
+      if (o.userData.glow) o.material.opacity = n * 0.55;
+      if (o.userData.stationPool) o.material.opacity = n * 0.55;
       if (o.userData.pool) o.material.opacity = nightOn ? n * 0.9 : 0;
     });
     // Wolken

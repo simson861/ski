@@ -55,11 +55,16 @@ const UI = {
     $('#b-compass').onclick = () => { S3.cam.yaw = 0; S3.cam.pitch = 0.62; };
     $('#h-money').onclick = () => this.openMenu('finance');
     $('#h-date').onclick = () => this.openMenu('overview');
+    $('#h-km').onclick = () => this.openMenu('pisten');
     $('#h-weather').onclick = () => this.openMenu('overview');
     $('#h-guests').onclick = () => this.openMenu('overview');
     $('#h-rating').onclick = () => this.openMenu('goals');
     $('#sheet .close').onclick = () => this.closeSheet();
     Bus.on((type, data) => this.onEvent(type, data));
+    // Solange ein Schieberegler bedient wird, nichts neu aufbauen (sonst reißt das Ziehen ab)
+    const isRange = (e) => e.target && e.target.matches && e.target.matches('input[type=range]');
+    document.addEventListener('pointerdown', (e) => { if (isRange(e)) this.sliding = true; }, true);
+    for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { if (this.sliding) { this.sliding = false; if (this.pendingHint) { this.pendingHint = false; this.hint(); } } }, true);
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.G && !Game.demo) Game.save(); });
   },
   setGame(G) {
@@ -79,6 +84,9 @@ const UI = {
     $('#h-money b').textContent = isSandbox(G) ? '∞' : fmtMoney(G.money);
     $('#h-money').classList.toggle('neg', !isSandbox(G) && G.money < 0);
     $('#h-date b').textContent = fmtDate(seasonDate(G)) + ' · ' + fmtTime(G.time);
+    const km = G.paths.reduce((s, p) => s + (p.type === (G.season === 'winter' ? 'piste' : 'trail') ? p.len : 0), 0) / 1000;
+    $('#h-km b').textContent = km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km';
+    $('#h-km').title = G.season === 'winter' ? 'Pistenkilometer' : 'Bike-Trail-Kilometer';
     $('#h-weather span').textContent = WEATHER[G.weather].icon;
     $('#h-weather b').textContent = G.temp + '°';
     $('#h-guests b').textContent = fmtNum(G.skiers.reduce((s, k) => s + (k.st !== 'gone' ? k.k : 0), 0));
@@ -289,6 +297,7 @@ const UI = {
   hint() {
     const t = this.tool, h = $('#hint'), G = this.G;
     if (!t) { h.hidden = true; return; }
+    if (this.sliding) { this.pendingHint = true; return; }
     const txt = $('#hint .hint-text'), ex = $('#hint .hint-extra'), btns = $('#hint .hint-btns');
     ex.innerHTML = ''; btns.innerHTML = '';
     let s = '';
@@ -333,7 +342,8 @@ const UI = {
         if (d.width[0] !== d.width[1]) {
           const lab = el('label', 'wslider', 'Breite <b>' + t.width + ' m</b>');
           const r = el('input'); r.type = 'range'; r.min = d.width[0]; r.max = d.width[1]; r.value = t.width;
-          r.oninput = () => { t.width = +r.value; lab.querySelector('b').textContent = t.width + ' m'; this.replan(); };
+          r.oninput = () => { t.width = +r.value; lab.querySelector('b').textContent = t.width + ' m'; this.replan(true, true); };
+          r.onchange = () => this.hint();
           lab.appendChild(r); ex.appendChild(lab);
         }
         if (t.sel !== null && t.sel !== undefined && t.ctrl[t.sel]) {
@@ -546,7 +556,7 @@ const UI = {
     if (!t.ctrl.length) { t.ctrl = null; t.snaps = null; t.plan = null; }
     this.replan(); if (!t.ctrl) this.hint();
   },
-  replan(fast) {
+  replan(fast, noHint) {
     const t = this.tool, G = this.G;
     if (!t) return;
     const docks = t.kind === 'path' ? liftDocks(G) : [];
@@ -557,6 +567,7 @@ const UI = {
     t.plan = planPath(G, t.type, t.ctrl, t.width, t.editOf);
     if (t.plan.ctrl !== t.ctrl) { t.ctrl = t.plan.ctrl; if (t.snaps) t.snaps.reverse(); if (t.sel !== null && t.sel !== undefined) t.sel = t.ctrl.length - 1 - t.sel; }
     S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: [], docks, pathPts, sel: t.sel });
+    if (noHint) return;
     if (!fast || !this._lastHint || performance.now() - this._lastHint > 150) { this._lastHint = performance.now(); this.hint(); }
   },
   replanBuilding() {
@@ -722,6 +733,7 @@ const UI = {
   },
   refreshSheet(full = true) {
     const s = this.sheet; if (!s) return;
+    if (this.sliding) return;
     const body = $('#sheet .sheet-body'), title = $('#sheet h2');
     const G = this.G;
     // Live-Aktualisierung: nur den veränderlichen Teil austauschen
@@ -936,7 +948,7 @@ const UI = {
   menu(tab) {
     const G = this.G, w = el('div');
     const tabs = el('div', 'tabs');
-    const T = [['overview', 'Übersicht'], ['finance', 'Finanzen'], ['village', 'Dorf'], ['events', 'Events'], ['stats', 'Statistik'], ['goals', 'Ziele'], ['log', 'Meldungen'], ['game', 'Spiel']];
+    const T = [['overview', 'Übersicht'], ['pisten', 'Pisten'], ['finance', 'Finanzen'], ['village', 'Dorf'], ['events', 'Events'], ['stats', 'Statistik'], ['goals', 'Ziele'], ['log', 'Meldungen'], ['game', 'Spiel']];
     for (const [id, name] of T) {
       if (id === 'goals' && isSandbox(G)) continue;
       const b = el('button', tab === id ? 'on' : '', name);
@@ -947,6 +959,7 @@ const UI = {
     const c = el('div', 'tabbody'); w.appendChild(c);
     if (tab === 'overview') { c.classList.add('live'); c.innerHTML = this.overviewHtml(); return w; }
     if (tab === 'village') { this.villageTab(c); return w; }
+    if (tab === 'pisten') { this.pistenTab(c); return w; }
     if (tab === 'finance') {
       const last = G.history[G.history.length - 1];
       const fair = G.forecast ? G.forecast.fair : null;
@@ -1079,6 +1092,58 @@ const UI = {
         '<div class="sub">Grenzen</div><div class="stats">' + stat('Nachfrage', fmtNum(f.limits.demand || 0)) + stat('Anreise / Parken', fmtNum(f.limits.arrive || 0)) + stat('Liftkapazität', fmtNum(f.limits.lifts || 0)) + stat('Hotelgäste', fmtNum(f.hotel || 0)) + (f.vill ? stat('Ferienwohnungen', fmtNum(f.vill)) : '') + '</div>' +
         (f.reason ? '<p class="warnt">ℹ️ ' + escapeHtml(f.reason) + '</p>' : '') +
         (() => { const cm = topComplaints(G.today, 3); const lh = G.history[G.history.length - 1]; const list = cm.length ? cm : (lh && lh.cmp) || []; return list.length ? '<div class="sub">Was die Gäste stört</div><ul class="help">' + list.map((k) => '<li>' + COMPLAINTS[k].icon + ' <b>' + COMPLAINTS[k].text + '</b> – ' + COMPLAINTS[k].tip + '</li>').join('') + '</ul>' : ''; })();
+  },
+  // Übersicht aller Pisten und Wege mit allen Kennzahlen
+  pistenTab(c) {
+    const G = this.G, W = G.season === 'winter';
+    const f = this.pistFilter || 'all';
+    const kmOf = (pred) => G.paths.filter(pred).reduce((s, p) => s + p.len, 0) / 1000;
+    const kmS = (v) => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km';
+    const pistes = G.paths.filter((p) => p.type === 'piste');
+    c.innerHTML = '<div class="stats">' + stat('Pisten gesamt', kmS(kmOf((p) => p.type === 'piste')) + ' <small class="muted">(' + pistes.length + ')</small>') +
+      [1, 2, 3].map((d) => stat('<span class="dot" style="background:' + DIFF[d].col + '"></span>' + DIFF[d].name, kmS(kmOf((p) => p.type === 'piste' && p.diff === d)))).join('') +
+      (G.paths.some((p) => p.type !== 'piste') ? stat('Trails · Touren · Rodel', kmS(kmOf((p) => p.type !== 'piste'))) : '') + '</div>';
+    if (!G.paths.length) { c.insertAdjacentHTML('beforeend', '<p class="muted">Noch keine Pisten. Öffne unten <b>Wege</b> → <b>Piste</b> und tippe Punkte von einer Bergstation hinunter ins Tal.</p>'); return; }
+    // Filter
+    const tabs = el('div', 'tabs pfilter');
+    for (const [k, n] of [['all', 'Alle'], ['1', 'Blau'], ['2', 'Rot'], ['3', 'Schwarz'], ['other', 'Andere'], ['issue', 'Probleme']]) {
+      const b2 = el('button', f === k ? 'on' : '', n); b2.onclick = () => { this.pistFilter = k; this.refreshSheet(); }; tabs.appendChild(b2);
+    }
+    c.appendChild(tabs);
+    const ok = (p) => f === 'all' || (f === 'other' ? p.type !== 'piste' : f === 'issue' ? (!p.open || p.closed || p.deadEnd) : p.type === 'piste' && String(p.diff) === f);
+    const list = G.paths.filter(ok).sort((a, b) => (a.type === 'piste' ? 0 : 1) - (b.type === 'piste' ? 0 : 1) || a.diff - b.diff || b.len - a.len);
+    if (!list.length) c.insertAdjacentHTML('beforeend', '<p class="muted">Keine passenden Wege.</p>');
+    const near = (x, z, p) => { const s = snapAny(G, x, z, p.type, 40, p); return s ? s.what.replace(/ \(Punkt \d+\)$/, '') : ''; };
+    for (const p of list) {
+      const n = p.pts.length, si = slopeInfo(p.pts);
+      let sd = 0, gr = 0; for (let k = 0; k < n; k++) { sd += snowAt(G, p, k); gr += p.groom[k]; }
+      sd /= n; gr /= n;
+      const from = near(p.pts[0].x, p.pts[0].z, p) || '–';
+      const endV = inValley(G, p.pts[n - 1].x, p.pts[n - 1].z);
+      const to = near(p.pts[n - 1].x, p.pts[n - 1].z, p) || (endV ? 'Tal' : '–');
+      const status = !p.open ? '<span class="tag off">gesperrt</span>' : p.closed ? '<span class="tag warn">' + escapeHtml(p.closed) + '</span>' : '<span class="tag ok">offen</span>';
+      const head = p.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span>' : PATHS[p.type].icon + ' ';
+      // Steilheitsband
+      const bandC = p.type === 'piste' ? si.seg.map((v) => DIFF[slopeClass(v)].col) : null;
+      let band = '';
+      if (bandC) { const N = 40; for (let i = 0; i < N; i++) band += '<i style="background:' + bandC[Math.floor(i / N * (n - 1))] + '"></i>'; }
+      const card = el('div', 'pcard');
+      card.innerHTML = '<div class="ph">' + head + '<b>' + escapeHtml(p.name) + '</b>' + (p.night ? ' <span title="Flutlicht">💡</span>' : '') + status + '</div>' +
+        (band ? '<div class="pband">' + band + '</div>' : '') +
+        '<div class="pgrid">' +
+        '<span>Länge<b>' + fmtNum(p.len) + ' m</b></span><span>Gefälle<b>' + fmtNum(p.drop) + ' Hm</b></span><span>Breite<b>' + p.width + ' m</b></span>' +
+        '<span>Steilheit<b>Ø ' + Math.round(p.drop / Math.max(1, p.len) * 100) + ' % · max. ' + Math.round(si.mx * 100) + ' %</b></span>' +
+        (p.type === 'piste' && W ? '<span>Schnee<b>' + Math.round(sd) + ' cm</b></span><span>Präpariert<b>' + Math.round(gr * 100) + ' %</b></span>' : '') +
+        '<span>Fahrten heute<b>' + fmtNum(p.runsToday) + '</b></span>' +
+        '<span class="wide">Von<b>' + escapeHtml(from) + '</b></span><span class="wide">Nach<b>' + escapeHtml(to) + '</b></span>' +
+        '</div>' + (p.deadEnd ? '<p class="warnt small">⚠️ Sackgasse – das Ende führt weder zu einem Lift noch ins Tal.</p>' : '');
+      const row = el('div', 'btnrow');
+      row.appendChild(btn('📍 Zeigen', () => { S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); this.selectObj(p); }));
+      row.appendChild(btn('✥ Bearbeiten', () => { this.closeSheet(); this.setTool({ kind: 'path', type: p.type, width: p.width, ctrl: p.ctrl.map((q) => [...q]), snaps: p.ctrl.map(() => ''), editOf: p }); this.replan(); S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); }));
+      row.appendChild(btn(p.open ? '⏸ Sperren' : '▶ Öffnen', () => { p.open = !p.open; buildNav(G); updatePathStatus(G); S3.renderSplat(); this.refreshSheet(); }));
+      card.appendChild(row);
+      c.appendChild(card);
+    }
   },
   villageTab(c) {
     const G = this.G, V = G.village;
