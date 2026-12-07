@@ -71,7 +71,7 @@ const UI = {
     $('#b-speed').textContent = (G.speed || this.prevSpeed || 1) + '×';
     const hh = $('#hud').offsetHeight;
     if (hh && hh !== this.hudH) { this.hudH = hh; document.documentElement.style.setProperty('--hudh', (hh + 6) + 'px'); }
-    if (this.sheet && this.sheet.live && now - (this.sheet.t || 0) > 700) { this.sheet.t = now; this.refreshSheet(); }
+    if (this.sheet && this.sheet.live && now - (this.sheet.t || 0) > 700) { this.sheet.t = now; this.refreshSheet(false); }
     Tutorial.check(G);
   },
   togglePause() {
@@ -564,10 +564,20 @@ const UI = {
     if (this.sheet && this.sheet.kind === 'guest' && S3.cam.follow) S3.cam.follow = null;
     this.sheet = null; $('#sheet').hidden = true;
   },
-  refreshSheet() {
+  refreshSheet(full = true) {
     const s = this.sheet; if (!s) return;
     const body = $('#sheet .sheet-body'), title = $('#sheet h2');
     const G = this.G;
+    // Live-Aktualisierung: nur den veränderlichen Teil austauschen
+    if (!full && s.built) {
+      const live = body.querySelector('.live');
+      let html = null;
+      if (s.kind === 'obj' && !s.obj.removed) html = this.objLive(s.obj);
+      else if (s.kind === 'guest' && s.s.st !== 'gone') html = this.guestLive(s.s);
+      else if (s.kind === 'menu' && s.tab === 'overview') html = this.overviewHtml();
+      if (live && html !== null) { if (html !== s.lastLive) { s.lastLive = html; live.innerHTML = html; } return; }
+    }
+    s.built = true; s.lastLive = null;
     // Eingabefelder nicht während der Bedienung neu aufbauen
     if (s.kind === 'menu' && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     body.innerHTML = '';
@@ -605,43 +615,16 @@ const UI = {
 
   objInfo(o) {
     const G = this.G, w = el('div');
+    const live = el('div', 'live', this.objLive(o));
+    w.appendChild(live);
     const row = el('div', 'btnrow');
     if (o.kind === 'lift') {
-      const def = LIFTS[o.type];
-      let status = liftRunning(G, o) ? '🟢 Fährt' : !o.open ? '⚪ Geschlossen' : o.broken > 0 ? '🔧 Störung' : !liftSeasonOk(G, o) ? '☀️ Im Sommer geschlossen' : !liftWindOk(G, o) ? '🌬️ Zu viel Wind' : '🌙 Betriebsschluss';
-      if (o.night) status += ' · 💡 Flutlicht';
-      const q = o.queue.reduce((s, k) => s + k.k, 0);
-      w.innerHTML = '<div class="sub">' + def.icon + ' ' + def.name + ' · ' + status + '</div><div class="stats">' +
-        stat('Länge', fmtNum(o.g.len) + ' m') + stat('Höhenunterschied', fmtNum(o.g.by - o.g.ay) + ' m') +
-        stat('Förderleistung', fmtNum(def.cap) + ' P/h') + stat('Warteschlange', fmtNum(q)) +
-        stat('Fahrten heute', fmtNum(o.ridesToday)) + stat('Ø Wartezeit', o.waitN ? Math.round(o.waitSum / o.waitN) + ' min' : '–') +
-        stat('Betriebskosten', fmtMoney(def.op + def.opM * o.g.len) + '/Tag') + '</div>' +
-        (o.deadEnd ? '<p class="warnt">⚠️ Oben beginnt keine Piste – zeichne eine Piste ab der Bergstation.</p>' : o.noReturn ? '<p class="warnt">⚠️ Von oben führt kein Weg zurück ins Tal.</p>' : '') +
-        (inValley(G, o.a.x, o.a.z) ? '<p class="muted">🏘️ Talstation im Tal – hier steigen neue Gäste ein.</p>' : '');
       row.appendChild(btn(o.open ? '⏸ Schließen' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
       row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'lift', type: o.type, a: { ...o.a }, b: { ...o.b }, editOf: o }); this.tool.plan = planLift(G, o.type, o.a, o.b, o); S3.showGhost({ kind: 'lift', a: o.a, b: o.b, plan: this.tool.plan }); this.hint(); }));
     } else if (o.kind === 'path') {
-      const d = PATHS[o.type];
-      let sd = 0, gr = 0; for (let k = 0; k < o.pts.length; k++) { sd += snowAt(G, o, k); gr += o.groom[k]; }
-      sd /= o.pts.length; gr /= o.pts.length;
-      const status = !o.open ? '⚪ Gesperrt' : o.closed ? '⛔ ' + o.closed : '🟢 Offen';
-      const head = o.type === 'piste' ? '<span class="dot" style="background:' + DIFF[o.diff].col + '"></span>' + DIFF[o.diff].name + ' (' + DIFF[o.diff].long + ')' : d.icon + ' ' + d.name;
-      w.innerHTML = '<div class="sub">' + head + ' · ' + status + (o.night ? ' · 💡' : '') + '</div><div class="stats">' +
-        stat('Länge', fmtNum(o.len) + ' m') + stat('Gefälle', fmtNum(o.drop) + ' Hm') + stat('Breite', o.width + ' m') + stat('Fahrten heute', fmtNum(o.runsToday)) +
-        (o.type === 'piste' && G.season === 'winter' ? stat('Schneehöhe', Math.round(sd) + ' cm') + stat('Präparierung', Math.round(gr * 100) + ' %') : '') + '</div>' +
-        (o.deadEnd ? '<p class="warnt">⚠️ Sackgasse: Das Ende führt weder zu einem Lift noch ins Tal.</p>' : '') +
-        (o.type === 'piste' && G.season === 'winter' && gr < 0.5 ? '<p class="muted">Buckelpiste! Eine Pistenraupen-Garage präpariert nachts.</p>' : '') +
-        (o.type === 'piste' && G.season === 'winter' && sd < 25 ? '<p class="muted">Wenig Schnee – Schneekanonen helfen bei Frost.</p>' : '');
       row.appendChild(btn(o.open ? '⏸ Sperren' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
       row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), editOf: o }); this.replan(); }));
     } else {
-      const d = BUILDINGS[o.type];
-      let h = '<div class="sub">' + escapeHtml(d.name) + '</div><p class="muted">' + escapeHtml(d.desc) + '</p><div class="stats">';
-      if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + d.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
-      if (o.type === 'hotel') h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
-      if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
-      h += stat('Unterhalt', fmtMoney(d.maint) + '/Tag') + '</div>';
-      w.innerHTML = h;
       row.appendChild(btn('✥ Versetzen', () => { this.cancelTool(); this.setTool({ kind: 'building', type: o.type, moveOf: o }); this.tool.rot = o.rot; this.tool.plan = planBuilding(G, o.type, o.x, o.z, o.rot, o); S3.showGhost({ kind: 'building', plan: this.tool.plan }); this.hint(); }));
     }
     if (o.kind !== 'building' || BUILDINGS[o.type].cat === 'gastro') row.appendChild(btn('✏️ Name', () => this.rename(o)));
@@ -649,8 +632,54 @@ const UI = {
     w.appendChild(row);
     return w;
   },
+  objLive(o) {
+    const G = this.G;
+    let html = '';
+    if (o.kind === 'lift') {
+      const def = LIFTS[o.type];
+      let status = liftRunning(G, o) ? '🟢 Fährt' : !o.open ? '⚪ Geschlossen' : o.broken > 0 ? '🔧 Störung' : !liftSeasonOk(G, o) ? '☀️ Im Sommer geschlossen' : !liftWindOk(G, o) ? '🌬️ Zu viel Wind' : '🌙 Betriebsschluss';
+      if (o.night) status += ' · 💡 Flutlicht';
+      const q = o.queue.reduce((s, k) => s + k.k, 0);
+      html = '<div class="sub">' + def.icon + ' ' + def.name + ' · ' + status + '</div><div class="stats">' +
+        stat('Länge', fmtNum(o.g.len) + ' m') + stat('Höhenunterschied', fmtNum(o.g.by - o.g.ay) + ' m') +
+        stat('Förderleistung', fmtNum(def.cap) + ' P/h') + stat('Warteschlange', fmtNum(q)) +
+        stat('Fahrten heute', fmtNum(o.ridesToday)) + stat('Ø Wartezeit', o.waitN ? Math.round(o.waitSum / o.waitN) + ' min' : '–') +
+        stat('Betriebskosten', fmtMoney(def.op + def.opM * o.g.len) + '/Tag') + '</div>' +
+        (o.deadEnd ? '<p class="warnt">⚠️ Oben beginnt keine Piste – zeichne eine Piste ab der Bergstation.</p>' : o.noReturn ? '<p class="warnt">⚠️ Von oben führt kein Weg zurück ins Tal.</p>' : '') +
+        (inValley(G, o.a.x, o.a.z) ? '<p class="muted">🏘️ Talstation im Tal – hier steigen neue Gäste ein.</p>' : '');
+    } else if (o.kind === 'path') {
+      const d = PATHS[o.type];
+      let sd = 0, gr = 0; for (let k = 0; k < o.pts.length; k++) { sd += snowAt(G, o, k); gr += o.groom[k]; }
+      sd /= o.pts.length; gr /= o.pts.length;
+      const status = !o.open ? '⚪ Gesperrt' : o.closed ? '⛔ ' + o.closed : '🟢 Offen';
+      const head = o.type === 'piste' ? '<span class="dot" style="background:' + DIFF[o.diff].col + '"></span>' + DIFF[o.diff].name + ' (' + DIFF[o.diff].long + ')' : d.icon + ' ' + d.name;
+      html = '<div class="sub">' + head + ' · ' + status + (o.night ? ' · 💡' : '') + '</div><div class="stats">' +
+        stat('Länge', fmtNum(o.len) + ' m') + stat('Gefälle', fmtNum(o.drop) + ' Hm') + stat('Breite', o.width + ' m') + stat('Fahrten heute', fmtNum(o.runsToday)) +
+        (o.type === 'piste' && G.season === 'winter' ? stat('Schneehöhe', Math.round(sd) + ' cm') + stat('Präparierung', Math.round(gr * 100) + ' %') : '') + '</div>' +
+        (o.deadEnd ? '<p class="warnt">⚠️ Sackgasse: Das Ende führt weder zu einem Lift noch ins Tal.</p>' : '') +
+        (o.type === 'piste' && G.season === 'winter' && gr < 0.5 ? '<p class="muted">Buckelpiste! Eine Pistenraupen-Garage präpariert nachts.</p>' : '') +
+        (o.type === 'piste' && G.season === 'winter' && sd < 25 ? '<p class="muted">Wenig Schnee – Schneekanonen helfen bei Frost.</p>' : '');
+    } else {
+      const d = BUILDINGS[o.type];
+      let h = '<div class="sub">' + escapeHtml(d.name) + '</div><p class="muted">' + escapeHtml(d.desc) + '</p><div class="stats">';
+      if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + d.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
+      if (o.type === 'hotel') h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
+      if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
+      h += stat('Unterhalt', fmtMoney(d.maint) + '/Tag') + '</div>';
+      html = h;
+    }
+    return html;
+  },
   guestInfo(s) {
-    const G = this.G, w = el('div');
+    const w = el('div');
+    w.appendChild(el('div', 'live', this.guestLive(s)));
+    const row = el('div', 'btnrow');
+    row.appendChild(btn(S3.cam.follow === s ? '📷 Nicht mehr folgen' : '📷 Folgen', () => { S3.cam.follow = S3.cam.follow === s ? null : s; if (S3.cam.follow) S3.cam.dist = Math.min(S3.cam.dist, 260); this.refreshSheet(); }));
+    w.appendChild(row);
+    return w;
+  },
+  guestLive(s) {
+    const G = this.G;
     const type = { ski: ['⛷️', ['Anfänger', 'Fortgeschritten', 'Profi'][s.skill]], hike: ['🥾', 'Wanderer'], bike: ['🚵', 'Mountainbiker'], family: ['👨‍👩‍👧', 'Familie'] }[s.type];
     let act = '';
     const p = G.byId.get(s.pid), l = G.byId.get(s.lid);
@@ -664,16 +693,12 @@ const UI = {
     else if (s.st === 'rodel') act = 'rodelt 🛷';
     else act = 'schaut sich um';
     const mood = clamp(s.mood / 100, 0, 1);
-    w.innerHTML = '<div class="sub">' + type[0] + ' ' + type[1] + (s.k > 1 ? ' <small class="muted">(steht für ' + s.k + ' Gäste)</small>' : '') + '</div>' +
+    return '<div class="sub">' + type[0] + ' ' + type[1] + (s.k > 1 ? ' <small class="muted">(steht für ' + s.k + ' Gäste)</small>' : '') + '</div>' +
       '<p>' + escapeHtml(s.name) + ' ' + act + '.</p>' +
       '<div class="meters"><div>😊 Laune ' + bar(mood, mood > 0.6 ? '#2f9d6a' : mood > 0.35 ? '#f2b134' : '#d6453a') + '</div>' +
       '<div>🍽️ Hunger ' + bar(s.hunger, '#e07a2a') + '</div><div>⚡ Energie ' + bar(s.energy, '#2f74e0') + '</div></div>' +
       '<div class="sub">Gedanken</div>' + (s.thoughts.length ? '<ul class="thoughts">' + s.thoughts.map((t) => '<li>💭 ' + escapeHtml(t) + '</li>').join('') + '</ul>' : '<p class="muted">Noch keine.</p>') +
       '<p class="muted small">Fahrten heute: ' + s.runs + '</p>';
-    const row = el('div', 'btnrow');
-    row.appendChild(btn(S3.cam.follow === s ? '📷 Nicht mehr folgen' : '📷 Folgen', () => { S3.cam.follow = S3.cam.follow === s ? null : s; if (S3.cam.follow) S3.cam.dist = Math.min(S3.cam.dist, 260); this.refreshSheet(); }));
-    w.appendChild(row);
-    return w;
   },
   async rename(o) { const n = await this.ask('Neuer Name', this.objName(o)); if (n) { o.name = n.slice(0, 30); this.refreshSheet(); } },
 
@@ -691,36 +716,15 @@ const UI = {
     }
     w.appendChild(tabs);
     const c = el('div', 'tabbody'); w.appendChild(c);
-    if (tab === 'overview') {
-      const f = G.forecast || { f: {}, limits: {} };
-      const d = seasonDate(G), hol = holidayName(d), wd = WEATHER[G.weather];
-      const fac = f.f || {};
-      const row = (icon, name, v, hint) => '<div class="fac"><span>' + icon + ' ' + name + '</span>' + bar(v / 1.6, v >= 1 ? '#2f9d6a' : v >= 0.7 ? '#f2b134' : '#d6453a') + '<small>' + hint + '</small></div>';
-      const winter = G.season === 'winter';
-      c.innerHTML = '<div class="sub">' + (winter ? 'Wintersaison' : 'Sommersaison') + ' ' + G.year + ' · Tag ' + (G.day + 1) + '/' + seasonDays(G) + ' · ' + fmtDate(d) + (hol ? ' · 🎉 ' + hol : '') + '</div>' +
-        '<div class="stats">' + stat('Wetter', wd.icon + ' ' + wd.name + ' ' + G.temp + ' °C') + stat('Gäste heute', fmtNum(G.today.guests) + ' / ' + fmtNum(f.total || 0)) +
-        stat('Zufriedenheit', G.today.satN ? Math.round(G.today.satSum / G.today.satN) + ' %' : '–') + stat('Bewertung', starsHtml(G.reputation)) +
-        (winter ? stat('Schnee im Tal', Math.round(G.snowBase) + ' cm') + stat('Lawinengefahr', G.avalancheRisk > 0.4 ? '🔴 hoch' : G.avalancheRisk > 0.15 ? '🟠 mittel' : '🟢 gering') : '') + '</div>' +
-        '<div class="sub">Attraktivität – was Gäste anlockt</div>' +
-        row('⛷️', winter ? 'Pistenangebot' : 'Wege & Attraktionen', fac.offer || 0, (winter ? 'mehr km und alle Farben' : 'Wanderwege, Bike-Trails, Rodelbahn') ) +
-        row('🚡', 'Lifte', fac.lifts || 0, 'Förderleistung') +
-        row('🍲', 'Gastronomie', fac.gastro || 0, 'Plätze in Hütten') +
-        (winter ? row('❄️', 'Schnee & Pisten', fac.snow || 0, 'Schneekanonen, Pistenraupen') : '') +
-        row('⭐', 'Ruf', fac.rep || 0, 'zufriedene Gäste') +
-        row('💶', 'Preis-Leistung', fac.price || 0, 'fair wären ca. ' + (f.fair || '–') + ' €') +
-        row(wd.icon, 'Wetter', fac.weather || 0, wd.name) +
-        (fac.holiday > 1 ? row('🎉', 'Ferien', fac.holiday, hol) : '') + (fac.event > 1 ? row('🎪', 'Event', fac.event, EVENTS[G.activeEvent.id].name) : '') +
-        '<div class="sub">Grenzen</div><div class="stats">' + stat('Nachfrage', fmtNum(f.limits.demand || 0)) + stat('Anreise / Parken', fmtNum(f.limits.arrive || 0)) + stat('Liftkapazität', fmtNum(f.limits.lifts || 0)) + stat('Hotelgäste', fmtNum(f.hotel || 0)) + '</div>' +
-        (f.reason ? '<p class="warnt">ℹ️ ' + escapeHtml(f.reason) + '</p>' : '') +
-        (() => { const cm = topComplaints(G.today, 3); const lh = G.history[G.history.length - 1]; const list = cm.length ? cm : (lh && lh.cmp) || []; return list.length ? '<div class="sub">Was die Gäste stört</div><ul class="help">' + list.map((k) => '<li>' + COMPLAINTS[k].icon + ' <b>' + COMPLAINTS[k].text + '</b> – ' + COMPLAINTS[k].tip + '</li>').join('') + '</ul>' : ''; })();
-    } else if (tab === 'finance') {
+    if (tab === 'overview') { c.classList.add('live'); c.innerHTML = this.overviewHtml(); return w; }
+    if (tab === 'finance') {
       const last = G.history[G.history.length - 1];
-      const fair = G.forecast ? G.forecast.fair : 30;
+      const fair = G.forecast ? G.forecast.fair : null;
       c.innerHTML = (isSandbox(G) ? '<p class="muted">Freies Bauen: Geld spielt keine Rolle.</p>' : '<div class="big">' + fmtMoney(G.money) + '</div>') +
-        '<label class="slider"><span>' + (G.season === 'winter' ? 'Tageskarte' : 'Bergbahn-Ticket') + ': <b id="pv">' + G.price + ' €</b> <small>(fair: ca. ' + fair + ' €)</small></span><input type="range" min="10" max="95" step="1" value="' + G.price + '" id="price"></label>' +
+        '<label class="slider"><span>' + (G.season === 'winter' ? 'Tageskarte' : 'Bergbahn-Ticket') + ': <b id="pv">' + G.price + ' €</b> <small>(fair: ca. ' + (fair || '–') + ' €)</small></span><input type="range" min="10" max="95" step="1" value="' + G.price + '" id="price"></label>' +
         '<p class="muted">Ist der Preis höher als fair, kommen weniger Gäste und sie sind unzufriedener. Ist er niedriger, kommen mehr.</p>';
       const tbl = (title, T) => {
-        const inc = [['Tickets', T.tickets + T.night], ['Gastronomie', T.gastro], ['Hotel', T.hotel], ['Verleih & Schule', T.service], ['Parken', T.parking], ['Rodelbahn', T.rodel || 0]];
+        const inc = [['Tickets', T.tickets + T.night], ['Gastronomie', T.gastro], ['Hotel', T.hotel], ['Verleih & Schule', T.service], ['Parken', T.parking], ['Rodelbahn', T.rodel || 0], ['Zielprämien', T.reward || 0]];
         const out = [['Liftbetrieb', T.costLift], ['Personal', T.costStaff], ['Unterhalt', T.costMaint], ['Beschneiung', T.costSnow], ['Präparierung', T.costGroom], ['Flutlicht', T.costLight], ['Zinsen', T.costInterest], ['Events & Reparaturen', T.costEvents]];
         const si = inc.reduce((s, [, v]) => s + v, 0), so = out.reduce((s, [, v]) => s + v, 0);
         let h = '<div class="sub">' + title + '</div><table class="tbl money">';
@@ -799,6 +803,30 @@ const UI = {
     return w;
   },
 
+  overviewHtml() {
+    const G = this.G;
+      const f = G.forecast || { f: {}, limits: {} };
+      const d = seasonDate(G), hol = holidayName(d), wd = WEATHER[G.weather];
+      const fac = f.f || {};
+      const row = (icon, name, v, hint) => '<div class="fac"><span>' + icon + ' ' + name + '</span>' + bar(v / 1.6, v >= 1 ? '#2f9d6a' : v >= 0.7 ? '#f2b134' : '#d6453a') + '<small>' + hint + '</small></div>';
+      const winter = G.season === 'winter';
+      return '<div class="sub">' + (winter ? 'Wintersaison' : 'Sommersaison') + ' ' + G.year + ' · Tag ' + (G.day + 1) + '/' + seasonDays(G) + ' · ' + fmtDate(d) + (hol ? ' · 🎉 ' + hol : '') + '</div>' +
+        '<div class="stats">' + stat('Wetter', wd.icon + ' ' + wd.name + ' ' + G.temp + ' °C') + stat('Gäste heute', fmtNum(G.today.guests) + ' / ' + fmtNum(f.total || 0)) +
+        stat('Zufriedenheit', G.today.satN ? Math.round(G.today.satSum / G.today.satN) + ' %' : '–') + stat('Bewertung', starsHtml(G.reputation)) +
+        (winter ? stat('Schnee im Tal', Math.round(G.snowBase) + ' cm') + stat('Lawinengefahr', G.avalancheRisk > 0.4 ? '🔴 hoch' : G.avalancheRisk > 0.15 ? '🟠 mittel' : '🟢 gering') : '') + '</div>' +
+        '<div class="sub">Attraktivität – was Gäste anlockt</div>' +
+        row('⛷️', winter ? 'Pistenangebot' : 'Wege & Attraktionen', fac.offer || 0, (winter ? 'mehr km und alle Farben' : 'Wanderwege, Bike-Trails, Rodelbahn') ) +
+        row('🚡', 'Lifte', fac.lifts || 0, 'Förderleistung') +
+        row('🍲', 'Gastronomie', fac.gastro || 0, 'Plätze in Hütten') +
+        (winter ? row('❄️', 'Schnee & Pisten', fac.snow || 0, 'Schneekanonen, Pistenraupen') : '') +
+        row('⭐', 'Ruf', fac.rep || 0, 'zufriedene Gäste') +
+        row('💶', 'Preis-Leistung', fac.price || 0, 'fair wären ca. ' + (f.fair || '–') + ' €') +
+        row(wd.icon, 'Wetter', fac.weather || 0, wd.name) +
+        (fac.holiday > 1 ? row('🎉', 'Ferien', fac.holiday, hol) : '') + (fac.event > 1 ? row('🎪', 'Event', fac.event, EVENTS[G.activeEvent.id].name) : '') +
+        '<div class="sub">Grenzen</div><div class="stats">' + stat('Nachfrage', fmtNum(f.limits.demand || 0)) + stat('Anreise / Parken', fmtNum(f.limits.arrive || 0)) + stat('Liftkapazität', fmtNum(f.limits.lifts || 0)) + stat('Hotelgäste', fmtNum(f.hotel || 0)) + '</div>' +
+        (f.reason ? '<p class="warnt">ℹ️ ' + escapeHtml(f.reason) + '</p>' : '') +
+        (() => { const cm = topComplaints(G.today, 3); const lh = G.history[G.history.length - 1]; const list = cm.length ? cm : (lh && lh.cmp) || []; return list.length ? '<div class="sub">Was die Gäste stört</div><ul class="help">' + list.map((k) => '<li>' + COMPLAINTS[k].icon + ' <b>' + COMPLAINTS[k].text + '</b> – ' + COMPLAINTS[k].tip + '</li>').join('') + '</ul>' : ''; })();
+  },
   seasonReport(r) {
     const G = this.G;
     const profit = r.income - r.costs - r.pause;

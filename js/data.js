@@ -22,13 +22,13 @@ const LIFTS = {
     op: 150, opM: 0.4, wind: 999, ground: true, summer: false, pylonH: 0, cap: 600, color: 0x3f9d7a,
     desc: 'Förderband für Anfänger und Kinder. Kurz und günstig.' },
   schlepp: { name: 'Schlepplift', icon: '🎿', base: 15000, perM: 32, minLen: 120, maxLen: 1100, seats: 2, spacing: 14, speed: 22,
-    op: 300, opM: 0.35, wind: 75, ground: true, summer: false, pylonH: 9, cap: 900, color: 0xe0a030,
+    op: 400, opM: 0.4, wind: 75, ground: true, summer: false, pylonH: 9, cap: 900, color: 0xe0a030,
     desc: 'Robuster Bügellift. Fährt auch bei Wind, ist aber anstrengend.' },
   sessel: { name: 'Sessellift', icon: '🚡', base: 60000, perM: 85, minLen: 200, maxLen: 2200, seats: 4, spacing: 16, speed: 34,
-    op: 800, opM: 0.8, wind: 65, ground: false, summer: true, pylonH: 13, cap: 2400, color: 0x2f7fd0,
+    op: 1100, opM: 1.0, wind: 65, ground: false, summer: true, pylonH: 13, cap: 2400, color: 0x2f7fd0,
     desc: 'Vierersessel. Bequem und schnell, schließt aber bei Sturm.' },
   gondel: { name: 'Gondelbahn', icon: '🚠', base: 150000, perM: 150, minLen: 400, maxLen: 3800, seats: 8, spacing: 32, speed: 46,
-    op: 1500, opM: 1.2, wind: 95, ground: false, summer: true, pylonH: 18, cap: 2800, color: 0xd6453a,
+    op: 2200, opM: 1.4, wind: 95, ground: false, summer: true, pylonH: 18, cap: 2800, color: 0xd6453a,
     desc: 'Kabinenbahn für lange Strecken. Fährt fast immer, auch im Sommer.' },
 };
 

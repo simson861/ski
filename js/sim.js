@@ -143,7 +143,7 @@ function computeDemand(G) {
   f.holiday = holidayFactor(seasonDate(G));
   f.event = G.activeEvent ? 1 + EVENTS[G.activeEvent.id].boost : 1;
   const rent = (W ? countB(G, 'verleih') : countB(G, 'bikeshop') + countB(G, 'verleih') * 0.5) ? 1.08 : 1;
-  let demand = offer * f.rep * f.gastro * f.snow * f.price * f.weather * f.holiday * f.event * rent * (0.92 + rnd() * 0.16);
+  let demand = offer * f.rep * f.gastro * f.snow * f.price * f.weather * f.holiday * f.event * rent * (W ? 1 : 0.7) * (0.92 + rnd() * 0.16);
   // Grenzen
   const arrive = 280 + countB(G, 'parkplatz') * BUILDINGS.parkplatz.guests;
   const liftLim = Math.round(liftCap * 0.75);
@@ -234,7 +234,7 @@ function endDay(G) {
   const T = G.today, W = isWinter(G);
   for (const l of G.lifts) if (l.open && liftSeasonOk(G, l)) pay(G, Math.round(LIFTS[l.type].op + LIFTS[l.type].opM * l.g.len), 'costLift');
   for (const b of G.buildings) pay(G, BUILDINGS[b.type].maint, 'costMaint');
-  if (T.guests > 0) pay(G, 300 + T.guests * 4, 'costStaff');
+  if (T.guests > 0) pay(G, 400 + T.guests * 9, 'costStaff');
   if (G.nightLifts && T.night > 0) pay(G, countB(G, 'flutlicht') * 40, 'costLight');
   if (G.loan > 0) pay(G, G.loan * 0.0012, 'costInterest');
   const hotels = G.buildings.filter((b) => b.type === 'hotel');
@@ -308,8 +308,12 @@ function endSeason(G) {
   pay(G, pause, 'costMaint');
   rep.pause = pause;
   G.seasonLog.push(rep);
+  // Preis je Saison merken
+  G.prices = G.prices || {};
+  G.prices[G.season] = G.price;
   if (G.season === 'winter') { G.season = 'summer'; G.weather = 'sonne'; G.temp = 18; G.wind = 8; G.snowBase = 0; }
-  else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = 10 + Math.round(rnd() * 25); }
+  else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = 22 + Math.round(rnd() * 22); }
+  G.price = G.prices[G.season] || (G.season === 'summer' ? 24 : 39);
   G.day = 0; G.newSnow = 0; G.avalancheRisk = 0;
   for (const p of G.paths) { p.cannon.fill(0); p.groom.fill(1); }
   checkGoals(G);
@@ -320,7 +324,7 @@ function checkGoals(G) {
   if (isSandbox(G)) return;
   for (const g of GOALS) {
     if (G.goalsDone.includes(g.id)) continue;
-    if (g.check(G)) { G.goalsDone.push(g.id); if (g.reward) earn(G, g.reward, 'service'); Bus.emit('goal', g); }
+    if (g.check(G)) { G.goalsDone.push(g.id); if (g.reward) earn(G, g.reward, 'reward'); Bus.emit('goal', g); }
   }
 }
 

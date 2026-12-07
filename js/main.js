@@ -55,7 +55,7 @@ const Game = {
     const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
     $('#s-install').hidden = standalone || location.protocol === 'file:';
     $('#start').hidden = false;
-    for (const id of ['#toolbar', '#hud', '#hint', '#tray', '#tut']) $(id).hidden = true;
+    for (const id of ['#toolbar', '#hud', '#hint', '#tray', '#tut', '#b-compass']) $(id).hidden = true;
     UI.closeSheet();
     for (const [, l] of UI.labels) l.remove(); UI.labels.clear();
     if (!this.demoG) {
@@ -69,7 +69,7 @@ const Game = {
     }
     this.G = this.demoG; this.demo = true;
     S3.setGame(this.demoG);
-    S3.cam.x = 3150; S3.cam.z = 3900; S3.cam.dist = 3600; S3.cam.pitch = 0.3; S3.cam.yaw = -0.2;
+    S3.cam.x = 3150; S3.cam.z = 3500; S3.cam.dist = 3900; S3.cam.pitch = 0.2; S3.cam.yaw = -0.25;
   },
   start(mode) {
     this.loading(true, 'Berg wird erschaffen …');
@@ -88,6 +88,7 @@ const Game = {
     S3.setGame(G);
     UI.setGame(G);
     $('#start').hidden = true;
+    $('#b-compass').hidden = false;
     S3.cam.x = 3200; S3.cam.z = 4650; S3.cam.dist = S3.W < 600 ? 1500 : 1300; S3.cam.pitch = 0.5; S3.cam.yaw = 0; S3.cam.follow = null;
     if (G.tutorial >= 0) Tutorial.start(G);
   },

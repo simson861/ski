@@ -1,38 +1,51 @@
 # 🏔️ Gipfelglück – Baue dein Skigebiet
 
-Ein gemütliches Aufbauspiel im Browser: Du legst Pisten an, baust Lifte, Hütten, Hotels und Schneekanonen und siehst den Gästen beim Skifahren zu. Das Spiel ist für Handys gemacht und lässt sich als App installieren (PWA, läuft offline).
+Ein gemütliches Aufbauspiel in 3D. Du ziehst Pisten frei mit dem Finger, baust Lifte, Hütten, Hotels und Schneekanonen, kaufst neue Hänge dazu und siehst deinen Gästen beim Skifahren zu. Im Sommer kommen Wanderer, Mountainbiker und Familien. Das Spiel ist für Handys gemacht und lässt sich als App installieren (PWA, läuft offline).
 
 ## Spielen
 
 - **Online:** über GitHub Pages (siehe unten).
-- **Lokal:** `index.html` direkt öffnen (ohne Offline-Funktion) oder den Ordner mit einem kleinen Server ausliefern, z. B. `npx serve .`.
+- **Lokal:** den Ordner mit einem kleinen Server ausliefern, z. B. `npx serve .`. Direkt als Datei geöffnet läuft das Spiel auch, aber ohne Offline-Funktion.
 
 ## Funktionen
 
-- **Isometrischer Berg** als Diorama. Er wird zufällig erzeugt, mit Gipfeln, Wald, Tal und Dorf.
-- **Pisten** zeichnest du mit dem Finger den Hang hinab. Die Farbe (blau, rot, schwarz) ergibt sich aus der Steilheit.
-- **Lifte:** Zauberteppich, Schlepplift, Sessellift und Gondelbahn. Fahrgäste sitzen sichtbar in den Sesseln und Gondeln, an den Talstationen bilden sich Warteschlangen.
-- **Gäste** mit eigenem Können: Sie werden hungrig und frieren, fahren ihre Lieblingspisten, kehren in Hütten ein und feiern Après-Ski.
-- **Gastro:** Skihütte, Bergrestaurant, Kiosk und Schirmbar.
-- **Service:** Parkplatz, Hotel, Skiverleih, Skischule und Funpark.
-- **Technik:** Schneekanonen, Pistenraupen (fahren abends sichtbar), Flutlicht für Nachtskilauf und Pistenrettung.
-- **Wetter:** Sonne, Neuschnee, Nebel, Föhn und Sturm. Bei Sturm stehen die Lifte still, nach starkem Neuschnee drohen Lawinen.
-- **Tag und Nacht:** Sonnenuntergang, beleuchtete Fenster und Flutlicht.
-- **Zwei Modi:**
-  - **Karriere** mit 300.000 € Startkapital, Tageskartenpreis, Kredit, Zielen und Saisonbericht
-  - **Freies Bauen** mit unbegrenztem Geld
-- **Gäste-Rückmeldungen** sagen dir, was fehlt („Hunger“, „Pisten zu schwer“, „Buckelpisten“ …).
-- Automatisches Speichern im Browser. Grafik und Klänge werden komplett im Code erzeugt, es gibt keine Bild- oder Audiodateien außer den App-Icons.
+- **Echtes 3D** mit three.js:
+  - weiches Gelände mit Licht und Schatten
+  - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
+  - Schneefall, Regen und Nebel
+- **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln.
+  - Bebaubar sind 5 × 5 km, aufgeteilt in 25 Grundstücke.
+  - In der Karriere startest du mit drei Grundstücken im Tal und kaufst angrenzende dazu.
+- **Freies Bauen ohne Raster:**
+  - **Pisten, Bike-Trails und Sommerrodelbahn** zeichnest du mit dem Finger. Danach verschiebst du die Punkte und stellst die Breite ein. Start und Ende docken automatisch an Lifte und andere Pisten an. Die Steilheit bestimmt die Farbe (blau, rot, schwarz).
+  - **Lifte** (Zauberteppich, Schlepplift, Sessellift, Gondelbahn) ziehst du von der Tal- zur Bergstation. Beide Stationen lassen sich nachträglich verschieben.
+  - **Gebäude** setzt du frei, drehst sie und versetzt sie später. Das Gelände wird dabei automatisch eingeebnet.
+- **Gäste mit Persönlichkeit:**
+  - Skifahrer haben unterschiedliches Können, werden hungrig und frieren.
+  - Sie kehren in Hütten ein und feiern Après-Ski.
+  - Antippen zeigt, was ein Gast denkt. Mit „Folgen“ begleitet die Kamera ihn.
+- **Bergsommer:** Nach der Wintersaison folgt eine Sommersaison mit Wanderern, Mountainbikern, Familien, Spielplatz, Aussichtsplattform und Rodelbahn.
+- **Events:** Skirennen, Fackelabfahrt mit Feuerwerk, Après-Ski-Party, Bergfest und Bike-Rennen.
+- **Überblick:**
+  - Die Attraktivität wird in Einzelfaktoren aufgeschlüsselt.
+  - Engpässe werden angezeigt (Anreise, Liftkapazität).
+  - Beschwerden der Gäste kommen mit Tipps.
+  - Die Tagesbilanz zeigt Einnahmen und Ausgaben.
+  - Statistik pro Lift und Piste, dazu Warnungen bei Sackgassen.
+  - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
+- **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
+- **Speichern:** Das Spiel speichert automatisch im Browser.
 
 ## Steuerung
 
 | Aktion | Handy | Computer |
 | --- | --- | --- |
-| Karte verschieben | 1 Finger ziehen | Maus ziehen / Pfeiltasten |
-| Zoomen | 2 Finger | Mausrad / `+` `-` |
-| Piste zeichnen | Werkzeug wählen, Finger ziehen | Werkzeug wählen, Maus ziehen |
-| Bauen bestätigen | ✓-Knopf | ✓-Knopf |
-| Abbrechen | ✕ | `Esc` / Rechtsklick |
+| Karte verschieben | 1 Finger ziehen | linke Maustaste ziehen / Pfeiltasten |
+| Zoomen | 2 Finger spreizen | Mausrad / `+` `-` |
+| Drehen | 2 Finger drehen | rechte Maustaste ziehen / `Q` `E` |
+| Kippen | 2 Finger hoch/runter | rechte Maustaste ziehen |
+| Norden ausrichten | 🧭 | 🧭 |
+| Abbrechen | ✕ | `Esc` |
 | Pause | ⏸ | Leertaste |
 
 ## Auf GitHub Pages veröffentlichen
@@ -40,16 +53,14 @@ Ein gemütliches Aufbauspiel im Browser: Du legst Pisten an, baust Lifte, Hütte
 Das Spiel besteht nur aus statischen Dateien mit relativen Pfaden. Es gibt keinen Build-Schritt.
 
 1. Unter **Settings → Pages** bei *Build and deployment* die Quelle **Deploy from a branch** wählen.
-2. Den Branch mit dem Spiel (z. B. `main`) und den Ordner **`/ (root)`** auswählen und speichern.
+2. Den Branch `main` und den Ordner **`/ (root)`** wählen und speichern.
 3. Nach etwa einer Minute ist das Spiel unter `https://<benutzer>.github.io/ski/` erreichbar.
-
-> Für **private** Repositories gibt es GitHub Pages nur mit einem kostenpflichtigen GitHub-Plan. Mit einem kostenlosen Konto muss das Repository dafür öffentlich sein.
 
 ## Neue Version veröffentlichen
 
 Damit installierte Apps das Update bekommen, die Version an drei Stellen gemeinsam erhöhen:
 
-- `CACHE` in `sw.js` (z. B. `gipfelglueck-1.0.1`)
+- `CACHE` in `sw.js`
 - `GAME_VERSION` in `js/main.js`
 - alle `?v=` in `index.html`
 
@@ -57,19 +68,20 @@ Laufende Spiele zeigen dann „Neue Version verfügbar – tippen zum Aktualisie
 
 ## Aufbau
 
-Klassische `<script>`-Dateien ohne Module. Die Reihenfolge in `index.html` ist wichtig.
+Klassische `<script>`-Dateien ohne Module und ohne Build. Die Reihenfolge in `index.html` ist wichtig. three.js liegt als gebündelte Datei unter `js/vendor/three.min.js` (Version 0.187, globales `THREE`).
 
 | Datei | Inhalt |
 | --- | --- |
 | `js/util.js` | Zufall, Rauschen, Formatierung, abgesicherter Speicher |
-| `js/data.js` | Lifte, Gebäude, Wetter, Ziele, Namen, Konstanten |
-| `js/world.js` | Spielstand, Geländeerzeugung, Bauen und Abreißen, Speichern und Laden |
-| `js/nav.js` | Wegenetz der Gäste (Pisten, Verbindungen, Lifte, Wege ins Tal) |
-| `js/sim.js` | Tagesablauf, Wetter, Schnee, Wirtschaft, Gäste-KI, Liftbetrieb, Ereignisse |
-| `js/gfx.js` | Prozedurale Grafiken (Bäume, Gebäude, Lifte, Skifahrer) mit Sprite-Cache |
-| `js/render.js` | Kamera, zwischengespeicherte Geländekacheln, Objekte, Licht, Wetter |
-| `js/sound.js` | Klänge über WebAudio |
+| `js/data.js` | Konstanten, Lifte, Wege, Gebäude, Wetter, Events, Ziele, Namen |
+| `js/terrain.js` | Höhenfeld, Abfragen (Höhe, Neigung), Grundstücke, Einebnen, Wald |
+| `js/world.js` | Spielstand, Bauen ohne Raster (Wege, Lifte, Gebäude), Land, Speichern und Laden |
+| `js/nav.js` | Wegenetz der Gäste: Wegpunkte, Abzweigungen, Liftzustiege, Wege ins Tal |
+| `js/sim.js` | Tagesablauf, Saisons, Wetter, Wirtschaft, Attraktivität, Gäste-KI, Lifte, Events |
+| `js/models.js` | Low-Poly-Modelle aus Grundkörpern (Gebäude, Stationen, Sessel, Gondeln, Bäume, Figuren) |
+| `js/scene.js` | three.js-Szene: Gelände mit Textur, Wald, Objekte, Figuren, Licht, Himmel, Wetter, Partikel, Kamera, Bauvorschau |
 | `js/input.js` | Touch, Maus und Tastatur |
-| `js/ui.js` | HUD, Bauleiste, Infofenster, Menü, Meldungen |
+| `js/ui.js` | HUD, Bauleiste, Werkzeuge und Editoren, Infofenster, Menü, Beschriftungen |
+| `js/tutorial.js` | Geführter Einstieg |
 | `js/main.js` | Start, Spielschleife, PWA |
 | `sw.js` | Service Worker für den Offline-Betrieb |

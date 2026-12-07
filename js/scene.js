@@ -170,7 +170,7 @@ const S3 = {
         r = v - 6; g = v - 2; b = v + 6;
         if (h > 2300) { r -= 8; g -= 3; }
         r -= forest * 10; g -= forest * 8; b -= forest * 4;
-        const rock = smoothstep(0.75, 1.05, sl) * (0.7 + n2 * 0.5);
+        const rock = smoothstep(0.7, 1.2, sl) * (0.55 + n1 * 0.6);
         if (rock > 0) { const rv = 118 + n1 * 30; r = lerp(r, rv, rock); g = lerp(g, rv - 6, rock); b = lerp(b, rv - 4, rock); }
       } else {
         const alp = smoothstep(1700, 2200, h);
