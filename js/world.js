@@ -10,7 +10,10 @@ function newToday() {
   };
 }
 
-function newGame(mode, seed) {
+// opt: { map: aufbereitete Karte (Maps.load) oder null für das fiktive Gebiet, feeders: Zubringerlifte aus dem Ort }
+function newGame(mode, seed, opt) {
+  opt = opt || {};
+  setWorld(opt.map || null);
   seed = seed || (Math.random() * 1e9) | 0;
   const G = {
     v: 2, tgen: 2, mode, seed, levels: [], treePlanted: [], treeCut: [],
@@ -24,22 +27,87 @@ function newGame(mode, seed) {
     nightLifts: 0, plan: null, tutorial: mode === 'karriere' ? 0 : -1,
     water: 0, village: newVillage(),
   };
-  if (mode !== 'sandbox') { G.owned[parcelIdx(2, 4)] = true; G.owned[parcelIdx(2, 3)] = true; G.owned[parcelIdx(1, 4)] = true; }
-  G.startOwned = G.owned.filter(Boolean).length;
+  G.map = CURMAP ? CURMAP.id : null;
+  if (mode !== 'sandbox' && !CURMAP) { G.owned[parcelIdx(2, 4)] = true; G.owned[parcelIdx(2, 3)] = true; G.owned[parcelIdx(1, 4)] = true; }
   genTerrain(G);
+  if (mode !== 'sandbox' && CURMAP) startParcels(G);
   genTrees(G);
   genVillage(G);
   G.decorLevels = G.levels.length;
   G.byId = new Map();
+  if (CURMAP && opt.feeders) addFeeders(G);
+  // echte Orte mit Bahnhof (z. B. St. Anton, Schruns): der Bahnanschluss besteht schon
+  const RI = railInfo();
+  if (CURMAP && RI.ok && Math.hypot(RI.x - VILLAGE.x, RI.z - VILLAGE.z) < 1500) G.village.done.push('rail');
+  G.startOwned = G.owned.filter(Boolean).length;
   startDay(G, true);
   return G;
 }
 const parcelIdx = (px, pz) => pz * PARCELS + px;
 
+// ---------- Echte Karten ----------
+// Startgelände: Grundstück des Orts und das jeweils höchste Nachbargrundstück bergauf
+function startParcels(G) {
+  const own = (p) => { G.owned[p] = true; };
+  const p0 = parcelOf(clamp(VILLAGE.x, PLAY_MIN + 1, PLAY_MAX - 1), clamp(VILLAGE.z, PLAY_MIN + 1, PLAY_MAX - 1));
+  own(p0);
+  const mean = (p) => { const r = parcelRect(p); let s = 0, c = 0; for (let z = r.z0; z < r.z1; z += PARCEL / 8) for (let x = r.x0; x < r.x1; x += PARCEL / 8) { s += th(G, x, z); c++; } return s / c; };
+  let cur = p0;
+  for (let step = 0; step < 1; step++) {
+    const px = cur % PARCELS, pz = Math.floor(cur / PARCELS);
+    let best = -1, bh = -Infinity;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = px + dx, z = pz + dz; if (x < 0 || z < 0 || x >= PARCELS || z >= PARCELS) continue;
+      const p = parcelIdx(x, z); if (G.owned[p]) continue;
+      const h = mean(p); if (h > bh) { bh = h; best = p; }
+    }
+    if (best < 0) break;
+    own(best); cur = best;
+  }
+}
+// Zubringer: echte Bahnen, die im Ort (Talboden oder bei einer Ortschaft) beginnen
+function feederCandidates(M) {
+  const near = (x, z, d) => Math.hypot(x - M.town.x, z - M.town.z) < d || M.towns.some((t) => Math.hypot(t.x - x, t.z - z) < d * 0.25);
+  const L = M.lifts.filter((l) => LIFTS[l.type] && inPlay(l.a[0], l.a[1]) && inPlay(l.b[0], l.b[1]) && (Maps.valleyAt(M, l.a[0], l.a[1]) || near(l.a[0], l.a[1], 900)) && near(l.a[0], l.a[1], 4500));
+  const aerial = L.filter((l) => !LIFTS[l.type].ground && l.yb - l.ya > 150);
+  // Kabinen- und Pendelbahnen zuerst (klassische Talbahnen), dann nach Entfernung zum Ort
+  const score = (l) => Math.hypot(l.a[0] - M.town.x, l.a[1] - M.town.z) + (LIFTS[l.type].group === 'sessel' ? 1500 : 0);
+  const pick = (aerial.length ? aerial : L.filter((l) => l.yb - l.ya > 25)).sort((a, b) => score(a) - score(b));
+  // doppelte Trassen (z. B. zwei Sektionen nebeneinander) vermeiden
+  const out = [];
+  for (const l of pick) if (out.length < 4 && !out.some((o) => Math.hypot(o.a[0] - l.a[0], o.a[1] - l.a[1]) < 60 && Math.hypot(o.b[0] - l.b[0], o.b[1] - l.b[1]) < 60)) out.push(l);
+  return out;
+}
+function addFeeders(G) {
+  for (const f of feederCandidates(CURMAP)) {
+    const a = { x: f.a[0], z: f.a[1] }, b = { x: f.b[0], z: f.b[1] };
+    // Gelände entlang der Trasse gehört zum Start
+    if (!isSandbox(G)) for (let t = 0; t <= 1.0001; t += 0.05) { const p = parcelOf(lerp(a.x, b.x, t), lerp(a.z, b.z, t)); if (p >= 0) G.owned[p] = true; }
+    const def = LIFTS[f.type];
+    const plan = { ok: true, type: f.type, a, b, len: Math.hypot(b.x - a.x, b.z - a.z), cost: 0, days: 0, instant: true, opts: { color: def.color, extras: [] } };
+    const l = buildLift(G, plan);
+    if (f.name) l.name = f.name;
+    l.cost = 0; // Bestand: beim Abriss gibt es nichts zurück
+    l.feeder = true;
+  }
+}
+
+
 // ---------- Dorf ----------
 function genVillage(G) {
   const r = mulberry32(G.seed + 900);
   G.decor = [];
+  if (CURMAP) {
+    // Häuser und Kirchen aus OpenStreetMap (ohne Geländeanpassung)
+    for (const [x, z, w, d, ang, kind] of CURMAP.buildings) {
+      if (!inPlay(x, z) && (x < 0 || z < 0 || x > WORLD || z > WORLD)) continue;
+      const church = kind === 2 && w * d > 150;
+      G.decor.push({ kind: church ? 'kirche' : 'haus', real: true, x, z, rot: ang, v: kind === 1 ? 4 : Math.floor(r() * 4), big: kind === 1, w: Math.max(5, w), d: Math.max(5, d), h: Math.floor(r() * 1000) });
+    }
+    G.decorGrid = null;
+    for (const d of G.decor) for (const k of treesInRect(G, d.x, d.z, d.w, d.d, d.rot, 3)) G.treeAlive[k] = 0;
+    return;
+  }
   const add = (kind, x, z, rot, v) => {
     const s = kind === 'kirche' ? [16, 26] : kind === 'bus' ? [10, 5] : [13 + v * 1.5, 11 + v];
     const o = { kind, x, z, rot, v, w: s[0], d: s[1] };
@@ -63,8 +131,40 @@ function genVillage(G) {
 // Wachsendes Dorf: neue Ferienhäuser entstehen unterhalb des Skigebiets (außerhalb der Grundstücke)
 function newVillage() { return { houses: 0, xp: 0, done: [], proj: null }; }
 const RAIL_Z = 6150, STATION = { x: VILLAGE.x + 130, z: RAIL_Z - 26 };
+// Bahnhof: fiktiv am Gleis südlich des Dorfs, auf echten Karten am nächsten Gleis beim Ort (falls vorhanden)
+function railInfo() {
+  if (!CURMAP) return { ok: true, x: STATION.x, z: RAIL_Z - 5, rot: 0 };
+  if (CURMAP._rail !== undefined) return CURMAP._rail;
+  let best = null, bd = 3000;
+  CURMAP.rails.forEach((L, li) => { for (let k = 0; k < L.length - 1; k++) {
+    const [d, u] = distSeg(VILLAGE.x, VILLAGE.z, L[k][0], L[k][1], L[k + 1][0], L[k + 1][1]);
+    if (d < bd && inPlay(lerp(L[k][0], L[k + 1][0], u), lerp(L[k][1], L[k + 1][1], u))) { bd = d; best = { li, k, u }; }
+  } });
+  if (!best) return (CURMAP._rail = { ok: false });
+  const L = CURMAP.rails[best.li], a = L[best.k], b = L[best.k + 1], rot = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  // Bahnsteig neben das Gleis (zur Ortsseite)
+  const x = lerp(a[0], b[0], best.u), z = lerp(a[1], b[1], best.u), nx = -Math.sin(rot), nz = Math.cos(rot), side = (VILLAGE.x - x) * nx + (VILLAGE.z - z) * nz > 0 ? 1 : -1;
+  return (CURMAP._rail = { ok: true, x: x + nx * side * 5, z: z + nz * side * 5, rot, line: L, side });
+}
+// gebaute neue Ferienhäuser (echte Karten überspringen Bauplätze, die inzwischen belegt sind)
+function villageBuilt(G) {
+  const S = villageSites(G), V = G.village, skip = new Set((V && V.skip) || []), out = [];
+  for (let i = 0; i < S.length && out.length < (V ? V.houses : 0); i++) if (!skip.has(i)) out.push(S[i]);
+  return out;
+}
+// Talstation, an der neue Gäste einsteigen (Zubringer aus dem Ort zählen immer)
+function liftValley(G, l) { return !!l.feeder || inValley(G, l.a.x, l.a.z); }
+// Dorfmitte für Meldungen und Kamera
+function villageFocus() { return CURMAP ? { x: VILLAGE.x, z: VILLAGE.z } : { x: VILLAGE.x, z: PLAY_MAX + 80 }; }
+function villageSiteFree(G, o) {
+  for (const b of G.buildings) if (obbOverlap(o, { x: b.x, z: b.z, w: BUILDINGS[b.type].w, d: BUILDINGS[b.type].d, rot: b.rot }, 6)) return false;
+  for (const l of G.lifts) for (const s of liftStations(l)) if (obbOverlap(o, s, 6)) return false;
+  for (const p of G.paths) { const [d] = distToPath(p, o.x, o.z); if (d < p.width / 2 + Math.max(o.w, o.d) / 2 + 4) return false; }
+  return true;
+}
 function villageSites(G) {
   if (G._vsites) return G._vsites;
+  if (CURMAP) return (G._vsites = villageSitesReal(G));
   const r = mulberry32(G.seed + 950), out = [];
   for (let k = 0; k < 900 && out.length < VILLAGE_MAX; k++) {
     // Ringweise nach außen: erst nahe der Straße, dann weiter weg
@@ -82,12 +182,45 @@ function villageSites(G) {
   G._vsites = out;
   return out;
 }
+// echte Karte: neue Ferienhäuser am Ortsrand im Talboden, nicht auf Straßen, Wasser oder bestehenden Häusern
+function villageSitesReal(G) {
+  const r = mulberry32(G.seed + 950), out = [];
+  const near = decorNear(G);
+  for (let k = 0; k < 4000 && out.length < VILLAGE_MAX; k++) {
+    const band = Math.min(1, out.length / VILLAGE_MAX + 0.1), a = r() * Math.PI * 2, d = 120 + r() * (300 + band * 1400);
+    const x = VILLAGE.x + Math.cos(a) * d, z = VILLAGE.z + Math.sin(a) * d;
+    if (!inPlay(x, z) || !inValley(G, x, z) || inLake(x, z, 20) || Maps.onRoad(CURMAP, x, z, 10) || tslope(G, x, z) > 0.15) continue;
+    const v = Math.floor(r() * 6), o = { x, z, rot: (r() - 0.5) * 0.4 + (r() < 0.5 ? 0 : Math.PI / 2), v, w: v >= 4 ? 20 : 15, d: v >= 4 ? 16 : 13 };
+    if (near(x, z, 40).some((q) => obbOverlap(o, q, 6)) || out.some((q) => obbOverlap(o, q, 5))) continue;
+    out.push(o);
+  }
+  out.sort((a, b) => Math.hypot(a.x - VILLAGE.x, a.z - VILLAGE.z) - Math.hypot(b.x - VILLAGE.x, b.z - VILLAGE.z));
+  return out;
+}
+// Häuser in der Nähe (Raster, für viele echte Gebäude)
+function decorNear(G) {
+  if (!G.decorGrid) {
+    const CS = 100, cn = Math.ceil(WORLD / CS) + 1, cells = new Map();
+    for (const d of G.decor) { const key = clamp(Math.floor(d.z / CS), 0, cn - 1) * cn + clamp(Math.floor(d.x / CS), 0, cn - 1); let c = cells.get(key); if (!c) cells.set(key, (c = [])); c.push(d); }
+    G.decorGrid = { CS, cn, cells };
+  }
+  const g = G.decorGrid;
+  return (x, z, r) => {
+    const out = [];
+    for (let j = Math.floor((z - r - 60) / g.CS); j <= Math.floor((z + r + 60) / g.CS); j++) for (let i = Math.floor((x - r - 60) / g.CS); i <= Math.floor((x + r + 60) / g.CS); i++) {
+      if (i < 0 || j < 0 || i >= g.cn || j >= g.cn) continue;
+      const c = g.cells.get(j * g.cn + i); if (c) out.push(...c);
+    }
+    return out;
+  };
+}
 // Bäume auf den bebauten Dorfflächen entfernen
 function clearVillageTrees(G) {
-  const S = villageSites(G), n = G.village ? G.village.houses : 0;
   let cut = 0;
-  for (let i = 0; i < n && i < S.length; i++) for (const k of treesInRect(G, S[i].x, S[i].z, S[i].w, S[i].d, S[i].rot, 4)) if (G.treeAlive[k]) { G.treeAlive[k] = 0; cut++; }
-  if (G.village && G.village.done.includes('rail')) for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k] && Math.abs(G.trees[k * 4 + 1] - RAIL_Z) < 12) { G.treeAlive[k] = 0; cut++; }
+  for (const o of villageBuilt(G)) for (const k of treesInRect(G, o.x, o.z, o.w, o.d, o.rot, 4)) if (G.treeAlive[k]) { G.treeAlive[k] = 0; cut++; }
+  if (!CURMAP && G.village && G.village.done.includes('rail')) for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k] && Math.abs(G.trees[k * 4 + 1] - RAIL_Z) < 12) { G.treeAlive[k] = 0; cut++; }
+  const R = railInfo();
+  if (CURMAP && R.ok && G.village && G.village.done.includes('rail')) for (const k of treesInRect(G, R.x, R.z, 60, 24, R.rot, 4)) if (G.treeAlive[k]) { G.treeAlive[k] = 0; cut++; }
   if (cut) G.treesDirty = true;
 }
 
@@ -212,11 +345,14 @@ function splinePts(ctrl, step = 10) {
 }
 
 // Hindernisse (Gebäude, Liftstationen, Dorf)
-function obstacles(G, skip) {
+// at: {x, z, r} beschränkt die Dorfhäuser auf die Umgebung (schnell bei echten Karten)
+function obstacles(G, skip, at) {
   const out = [];
   for (const b of G.buildings) if (b !== skip) out.push({ x: b.x, z: b.z, w: BUILDINGS[b.type].w, d: BUILDINGS[b.type].d, rot: b.rot, ref: b });
   for (const l of G.lifts) if (l !== skip) for (const s of liftStations(l)) out.push({ ...s, ref: l });
-  for (const d of G.decor) out.push({ x: d.x, z: d.z, w: d.w, d: d.d, rot: d.rot, ref: d });
+  if (CURMAP) for (const o of villageBuilt(G)) out.push({ x: o.x, z: o.z, w: o.w, d: o.d, rot: o.rot, ref: { kind: 'village' } });
+  if (G.decor.length < 400 || at === undefined) for (const d of G.decor) out.push({ x: d.x, z: d.z, w: d.w, d: d.d, rot: d.rot, ref: d });
+  else for (const d of decorNear(G)(at.x, at.z, at.r)) out.push({ x: d.x, z: d.z, w: d.w, d: d.d, rot: d.rot, ref: d });
   return out;
 }
 function liftStations(l) {
@@ -328,7 +464,9 @@ function planPath(G, type, ctrl, width, editOf) {
     if (inLake(p.x, p.z)) { res.err = 'Nicht über den See.'; return res; }
   }
   // Hindernisse
-  for (const o of obstacles(G)) {
+  let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+  for (const p of pts) { bx0 = Math.min(bx0, p.x); bx1 = Math.max(bx1, p.x); bz0 = Math.min(bz0, p.z); bz1 = Math.max(bz1, p.z); }
+  for (const o of obstacles(G, null, { x: (bx0 + bx1) / 2, z: (bz0 + bz1) / 2, r: Math.hypot(bx1 - bx0, bz1 - bz0) / 2 + width })) {
     if (o.ref.kind === 'lift') continue;
     if (o.ref.kind === 'building' && BUILDINGS[o.ref.type].onPiste) continue;
     for (let k = 0; k < pts.length; k += 2) {
@@ -395,7 +533,7 @@ function planLift(G, type, a, b, editOf, opts) {
     if (inLake(p.x, p.z)) { res.err = 'Nicht in den See bauen.'; return res; }
   }
   const fake = { type, a, b };
-  const obs = obstacles(G, editOf);
+  const obs = obstacles(G, editOf, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, r: len / 2 + 60 });
   for (const s of liftStations(fake)) for (const o of obs) if (obbOverlap(s, o, 2)) { res.err = 'Eine Station ist blockiert.'; return res; }
   // Seilverlauf prüfen: Zwischenpunkte im eigenen Gelände
   for (let f = 0.1; f < 1; f += 0.1) if (!isOwned(G, lerp(a.x, b.x, f), lerp(a.z, b.z, f))) { res.err = 'Die Trasse führt über fremdes Gelände.'; return res; }
@@ -492,7 +630,7 @@ function cableY(l, f) {
 // Startbonus: erster Lift und erste Gastronomie in der Karriere sind sofort fertig
 function instantBuild(G, kind, type, editOf) {
   if (isSandbox(G)) return true;
-  if (kind === 'lift') return !editOf && !G.lifts.length;
+  if (kind === 'lift') return !editOf && !G.lifts.some((l) => !l.feeder);
   if (kind === 'move') return true;
   return BUILDINGS[type].cat === 'gastro' && !G.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro');
 }
@@ -515,7 +653,7 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   let hmin = 1e9, hmax = -1e9;
   for (const [cx, cz] of rectCorners(o).concat([[x, z]])) { const h = th(G, cx, cz); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); }
   if (hmax - hmin > Math.max(8, Math.hypot(def.w, def.d) * 0.45)) { res.err = 'Zu steil zum Bauen.'; return res; }
-  for (const ob of obstacles(G, moveOf)) if (obbOverlap(o, ob, 2)) { res.err = 'Hier steht schon etwas.'; return res; }
+  for (const ob of obstacles(G, moveOf, { x, z, r: 60 })) if (obbOverlap(o, ob, 2)) { res.err = 'Hier steht schon etwas.'; return res; }
   if (!def.onPiste) {
     for (const p of G.paths) {
       const [d] = distToPath(p, x, z);
@@ -593,7 +731,7 @@ function cutTree(G, k) { if (G.treeAlive[k]) { G.treeAlive[k] = 0; G.treesDirty 
 function plantTree(G, x, z) {
   if (!isOwned(G, x, z) || inVillage(x, z) || inLake(x, z, 5) || tslope(G, x, z) > 1) return false;
   for (const p of G.paths) { const [d] = distToPath(p, x, z); if (d < p.width / 2 + 2) return false; }
-  for (const o of obstacles(G)) if (pointInRect(o, x, z, 3)) return false;
+  for (const o of obstacles(G, null, { x, z, r: 20 })) if (pointInRect(o, x, z, 3)) return false;
   if (treesNear(G, x, z, 7).length) return false;
   // in das Raster einfügen
   const k = G.treeCount;
@@ -645,12 +783,12 @@ function serialize(G) {
   const cut = [];
   for (let k = 0; k < G.treeCount; k++) if (!G.treeAlive[k]) cut.push(k);
   return JSON.stringify({
-    format: 'gipfelglueck', v: 2, tgen: G.tgen || 1, mode: G.mode, seed: G.seed,
+    format: 'gipfelglueck', v: 2, tgen: G.tgen || 1, mode: G.mode, seed: G.seed, map: G.map || undefined,
     levels: G.levels.slice(G.decorLevels || 0).map((o) => [o.x, o.z, o.w, o.d, +o.rot.toFixed(4), o.pad, +o.h.toFixed(2)].map((v) => Math.round(v * 100) / 100)),
     cut, planted: G.treePlanted, owned: G.owned.map((v) => (v ? 1 : 0)), startOwned: G.startOwned,
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
-    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null })),
+    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined })),
     buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {},
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
@@ -659,10 +797,15 @@ function serialize(G) {
     water: Math.round(G.water || 0), village: G.village,
   });
 }
+// Karten-ID eines Spielstands, ohne alles zu lesen
+function saveMapId(str) { const m = /"map":"([a-z0-9_-]+)"/.exec(str.slice(0, 400)); return m ? m[1] : null; }
 function deserialize(str) {
   const o = JSON.parse(str);
   if (o.format !== 'gipfelglueck' || o.v !== 2) throw new Error('Alter Spielstand');
-  const G = { v: 2, tgen: o.tgen || 1, mode: o.mode, seed: o.seed, levels: [], treePlanted: [], decor: [], paths: [], lifts: [], buildings: [], today: newToday(), plan: null };
+  // echte Karte: muss vorher mit Maps.load geladen sein (siehe saveMapId)
+  if (o.map && !Maps.get(o.map)) throw new Error('Karte ' + o.map + ' fehlt');
+  setWorld(o.map ? Maps.get(o.map) : null);
+  const G = { v: 2, tgen: o.tgen || 1, mode: o.mode, seed: o.seed, map: o.map || null, levels: [], treePlanted: [], decor: [], paths: [], lifts: [], buildings: [], today: newToday(), plan: null };
   G.owned = o.owned.map(Boolean); G.startOwned = o.startOwned;
   genTerrain(G); genTrees(G); genVillage(G);
   G.decorLevels = G.levels.length;

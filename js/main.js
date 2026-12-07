@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.12.0';
+const GAME_VERSION = '2.13.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
@@ -48,19 +48,37 @@ const Game = {
   },
 
   setupStart() {
-    $('#s-new').onclick = async () => {
-      if (Store.get(SAVE_KEY) && !(await UI.confirmDlg('Neues Spiel?', 'Dein bisheriger Spielstand wird überschrieben.', 'Neu starten'))) return;
-      this.start('karriere');
-    };
-    $('#s-sandbox').onclick = async () => {
-      if (Store.get(SAVE_KEY) && !(await UI.confirmDlg('Freies Bauen?', 'Dein bisheriger Spielstand wird überschrieben.', 'Los geht\'s'))) return;
-      this.start('sandbox');
-    };
+    $('#s-new').onclick = () => this.pickArea('karriere');
+    $('#s-sandbox').onclick = () => this.pickArea('sandbox');
+    $('#s-back').onclick = () => { $('#s-area').hidden = true; $('#s-main').hidden = false; };
     $('#s-cont').onclick = () => this.load();
     $('#s-help').onclick = () => { const h = $('#s-helpbox'); h.hidden = !h.hidden; };
     $('#s-helpbox').innerHTML = HELP_HTML;
     $('#s-install').onclick = () => this.install();
     $('#s-import').onclick = () => SaveFile.import();
+  },
+  // Gebietsauswahl: fiktiver Berg oder echtes Skigebiet
+  async pickArea(mode) {
+    $('#s-main').hidden = true; $('#s-area').hidden = false;
+    $('#s-area-title').textContent = mode === 'sandbox' ? 'Freies Bauen – Gebiet wählen' : 'Karriere – Gebiet wählen';
+    const list = $('#s-area-list');
+    list.innerHTML = '<p class="muted small">Gebiete werden geladen …</p>';
+    const maps = await Maps.list();
+    const km = (m) => String(Math.round(m / 100) / 10).replace('.', ',');
+    const items = [{ id: null, icon: '🏔️', name: 'Fantasieberg', sub: 'Erfundenes Tal mit See und Dorf', meta: 'Klassisch · 6,4 × 6,4 km' }]
+      .concat(maps.map((m) => ({ id: m.id, icon: m.hmax > 2000 ? '🗻' : '🌲', name: m.name, sub: m.sub, meta: fmtNum(m.hmin) + '–' + fmtNum(m.hmax) + ' m · ' + km(m.world) + ' × ' + km(m.world) + ' km · echte Karte' })));
+    list.innerHTML = '';
+    for (const it of items) {
+      const b = el('button', 'area');
+      b.innerHTML = '<span class="ai">' + it.icon + '</span><span class="at"><b>' + escapeHtml(it.name) + '</b><small>' + escapeHtml(it.sub) + '</small><span class="meta">' + escapeHtml(it.meta) + '</span></span>';
+      b.onclick = async () => {
+        if (Store.get(SAVE_KEY) && !(await UI.confirmDlg(mode === 'sandbox' ? 'Freies Bauen?' : 'Neues Spiel?', 'Dein bisheriger Spielstand wird überschrieben.', mode === 'sandbox' ? 'Los geht\'s' : 'Neu starten'))) return;
+        this.start(mode, it.id, $('#s-feeders').checked);
+      };
+      list.appendChild(b);
+    }
+    if (!maps.length) list.insertAdjacentHTML('beforeend', '<p class="muted small">Echte Gebiete sind gerade nicht erreichbar (offline?).</p>');
+    $('#s-feed-row').hidden = !maps.length;
   },
   loading(on, text) {
     $('#loading').hidden = !on;
@@ -77,6 +95,8 @@ const Game = {
     for (const id of ['#toolbar', '#hud', '#hint', '#tray', '#tut', '#b-compass']) $(id).hidden = true;
     UI.closeSheet();
     for (const [, l] of UI.labels) l.remove(); UI.labels.clear();
+    $('#s-area').hidden = true; $('#s-main').hidden = false;
+    setWorld(null); // Vorführberg ist immer der fiktive Berg
     if (!this.demoG) {
       const D = newGame('sandbox', 20261207);
       D.time = 700; D.speed = 0; D.weather = 'sonne';
@@ -90,10 +110,19 @@ const Game = {
     S3.setGame(this.demoG);
     S3.cam.x = 3150; S3.cam.z = 3500; S3.cam.dist = 3900; S3.cam.pitch = 0.2; S3.cam.yaw = -0.25;
   },
-  start(mode) {
-    this.loading(true, 'Berg wird erschaffen …');
+  async start(mode, mapId, feeders) {
+    this.loading(true, mapId ? 'Karte wird geladen …' : 'Berg wird erschaffen …');
+    let map = null;
+    if (mapId) {
+      try { map = await Maps.load(mapId); } catch (e) {
+        console.error(e); this.loading(false);
+        UI.toast('⚠️ Die Karte konnte nicht geladen werden. Bist du online?', 'bad', null, 6000);
+        return;
+      }
+      this.loading(true, map.name + ' wird aufgebaut …');
+    }
     setTimeout(() => {
-      const G = newGame(mode);
+      const G = newGame(mode, 0, { map, feeders });
       G.speed = mode === 'sandbox' ? 1 : 0;
       this.use(G);
       this.save();
@@ -109,7 +138,26 @@ const Game = {
     $('#start').hidden = true;
     $('#b-compass').hidden = false;
     S3.cam.x = 3200; S3.cam.z = 4650; S3.cam.dist = S3.W < 600 ? 1500 : 1300; S3.cam.pitch = 0.5; S3.cam.yaw = 0; S3.cam.follow = null;
+    if (CURMAP) this.camToMountain(G);
     if (G.tutorial >= 0) Tutorial.start(G);
+  },
+  // echte Karte: vom Ort aus auf den Berg blicken (Richtung der Zubringer bzw. des höchsten Geländes)
+  camToMountain(G) {
+    let dx = 0, dz = -1;
+    const own = G.lifts.length ? G.lifts : null;
+    if (own) { const l = own[0]; dx = l.b.x - l.a.x; dz = l.b.z - l.a.z; }
+    else {
+      let best = -Infinity;
+      for (let a = 0; a < 16; a++) {
+        const ca = Math.cos(a / 16 * Math.PI * 2), sa = Math.sin(a / 16 * Math.PI * 2);
+        let h = 0; for (const r of [800, 1600, 2400]) h += th(G, clamp(VILLAGE.x + ca * r, 0, WORLD), clamp(VILLAGE.z + sa * r, 0, WORLD));
+        if (h > best) { best = h; dx = ca; dz = sa; }
+      }
+    }
+    const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    const c = S3.cam;
+    c.x = clamp(VILLAGE.x + dx * 900, 300, WORLD - 300); c.z = clamp(VILLAGE.z + dz * 900, 300, WORLD - 300);
+    c.yaw = Math.atan2(dx, -dz); c.dist = S3.W < 600 ? 2600 : 2200; c.pitch = 0.42;
   },
   save(manual) {
     if (!this.G || this.demo) return;
@@ -121,9 +169,17 @@ const Game = {
     const s = Store.get(SAVE_KEY);
     if (s) this.loadString(s);
   },
-  loadString(s) {
+  async loadString(s) {
     $('#start').hidden = true;
     this.loading(true, 'Spielstand wird geladen …');
+    const mapId = saveMapId(s);
+    if (mapId) {
+      try { await Maps.load(mapId); } catch (e) {
+        console.error(e); this.loading(false); this.showStart();
+        UI.toast('⚠️ Die Karte dieses Spielstands konnte nicht geladen werden. Bist du online?', 'bad', null, 7000);
+        return;
+      }
+    }
     setTimeout(() => {
       try {
         const G = deserialize(s);

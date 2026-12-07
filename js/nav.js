@@ -18,6 +18,8 @@ class MinHeap {
   get size() { return this.a.length; }
 }
 
+// Bahnen mit Kabinen fahren auch talwärts
+function canRideDown(l) { const g = LIFTS[l.type].group; return g === 'kabine' || g === 'pendel'; }
 function buildNav(G) {
   const REAL = G;
   const nodes = []; // {x, z, y, p, k, lift, valley}
@@ -93,9 +95,20 @@ function buildNav(G) {
     for (const o of G.lifts) if (o !== l && Math.hypot(o.a.x - n.x, o.a.z - n.z) < 70) liftEdge(from, o);
   }
   // Im Tal läuft man zu jedem Tallift
-  const valleyLifts = G.lifts.filter((l) => inValley(G, l.a.x, l.a.z));
+  const valleyLifts = G.lifts.filter((l) => liftValley(G, l));
   for (const n of nodes) if (!n.valley && valleyLifts.some((l) => Math.hypot(l.a.x - n.x, l.a.z - n.z) < 110)) n.valley = true;
-  nodes.forEach((n, i) => { if (n.valley && (n.lift || n.k === n.p.pts.length - 1 || n.k % 3 === 0)) for (const l of valleyLifts) liftEdge(i, l); });
+  // echte Karten: Täler sind lang – nur zu Talstationen in Gehweite (Skibus nicht simuliert)
+  const walkMax = CURMAP ? 1500 : Infinity;
+  nodes.forEach((n, i) => { if (n.valley && (n.lift || n.k === n.p.pts.length - 1 || n.k % 3 === 0)) for (const l of valleyLifts) if (Math.hypot(l.a.x - n.x, l.a.z - n.z) < walkMax) liftEdge(i, l); });
+
+  // Talfahrt: Kabinen- und Pendelbahnen ins Tal nehmen Gäste auch abwärts mit (Bergstation und Punkte in der Nähe)
+  const downAt = new Map();
+  for (const l of valleyLifts) {
+    if (!canRideDown(l)) continue;
+    const top = liftTop.get(l.id), cost = l.g.len * 1.3;
+    if (top !== undefined) downAt.set(top, { l, cost });
+    near(l.b.x, l.b.z, 70, (q) => { const o = downAt.get(q); if (!o || o.cost > cost) downAt.set(q, { l, cost }); });
+  }
 
   // Entfernungen ins Tal: je nach Wegtypen und mit/ohne Lift
   const rev = Array.from({ length: N }, () => []);
@@ -103,7 +116,7 @@ function buildNav(G) {
   const okType = (types, e) => { if (e.k === 2) return true; const p = G.byId.get(e.id); return p && types.includes(p.type); };
   const run = (types, useLifts) => {
     const d = new Float64Array(N).fill(Infinity), h = new MinHeap();
-    nodes.forEach((n, i) => { if (n.valley) { d[i] = 0; h.push(0, i); } });
+    nodes.forEach((n, i) => { const v = n.valley ? 0 : downAt.has(i) ? downAt.get(i).cost : Infinity; if (isFinite(v)) { d[i] = v; h.push(v, i); } });
     while (h.size) {
       const [dv, t] = h.pop();
       if (dv > d[t]) continue;
@@ -172,7 +185,7 @@ function buildNav(G) {
     else p.deadEnd = !out[last].length && !nodes[last].valley;
   }
   REAL.nightLifts = nightLifts;
-  REAL.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts, free };
+  REAL.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts, free, downAt };
 }
 
 // Abfahrt im freien Gelände: der Falllinie folgen, Pisten ausweichen, bis eine Piste oder das Tal erreicht ist
