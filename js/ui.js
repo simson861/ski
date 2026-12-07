@@ -270,6 +270,7 @@ const UI = {
     else if (t.kind === 'land') S3.setOverlay('land');
     else if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
     if (t.kind === 'building') t.rot = S3.cam.yaw;
+    S3.showRadii(t.kind === 'building' ? t.type : null);
     S3.setPlan(t.kind === 'path' || t.kind === 'lift' || t.kind === 'building');
     if (t.kind === 'lift' && !t.opts) t.opts = { color: LIFTS[t.type].color, extras: [] };
     if (t.kind === 'path' && !t.ctrl) this.replan();
@@ -278,7 +279,7 @@ const UI = {
   },
   cancelTool() {
     this.tool = null; this.drag = null;
-    S3.clearGhost(); S3.setPlan(false);
+    S3.clearGhost(); S3.setPlan(false); S3.showRadii(null);
     if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
     $('#hint').hidden = true;
     this.closeTray(); this.markCat(null);
@@ -639,7 +640,7 @@ const UI = {
       this.afterBuild(b.x, b.z, t.plan.cost, BUILDINGS[b.type].w > 6);
       if (b.build) this.toast('🏗️ Baustelle eröffnet: ' + escapeHtml(BUILDINGS[b.type].name) + ' ist in ' + b.build.days + ' ' + (b.build.days === 1 ? 'Tag' : 'Tagen') + ' fertig.', 'info');
       if (t.moveOf) { this.cancelTool(); return; }
-      t.plan = null; S3.clearGhost();
+      t.plan = null; S3.clearGhost(); S3.showRadii(t.type);
     } else if (t.kind === 'bulldoze' && t.target) {
       const o = t.target;
       const pos = this.objPos(o);

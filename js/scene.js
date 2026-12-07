@@ -119,7 +119,7 @@ const S3 = {
       this.scene.remove(this.root);
       this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
     }
-    this.objs.clear(); this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null;
+    this.objs.clear(); this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null;
   },
 
   // ---------- Gelände ----------
@@ -926,6 +926,27 @@ const S3 = {
     const me = new THREE.Mesh(this.modelCache[key].body, this.matBody);
     me.position.set(x, x || z ? th(this.G, x, z) : 0, z); me.castShadow = true;
     return me;
+  },
+  // Reichweite vorhandener Anlagen (Schneekanonen, Flutlicht) beim Bauen als Kreise anzeigen
+  radiusDiscMat(color) {
+    this.radTex = this.radTex || (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      x.fillStyle = 'rgba(255,255,255,0.22)'; x.beginPath(); x.arc(64, 64, 61, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = 'rgba(255,255,255,0.95)'; x.lineWidth = 3; x.beginPath(); x.arc(64, 64, 61, 0, Math.PI * 2); x.stroke();
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    return new THREE.MeshBasicMaterial({ map: this.radTex, color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, fog: false });
+  },
+  showRadii(type) {
+    if (this.radiiGrp) { this.root.remove(this.radiiGrp); this.radiiGrp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); this.radiiGrp = null; }
+    if (!type || !BUILDINGS[type] || !BUILDINGS[type].radius) return;
+    const grp = new THREE.Group(), mat = this.radiusDiscMat(type === 'flutlicht' ? 0xffd23f : 0x5ac8fa);
+    for (const b of this.G.buildings) {
+      if (b.type !== type) continue;
+      const m = new THREE.Mesh(this.drapedDisc(b.x, b.z, bDef(b).radius, 24), mat);
+      m.renderOrder = 4; grp.add(m);
+    }
+    this.radiiGrp = grp; this.root.add(grp);
   },
   drapedDisc(cx, cz, R, seg = 16) {
     const G = this.G, pos = [], uv = [], idx = [];
@@ -1772,7 +1793,10 @@ const S3 = {
       const pts = [...corners, corners[0]].map(([x, z]) => new THREE.Vector3(x, th(G, x, z) + 0.8, z));
       const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: pl.ok ? 0x1f9a4a : 0xd03030, depthTest: false }));
       ln.renderOrder = 9; grp.add(ln);
-      if (BUILDINGS[pl.type].radius) grp.add(this.ringMesh(pl.x, pl.z, BUILDINGS[pl.type].radius, 0x58b4ff));
+      if (BUILDINGS[pl.type].radius) {
+        const R = BUILDINGS[pl.type].radius, m = new THREE.Mesh(this.drapedDisc(pl.x, pl.z, R, 24), this.radiusDiscMat(pl.ok ? 0x34c759 : 0xff3b30));
+        m.renderOrder = 5; grp.add(m);
+      }
     } else if (spec.kind === 'sel') {
       const o = spec.obj;
       if (o.kind === 'path') grp.add(this.strip(o.pts, o.width + 6, 0xffc400, 0.35));
