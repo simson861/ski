@@ -23,7 +23,13 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
   - Schneefall, Regen und Nebel
   - Grafikstufen Niedrig, Mittel, Hoch und Ultra, dazu „Auto“, das bei Ruckeln herunterschaltet
-- **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln.
+- **Echte Skigebiete:** Beim Start wählst du zwischen dem erfundenen **Fantasieberg** und echten Gebieten:
+  - **Ischgl** (Silvretta Arena, Paznaun), **Arlberg** (St. Anton, St. Christoph, Stuben), **Sonnenkopf** (Klösterle), **Silvretta Montafon** (Schruns bis Gaschurn) und **Fridingen an der Donau** (Oberes Donautal bis Beuron)
+  - echtes Gelände (Höhenmodell), Wald, Fels, Gletscher, Seen, Flüsse, Straßen, Gleise und alle Häuser der Orte aus OpenStreetMap, ringsum das echte Bergpanorama bis 42 km
+  - wahlweise **mit Zubringerliften aus dem Ort**: Die echten Talbahnen (z. B. Silvrettabahn, Galzigbahn, Hochjochbahn) stehen schon, du baust das Skigebiet darüber. Kabinen- und Pendelbahnen bringen Gäste am Abend auch wieder ins Tal.
+  - Klima nach Höhenlage: Im Donautal ist es milder und es gibt weniger Schnee als am Arlberg.
+  - Orte mit Bahnhof (St. Anton, Schruns) haben den Bahnanschluss von Anfang an.
+- **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln (echte Gebiete 9,6 bzw. 12,8 km).
   - Bebaubar sind 5 × 5 km, aufgeteilt in 25 Grundstücke.
   - In der Karriere startest du mit drei Grundstücken im Tal und kaufst angrenzende dazu.
 - **Planungsansicht:** Beim Bauen zeigt die Karte Höhenlinien (alle 25 m) und schraffiert fremde Grundstücke. Für Pisten und Lifte erscheint ein Höhenprofil, bei Pisten farbig nach Steilheit.
@@ -93,7 +99,8 @@ Klassische `<script>`-Dateien ohne Module und ohne Build. Die Reihenfolge in `in
 | Datei | Inhalt |
 | --- | --- |
 | `js/util.js` | Zufall, Rauschen, Formatierung, abgesicherter Speicher |
-| `js/data.js` | Konstanten, Lifte, Wege, Gebäude, Wetter, Events, Ziele, Namen |
+| `js/data.js` | Konstanten, Lifte, Wege, Gebäude, Wetter, Events, Ziele, Namen, Weltgröße (`setWorld`) |
+| `js/maps.js` | Echte Gebiete laden und aufbereiten (Höhen, Wald, Wasser, Talboden, Straßen) |
 | `js/terrain.js` | Höhenfeld, Abfragen (Höhe, Neigung), Grundstücke, Einebnen, Wald |
 | `js/world.js` | Spielstand, Bauen ohne Raster (Wege, Lifte, Gebäude), Land, Speichern und Laden |
 | `js/nav.js` | Wegenetz der Gäste: Wegpunkte, Abzweigungen, Liftzustiege, Wege ins Tal |
@@ -109,3 +116,16 @@ Klassische `<script>`-Dateien ohne Module und ohne Build. Die Reihenfolge in `in
 | `js/tutorial.js` | Geführter Einstieg |
 | `js/main.js` | Start, Spielschleife, PWA |
 | `sw.js` | Service Worker für den Offline-Betrieb |
+| `data/maps/` | Kartendaten der echten Gebiete (erzeugt, nicht von Hand bearbeiten) |
+| `tools/maps/` | Werkzeug, das die Kartendaten erzeugt (Node.js, ohne Abhängigkeiten) |
+
+## Kartendaten echter Gebiete erzeugen
+
+```
+node tools/maps/build.js            # alle Gebiete
+node tools/maps/build.js ischgl     # nur eines
+```
+
+Die Gebiete stehen in `tools/maps/regions.js` (Mittelpunkt, Größe, Hauptort). Das Werkzeug lädt Höhenkacheln (AWS Terrain Tiles, Terrarium-Format) und OpenStreetMap-Daten über die Overpass-API, speichert die Rohdaten in `tools/maps/.cache/` und schreibt je Gebiet eine JSON-Datei nach `data/maps/` sowie die Übersicht `data/maps/index.json`. Hinter einem Proxy mit `NODE_USE_ENV_PROXY=1` starten.
+
+Quellen: Gelände © AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessungen), Karte © OpenStreetMap-Mitwirkende, Lizenz ODbL.

@@ -63,10 +63,13 @@ const SaveFile = {
       try {
         const str = await this.unpack(await f.arrayBuffer());
         await new Promise((r) => setTimeout(r, 30));
-        const G = deserialize(str); // prüft die Datei
+        const mapId = saveMapId(str);
+        if (mapId) await Maps.load(mapId);
+        let G;
+        try { G = deserialize(str); } finally { setWorld(Game.G && Game.G.map ? Maps.get(Game.G.map) : null); } // prüft die Datei, Welt des laufenden Spiels bleibt
         Game.loading(false);
         const pl = (n, a, b) => n + ' ' + (n === 1 ? a : b);
-        const info = '<b>' + (isSandbox(G) ? 'Freies Bauen' : 'Karriere') + '</b> · ' + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '<br>' +
+        const info = '<b>' + (isSandbox(G) ? 'Freies Bauen' : 'Karriere') + '</b> · ' + (G.map ? escapeHtml(Maps.get(G.map).name) + ' · ' : '') + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '<br>' +
           pl(G.paths.filter((p) => p.type === 'piste').length, 'Piste', 'Pisten') + ', ' + pl(G.lifts.length, 'Lift', 'Lifte') + ', ' + pl(G.buildings.length, 'Gebäude', 'Gebäude') + (isSandbox(G) ? '' : ' · ' + fmtMoney(G.money));
         const has = !!Store.get(SAVE_KEY) || (Game.G && !Game.demo);
         if (!(await UI.confirmDlg('Spielstand laden?', info + (has ? '<br><br>Dein aktueller Spielstand auf diesem Gerät wird ersetzt. Exportiere ihn vorher, wenn du ihn behalten willst.' : ''), 'Laden'))) return;

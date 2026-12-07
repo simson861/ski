@@ -1,16 +1,33 @@
 'use strict';
 // Spieldaten und Konstanten (alle Längen in Metern)
 
-const WORLD = 6400;            // Kantenlänge des Geländes
+// Weltmaße: fiktive Karte 6,4 km; echte Karten setzen ihre Werte über setWorld()
+let WORLD = 6400;              // Kantenlänge des Geländes
 const HN = 257;                // Höhenpunkte pro Seite
-const CELL = WORLD / (HN - 1); // 25 m
-const PLAY_MIN = 700, PLAY_MAX = 5700;  // bebaubarer Bereich
-const PARCEL = 1000, PARCELS = 5;       // 5×5 Grundstücke à 1 km²
-const BASE_ALT = 1000;
+let CELL = WORLD / (HN - 1);   // 25 m (echte Karten bis 50 m)
+let PLAY_MIN = 700, PLAY_MAX = 5700;  // bebaubarer Bereich
+let PARCEL = 1000;
+const PARCELS = 5;             // 5×5 Grundstücke
+let BASE_ALT = 1000;           // Höhe des Talbodens bzw. Hauptorts
 const VILLAGE = { x: 3200, z: 5480 };
 const SPAWN = { x: 3200, z: 5380 };
-const VALLEY_Z = 4780;
-const LAKE = { x: 2080, z: 5470, r: 165 };     // Bergsee im Tal          // ab hier Talboden (bebaubar für Talgebäude)
+let VALLEY_Z = 4780;           // fiktive Karte: ab hier Talboden
+const LAKE = { x: 2080, z: 5470, r: 165 };     // Bergsee im Tal (nur fiktive Karte)
+let CURMAP = null;             // geladene echte Karte (oder null für die fiktive)
+// Weltmaße passend zum Spielstand setzen (vor dem Erzeugen des Geländes)
+function setWorld(M) {
+  CURMAP = M || null;
+  if (M) {
+    WORLD = M.world; CELL = WORLD / (HN - 1);
+    const pad = Math.round(WORLD * 0.03); PLAY_MIN = pad; PLAY_MAX = WORLD - pad; PARCEL = (PLAY_MAX - PLAY_MIN) / PARCELS;
+    BASE_ALT = M.town.y; VALLEY_Z = -1e9;
+    Object.assign(VILLAGE, { x: M.town.x, z: M.town.z }); Object.assign(SPAWN, M.spawn || { x: M.town.x, z: M.town.z });
+    Object.assign(LAKE, { x: -1e6, z: -1e6, r: 0 });
+  } else {
+    WORLD = 6400; CELL = WORLD / (HN - 1); PLAY_MIN = 700; PLAY_MAX = 5700; PARCEL = 1000; BASE_ALT = 1000; VALLEY_Z = 4780;
+    Object.assign(VILLAGE, { x: 3200, z: 5480 }); Object.assign(SPAWN, { x: 3200, z: 5380 }); Object.assign(LAKE, { x: 2080, z: 5470, r: 165 });
+  }
+}
 const MAN = 1.1;                // Figurenmaßstab (aus der Ferne wird zusätzlich vergrößert)
 
 const DAYS_WINTER = 30, DAYS_SUMMER = 20;

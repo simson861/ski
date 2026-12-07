@@ -4,6 +4,7 @@
 const hIdx = (i, j) => j * HN + i;
 
 function genTerrain(G) {
+  if (CURMAP) { G.H = Float32Array.from(CURMAP.H); for (const op of G.levels) applyLevel(G, op, false); return; }
   const nz = makeNoise(G.seed), nz2 = makeNoise(G.seed + 77), nz3 = makeNoise(G.seed + 123), nz4 = makeNoise(G.seed + 321);
   // Grat-Rauschen: scharfe Kämme und Rinnen (ab Geländeversion 2)
   const rid = (p, q) => { const n = 1 - Math.abs(nz4.n2(p, q) * 2 - 1); return n * n; };
@@ -69,15 +70,33 @@ function parcelOf(x, z) {
 function isOwned(G, x, z) { const p = parcelOf(x, z); return p >= 0 && !!G.owned[p]; }
 function parcelPrice(p) {
   const px = p % PARCELS, pz = Math.floor(p / PARCELS);
+  if (CURMAP) {
+    // echte Karte: Preis nach Fläche und Höhe über dem Ort (Berggelände ist begehrter)
+    const r = parcelRect(p), H = CURMAP.H, n = CURMAP.hn; let s = 0, c = 0;
+    for (let z = r.z0; z < r.z1; z += PARCEL / 6) for (let x = r.x0; x < r.x1; x += PARCEL / 6) { s += H[Math.round(z / CELL) * n + Math.round(x / CELL)]; c++; }
+    const rel = Math.max(0, s / c - BASE_ALT);
+    return Math.round((40000 + rel * 120 + (PARCEL / 1000) ** 2 * 30000) / 1000) * 1000;
+  }
   return 60000 + (PARCELS - 1 - pz) * 35000 + Math.abs(px - 2) * 15000;
 }
 function parcelRect(p) {
   const px = p % PARCELS, pz = Math.floor(p / PARCELS);
   return { x0: PLAY_MIN + px * PARCEL, z0: PLAY_MIN + pz * PARCEL, x1: PLAY_MIN + (px + 1) * PARCEL, z1: PLAY_MIN + (pz + 1) * PARCEL };
 }
-function inValley(G, x, z) { return inPlay(x, z) && z > VALLEY_Z && th(G, x, z) < BASE_ALT + 40; }
-function inLake(x, z, pad = 0) { return Math.hypot(x - LAKE.x, (z - LAKE.z) * 1.25) < LAKE.r + 15 + pad; }
-function inVillage(x, z) { return Math.hypot(x - VILLAGE.x, (z - VILLAGE.z) * 1.4) < 190; }
+function inValley(G, x, z) {
+  if (CURMAP) return inPlay(x, z) && !!Maps.valleyAt(CURMAP, x, z);
+  return inPlay(x, z) && z > VALLEY_Z && th(G, x, z) < BASE_ALT + 40;
+}
+// echte Karten: Seen und Flüsse sperren statt des Bergsees
+function inLake(x, z, pad = 0) {
+  if (CURMAP) return !!Maps.maskAt(CURMAP, CURMAP.water, x, z) || (pad > 0 && (Maps.maskAt(CURMAP, CURMAP.water, x + pad, z) || Maps.maskAt(CURMAP, CURMAP.water, x - pad, z) || Maps.maskAt(CURMAP, CURMAP.water, x, z + pad) || Maps.maskAt(CURMAP, CURMAP.water, x, z - pad)));
+  return Math.hypot(x - LAKE.x, (z - LAKE.z) * 1.25) < LAKE.r + 15 + pad;
+}
+// echte Karten: bestehende Häuser und Straßen sperren
+function inVillage(x, z) {
+  if (CURMAP) return Maps.onRoad(CURMAP, x, z, 3);
+  return Math.hypot(x - VILLAGE.x, (z - VILLAGE.z) * 1.4) < 190;
+}
 
 // Gelände unter einem Rechteck einebnen (op: x, z, w, d, rot, pad, h)
 function applyLevel(G, op, compute = true) {
@@ -108,10 +127,26 @@ function applyLevel(G, op, compute = true) {
 }
 
 // Wald erzeugen: x, z, Größe, Variante je Baum
+// echte Karte: Wald aus OpenStreetMap, einzelne Bäume daneben, Baumgrenze je nach Höhe
+function genTreesReal(G, r, nz2) {
+  const M = CURMAP, S = WORLD > 10000 ? 25 : 22, n = Math.floor(WORLD / S), out = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + 0.15 + r() * 0.7) * S, z = (j + 0.15 + r() * 0.7) * S;
+    const h = th(G, x, z), line = 1950 + (nz2.n2(x / 900, z / 900) - 0.5) * 260;
+    if (h > line) continue;
+    if (Maps.maskAt(M, M.water, x, z) || Maps.maskAt(M, M.built, x, z) || Maps.onRoad(M, x, z, 3) || Maps.maskAt(M, M.rock, x, z)) continue;
+    const near = clamp((line - h) / 140, 0, 1);
+    const p = (Maps.maskAt(M, M.forest, x, z) ? 0.86 : 0.018) * near;
+    if (r() > p || tslope(G, x, z) > 1.1) continue;
+    out.push(x, z, 0.7 + r() * 0.6 * (0.6 + near * 0.4), Math.floor(r() * 4));
+  }
+  return finishTrees(G, out);
+}
 function genTrees(G) {
   const nz = makeNoise(G.seed + 300), nz2 = makeNoise(G.seed + 301);
   const r = mulberry32(G.seed + 302);
   const v2 = (G.tgen || 1) >= 2;
+  if (CURMAP) return genTreesReal(G, r, nz2);
   const S = v2 ? 18 : 24; // ab Geländeversion 2: dichtere Bestände mit Lichtungen
   const n = Math.floor(WORLD / S);
   const out = [];
@@ -132,6 +167,9 @@ function genTrees(G) {
     if (r() > p) continue;
     out.push(x, z, 0.7 + r() * 0.6 * (0.6 + near * 0.4), Math.floor(r() * 4));
   }
+  return finishTrees(G, out);
+}
+function finishTrees(G, out) {
   G.trees = new Float32Array(out);
   G.treeCount = out.length / 4;
   G.treeAlive = new Uint8Array(G.treeCount).fill(1);

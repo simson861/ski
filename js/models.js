@@ -578,6 +578,46 @@ function makeChalet(v) {
   lights.push([3, 13.3, -2, 0]);
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
+// Häuser echter Orte (OpenStreetMap): sehr schlanke Geometrie (Wände, Satteldach, Fensterbänder), direkt in Weltkoordinaten
+// items: [{x, z, w, d, rot, h(Zufall), big}], yAt(o) = Bodenhöhe; liefert {body, roof, win}
+function makeTownBlocks(items, yAt) {
+  const B = new GB(), R = new GB(), W = new GB(), col = new THREE.Color();
+  const tri = (G, p0, p1, p2, n, c, m) => {
+    col.set(c);
+    for (const p of [p0, p1, p2]) { G.pos.push(p[0], p[1], p[2]); G.nor.push(n[0], n[1], n[2]); G.col.push(col.r, col.g, col.b); G.mats.push(m); }
+  };
+  const quad = (G, a, b, c, d, n, cl, m) => { tri(G, a, b, c, n, cl, m); tri(G, a, c, d, n, cl, m); };
+  const walls = [0xf3ede2, 0xf3e2cf, 0xeef0e4, 0xf4e6c4, 0xe9dcc6, 0xf6f1e8];
+  for (const o of items) {
+    const ux = Math.cos(o.rot), uz = Math.sin(o.rot), vx = -uz, vz = ux;
+    const P = (lu, y, lv) => [o.x + ux * lu + vx * lv, y, o.z + uz * lu + vz * lv];
+    const hw = o.w / 2, hd = o.d / 2, y0 = yAt(o) - 0.6;
+    const H = o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25;
+    const y1 = y0 + H + 0.6, rise = Math.min(hd * 0.75, o.big ? 4.5 : 3.8), ov = 0.6;
+    const wood = !o.big && o.h % 4 === 0, wc = wood ? PAL.wood : walls[o.h % walls.length], wm = wood ? MT.LOG : MT.PLASTER;
+    const nU = [ux, 0, uz], nV = [vx, 0, vz], mU = [-ux, 0, -uz], mV = [-vx, 0, -vz];
+    // Wände
+    quad(B, P(-hw, y0, hd), P(hw, y0, hd), P(hw, y1, hd), P(-hw, y1, hd), nV, wc, wm);
+    quad(B, P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, y1, -hd), P(hw, y1, -hd), mV, wc, wm);
+    quad(B, P(hw, y0, hd), P(hw, y0, -hd), P(hw, y1, -hd), P(hw, y1, hd), nU, wc, wm);
+    quad(B, P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, y1, hd), P(-hw, y1, -hd), mU, wc, wm);
+    // Giebel
+    tri(B, P(hw, y1, hd), P(hw, y1, -hd), P(hw, y1 + rise, 0), nU, PAL.wood, MT.BOARD);
+    tri(B, P(-hw, y1, -hd), P(-hw, y1, hd), P(-hw, y1 + rise, 0), mU, PAL.wood, MT.BOARD);
+    // Dachflächen (Schnee/Ziegel macht der Dach-Shader je nach Jahreszeit)
+    const ey = y1 - ov * rise / hd, L = Math.hypot(hd, rise), n1 = [vx * rise / L, hd / L, vz * rise / L], n2 = [-vx * rise / L, hd / L, -vz * rise / L];
+    quad(R, P(-hw - ov, ey, hd + ov), P(hw + ov, ey, hd + ov), P(hw + ov, y1 + rise, 0), P(-hw - ov, y1 + rise, 0), n1, PAL.snow, MT.ROOF);
+    quad(R, P(hw + ov, ey, -hd - ov), P(-hw - ov, ey, -hd - ov), P(-hw - ov, y1 + rise, 0), P(hw + ov, y1 + rise, 0), n2, PAL.snow, MT.ROOF);
+    // Fensterbänder je Geschoss auf den Längsseiten
+    const floors = Math.max(1, Math.floor(H / 2.9)), fw = Math.max(1, hw - 1.2);
+    for (let f = 0; f < floors; f++) {
+      const a = y0 + 1.6 + f * 2.9, b = a + 1.15;
+      quad(W, P(-fw, a, hd + 0.06), P(fw, a, hd + 0.06), P(fw, b, hd + 0.06), P(-fw, b, hd + 0.06), nV, PAL.glassD, 0);
+      quad(W, P(fw, a, -hd - 0.06), P(-fw, a, -hd - 0.06), P(-fw, b, -hd - 0.06), P(fw, b, -hd - 0.06), mV, PAL.glassD, 0);
+    }
+  }
+  return { body: B.build(), roof: R.build(), win: W.build() };
+}
 // Bahnhof (Gleis entlang x)
 function makeTrainStation() {
   const B = new GB(), R = new GB(), W = new GB();

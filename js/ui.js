@@ -197,7 +197,7 @@ const UI = {
       this.refreshSheet();
     } else if (type === 'built') {
       S3.syncAll(); S3.renderSplat();
-      const x = d.kind === 'lift' ? d.a.x : d.kind === 'village' ? VILLAGE.x : d.x, z = d.kind === 'lift' ? d.a.z : d.kind === 'village' ? PLAY_MAX + 60 : d.z;
+      const vf = villageFocus(), x = d.kind === 'lift' ? d.a.x : d.kind === 'village' ? vf.x : d.x, z = d.kind === 'lift' ? d.a.z : d.kind === 'village' ? vf.z : d.z;
       S3.sparkle(x, z); Sound.play('fanfare');
     } else if (type === 'goal') {
       this.toast('🏆 Ziel erreicht: <b>' + escapeHtml(d.text) + '</b>' + (d.reward ? ' (+' + fmtMoney(d.reward) + ')' : ''), 'good', null, 6500);
@@ -354,7 +354,7 @@ const UI = {
       }
     } else if (t.kind === 'lift') {
       const d = LIFTS[t.type];
-      if (!t.a) s = d.icon + ' <b>' + d.name + ':</b> Ziehe von der Talstation den Hang hinauf (oder tippe nacheinander Tal- und Bergstation).' + (G.lifts.some((l) => inValley(G, l.a.x, l.a.z)) ? '' : '<br><small>Der erste Lift sollte im <b>grünen Talboden</b> starten.</small>');
+      if (!t.a) s = d.icon + ' <b>' + d.name + ':</b> Ziehe von der Talstation den Hang hinauf (oder tippe nacheinander Tal- und Bergstation).' + (G.lifts.some((l) => liftValley(G, l)) ? '' : '<br><small>Der erste Lift sollte im <b>grünen Talboden</b> starten.</small>');
       else if (!t.plan) s = d.icon + ' Jetzt die <b>Bergstation</b> antippen.';
       else {
         const p = t.plan;
@@ -367,7 +367,7 @@ const UI = {
           for (let i = 0; i <= N; i++) { const f = i / N, x = lerp(p.a.x, p.b.x, f), z = lerp(p.a.z, p.b.z, f); pr.push([f * p.len, th(G, x, z), '#8e8e93']); }
           const sh = STATION_H[d.station] || 5;
           ex.insertAdjacentHTML('afterbegin', profileSvg(pr, [[0, pr[0][1] + sh], [p.len, pr[N][1] + sh]]));
-          s += '<br><small>' + (p.inValley ? '✅ Talstation im Tal – hier steigen neue Gäste ein.' : G.lifts.some((l) => l !== t.editOf && inValley(G, l.a.x, l.a.z)) ? 'Talstation am Berg: Pisten sollten hierher führen.' : '⚠️ Nicht im Tal – Gäste brauchen einen Lift ab dem Tal.') + ' Punkte ziehen zum Anpassen.</small>';
+          s += '<br><small>' + (p.inValley ? '✅ Talstation im Tal – hier steigen neue Gäste ein.' : G.lifts.some((l) => l !== t.editOf && liftValley(G, l)) ? 'Talstation am Berg: Pisten sollten hierher führen.' : '⚠️ Nicht im Tal – Gäste brauchen einen Lift ab dem Tal.') + ' Punkte ziehen zum Anpassen.</small>';
         } else s = '⚠️ ' + escapeHtml(p.err) + '<br><small>Punkte ziehen zum Anpassen.</small>';
         if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.editOf ? 'Ändern' : 'Bauen'), () => this.confirm());
       }
@@ -821,7 +821,7 @@ const UI = {
         stat('Betriebskosten', fmtMoney(def.op + def.opM * o.g.len) + '/Tag') + '</div>' +
         (o.deadEnd ? '<p class="warnt">⚠️ Oben beginnt keine Piste – zeichne eine Piste ab der Bergstation.</p>' : o.noReturn ? '<p class="warnt">⚠️ Von oben führt kein Weg zurück ins Tal.</p>' : '') +
         (G.nav && G.nav.free && G.nav.free.has(G.nav.liftTop.get(o.id)) && G.season === 'winter' ? '<p class="muted">🏔️ Ab der Bergstation gibt es ' + G.nav.free.get(G.nav.liftTop.get(o.id)).length + ' Freeride-Variante(n) im Tiefschnee – Profis lieben das.</p>' : '') +
-        (inValley(G, o.a.x, o.a.z) ? '<p class="muted">🏘️ Talstation im Tal – hier steigen neue Gäste ein.</p>' : '');
+        (liftValley(G, o) ? '<p class="muted">🏘️ Talstation im Tal – hier steigen neue Gäste ein.</p>' : '');
     } else if (o.kind === 'path') {
       const d = PATHS[o.type];
       let sd = 0, gr = 0; for (let k = 0; k < o.pts.length; k++) { sd += snowAt(G, o, k); gr += o.groom[k]; }
@@ -1152,10 +1152,11 @@ const UI = {
     const G = this.G, V = G.village;
     const beds = V.houses * VILLAGE_BEDS;
     c.innerHTML = '<div class="stats">' + stat('Ferienhäuser', fmtNum(V.houses)) + stat('Gästebetten', fmtNum(beds)) + stat('Anreise pro Tag', fmtNum(arriveCap(G)) + ' Gäste') + '</div>' +
-      '<p class="muted">Je mehr Gäste eine Saison bringt, desto stärker wächst das Dorf unten im Tal. Neue Ferienwohnungen bringen Übernachtungsgäste, die jeden Tag Skipässe kaufen. Mit Infrastruktur kommen mehr Tagesgäste an.</p>' +
+      '<p class="muted">' + (CURMAP ? '<b>' + escapeHtml(CURMAP.town.name) + '</b>: ' : '') + 'Je mehr Gäste eine Saison bringt, desto stärker wächst das Dorf unten im Tal. Neue Ferienwohnungen bringen Übernachtungsgäste, die jeden Tag Skipässe kaufen. Mit Infrastruktur kommen mehr Tagesgäste an.</p>' +
       '<div class="sub">Infrastruktur</div>';
     const list = el('div', 'modlist');
     for (const id in VILLAGE_PROJECTS) {
+      if (id === 'rail' && CURMAP && !railInfo().ok && !V.done.includes(id)) continue; // kein Gleis in der Nähe des Orts
       const P = VILLAGE_PROJECTS[id], done = V.done.includes(id), busy = V.proj && V.proj.id === id;
       const locked = P.minStars && !isSandbox(G) && G.reputation * 5 < P.minStars - 0.05;
       const item = el('div', 'moditem');
@@ -1172,7 +1173,7 @@ const UI = {
     }
     c.appendChild(list);
     const r = el('div', 'btnrow');
-    r.appendChild(btn('🔭 Zum Dorf', () => { this.closeSheet(); S3.cam.x = VILLAGE.x; S3.cam.z = PLAY_MAX + 120; S3.cam.dist = 700; S3.cam.yaw = Math.PI; }));
+    r.appendChild(btn('🔭 Zum Dorf', () => { this.closeSheet(); const vf = villageFocus(); S3.cam.x = vf.x; S3.cam.z = vf.z + (CURMAP ? 0 : 40); S3.cam.dist = CURMAP ? 1100 : 700; S3.cam.yaw = CURMAP ? S3.cam.yaw : Math.PI; }));
     if (isSandbox(G)) r.appendChild(btn('🏘️ +5 Häuser', () => { V.houses = Math.min(villageSites(G).length, V.houses + 5); clearVillageTrees(G); computePlan(G); S3.syncAll(); this.refreshSheet(); }));
     c.appendChild(r);
   },
@@ -1317,4 +1318,6 @@ const HELP_HTML = `
 <li>❄️ <b>Technik</b>: Schneekanonen beschneien bei Frost, Pistenraupen glätten Buckel, und mit Flutlicht gibt es Nachtskilauf.</li>
 <li>☀️ Nach der Wintersaison folgt der <b>Bergsommer</b> mit Wanderern, Mountainbikern und Familien.</li>
 <li>👆 Tippe Gäste an und lies ihre Gedanken. Unter ☰ → Übersicht siehst du, was Gäste anlockt und was sie stört.</li>
-</ul>`;
+<li>🗺️ <b>Echte Gebiete</b> wie Ischgl oder der Arlberg haben echtes Gelände, Wald und die Häuser der Orte. Mit <b>Zubringerliften</b> stehen die Talbahnen schon; Kabinen- und Pendelbahnen bringen Gäste auch wieder ins Tal.</li>
+</ul>
+<p class="muted small">Echte Gebiete: Gelände aus AWS Terrain Tiles (u. a. SRTM, Copernicus DEM), Karte © OpenStreetMap-Mitwirkende (ODbL).</p>`;

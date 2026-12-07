@@ -46,7 +46,7 @@ const S3 = {
     this.matRoof = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: 0xffffff });
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD } };
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
     this.matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
     this.matFig = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -99,6 +99,7 @@ const S3 = {
     this.G = G;
     this.contourCanvas = null;
     this.root = new THREE.Group(); this.scene.add(this.root);
+    if (this.terrU) this.terrU.uWorld.value = WORLD;
     this.buildTerrain();
     this.buildBaseColors();
     this.renderSplat();
@@ -280,7 +281,7 @@ const S3 = {
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
   patchTerrain(mat, o = {}) {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD } };
     const forest = !!o.forest;
     const U = { ...this.sparkleU, ...this.terrU, uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
     const sparkle = !!o.sparkle;
@@ -290,7 +291,7 @@ const S3 = {
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp; varying vec3 vWn;
-        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest;
+        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld;
         float tHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -314,7 +315,7 @@ const S3 = {
         diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockAmt);
         diffuseColor.rgb *= 1.0 + (tNoise(tp * 0.05) - 0.5) * 0.06 * (1.0 - rockAmt);
         ${forest ? `
-        float fDen = texture2D(uForest, vWp.xz / ${WORLD.toFixed(1)}).r;
+        float fDen = texture2D(uForest, vWp.xz / uWorld).r;
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
         float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), uWinter) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);` : ''}
@@ -416,7 +417,7 @@ const S3 = {
     }
     x.putImageData(img, 0, 0);
     this.baseCanvas = c;
-    function z2valley(G2, a, b2) { return b2 > VALLEY_Z && th(G2, a, b2) < BASE_ALT + 30; }
+    function z2valley(G2, a, b2) { return CURMAP ? !!Maps.valleyAt(CURMAP, a, b2) : b2 > VALLEY_Z && th(G2, a, b2) < BASE_ALT + 30; }
   },
 
   // Textur zusammensetzen
@@ -425,12 +426,15 @@ const S3 = {
     const winter = G.season === 'winter';
     x.imageSmoothingEnabled = true;
     x.drawImage(this.baseCanvas, 0, 0, TEX, TEX);
-    // Straße und Dorfplatz
+    // Straße und Dorfplatz (echte Karten: Gewässer, Straßen und Gleise aus OpenStreetMap)
     x.lineCap = 'round'; x.lineJoin = 'round';
-    x.strokeStyle = winter ? '#b9b4ae' : '#8d8b88'; x.lineWidth = 9 * k;
-    x.beginPath(); x.moveTo(VILLAGE.x * k, WORLD * k); x.lineTo(VILLAGE.x * k, (SPAWN.z - 10) * k); x.stroke();
-    x.fillStyle = winter ? 'rgba(200,196,190,0.8)' : 'rgba(150,145,138,0.85)';
-    x.beginPath(); x.ellipse(SPAWN.x * k, SPAWN.z * k, 34 * k, 18 * k, 0, 0, Math.PI * 2); x.fill();
+    if (CURMAP) x.drawImage(this.osmLayer(winter), 0, 0);
+    else {
+      x.strokeStyle = winter ? '#b9b4ae' : '#8d8b88'; x.lineWidth = 9 * k;
+      x.beginPath(); x.moveTo(VILLAGE.x * k, WORLD * k); x.lineTo(VILLAGE.x * k, (SPAWN.z - 10) * k); x.stroke();
+      x.fillStyle = winter ? 'rgba(200,196,190,0.8)' : 'rgba(150,145,138,0.85)';
+      x.beginPath(); x.ellipse(SPAWN.x * k, SPAWN.z * k, 34 * k, 18 * k, 0, 0, Math.PI * 2); x.fill();
+    }
     // Wege
     const ov = this.overlay;
     for (const p of G.paths) {
@@ -495,12 +499,41 @@ const S3 = {
     if (ov === 'valley') {
       x.fillStyle = 'rgba(70,200,110,0.35)';
       x.beginPath();
-      for (let zz = VALLEY_Z; zz < PLAY_MAX; zz += 25) for (let xx = PLAY_MIN; xx < PLAY_MAX; xx += 25) if (inValley(G, xx + 12, zz + 12)) x.rect(Math.floor(xx * k), Math.floor(zz * k), Math.ceil(25 * k) + 1, Math.ceil(25 * k) + 1);
+      const st = CURMAP ? CELL : 25;
+      for (let zz = Math.max(VALLEY_Z, PLAY_MIN); zz < PLAY_MAX; zz += st) for (let xx = PLAY_MIN; xx < PLAY_MAX; xx += st) if (inValley(G, xx + st / 2, zz + st / 2)) x.rect(Math.floor(xx * k), Math.floor(zz * k), Math.ceil(st * k) + 1, Math.ceil(st * k) + 1);
       x.fill();
     }
     this.recolorRibbons();
     this.drawTracks();
     this.splatTex.needsUpdate = true;
+  },
+  // echte Karte: Seen, Flüsse, Straßen und Gleise als transparente Ebene (je Jahreszeit zwischengespeichert)
+  osmLayer(winter) {
+    const key = CURMAP.id + (winter ? 'w' : 's');
+    if (this._osm && this._osm.key === key) return this._osm.c;
+    const c = document.createElement('canvas'); c.width = c.height = TEX;
+    const x = c.getContext('2d'), k = TEX / WORLD, M = CURMAP, N = M.mask.n;
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    const line = (pts, w, style) => { x.strokeStyle = style; x.lineWidth = Math.max(1, w * k); x.beginPath(); pts.forEach((q, i) => (i ? x.lineTo(q[0] * k, q[1] * k) : x.moveTo(q[0] * k, q[1] * k))); x.stroke(); };
+    // Seen (Maske, weich skaliert)
+    const wm = document.createElement('canvas'); wm.width = wm.height = N;
+    const wx = wm.getContext('2d'), img = wx.createImageData(N, N);
+    const wc = winter ? [196, 212, 226] : [52, 104, 140];
+    for (let i = 0; i < N * N; i++) if (M.water[i]) { img.data[i * 4] = wc[0]; img.data[i * 4 + 1] = wc[1]; img.data[i * 4 + 2] = wc[2]; img.data[i * 4 + 3] = 235; }
+    wx.putImageData(img, 0, 0);
+    x.imageSmoothingEnabled = true; x.drawImage(wm, 0, 0, TEX, TEX);
+    // Flüsse und Bäche (fließendes Wasser friert nicht zu)
+    for (const r of M.rivers) line(r.p, r.w + 3, winter ? 'rgba(235,240,246,0.9)' : 'rgba(120,150,110,0.6)');
+    for (const r of M.rivers) line(r.p, r.w, winter ? '#5f7f94' : '#3f7aa3');
+    // Gleise
+    for (const r of M.rails) { line(r, 6, winter ? 'rgba(150,140,130,0.9)' : 'rgba(120,105,90,0.9)'); line(r, 2.2, '#4d4a48'); }
+    // Straßen: geräumt (grau) mit hellem Rand
+    const order = ['residential', 'unclassified', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
+    const roads = M.roads.slice().sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
+    for (const r of roads) line(r.p, r.w + 2, winter ? 'rgba(206,203,199,0.9)' : 'rgba(170,165,150,0.8)');
+    for (const r of roads) line(r.p, r.w, winter ? '#a9a6a2' : '#7f7d7a');
+    this._osm = { key, c };
+    return c;
   },
   // ---------- Planungsansicht: Höhenlinien und schraffierte fremde Grundstücke ----------
   setPlan(on) { if (this.plan === on) return; this.plan = on; if (this.G) this.renderSplat(); },
@@ -649,7 +682,7 @@ const S3 = {
   // Bergpanorama rund um das Gebiet
   buildPanorama() {
     const G = this.G, nz = makeNoise(G.seed + 600), nz2 = makeNoise(G.seed + 601);
-    const NA = 420, radii = [3000, 3350, 3750, 4200, 4700, 5300, 6000, 6800, 7700, 8800, 10000, 11500, 13500, 16500];
+    let NA = 420, radii = [3000, 3350, 3750, 4200, 4700, 5300, 6000, 6800, 7700, 8800, 10000, 11500, 13500, 16500];
     const nz3 = makeNoise(G.seed + 602), rid = (a, b) => { const q = 1 - Math.abs(nz3.n2(a, b) * 2 - 1); return q * q; };
     const cx = WORLD / 2, cz = WORLD / 2;
     const pos = [], col = [], idx = [];
@@ -667,13 +700,26 @@ const S3 = {
       void ca;
       return Math.max(BASE_ALT - 3, h);
     };
+    // echte Karte: Höhenringe aus den Kartendaten (bis 42 km), innen ein Ring unter dem Geländerand
+    let ring = null;
+    if (CURMAP && CURMAP.pano) {
+      const P = CURMAP.pano;
+      if (!P.H) P.H = new Int16Array(Uint8Array.from(atob(P.h), (ch) => ch.charCodeAt(0)).buffer);
+      NA = P.NA; radii = [WORLD * 0.45, ...P.radii];
+      ring = (ri, ai) => {
+        const a = ai / NA * Math.PI * 2, r = radii[ri], x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+        if (ri === 0) return th(G, clamp(x, 0, WORLD), clamp(z, 0, WORLD)) - 40;
+        const inside = x > 0 && z > 0 && x < WORLD && z < WORLD;
+        return P.H[(ri - 1) * NA + ((ai % NA) + NA) % NA] - (inside ? 40 : 0);
+      };
+    }
     for (let ri = 0; ri < radii.length; ri++) for (let ai = 0; ai < NA; ai++) {
       const a = ai / NA * Math.PI * 2, r = radii[ri];
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-      const h = hAt(a, r) - (ri === 0 ? 40 : 0);
+      const h = ring ? ring(ri, ai) : hAt(a, r) - (ri === 0 ? 40 : 0);
       pos.push(x, h, z);
       const snowLine = 1950 + (nz2.n2(a * 9, r / 1000) - 0.5) * 300;
-      const steep = Math.abs(hAt(a, r + 400) - h) / 400;
+      const steep = ring ? Math.max(Math.abs(ring(ri, ai + 1) - h) / (r * 2 * Math.PI / NA), ri + 1 < radii.length ? Math.abs(ring(ri + 1, ai) - h) / (radii[ri + 1] - r) : 0) : Math.abs(hAt(a, r + 400) - h) / 400;
       const forest = clamp((nz2.n2(a * 30, r / 700) - 0.35) * 2.2, 0, 1);
       if (G.season === 'winter') {
         // verschneit, Wald unterhalb der Baumgrenze (Fels kommt aus dem Shader)
@@ -710,6 +756,7 @@ const S3 = {
     const mat = winter ? new THREE.MeshStandardMaterial({ color: 0xdce9f4, roughness: 0.35, metalness: 0 })
       : new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.92 });
     this.waterMat = mat;
+    if (CURMAP) { this.lake = null; return; } // echte Karten: Gewässer sind in die Geländetextur gemalt
     this.lake = new THREE.Mesh(g, mat);
     this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
     this.root.add(this.lake);
@@ -718,7 +765,7 @@ const S3 = {
     const G = this.G;
     const r = mulberry32(G.seed + 55), pts = [];
     for (let k = 0; k < 9000 && pts.length < 1400; k++) {
-      const x = r() * WORLD, z = r() * WORLD * 0.85;
+      const x = r() * WORLD, z = r() * WORLD * (CURMAP ? 1 : 0.85);
       const sl = tslope(G, x, z);
       if (sl < 0.7 || r() > (sl - 0.6)) continue;
       pts.push([x, z, 2 + r() * 6, r() * 6]);
@@ -755,11 +802,34 @@ const S3 = {
   },
   buildDecor() {
     const G = this.G;
+    if (CURMAP) return this.buildTown();
     for (const d of G.decor) {
       const m = d.kind === 'kirche' ? this.model('kirche', makeChurch) : d.kind === 'bus' ? this.model('bus', makeBusStop) : this.model('haus' + d.v, () => makeHouse(d.v));
       const g = this.instModel(m, d.x, th(G, d.x, d.z), d.z, d.rot, { extraRot: d.kind === 'kirche' ? Math.PI : 0 });
       if (d.kind === 'haus') g.scale.setScalar(1.15);
       this.root.add(g);
+    }
+  },
+
+  // echte Orte: Häuser in Kacheln zu je einer Geometrie zusammengefasst, große Kirchen als Modell
+  buildTown() {
+    const G = this.G, CS = 1600, cn = Math.ceil(WORLD / CS), buckets = new Map();
+    const yAt = (o) => { let m = Infinity; for (const [cx, cz] of rectCorners(o)) m = Math.min(m, th(G, cx, cz)); return Math.min(m, th(G, o.x, o.z)); };
+    for (const d of G.decor) {
+      if (d.kind === 'kirche') {
+        const g = this.instModel(this.model('kirche', makeChurch), d.x, yAt(d), d.z, d.rot + Math.PI / 2, { extraRot: Math.PI });
+        g.scale.setScalar(clamp(Math.sqrt(d.w * d.d) / 20, 0.6, 1.3));
+        this.root.add(g);
+        continue;
+      }
+      const key = clamp(Math.floor(d.z / CS), 0, cn - 1) * cn + clamp(Math.floor(d.x / CS), 0, cn - 1);
+      let b = buckets.get(key); if (!b) buckets.set(key, (b = [])); b.push(d);
+    }
+    for (const list of buckets.values()) {
+      const m = makeTownBlocks(list, yAt);
+      const body = new THREE.Mesh(m.body, this.matBody), roof = new THREE.Mesh(m.roof, this.matRoof), win = new THREE.Mesh(m.win, this.matWin);
+      body.castShadow = roof.castShadow = true; body.receiveShadow = roof.receiveShadow = true;
+      this.root.add(body, roof, win);
     }
   },
 
@@ -772,15 +842,19 @@ const S3 = {
     this.villageSig = sig;
     if (this.villageGrp) this.root.remove(this.villageGrp);
     const grp = new THREE.Group(); this.villageGrp = grp;
-    const S = villageSites(G);
-    for (let i = 0; i < V.houses && i < S.length; i++) {
-      const o = S[i];
+    for (const o of villageBuilt(G)) {
       const g = this.instModel(this.model('haus' + o.v, () => makeHouse(o.v)), o.x, th(G, o.x, o.z), o.z, o.rot);
       g.scale.setScalar(o.v >= 4 ? 1.15 : 1.25);
       grp.add(g);
     }
     const rail = V.done.includes('rail') || (V.proj && V.proj.id === 'rail');
-    if (rail) {
+    const RI = railInfo();
+    if (rail && CURMAP && RI.ok) {
+      // echter Bahnhof am vorhandenen Gleis (Gleise sind in die Geländetextur gemalt)
+      const st = this.instModel(this.model('bahnhof', makeTrainStation), RI.x, th(G, RI.x, RI.z), RI.z, RI.rot + (RI.side > 0 ? Math.PI : 0)); // Bahnsteig (lokal +z) zum Gleis
+      if (!V.done.includes('rail')) { const site = this.siteProps(0, 0, 30); site.position.set(0, 0, -8); st.add(site); }
+      grp.add(st);
+    } else if (rail && !CURMAP) {
       // Gleis über die ganze Breite
       const B = new GB(), N = 128;
       for (let i = 0; i < N; i++) {
@@ -796,7 +870,8 @@ const S3 = {
       grp.add(st);
     }
     if (V.proj) {
-      const at = V.proj.id === 'road' ? { x: VILLAGE.x + 26, z: PLAY_MAX + 60 } : V.proj.id === 'bus' ? { x: SPAWN.x + 30, z: SPAWN.z + 22 } : null;
+      const vf = villageFocus();
+      const at = V.proj.id === 'road' ? { x: vf.x + 26, z: vf.z - 20 } : V.proj.id === 'bus' ? { x: SPAWN.x + 30, z: SPAWN.z + 22 } : null;
       if (at) { const site = this.siteProps(0, 0, 14); site.position.set(at.x, th(G, at.x, at.z), at.z); grp.add(site); }
     }
     this.root.add(grp);
@@ -812,65 +887,129 @@ const S3 = {
     this.root.add(this.train);
     this.cars = []; this.buses = []; this.trainSt = null; this.lastT = null;
   },
+  // Verkehrswege: Hälften der Hauptstraße vom Ort nach außen (fiktiv: die Zufahrt von Süden)
+  trafficRoutes() {
+    if (this._routes && this._routes.map === (CURMAP && CURMAP.id)) return this._routes;
+    const mk = (pts) => { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, len: cum[cum.length - 1] }; };
+    const R = { map: CURMAP && CURMAP.id, roads: [], rail: null, stop: 0 };
+    if (!CURMAP) {
+      R.roads.push(mk([[VILLAGE.x, SPAWN.z + 26], [VILLAGE.x, WORLD]]));
+      R.rail = mk([[-150, RAIL_Z], [WORLD + 200, RAIL_Z]]); R.stop = STATION.x + 30 + 150;
+    } else {
+      const RANK = { motorway: 5, trunk: 4, primary: 3, secondary: 2, tertiary: 1 };
+      const roads = CURMAP.roads.filter((r) => RANK[r.k]);
+      const town = [VILLAGE.x, VILLAGE.z];
+      const best = (list, rank) => { let bi = -1, bd = Infinity; list.forEach((r, i) => { if (rank(r) < 1) return; const P = r.p || r; for (let k = 0; k < P.length - 1; k++) { const d = distSeg(town[0], town[1], P[k][0], P[k][1], P[k + 1][0], P[k + 1][1])[0] - rank(r) * 120; if (d < bd) { bd = d; bi = i; } } }); return bi; };
+      const halves = (list, i0, rank) => {
+        if (i0 < 0) return [];
+        const pts = (i) => list[i].p || list[i];
+        const key = (q) => q[0] + ',' + q[1], ends = new Map();
+        list.forEach((r, i) => { const P = pts(i); for (const q of [P[0], P[P.length - 1]]) { const k = key(q); if (!ends.has(k)) ends.set(k, []); ends.get(k).push(i); } });
+        const used = new Set([i0]);
+        const grow = (from) => {
+          const out = [from]; let cur = from;
+          for (let g = 0; g < 400; g++) {
+            const c = (ends.get(key(cur)) || []).filter((i) => !used.has(i));
+            if (!c.length) break;
+            c.sort((a, b) => rank(list[b]) - rank(list[a]) || pts(b).length - pts(a).length);
+            const i = c[0]; used.add(i);
+            const P = pts(i), fw = key(P[0]) === key(cur), seq = fw ? P.slice(1) : P.slice(0, -1).reverse();
+            out.push(...seq); cur = out[out.length - 1];
+          }
+          return out;
+        };
+        const P = pts(i0);
+        // Startstück am Ort teilen
+        let bk = 0, bu = 0, bd = Infinity;
+        for (let k = 0; k < P.length - 1; k++) { const [d, u] = distSeg(town[0], town[1], P[k][0], P[k][1], P[k + 1][0], P[k + 1][1]); if (d < bd) { bd = d; bk = k; bu = u; } }
+        const mid = [lerp(P[bk][0], P[bk + 1][0], bu), lerp(P[bk][1], P[bk + 1][1], bu)];
+        const a = [mid, ...P.slice(0, bk + 1).reverse()], b = [mid, ...P.slice(bk + 1)];
+        const ga = grow(a[a.length - 1]), gb = grow(b[b.length - 1]);
+        return [a.concat(ga.slice(1)), b.concat(gb.slice(1))].filter((h) => h.length > 1);
+      };
+      R.roads = halves(roads, best(roads, (r) => RANK[r.k]), (r) => RANK[r.k]).map(mk).filter((h) => h.len > 300);
+      const ri = railInfo();
+      if (ri.ok) {
+        const rails = CURMAP.rails, i0 = rails.indexOf(ri.line);
+        const h = halves(rails, i0, () => 1);
+        if (h.length === 2) { const full = mk([...h[0].slice().reverse(), ...h[1].slice(1)]); R.rail = full; R.stop = mk(h[0]).len + 30; }
+      }
+    }
+    this._routes = R;
+    return R;
+  },
+  routeAt(r, s, off) {
+    s = clamp(s, 0, r.len);
+    let i = 1; while (i < r.cum.length - 1 && r.cum[i] < s) i++;
+    const a = r.pts[i - 1], b = r.pts[i], L = r.cum[i] - r.cum[i - 1] || 1, u = (s - r.cum[i - 1]) / L;
+    const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L;
+    return { x: lerp(a[0], b[0], u) - tz * off, z: lerp(a[1], b[1], u) + tx * off, tx, tz };
+  },
   updateTraffic(dt) {
     const G = this.G, V = G.village;
     if (!this.carMesh || !V) return;
     const t = G.time, prev = this.lastT ?? t; this.lastT = t;
     const dm = t >= prev ? t - prev : 0;
     const move = G.speed > 0 ? Math.min(3, G.speed) : 0;
-    const roadEnd = SPAWN.z + 26, roadLen = WORLD - roadEnd;
+    const RT = this.trafficRoutes();
     // Autos: morgens Anreise, abends Abreise
     const guests = G.plan ? G.plan.total : 0;
     const rate = clamp(guests / 500, 0.15, 2.2) * (V.done.includes('road') ? 1.3 : 1);
     const inb = t > 470 && t < 780, outb = t > 900 && t < 1110;
-    if ((inb || outb) && G.season && dm > 0 && Math.random() < dm * rate * 0.5 && this.cars.length < 60) {
-      this.cars.push({ d: 0, dir: inb ? 1 : -1, sp: 13 + Math.random() * 4, col: pick([0xc8443a, 0x2f74e0, 0xeeeeee, 0x3b3b4a, 0x7a8a99, 0x2f9d6a, 0xf2c230, 0x18202a]) });
+    if (RT.roads.length && (inb || outb) && G.season && dm > 0 && Math.random() < dm * rate * 0.5 && this.cars.length < 60) {
+      this.cars.push({ d: 0, h: Math.floor(Math.random() * RT.roads.length), dir: inb ? 1 : -1, sp: 13 + Math.random() * 4, col: pick([0xc8443a, 0x2f74e0, 0xeeeeee, 0x3b3b4a, 0x7a8a99, 0x2f9d6a, 0xf2c230, 0x18202a]) });
     }
     // Skibus im Takt
-    if (V.done.includes('bus') && dm > 0) {
-      for (const T0 of [500, 540, 580, 620, 660, 960, 1000, 1040, 1080]) if (prev < T0 && t >= T0 && this.buses.length < 8) this.buses.push({ d: 0, dir: 1, sp: 11, wait: 0, back: T0 > 900 });
+    if (RT.roads.length && V.done.includes('bus') && dm > 0) {
+      for (const T0 of [500, 540, 580, 620, 660, 960, 1000, 1040, 1080]) if (prev < T0 && t >= T0 && this.buses.length < 8) this.buses.push({ d: 0, h: Math.floor(Math.random() * RT.roads.length), dir: 1, sp: 11, wait: 0, back: T0 > 900 });
     }
     const c = this._c, m = this._m, q = this._q, e = this._e, v = this._v, sc = this._s.set(1, 1, 1);
+    // Position auf einer Straßenhälfte: Anreise von außen zum Ort, Abreise vom Ort nach außen (Rechtsverkehr)
+    const place = (o, lane) => {
+      const r = RT.roads[o.h] || RT.roads[0], s0 = o.dir > 0 ? r.len - o.d : o.d, p = this.routeAt(r, s0, o.dir > 0 ? lane : -lane);
+      const dx = o.dir > 0 ? -p.tx : p.tx, dz = o.dir > 0 ? -p.tz : p.tz;
+      e.set(0, -Math.atan2(dz, dx), 0); q.setFromEuler(e);
+      m.compose(v.set(p.x, th(G, clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD)) + 0.1, p.z), q, sc);
+      return r.len;
+    };
     let n = 0;
     for (const a of this.cars) {
       a.d += a.sp * move * dt;
-      if (a.d >= roadLen) a.dead = true;
-      const z = a.dir > 0 ? WORLD - a.d : roadEnd + a.d, x = VILLAGE.x + (a.dir > 0 ? -2.2 : 2.2);
-      e.set(0, a.dir > 0 ? Math.PI / 2 : -Math.PI / 2, 0); q.setFromEuler(e);
-      m.compose(v.set(x, th(G, x, z) + 0.1, z), q, sc);
+      const L = place(a, -2.2);
+      if (a.d >= L) a.dead = true;
       this.carMesh.setMatrixAt(n, m); this.carMesh.setColorAt(n, c.set(a.col)); n++;
     }
     this.cars = this.cars.filter((a) => !a.dead);
     this.carMesh.count = n; this.carMesh.instanceMatrix.needsUpdate = true; if (this.carMesh.instanceColor) this.carMesh.instanceColor.needsUpdate = true;
     n = 0;
     for (const b of this.buses) {
+      const L = (RT.roads[b.h] || RT.roads[0]).len;
       if (b.wait > 0) { b.wait -= dt * move; if (b.wait <= 0) { b.dir = -1; b.d = 0; } }
       else {
         b.d += b.sp * move * dt;
-        if (b.dir > 0 && b.d >= roadLen) { b.wait = 6; b.d = roadLen; }
-        else if (b.dir < 0 && b.d >= roadLen) b.dead = true;
+        if (b.dir > 0 && b.d >= L) { b.wait = 6; b.d = L; }
+        else if (b.dir < 0 && b.d >= L) b.dead = true;
       }
-      const z = b.dir > 0 ? WORLD - b.d : roadEnd + b.d, x = VILLAGE.x + (b.dir > 0 ? -2.4 : 2.4);
-      e.set(0, b.dir > 0 ? Math.PI / 2 : -Math.PI / 2, 0); q.setFromEuler(e);
-      m.compose(v.set(x, th(G, x, z) + 0.1, z), q, sc);
+      place(b, -2.4);
       this.busMesh.setMatrixAt(n++, m);
     }
     this.buses = this.buses.filter((b) => !b.dead);
     this.busMesh.count = n; this.busMesh.instanceMatrix.needsUpdate = true;
     // Zug: hält morgens und abends im Bahnhof
-    if (V.done.includes('rail')) {
-      if (!this.trainSt && dm > 0) for (const T0 of [490, 550, 610, 670, 730, 980, 1040, 1100]) if (prev < T0 && t >= T0) this.trainSt = { x: -150, wait: 0, stopped: false };
+    if (V.done.includes('rail') && RT.rail) {
+      if (!this.trainSt && dm > 0) for (const T0 of [490, 550, 610, 670, 730, 980, 1040, 1100]) if (prev < T0 && t >= T0) this.trainSt = { s: 0, wait: 0, stopped: false };
       const T = this.trainSt;
       if (T) {
-        const stopX = STATION.x + 30;
         if (!T.stopped) {
-          const dist = stopX - T.x, sp = clamp(dist / 6, 3, 28);
-          T.x += sp * move * dt;
+          const dist = RT.stop - T.s, sp = clamp(dist / 6, 3, 28);
+          T.s += sp * move * dt;
           if (dist < 0.5) { T.stopped = true; T.wait = 10; }
         } else if (T.wait > 0) T.wait -= dt * move;
-        else { T.sp = Math.min(28, (T.sp || 2) + dt * move * 3); T.x += T.sp * move * dt; if (T.x > WORLD + 200) this.trainSt = null; }
+        else { T.sp = Math.min(28, (T.sp || 2) + dt * move * 3); T.s += T.sp * move * dt; if (T.s > RT.rail.len) this.trainSt = null; }
+        const p = this.routeAt(RT.rail, T.s, 0);
         this.train.visible = true;
-        this.train.position.set(T.x, th(G, clamp(T.x, 0, WORLD), RAIL_Z) + 0.5, RAIL_Z);
+        this.train.position.set(p.x, th(G, clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD)) + 0.5, p.z);
+        this.train.rotation.y = -Math.atan2(p.tz, p.tx);
       } else this.train.visible = false;
     } else this.train.visible = false;
   },
@@ -1375,7 +1514,7 @@ const S3 = {
     }
     // Gäste
     for (const s of G.skiers) {
-      if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel') continue;
+      if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel' || s.st === 'down') continue;
       let pose = 'stand', pitch = 0, roll = 0;
       const y = th(G, s.x, s.z);
       if (s.st === 'move' || s.st === 'free') {
@@ -1566,7 +1705,7 @@ const S3 = {
     }
     const grp = new THREE.Group(), r = mulberry32(G.seed + 77);
     for (let i = 0; i < 18; i++) {
-      const a = r() * Math.PI * 2, rad = 3600 + r() * 3600;
+      const a = r() * Math.PI * 2, rad = (0.56 + r() * 0.56) * WORLD;
       const x = WORLD / 2 + Math.cos(a) * rad, z = WORLD / 2 + Math.sin(a) * rad;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.cloudTex, transparent: true, depthWrite: false, opacity: 0.8, fog: true }));
       const w = 1400 + r() * 1600;
@@ -1670,7 +1809,7 @@ const S3 = {
       else { c.x += (s.x - c.x) * 0.15; c.z += (s.z - c.z) * 0.15; }
     }
     c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
-    c.dist = clamp(c.dist, this.photo ? 12 : 60, 4200);
+    c.dist = clamp(c.dist, this.photo ? 12 : 60, CURMAP ? 7000 : 4200);
     c.pitch = clamp(c.pitch, this.photo ? 0.03 : 0.2, 1.45);
     const gy = th(this.G, c.x, c.z);
     c.y += (gy - c.y) * 0.25;
@@ -1682,7 +1821,7 @@ const S3 = {
     this.camera.position.set(px, py, pz);
     this.camera.lookAt(c.x, c.y + (this.photo ? Math.min(12, c.dist * 0.08) : 0), c.z);
     this.camera.near = Math.max(1.5, c.dist * 0.01);
-    this.camera.far = 26000;
+    this.camera.far = CURMAP ? 46000 : 26000;
     this.camera.updateProjectionMatrix();
     this.sky.position.copy(this.camera.position); this.stars.position.copy(this.camera.position);
   },

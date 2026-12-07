@@ -39,16 +39,21 @@ function genWeather(G, prev, day) {
     const baseT = { 11: -4, 0: -7, 1: -5, 2: -1, 3: 2 }[m] ?? 0;
     let t = baseT + (rnd() - 0.5) * 8;
     if (w === 'sonne') t += 1.5; if (w === 'schnee') t = Math.min(t, -1) - 1; if (w === 'foehn') t = 4 + rnd() * 6;
-    o.temp = Math.round(t);
+    o.temp = Math.round(t + climate().dt) + 0; // +0: kein „-0 °C“
     o.wind = Math.round(w === 'sturm' ? 70 + rnd() * 45 : w === 'foehn' ? 35 + rnd() * 35 : 4 + rnd() * 28);
-    o.newSnow = w === 'schnee' ? Math.round(10 + rnd() * 35) : w === 'sturm' ? Math.round(rnd() * 18) : 0;
+    o.newSnow = Math.round((w === 'schnee' ? 10 + rnd() * 35 : w === 'sturm' ? rnd() * 18 : 0) * climate().snow);
   } else {
     const baseT = { 5: 17, 6: 21, 7: 22, 8: 17 }[m] ?? 18;
-    o.temp = Math.round(baseT + (rnd() - 0.5) * 6 + (w === 'sonne' ? 3 : w === 'regen' ? -4 : 0));
+    o.temp = Math.round(baseT + (rnd() - 0.5) * 6 + (w === 'sonne' ? 3 : w === 'regen' ? -4 : 0) + climate().dt);
     o.wind = Math.round(w === 'gewitter' ? 60 + rnd() * 40 : 4 + rnd() * 22);
     o.newSnow = 0;
   }
   return o;
+}
+// Klima echter Gebiete: Temperatur nach Höhe des Orts (0,5 °C je 100 m), tiefe Lagen bekommen weniger Neuschnee
+function climate() {
+  if (!CURMAP) return { dt: 0, snow: 1 };
+  return { dt: -(BASE_ALT - 1000) * 0.005, snow: clamp(0.5 + (BASE_ALT - 600) / 1000, 0.5, 1.2) };
 }
 // Wetter für den (neuen) aktuellen Tag aus der Vorhersage nehmen
 function fillForecast(G) {
@@ -69,7 +74,7 @@ function rollWeather(G) {
 function startDay(G, first, loaded) {
   G.skiers = []; G.cats = []; G.sleds = []; G.aval = null;
   G.time = first && !loaded ? 495 : DAY_START;
-  if (first && !loaded) { G.snowBase = 22 + Math.round(rnd() * 20); G.weather = 'sonne'; G.temp = -5; G.wind = 8; G.newSnow = 0; }
+  if (first && !loaded) { G.snowBase = Math.round((22 + rnd() * 20) * climate().snow); G.weather = 'sonne'; G.temp = -5; G.wind = 8; G.newSnow = 0; }
   G.today = newToday();
   G.events = [];
   for (const l of G.lifts) { l.ridesToday = 0; l.broken = 0; l.waitSum = 0; l.waitN = 0; if (l.cars) { l.queue = []; for (const c of l.cars) c.riders = []; } }
@@ -99,7 +104,8 @@ function startDay(G, first, loaded) {
 
 function snowAt(G, p, k) {
   const y = p.pts[k].y;
-  return Math.max(0, G.snowBase * (1 + (y - BASE_ALT) / 1000 * 0.7)) + p.cannon[k];
+  // Naturschnee nimmt mit der Höhe zu (Bezug 1000 m, unter 600 m kaum Schnee)
+  return Math.max(0, G.snowBase * (1 + (y - 1000) / 1000 * 0.7)) + p.cannon[k];
 }
 // Baustellen: Tage herunterzählen, fertige Bauten melden
 function progressBuild(G, days) {
@@ -180,7 +186,7 @@ function computeDemand(G) {
   const trailKm = usable.filter((p) => p.type === 'trail').reduce((s, p) => s + p.len, 0) / 1000;
   const rodel = G.paths.filter((p) => p.type === 'rodel' && p.open).length;
   const runLifts = G.lifts.filter((l) => !l.build && l.open && liftSeasonOk(G, l) && liftWindOk(G, l));
-  const valley = runLifts.filter((l) => inValley(G, l.a.x, l.a.z));
+  const valley = runLifts.filter((l) => liftValley(G, l));
   const liftCap = runLifts.reduce((s, l) => s + LIFTS[l.type].cap, 0);
   const diffs = new Set(usable.filter((p) => p.type === 'piste').map((p) => p.diff));
   const gastro = G.buildings.filter((b) => BUILDINGS[b.type].cat === 'gastro' && !b.build);
@@ -409,7 +415,7 @@ function endSeason(G) {
   G.prices = G.prices || {};
   G.prices[G.season] = G.price;
   if (G.season === 'winter') { G.season = 'summer'; G.weather = 'sonne'; G.temp = 18; G.wind = 8; G.snowBase = 0; }
-  else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = 22 + Math.round(rnd() * 22); }
+  else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = Math.round((22 + rnd() * 22) * climate().snow); }
   G.price = G.prices[G.season] || (G.season === 'summer' ? 24 : 39);
   G.day = 0; G.newSnow = 0; G.avalancheRisk = 0; G.wq = [];
   progressBuild(G, 12); // Bauarbeiten in der Saisonpause
@@ -425,11 +431,19 @@ function growVillage(G, rep) {
   V.xp += rep.guests * (V.done.includes('mkt') ? VILLAGE_PROJECTS.mkt.growth : 1) * (V.done.includes('rail') ? 1.2 : 1);
   if (V.done.includes('rail')) G.reputation = Math.min(1, G.reputation + 0.02);
   const target = Math.min(villageSites(G).length, Math.floor(4 * Math.sqrt(V.xp / 10000)));
-  const grow = Math.min(8, target - V.houses);
+  let grow = Math.min(8, target - V.houses);
+  if (grow > 0 && CURMAP) {
+    // echte Karte: Bauplätze überspringen, auf denen inzwischen Pisten, Lifte oder Gebäude stehen
+    const S = villageSites(G), skip = new Set(V.skip || []);
+    let n = 0, ok = 0;
+    for (let i = 0; i < S.length && ok < V.houses + grow; i++) { if (skip.has(i)) continue; if (n >= V.houses && !villageSiteFree(G, S[i])) { skip.add(i); continue; } ok++; n++; }
+    V.skip = [...skip];
+    grow = Math.min(grow, ok - V.houses);
+  }
   if (grow > 0) {
     V.houses += grow; rep.village = grow;
     clearVillageTrees(G);
-    msg(G, '🏘️ Das Dorf wächst: ' + grow + ' neue Ferienhäuser mit ' + grow * VILLAGE_BEDS + ' Gästebetten!', 'good', { x: VILLAGE.x, z: PLAY_MAX + 80 });
+    msg(G, '🏘️ Das Dorf wächst: ' + grow + ' neue Ferienhäuser mit ' + grow * VILLAGE_BEDS + ' Gästebetten!', 'good', villageFocus());
   }
 }
 
@@ -477,9 +491,16 @@ function spawnGuest(G, night) {
   const r = rnd();
   const begF = (countB(G, 'verleih') || countB(G, 'skischule')) ? 0.42 : 0.33;
   const skill = r < begF ? 0 : r < begF + 0.45 ? 1 : 2;
+  // Ankunft: fiktiv am Dorfplatz, auf echten Karten (große Täler) direkt bei einer Talstation bzw. am Start der Tour
+  let ax = SPAWN.x, az = SPAWN.z;
+  if (CURMAP) {
+    const vl = G.nav.valleyLifts.filter((l) => liftRunning(G, l) && (!night || l.night));
+    if (tourStart >= 0) { const n = G.nav.nodes[tourStart]; ax = n.x; az = n.z; }
+    else if (vl.length) { const l = pick(vl); ax = l.a.x - l.g.dx * 45; az = l.a.z - l.g.dz * 45; }
+  }
   const s = {
     id: skierSeq++, name: pick(FIRST), type, mode: type === 'bike' ? 'bike' : type === 'ski' ? 'ski' : type === 'tour' ? 'tour' : 'hike', skill: type === 'tour' ? Math.max(1, skill) : skill,
-    x: SPAWN.x + (rnd() - 0.5) * 14, z: SPAWN.z + (rnd() - 0.5) * 10, st: 'walk', node: -1,
+    x: ax + (rnd() - 0.5) * 14, z: az + (rnd() - 0.5) * 10, hx: ax, hz: az, st: 'walk', node: -1,
     ci: Math.floor(rnd() * SKIER_COLORS.length), k, hunger: 0.05 + rnd() * 0.2, cold: 0, energy: 0.8 + rnd() * 0.4,
     mood: 62, leaveAt: night ? 1235 + rnd() * 20 : 840 + rnd() * 150 - (skill === 0 ? 40 : 0), wantsHome: false,
     phase: rnd() * 6, amp: [0.25, 0.5, 0.7][skill] * (0.7 + rnd() * 0.5), lane: 0, laneT: 0, head: 0, lean: 0,
@@ -534,7 +555,13 @@ function goFamily(G, s) {
 function walkTo(s, x, z, then) { s.st = 'walk'; s.tx = x; s.tz = z; s.then = then; }
 function goExit(G, s) {
   s.wantsHome = true;
-  walkTo(s, SPAWN.x + (rnd() - 0.5) * 12, SPAWN.z + (rnd() - 0.5) * 8, { type: 'exit' });
+  // echte Karte: zur nächsten Talstation bzw. zum Ankunftsort zurück
+  let hx = s.hx ?? SPAWN.x, hz = s.hz ?? SPAWN.z;
+  if (CURMAP && G.nav.valleyLifts.length) {
+    let bd = Math.hypot(hx - s.x, hz - s.z);
+    for (const l of G.nav.valleyLifts) { const d = Math.hypot(l.a.x - s.x, l.a.z - s.z); if (d + 45 < bd) { bd = d; hx = l.a.x - l.g.dx * 45; hz = l.a.z - l.g.dz * 45; } }
+  }
+  walkTo(s, hx + (rnd() - 0.5) * 12, hz + (rnd() - 0.5) * 8, { type: 'exit' });
 }
 function finishSkier(G, s, forced) {
   if (s.st === 'gone') return;
@@ -545,6 +572,10 @@ function finishSkier(G, s, forced) {
   s.st = 'gone';
 }
 let strandedMsgDay = -1;
+function rideDown(G, s, l) {
+  s.st = 'down'; s.timer = l.g.len / LIFTS[l.type].speed + 20; s.downLift = l.id;
+  if (rnd() < 0.3) think(s, 'Mit der ' + l.name + ' gemütlich ins Tal 🚠');
+}
 function rescue(G, s) {
   s.mood -= 25;
   G.today.stranded += s.k; G.today.cmp.stuck += 5 * s.k;
@@ -594,17 +625,24 @@ function decide(G, s) {
   const opts = all.filter((e) => edgeUsable(G, s, e));
   const dD = nav.distDown[s.mode], dA = nav.dist[s.mode];
   if (s.wantsHome) {
+    // Talfahrt mit der Bahn, wenn das der kürzeste Weg ins Tal ist
+    const dn = nav.downAt && nav.downAt.get(n);
+    if (dn && !node.valley && dD[n] >= dn.cost - 1 && G.byId.get(dn.l.id) && !dn.l.broken) { rideDown(G, s, dn.l); return; }
     let best = null, bd = Infinity;
     for (const e of opts) { if (e.k === 2) continue; const d = dD[e.to] + e.len; if (d < bd) { bd = d; best = e; } }
     if (!best) for (const e of opts) { if (e.k !== 2) continue; const d = dA[e.to] + e.len; if (d < bd) { bd = d; best = e; } }
     if (best && isFinite(bd)) { takeEdge(G, s, best); return; }
     if (node.valley) { goExit(G, s); return; }
+    if (dn && !dn.l.broken) { rideDown(G, s, dn.l); return; }
     if (fl && s.mode === 'ski' && s.skill > 0) { startFreeride(G, s, pick(fl)); return; }
     rescue(G, s); return;
   }
   if (!opts.length) {
     if (node.valley) { goToValleyLift(G, s); return; }
     if (all.some((e) => e.k === 2 && G.byId.get(e.id) && G.byId.get(e.id).broken > 0)) { s.st = 'idle'; s.timer = 15; think(s, 'Der Lift steht still … ⏳'); return; }
+    // oben ohne passende Abfahrt: mit der Bahn wieder hinunter (enttäuscht)
+    const dn2 = nav.downAt && nav.downAt.get(n);
+    if (dn2 && !dn2.l.broken) { s.mood -= 8; G.today.cmp.boring += s.k; think(s, s.mode === 'ski' ? 'Hier oben gibt es keine Piste für mich … wieder runter 😕' : 'Schöne Aussicht! Und wieder runter 🚠'); rideDown(G, s, dn2.l); return; }
     rescue(G, s); return;
   }
   const continues = opts.some((e) => e.k === 0 && e.id === s.pid);
@@ -861,6 +899,11 @@ function updateSkier(G, s, dt, dm) {
       break;
     }
     case 'fade': s.timer -= dt; s.alpha = Math.max(0, s.timer); if (s.timer <= 0) finishSkier(G, s); break;
+    case 'down': {
+      s.timer -= dt;
+      if (s.timer <= 0) { const l = G.byId.get(s.downLift); if (l) { s.x = l.a.x - l.g.dx * 14; s.z = l.a.z - l.g.dz * 14; } goExit(G, s); }
+      break;
+    }
   }
 }
 
