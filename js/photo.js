@@ -59,17 +59,17 @@ const Photo = {
     const sz = Math.max(12, Math.round(c.height * 0.026));
     x.font = '600 ' + sz + 'px system-ui, sans-serif'; x.textAlign = 'right';
     x.shadowColor = 'rgba(0,0,0,0.55)'; x.shadowBlur = sz * 0.4; x.fillStyle = 'rgba(255,255,255,0.9)';
-    x.fillText('🏔️ Gipfelglück', c.width - sz, c.height - sz);
+    x.fillText('🏔️ Pistengaudi', c.width - sz, c.height - sz);
     // Blitz
     const fl = el('div', 'ph-flash'); document.body.appendChild(fl); setTimeout(() => fl.remove(), 450);
     Sound.play('shutter');
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
     if (!blob) return;
     const d = new Date(), pad = (n) => String(n).padStart(2, '0');
-    const name = 'gipfelglueck-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.jpg';
+    const name = 'pistengaudi-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.jpg';
     try {
       const file = new File([blob], name, { type: 'image/jpeg' });
-      if (navigator.canShare && navigator.canShare({ files: [file] }) && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ files: [file], title: 'Gipfelglück' }); return; }
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ files: [file], title: 'Pistengaudi' }); return; }
     } catch (e) { if (e && e.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click();

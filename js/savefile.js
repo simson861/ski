@@ -2,7 +2,7 @@
 // Spielstand als Datei exportieren und importieren (zum Umziehen auf ein anderes Gerät)
 
 const SaveFile = {
-  EXT: '.gipfel',
+  EXT: '.pistengaudi', // ältere Dateien (.gipfel) lassen sich weiter laden
   // Datei erzeugen: Spielstand (JSON) gzip-komprimiert, falls der Browser das kann
   async pack(str) {
     const wrap = JSON.stringify({ format: 'gipfelglueck-datei', v: 1, game: GAME_VERSION, created: new Date().toISOString(), save: str });
@@ -22,14 +22,14 @@ const SaveFile = {
       text = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
     } else text = new TextDecoder().decode(b);
     let o;
-    try { o = JSON.parse(text); } catch (e) { throw new Error('Das ist keine Gipfelglück-Spielstanddatei.'); }
+    try { o = JSON.parse(text); } catch (e) { throw new Error('Das ist keine Pistengaudi-Spielstanddatei.'); }
     if (o && o.format === 'gipfelglueck-datei' && typeof o.save === 'string') return o.save;
     if (o && o.format === 'gipfelglueck') return text; // roher Spielstand
-    throw new Error('Das ist keine Gipfelglück-Spielstanddatei.');
+    throw new Error('Das ist keine Pistengaudi-Spielstanddatei.');
   },
   fileName(G) {
     const d = new Date(), pad = (n) => String(n).padStart(2, '0');
-    return 'gipfelglueck-' + (isSandbox(G) ? 'freies-bauen' : 'karriere') + '-jahr' + G.year + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + this.EXT;
+    return 'pistengaudi-' + (isSandbox(G) ? 'freies-bauen' : 'karriere') + '-jahr' + G.year + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + this.EXT;
   },
   async export() {
     const G = Game.G; if (!G) return;
@@ -39,7 +39,7 @@ const SaveFile = {
       const file = new File([blob], name, { type: 'application/octet-stream' });
       // Handy: Teilen-Menü (AirDrop, Mail, Dateien …); sonst Download
       if (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: 'Gipfelglück-Spielstand' }); UI.toast('📤 Spielstand geteilt. Öffne ihn auf dem anderen Gerät über „Spielstand laden“.', 'good'); return; }
+        try { await navigator.share({ files: [file], title: 'Pistengaudi-Spielstand' }); UI.toast('📤 Spielstand geteilt. Öffne ihn auf dem anderen Gerät über „Spielstand laden“.', 'good'); return; }
         catch (e) { if (e && e.name === 'AbortError') return; }
       }
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -78,7 +78,7 @@ const SaveFile = {
       } catch (e) {
         Game.loading(false);
         console.error(e);
-        UI.toast('⚠️ ' + escapeHtml(/Gipfelglück|Browser/.test(e.message || '') ? e.message : 'Die Datei konnte nicht gelesen werden. Ist es eine Gipfelglück-Spielstanddatei?'), 'bad', null, 7000);
+        UI.toast('⚠️ ' + escapeHtml(/Pistengaudi|Browser/.test(e.message || '') ? e.message : 'Die Datei konnte nicht gelesen werden. Ist es eine Pistengaudi-Spielstanddatei?'), 'bad', null, 7000);
       }
     };
     inp.click();

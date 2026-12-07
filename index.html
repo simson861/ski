@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Gipfelglück – Baue dein Skigebiet</title>
+<title>Pistengaudi – Baue dein Skigebiet</title>
 <meta name="description" content="Baue dein eigenes Skigebiet in 3D: Lifte, Pisten, Hütten, Schneekanonen, Après-Ski und Bergsommer. Läuft im Browser und offline als App.">
 <meta name="theme-color" content="#eef3f8">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Gipfelglück">
+<meta name="apple-mobile-web-app-title" content="Pistengaudi">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=2.13.0">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2.13.0">
-<link rel="stylesheet" href="css/style.css?v=2.13.0">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=2.14.0">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2.14.0">
+<link rel="stylesheet" href="css/style.css?v=2.14.0">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -58,7 +58,7 @@
 <div id="start" hidden>
   <div class="start-card">
     <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0a84ff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#lg1)"/><path d="M8 48l16-22 8 10 7-9 17 21z" fill="#fff"/><path d="M24 26l-4.5 6.2 4.5-2 4 3.2z" fill="#dbeeff"/><path d="M39 27l-3.6 4.6 3.6-1.4 3.2 2.4z" fill="#dbeeff"/></svg></div>
-    <h1>Gipfelglück</h1>
+    <h1>Pistengaudi</h1>
     <p class="tag">Baue dein eigenes Skigebiet</p>
     <div id="s-main" class="s-col">
       <button id="s-cont" class="btn primary big" hidden>Weiterspielen</button>
@@ -77,28 +77,28 @@
       <label class="area-opt" id="s-feed-row"><input type="checkbox" id="s-feeders" checked><span><b>Mit Zubringerliften aus dem Ort</b><small>Die echten Talbahnen stehen schon – du baust das Skigebiet darüber.</small></span></label>
       <p class="muted small attr">Echte Gebiete: Gelände aus AWS Terrain Tiles (u. a. SRTM, Copernicus DEM), Karte © OpenStreetMap-Mitwirkende (ODbL)</p>
     </div>
-    <p id="s-old" class="muted small" hidden>ℹ️ Gipfelglück 2 ist ein neues Spiel in 3D – alte Spielstände aus Version 1 können nicht übernommen werden.</p>
+    <p id="s-old" class="muted small" hidden>ℹ️ Pistengaudi ist ein neues Spiel in 3D – alte Spielstände aus Version 1 können nicht übernommen werden.</p>
     <p id="s-nostore" class="muted small" hidden>⚠️ Dein Browser erlaubt hier kein Speichern – der Spielstand geht beim Schließen verloren.</p>
   </div>
 </div>
 
 <script src="js/vendor/three.min.js?v=0.187.0"></script>
-<script src="js/util.js?v=2.13.0"></script>
-<script src="js/data.js?v=2.13.0"></script>
-<script src="js/maps.js?v=2.13.0"></script>
-<script src="js/terrain.js?v=2.13.0"></script>
-<script src="js/world.js?v=2.13.0"></script>
-<script src="js/nav.js?v=2.13.0"></script>
-<script src="js/sim.js?v=2.13.0"></script>
-<script src="js/models.js?v=2.13.0"></script>
-<script src="js/scene.js?v=2.13.0"></script>
-<script src="js/sound.js?v=2.13.0"></script>
-<script src="js/input.js?v=2.13.0"></script>
-<script src="js/icons.js?v=2.13.0"></script>
-<script src="js/ui.js?v=2.13.0"></script>
-<script src="js/photo.js?v=2.13.0"></script>
-<script src="js/savefile.js?v=2.13.0"></script>
-<script src="js/tutorial.js?v=2.13.0"></script>
-<script src="js/main.js?v=2.13.0"></script>
+<script src="js/util.js?v=2.14.0"></script>
+<script src="js/data.js?v=2.14.0"></script>
+<script src="js/maps.js?v=2.14.0"></script>
+<script src="js/terrain.js?v=2.14.0"></script>
+<script src="js/world.js?v=2.14.0"></script>
+<script src="js/nav.js?v=2.14.0"></script>
+<script src="js/sim.js?v=2.14.0"></script>
+<script src="js/models.js?v=2.14.0"></script>
+<script src="js/scene.js?v=2.14.0"></script>
+<script src="js/sound.js?v=2.14.0"></script>
+<script src="js/input.js?v=2.14.0"></script>
+<script src="js/icons.js?v=2.14.0"></script>
+<script src="js/ui.js?v=2.14.0"></script>
+<script src="js/photo.js?v=2.14.0"></script>
+<script src="js/savefile.js?v=2.14.0"></script>
+<script src="js/tutorial.js?v=2.14.0"></script>
+<script src="js/main.js?v=2.14.0"></script>
 </body>
 </html>

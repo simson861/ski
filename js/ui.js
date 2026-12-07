@@ -1055,7 +1055,7 @@ const UI = {
       r3.appendChild(btn('📷 Fotomodus', () => { this.closeSheet(); Photo.open(); }));
       if (Game.installEvt) r3.appendChild(btn('📲 Als App installieren', () => Game.install()));
       c.appendChild(r3);
-      c.insertAdjacentHTML('beforeend', HELP_HTML + '<p class="muted small">Gipfelglück · Version ' + GAME_VERSION + '</p>');
+      c.insertAdjacentHTML('beforeend', HELP_HTML + '<p class="muted small">Pistengaudi · Version ' + GAME_VERSION + '</p>');
     }
     return w;
   },
