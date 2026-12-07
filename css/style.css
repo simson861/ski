@@ -265,3 +265,10 @@ body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body
 .profw span { position: absolute; left: 4px; font-size: 10px; color: var(--muted); font-weight: 600; }
 .profw .pt { top: 0; } .profw .pb { bottom: 4px; }
 .prof line { vector-effect: non-scaling-stroke; } .prof polyline { vector-effect: non-scaling-stroke; }
+
+.profw .pm { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 2px solid #1d1d1f; font-size: 9px; font-style: normal; font-weight: 700; line-height: 12px; text-align: center; color: #1d1d1f; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.profw .pm.first { border-color: #2f9d6a; } .profw .pm.last { border-color: #d6453a; }
+.profw .pm.snap { background: #ffcc00; }
+.leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--muted); margin: 0 0 6px; align-items: center; }
+.leg i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.leg small { flex-basis: 100%; font-size: 11px; }

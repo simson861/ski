@@ -7,7 +7,7 @@ function stat(k, v) { return '<div class="st"><span>' + k + '</span><b>' + v + '
 function btn(label, fn, cls) { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.onclick = fn; return b; }
 function bar(v, col) { return '<span class="bar"><i style="width:' + Math.round(clamp(v, 0, 1) * 100) + '%;background:' + (col || '#34c759') + '"></i></span>'; }
 // Höhenprofil als kleine Grafik: pts = [[Strecke, Höhe, Farbe]], cable = optional [[Strecke, Höhe]]
-function profileSvg(pts, cable) {
+function profileSvg(pts, cable, marks) {
   const W = 300, Hh = 58, d1 = pts[pts.length - 1][0] || 1;
   const ys = pts.map((p) => p[1]).concat(cable ? cable.map((p) => p[1]) : []);
   const y0 = Math.min(...ys), y1 = Math.max(...ys), sy = (y) => Hh - 4 - (y - y0) / Math.max(1, y1 - y0) * (Hh - 14), sx = (d) => d / d1 * W;
@@ -15,7 +15,9 @@ function profileSvg(pts, cable) {
   let lines = '';
   for (let i = 0; i < pts.length - 1; i++) lines += '<line x1="' + sx(pts[i][0]).toFixed(1) + '" y1="' + sy(pts[i][1]).toFixed(1) + '" x2="' + sx(pts[i + 1][0]).toFixed(1) + '" y2="' + sy(pts[i + 1][1]).toFixed(1) + '" stroke="' + (pts[i][2] || '#0a84ff') + '" stroke-width="3" stroke-linecap="round"/>';
   if (cable) lines += '<polyline points="' + cable.map((p) => sx(p[0]).toFixed(1) + ',' + sy(p[1]).toFixed(1)).join(' ') + '" fill="none" stroke="#1d1d1f" stroke-width="1.5" stroke-dasharray="4 3"/>';
-  return '<div class="profw"><svg class="prof" viewBox="0 0 ' + W + ' ' + Hh + '" preserveAspectRatio="none"><path d="' + area + '" fill="rgba(118,118,128,0.16)"/>' + lines + '</svg>' +
+  // gesetzte Punkte als Marken (HTML, damit sie rund bleiben)
+  const mk = (marks || []).map(([d, y, cls, n]) => '<i class="pm ' + cls + '" style="left:' + (sx(d) / W * 100).toFixed(2) + '%;top:' + (sy(y) / Hh * 100).toFixed(2) + '%">' + n + '</i>').join('');
+  return '<div class="profw"><svg class="prof" viewBox="0 0 ' + W + ' ' + Hh + '" preserveAspectRatio="none"><path d="' + area + '" fill="rgba(118,118,128,0.16)"/>' + lines + '</svg>' + mk +
     '<span class="pt">' + fmtNum(y1) + ' m</span><span class="pb">' + fmtNum(y0) + ' m</span></div>';
 }
 function starsHtml(rep) {
@@ -311,14 +313,21 @@ const UI = {
         } else if (p) s += '⚠️ ' + escapeHtml(p.err);
         s += '<br><small>Weitere Punkte antippen verlängert die Strecke. Punkte ziehen zum Anpassen.</small>';
         if (p && p.pts && p.pts.length > 2) {
-          let dist = 0; const pr = [];
+          let dist = 0; const pr = [], cum = [];
+          const seg = p.slope || slopeInfo(p.pts).seg;
           p.pts.forEach((q, i) => {
             if (i) dist += Math.hypot(q.x - p.pts[i - 1].x, q.z - p.pts[i - 1].z);
-            const nx = p.pts[Math.min(p.pts.length - 1, i + 2)], pv = p.pts[Math.max(0, i - 2)];
-            const sl = Math.max(0, pv.y - nx.y) / (Math.hypot(nx.x - pv.x, nx.z - pv.z) || 1);
-            pr.push([dist, q.y, t.type === 'piste' ? (sl <= 0.25 ? DIFF[1].col : sl <= 0.42 ? DIFF[2].col : DIFF[3].col) : '#0a84ff']);
+            cum.push(dist);
+            pr.push([dist, q.y, t.type === 'piste' ? DIFF[slopeClass(seg[i])].col : '#0a84ff']);
           });
-          ex.insertAdjacentHTML('beforeend', profileSvg(pr));
+          // gesetzte Punkte auf dem Profil (nächster Streckenpunkt)
+          const marks = t.ctrl.map(([cx, cz], ci) => {
+            let bk = 0, bd = Infinity;
+            p.pts.forEach((q, k) => { const d = (q.x - cx) ** 2 + (q.z - cz) ** 2; if (d < bd) { bd = d; bk = k; } });
+            return [cum[bk], p.pts[bk].y, (t.snaps && t.snaps[ci] ? 'snap' : '') + (ci === 0 ? ' first' : ci === t.ctrl.length - 1 ? ' last' : ''), ci + 1];
+          });
+          ex.insertAdjacentHTML('beforeend', profileSvg(pr, null, marks));
+          if (t.type === 'piste') ex.insertAdjacentHTML('beforeend', '<div class="leg"><span><i style="background:' + DIFF[1].col + '"></i>bis ' + Math.round(DIFF_LIM[0] * 100) + ' %</span><span><i style="background:' + DIFF[2].col + '"></i>bis ' + Math.round(DIFF_LIM[1] * 100) + ' %</span><span><i style="background:' + DIFF[3].col + '"></i>steiler</span><small>Farbe der Piste: überwiegende Steilheit</small></div>');
         }
         if (d.width[0] !== d.width[1]) {
           const lab = el('label', 'wslider', 'Breite <b>' + t.width + ' m</b>');
@@ -507,11 +516,13 @@ const UI = {
     const t = this.tool, G = this.G;
     if (!t) return;
     const docks = t.kind === 'path' ? liftDocks(G) : [];
-    if (!t.ctrl || !t.ctrl.length) { S3.showGhost({ kind: 'path', ctrl: [], width: t.width, raw: [], docks }); return; }
-    if (t.ctrl.length < 2) { t.plan = null; S3.showGhost({ kind: 'path', ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: t.ctrl, docks }); this.hint(); return; }
+    const pathPts = [];
+    if (t.kind === 'path') for (const q of G.paths) if (q !== t.editOf && q.ctrl && (q.type === t.type || q.type === 'piste')) for (const c of q.ctrl) pathPts.push(c);
+    if (!t.ctrl || !t.ctrl.length) { S3.showGhost({ kind: 'path', ctrl: [], width: t.width, raw: [], docks, pathPts }); return; }
+    if (t.ctrl.length < 2) { t.plan = null; S3.showGhost({ kind: 'path', ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: t.ctrl, docks, pathPts }); this.hint(); return; }
     t.plan = planPath(G, t.type, t.ctrl, t.width, t.editOf);
     if (t.plan.ctrl !== t.ctrl) { t.ctrl = t.plan.ctrl; if (t.snaps) t.snaps.reverse(); }
-    S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: [], docks });
+    S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: [], docks, pathPts });
     if (!fast || !this._lastHint || performance.now() - this._lastHint > 150) { this._lastHint = performance.now(); this.hint(); }
   },
   replanBuilding() {

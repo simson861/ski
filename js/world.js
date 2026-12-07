@@ -162,6 +162,22 @@ function simplify(pts, eps) {
   return l.slice(0, -1).concat(r);
 }
 // Catmull-Rom-Kurve durch Kontrollpunkte, Abtastung alle `step` Meter
+// Schwierigkeit: Steilheit über ca. 100 m geglättet; maßgeblich ist das 85-%-Quantil,
+// damit kurze steile Stellen eine Piste nicht gleich eine Stufe schwerer machen
+const DIFF_LIM = [0.32, 0.5];
+const slopeClass = (s) => (s <= DIFF_LIM[0] ? 1 : s <= DIFF_LIM[1] ? 2 : 3);
+function slopeInfo(pts) {
+  const n = pts.length, sl = [];
+  for (let k = 0; k < n - 1; k++) { const d = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z) || 1; sl.push(Math.max(0, pts[k].y - pts[k + 1].y) / d); }
+  const win = (k, w) => { let s = 0, c = 0; for (let q = Math.max(0, k - w); q <= Math.min(sl.length - 1, k + w); q++) { s += sl[q]; c++; } return c ? s / c : 0; };
+  const local = [];
+  let mx = 0;
+  for (let k = 0; k < sl.length; k++) { local.push(win(k, 5)); mx = Math.max(mx, win(k, 2)); }
+  const seg = pts.map((_, k) => local[Math.min(local.length - 1, Math.max(0, k - (k === n - 1 ? 1 : 0)))] || 0);
+  const sorted = local.slice().sort((a, b) => a - b);
+  const q = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.85))] : 0;
+  return { sl, seg, mx, q, diff: slopeClass(q) };
+}
 function splinePts(ctrl, step = 10) {
   const out = [];
   if (ctrl.length < 2) return out;
@@ -241,6 +257,13 @@ function snapAny(G, x, z, type, r = 45, skip) {
     if (dd < bd) { bd = dd; best = { x: d.x, z: d.z, what: d.what, lift: true, top: d.top }; }
   }
   if (best) return best;
+  const okType = (p) => p.type === type || (type === 'tour' && p.type === 'piste') || (type === 'trail' && p.type === 'piste') || (type === 'piste' && p.type === 'piste');
+  // gesetzte Punkte bestehender Wege haben Vorrang
+  for (const p of G.paths) {
+    if (p === skip || !okType(p)) continue;
+    p.ctrl.forEach(([cx, cz], i) => { const dd = Math.hypot(cx - x, cz - z); if (dd < bd * 0.8) { bd = dd / 0.8; best = { x: cx, z: cz, what: p.name + ' (Punkt ' + (i + 1) + ')', path: true }; } });
+  }
+  if (best) return best;
   bd = Infinity;
   for (const p of G.paths) {
     if (p === skip || (p.type !== type && !(type === 'tour' && p.type === 'piste') && !(type === 'trail' && p.type === 'piste'))) continue;
@@ -289,15 +312,8 @@ function planPath(G, type, ctrl, width, editOf) {
   }
   res.len = len;
   res.drop = pts[0].y - pts[pts.length - 1].y;
-  // geglättete Steilheit (ca. 50 m Fenster)
-  let mx = 0;
-  for (let k = 0; k < sl.length; k++) {
-    let s = 0, n = 0;
-    for (let q = Math.max(0, k - 2); q <= Math.min(sl.length - 1, k + 2); q++) { s += sl[q]; n++; }
-    mx = Math.max(mx, s / n);
-  }
-  res.maxSlope = mx;
-  res.diff = mx <= 0.25 ? 1 : mx <= 0.42 ? 2 : 3;
+  const si = slopeInfo(pts), mx = si.mx;
+  res.maxSlope = mx; res.slope = si.seg; res.diff = si.diff;
   const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : 0.45;
   if (mx > maxAllowed) { res.err = 'Zu steil' + (type === 'piste' ? ' – dort ist eine Felswand!' : ' für diesen Weg.'); return res; }
   if (type === 'rodel' && len > 1200) { res.err = 'Eine Rodelbahn darf höchstens 1,2 km lang sein.'; return res; }
@@ -678,8 +694,7 @@ function deserialize(str) {
 // Weg ohne Prüfungen neu berechnen (beim Laden)
 function planPathRaw(G, type, ctrl, width) {
   const pts = splinePts(ctrl, 10).map(([x, z]) => ({ x, z, y: th(G, x, z) }));
-  let len = 0, mx = 0; const sl = [];
-  for (let k = 0; k < pts.length - 1; k++) { const d = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z); len += d; sl.push(Math.max(0, pts[k].y - pts[k + 1].y) / d); }
-  for (let k = 0; k < sl.length; k++) { let s = 0, n = 0; for (let q = Math.max(0, k - 2); q <= Math.min(sl.length - 1, k + 2); q++) { s += sl[q]; n++; } mx = Math.max(mx, s / n); }
-  return { ctrl, width, pts, len, diff: mx <= 0.25 ? 1 : mx <= 0.42 ? 2 : 3, drop: pts[0].y - pts[pts.length - 1].y };
+  let len = 0;
+  for (let k = 0; k < pts.length - 1; k++) len += Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
+  return { ctrl, width, pts, len, diff: slopeInfo(pts).diff, drop: pts[0].y - pts[pts.length - 1].y };
 }

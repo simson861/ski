@@ -1157,9 +1157,38 @@ const S3 = {
     this.colorRibbon(m);
     return m;
   },
+  // Teile eines Bandes, die innerhalb einer anderen Piste liegen (Ein- und Ausfahrten)
+  ribbonInside(m) {
+    const { p, us } = m.userData.rib, pos = m.geometry.attributes.position.array, C = us.length, R = pos.length / 3 / C;
+    const ins = new Uint8Array(R * C), lower = new Uint8Array(R * C);
+    const others = this.G.paths.filter((q) => q !== p && q.type === 'piste' && q.pts && q.pts.length > 1);
+    if (!others.length) return { ins, lower };
+    for (const q of others) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const a of q.pts) { x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z); }
+      const pad = q.width / 2 + p.width / 2 + 4;
+      for (let r = 0; r < R; r++) {
+        const mi = (r * C + (C >> 1)) * 3, cx = pos[mi], cz = pos[mi + 2];
+        if (cx < x0 - pad || cx > x1 + pad || cz < z0 - pad || cz > z1 + pad) continue;
+        if (distToPath(q, cx, cz)[0] > pad) continue;
+        for (let c = 0; c < C; c++) {
+          const i = r * C + c, d = distToPath(q, pos[i * 3], pos[i * 3 + 2])[0];
+          if (d < q.width / 2 + 0.5) { ins[i] = 1; if (p.id > q.id) lower[i] = 1; }
+        }
+      }
+    }
+    return { ins, lower };
+  },
   colorRibbon(m) {
     const { p, rowK, us } = m.userData.rib, G = this.G, ov = this.overlay;
     const col = m.geometry.attributes.color.array, C = us.length;
+    const pos = m.geometry.attributes.position.array;
+    if (!m.userData.baseY) m.userData.baseY = Float32Array.from({ length: pos.length / 3 }, (_, i) => pos[i * 3 + 1]);
+    const key = this.G.paths.map((q) => q.id + ':' + q.pts.length + ':' + q.width + ':' + (q.pts[0] && q.pts[0].x.toFixed(1))).join(',');
+    if (m.userData.insKey !== key) { m.userData.insKey = key; m.userData.inside = this.ribbonInside(m); }
+    const { ins, lower } = m.userData.inside, bY = m.userData.baseY;
+    for (let i = 0; i < bY.length; i++) pos[i * 3 + 1] = bY[i] - (lower[i] ? 0.09 : 0);
+    m.geometry.attributes.position.needsUpdate = true;
     const edgeCol = p.type === 'piste' ? [[0, 0, 0], [0.3, 0.52, 0.95], [0.9, 0.3, 0.27], [0.3, 0.3, 0.35]][p.diff] : p.type === 'tour' ? [0.95, 0.55, 0.2] : [0.42, 0.31, 0.21];
     for (let r = 0; r < rowK.length; r++) {
       const k = rowK[r];
@@ -1175,7 +1204,7 @@ const S3 = {
       } else if (p.type === 'tour') base = [0.86, 0.89, 0.95];
       else base = [0.56, 0.43, 0.3];
       for (let c = 0; c < C; c++) {
-        const edge = C > 3 && (c < 2 || c > C - 3);
+        const edge = C > 3 && (c < 2 || c > C - 3) && !ins[r * C + c];
         const v = edge ? edgeCol : base, i = (r * C + c) * 3;
         col[i] = v[0]; col[i + 1] = v[1]; col[i + 2] = v[2];
       }
@@ -1663,6 +1692,14 @@ const S3 = {
     if (this.ghostGrp) { this.root.remove(this.ghostGrp); this.ghostGrp.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); }); }
     this.ghostGrp = null;
   },
+  // Band mit Farbe je Punkt (Steilheitsverlauf)
+  stripCols(pts, width, cols, opacity, lift = 0.8) {
+    const m = this.strip(pts, width, 0xffffff, opacity, lift), c = [], col = new THREE.Color();
+    for (let k = 0; k < pts.length; k++) { col.set(cols[k]); c.push(col.r, col.g, col.b, col.r, col.g, col.b); }
+    m.geometry.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    m.material.vertexColors = true;
+    return m;
+  },
   strip(pts, width, color, opacity, lift = 0.8) {
     const G = this.G, pos = [], idx = [];
     for (let k = 0; k < pts.length; k++) {
@@ -1691,9 +1728,16 @@ const S3 = {
       const pts = pl && pl.pts && pl.pts.length ? pl.pts : spec.raw.map(([x, z]) => ({ x, z }));
       if (pts.length > 1) {
         const col = pl && pl.ok ? (pl.type === 'piste' ? DIFF[pl.diff].hex : pl.type === 'trail' ? 0x8a5a33 : 0x9aa4ae) : pl ? 0xd03030 : 0x3070d0;
-        grp.add(this.strip(pts, spec.width, col, 0.45));
+        if (pl && pl.type === 'piste' && pl.pts && pl.pts.length > 1) {
+          // Steilheit direkt auf der Piste: Fläche im Verlauf, Rand in der Gesamtfarbe
+          const seg = pl.slope || slopeInfo(pl.pts).seg;
+          grp.add(this.stripCols(pts, spec.width, seg.map((v) => DIFF[slopeClass(v)].hex), pl.ok ? 0.62 : 0.4));
+          grp.add(this.strip(pts, spec.width + 5, col, 0.35, 0.6));
+        } else grp.add(this.strip(pts, spec.width, col, 0.45));
         grp.add(this.strip(pts, Math.min(3, spec.width * 0.15), 0xffffff, 0.8, 1.2));
       }
+      // gesetzte Punkte bestehender Wege (Andockstellen)
+      for (const q of spec.pathPts || []) grp.add(this.handleMesh(q[0], q[1], 0x8e8e93, hs * 0.6));
       // Andockziele: grüne Kreise an Bergstationen (Start), blaue an Talstationen (Ziel)
       for (const d of spec.docks || []) {
         const r = clamp(this.cam.dist * 0.03, 14, 70);
