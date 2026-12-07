@@ -12,7 +12,9 @@ function msg(G, text, kind = 'info', at) {
   Bus.emit('message', { text, kind, at });
 }
 const isWinter = (G) => G.season === 'winter';
-const countB = (G, type) => G.buildings.reduce((s, b) => s + (b.type === type ? 1 : 0), 0);
+const countB = (G, type) => G.buildings.reduce((s, b) => s + (b.type === type && !b.build ? 1 : 0), 0);
+const sumB = (G, type, key, dflt = 0) => G.buildings.reduce((s, b) => s + (b.type === type && !b.build ? (bDef(b)[key] ?? dflt) : 0), 0);
+const maxB = (G, type, key, dflt = 0) => G.buildings.reduce((m, b) => (b.type === type && !b.build ? Math.max(m, bDef(b)[key] ?? dflt) : m), 0);
 
 // ---------- Wetter ----------
 function genWeather(G, prev, day) {
@@ -81,6 +83,7 @@ function startDay(G, first, loaded) {
     G.eventsHeld++; G.eventCool[G.activeEvent.id] = G.day + E.cooldown + (G.season === 'summer' ? 100 : 0);
     pay(G, E.cost, 'costEvents');
   }
+  if (!first) progressBuild(G, 1);
   buildNav(G);
   updatePathStatus(G);
   fillForecast(G);
@@ -97,6 +100,20 @@ function startDay(G, first, loaded) {
 function snowAt(G, p, k) {
   const y = p.pts[k].y;
   return Math.max(0, G.snowBase * (1 + (y - BASE_ALT) / 1000 * 0.7)) + p.cannon[k];
+}
+// Baustellen: Tage herunterzählen, fertige Bauten melden
+function progressBuild(G, days) {
+  for (const o of [...G.buildings, ...G.lifts]) {
+    if (!o.build) continue;
+    o.build.days -= days;
+    if (o.build.days <= 0) {
+      const up = o.build.upgrade;
+      o.build = null;
+      const name = o.kind === 'lift' ? o.name : (o.name || bName(o));
+      msg(G, '🏗️ Fertig: ' + name + (up ? ' wurde ausgebaut!' : ' ist eröffnet!'), 'good', { x: o.kind === 'lift' ? o.a.x : o.x, z: o.kind === 'lift' ? o.a.z : o.z });
+      Bus.emit('built', o);
+    }
+  }
 }
 function updatePathStatus(G) {
   for (const p of G.paths) {
@@ -115,6 +132,7 @@ const pathUsable = (p) => p && p.open && !p.closed;
 function liftSeasonOk(G, l) { return isWinter(G) || LIFTS[l.type].summer; }
 function liftWindOk(G, l) { const d = LIFTS[l.type]; return G.wind <= d.wind && !(G.weather === 'gewitter' && (d.group === 'sessel' || d.carrier === 'kombi')); }
 function liftRunning(G, l) {
+  if (l.build) return false;
   if (!l.open || l.broken > 0 || !liftSeasonOk(G, l) || !liftWindOk(G, l)) return false;
   const t = G.time;
   if (t >= LIFT_OPEN && t < LIFT_CLOSE + (isWinter(G) ? 0 : 60)) return true;
@@ -130,13 +148,13 @@ function computeDemand(G) {
   const pisteKm = usable.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) / 1000;
   const trailKm = usable.filter((p) => p.type === 'trail').reduce((s, p) => s + p.len, 0) / 1000;
   const rodel = G.paths.filter((p) => p.type === 'rodel' && p.open).length;
-  const runLifts = G.lifts.filter((l) => l.open && liftSeasonOk(G, l) && liftWindOk(G, l));
+  const runLifts = G.lifts.filter((l) => !l.build && l.open && liftSeasonOk(G, l) && liftWindOk(G, l));
   const valley = runLifts.filter((l) => inValley(G, l.a.x, l.a.z));
   const liftCap = runLifts.reduce((s, l) => s + LIFTS[l.type].cap, 0);
   const diffs = new Set(usable.filter((p) => p.type === 'piste').map((p) => p.diff));
-  const gastro = G.buildings.filter((b) => BUILDINGS[b.type].cat === 'gastro');
-  const seats = gastro.reduce((s, b) => s + BUILDINGS[b.type].cap, 0);
-  const attractions = countB(G, 'funpark') * (W ? 1 : 0) + (W ? 0 : rodel * 1.5 + countB(G, 'spielplatz') + countB(G, 'aussicht') * 0.8 + countB(G, 'bikeshop') * 0.5);
+  const gastro = G.buildings.filter((b) => BUILDINGS[b.type].cat === 'gastro' && !b.build);
+  const seats = gastro.reduce((s, b) => s + bDef(b).cap, 0);
+  const attractions = sumB(G, 'funpark', 'attract', 1) * (W ? 1 : 0) + (W ? 0 : rodel * 1.5 + sumB(G, 'spielplatz', 'attract', 1) + sumB(G, 'aussicht', 'attract', 1) * 0.8 + countB(G, 'bikeshop') * 0.5);
   if (!G.lifts.length) { r.reason = 'Noch kein Lift gebaut.'; return r; }
   if (!valley.length) { r.reason = W ? 'Kein Lift fährt vom Tal ab – Gäste kommen nicht auf den Berg.' : 'Kein sommertauglicher Lift (Sessel/Gondel) fährt vom Tal ab.'; if (!W && !rodel) return r; }
   const km = W ? pisteKm : pisteKm * 0.6 + trailKm * 1.2;
@@ -162,10 +180,10 @@ function computeDemand(G) {
   const rent = (W ? countB(G, 'verleih') : countB(G, 'bikeshop') + countB(G, 'verleih') * 0.5) ? 1.08 : 1;
   let demand = offer * f.rep * f.gastro * f.snow * f.price * f.weather * f.holiday * f.event * rent * (W ? 1 : 0.7) * (0.92 + rnd() * 0.16);
   // Grenzen
-  const arrive = 280 + countB(G, 'parkplatz') * BUILDINGS.parkplatz.guests;
+  const arrive = 280 + sumB(G, 'parkplatz', 'guests');
   const liftLim = Math.round(liftCap * 0.75);
   const occ = clamp(0.25 + G.reputation * 0.9, 0.2, 1) * clamp(f.price, 0.5, 1) * Math.min(1.1, f.holiday);
-  r.hotel = Math.round(countB(G, 'hotel') * BUILDINGS.hotel.beds * occ);
+  r.hotel = Math.round(sumB(G, 'hotel', 'beds') * occ);
   r.limits = { arrive, lifts: liftLim, demand: Math.round(demand) };
   let day = Math.min(demand, arrive);
   if (demand > arrive) r.reason = 'Engpass: Anreise/Parkplätze (' + fmtNum(arrive) + ' Gäste).';
@@ -239,7 +257,7 @@ function updateAvalanche(G, dt) {
     const [d] = distToPath(p, a.x, a.z);
     if (d < p.width / 2 + 25) { a.hit.add(p.id); p.closed = 'Lawine'; }
   }
-  for (const s of G.skiers) if ((s.st === 'move' || s.st === 'fallen') && Math.hypot(s.x - a.x, s.z - a.z) < 30) { s.st = 'buried'; s.timer = 60; s.mood -= 40; think(s, 'Hilfe, eine Lawine! 😱'); }
+  for (const s of G.skiers) if ((s.st === 'move' || s.st === 'fallen') && Math.hypot(s.x - a.x, s.z - a.z) < 30) { s.st = 'buried'; s.timer = maxB(G, 'rettung', 'heli') ? 15 : 60; s.mood -= 40; think(s, 'Hilfe, eine Lawine! 😱'); }
   Bus.emit('avalanche', a);
   if (a.life > a.max) G.aval = null;
 }
@@ -250,14 +268,14 @@ function endDay(G) {
   G.skiers = [];
   const T = G.today, W = isWinter(G);
   for (const l of G.lifts) if (l.open && liftSeasonOk(G, l)) pay(G, Math.round(LIFTS[l.type].op + LIFTS[l.type].opM * l.g.len), 'costLift');
-  for (const b of G.buildings) pay(G, BUILDINGS[b.type].maint, 'costMaint');
+  for (const b of G.buildings) pay(G, bDef(b).maint, 'costMaint');
   if (T.guests > 0) pay(G, 400 + T.guests * 9, 'costStaff');
   if (G.nightLifts && T.night > 0) pay(G, countB(G, 'flutlicht') * 40, 'costLight');
   if (G.loan > 0) pay(G, G.loan * 0.0012, 'costInterest');
-  const hotels = G.buildings.filter((b) => b.type === 'hotel');
+  const hotels = G.buildings.filter((b) => b.type === 'hotel' && !b.build);
+  const beds = hotels.reduce((s, h) => s + bDef(h).beds, 0);
   if (hotels.length && G.plan) {
-    const per = G.plan.hotel / hotels.length;
-    for (const h of hotels) { const r = per * BUILDINGS.hotel.night; earn(G, r, 'hotel'); h.revenueToday += r; h.revenueTotal += r; h.visitsToday = Math.round(per); }
+    for (const h of hotels) { const per = G.plan.hotel * bDef(h).beds / beds; const r = per * bDef(h).night; if (bDef(h).rep) G.reputation = Math.min(1, G.reputation + bDef(h).rep * 0.1); earn(G, r, 'hotel'); h.revenueToday += r; h.revenueTotal += r; h.visitsToday = Math.round(per); }
   }
   const income = T.tickets + T.gastro + T.hotel + T.service + T.night + T.parking + T.rodel;
   const costs = T.costLift + T.costMaint + T.costStaff + T.costSnow + T.costGroom + T.costInterest + T.costLight + T.costEvents;
@@ -284,11 +302,11 @@ function endDay(G) {
   report.nextWeather = G.weather;
   if (W) {
     const nightT = G.temp - 3;
-    const cannons = G.buildings.filter((b) => b.type === 'kanone');
-    if (cannons.length && nightT <= -2) {
-      const add = 4 + Math.min(6, -nightT - 2) * 0.8;
-      const R = BUILDINGS.kanone.radius;
+    const cannons = G.buildings.filter((b) => b.type === 'kanone' && !b.build && nightT <= (bDef(b).warm ? 0 : -2));
+    if (cannons.length) {
       for (const c of cannons) {
+        const add = (4 + Math.min(6, -nightT) * 0.8) * (bDef(c).power || 1);
+        const R = bDef(c).radius;
         for (const p of G.paths) if (p.type === 'piste') for (let k = 0; k < p.pts.length; k++) {
           const d = Math.hypot(p.pts[k].x - c.x, p.pts[k].z - c.z);
           if (d < R) p.cannon[k] = Math.min(150, p.cannon[k] + add * (1 - d / R * 0.5));
@@ -304,7 +322,7 @@ function endDay(G) {
     } else G.avalancheRisk *= 0.5;
     const garages = countB(G, 'pistenraupe');
     if (garages) {
-      let capM = garages * BUILDINGS.pistenraupe.groom;
+      let capM = sumB(G, 'pistenraupe', 'groom');
       const list = G.paths.filter((p) => p.type === 'piste').sort((a, b) => avg(a.groom) - avg(b.groom));
       for (const p of list) { if (capM <= 0) break; p.groom.fill(1); capM -= p.len; }
       pay(G, garages * 300, 'costGroom');
@@ -321,7 +339,7 @@ function endSeason(G) {
   const sum = (f) => h.reduce((s, e) => s + (e[f] || 0), 0);
   const rep = { season: G.season, year: G.year, guests: sum('guests'), income: sum('income'), costs: sum('costs'), build: sum('build'),
     best: h.reduce((m, e) => Math.max(m, e.guests), 0), rating: G.reputation };
-  const pause = G.buildings.reduce((s, b) => s + BUILDINGS[b.type].maint * 8, 0) + G.lifts.reduce((s, l) => s + LIFTS[l.type].op * 4, 0);
+  const pause = G.buildings.reduce((s, b) => s + bDef(b).maint * 8, 0) + G.lifts.reduce((s, l) => s + LIFTS[l.type].op * 4, 0);
   pay(G, pause, 'costMaint');
   rep.pause = pause;
   G.seasonLog.push(rep);
@@ -332,6 +350,7 @@ function endSeason(G) {
   else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = 22 + Math.round(rnd() * 22); }
   G.price = G.prices[G.season] || (G.season === 'summer' ? 24 : 39);
   G.day = 0; G.newSnow = 0; G.avalancheRisk = 0; G.wq = [];
+  progressBuild(G, 12); // Bauarbeiten in der Saisonpause
   for (const p of G.paths) { p.cannon.fill(0); p.groom.fill(1); }
   checkGoals(G);
   Bus.emit('seasonEnd', rep);
@@ -383,8 +402,8 @@ function spawnGuest(G, night) {
     phase: rnd() * 6, amp: [0.25, 0.5, 0.7][skill] * (0.7 + rnd() * 0.5), lane: 0, laneT: 0, head: 0, lean: 0,
     pid: 0, lastPid: 0, runs: 0, night: !!night, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(),
   };
-  if (W && s.skill === 0 && countB(G, 'skischule') && rnd() < 0.5) { earn(G, 40 * k, 'service'); s.mood += 8; s.lesson = true; think(s, 'Heute mache ich einen Skikurs! 🎿'); }
-  if (W ? countB(G, 'verleih') : countB(G, 'bikeshop') && type === 'bike') { if (rnd() < 0.3) earn(G, 25 * k, 'service'); }
+  if (W && s.skill === 0 && countB(G, 'skischule') && rnd() < maxB(G, 'skischule', 'lesson', 0.5)) { earn(G, 40 * k, 'service'); s.mood += 8; s.lesson = true; think(s, 'Heute mache ich einen Skikurs! 🎿'); }
+  if (W ? countB(G, 'verleih') : countB(G, 'bikeshop') && type === 'bike') { if (rnd() < (W ? maxB(G, 'verleih', 'rent', 0.3) : 0.35)) earn(G, 25 * k, 'service'); }
   if (countB(G, 'parkplatz')) earn(G, 4 * k / 2.5, 'parking');
   const price = type === 'family' ? G.price * 0.7 : night ? G.price * 0.6 : G.price;
   earn(G, price * k, night ? 'night' : 'tickets');
@@ -546,8 +565,8 @@ function tryVisit(G, s) {
   const list = G.nav.nearB[s.node];
   if (!list) return false;
   for (const bid of list) {
-    const b = G.byId.get(bid); if (!b) continue;
-    const def = BUILDINGS[b.type];
+    const b = G.byId.get(bid); if (!b || b.build) continue;
+    const def = bDef(b);
     let want = 0;
     if (b.type === 'aussicht') want = s.visitedAussicht ? 0 : 0.35 * (isWinter(G) ? 0.5 : 1);
     else if (b.type === 'spielplatz') want = s.type === 'family' ? 0.6 : 0;
@@ -568,7 +587,7 @@ function tryVisit(G, s) {
   return false;
 }
 function enterBuilding(G, s, b) {
-  const def = BUILDINGS[b.type];
+  const def = bDef(b);
   if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; resumeFrom(G, s); return; }
   if (b.type === 'aussicht' || b.type === 'spielplatz') {
     s.visitedAussicht = true;
@@ -586,7 +605,7 @@ function enterBuilding(G, s, b) {
 function leaveBuilding(G, s) {
   const b = G.byId.get(s.building);
   if (b) {
-    const def = BUILDINGS[b.type];
+    const def = bDef(b);
     b.inside = Math.max(0, b.inside - 1);
     const party = def.apres && G.activeEvent && G.activeEvent.id === 'party' ? 2 : 1;
     const spend = def.spend * s.k * (0.8 + rnd() * 0.5) * party;

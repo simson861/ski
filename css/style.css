@@ -180,3 +180,6 @@ canvas + .sub, .tabbody canvas { width: 100%; display: block; }
 .chip.on { background: var(--green); color: #fff; }
 .chip small { opacity: 0.75; }
 @media (max-width: 420px) { .round { width: 32px; height: 32px; font-size: 13px; } }
+
+.modlist { max-height: 55vh; overflow-y: auto; }
+.mcard ul.help li { font-size: 14px; }

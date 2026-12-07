@@ -302,6 +302,10 @@ function planLift(G, type, a, b, editOf, opts) {
   res.len = len; res.rise = th(G, b.x, b.z) - th(G, a.x, a.z);
   res.cost = liftCost(def, len, opts.extras);
   if (editOf) res.cost = Math.max(0, Math.round(res.cost - editOf.cost * 0.85) + 3000);
+  res.instant = instantBuild(G, 'lift', type, editOf);
+  res.days = res.instant ? 0 : LDAYS[type] || 4;
+  if (editOf && editOf.type === type && res.days) res.days = Math.max(1, Math.ceil(res.days / 3));
+  if (opts.express && res.days) { res.cost = Math.round(res.cost * (1 + EXPRESS)); res.days = buildDays(res.days, true); }
   if (def.minStars && !isSandbox(G) && G.reputation * 5 < def.minStars - 0.05) { res.err = def.name + ' gibt es erst ab ' + String(def.minStars).replace('.', ',') + ' Sternen Bewertung.'; return res; }
   if (len < def.minLen) { res.err = 'Zu kurz (mind. ' + def.minLen + ' m).'; return res; }
   if (len > def.maxLen) { res.err = 'Zu lang für einen ' + def.name + ' (max. ' + fmtNum(def.maxLen) + ' m).'; return res; }
@@ -332,6 +336,7 @@ function buildLift(G, plan, editOf) {
   }
   l.type = plan.type;
   l.opts = { color: plan.opts.color, extras: [...plan.opts.extras] };
+  l.build = plan.days ? { days: plan.days, total: plan.days, upgrade: !!editOf } : null;
   l.a = { ...plan.a }; l.b = { ...plan.b };
   l.cost = (editOf ? editOf.cost : 0) + plan.cost;
   const def = LIFTS[l.type];
@@ -405,10 +410,22 @@ function cableY(l, f) {
   return S[0].top;
 }
 
+// ---------- Bauzeit ----------
+// Startbonus: erster Lift und erste Gastronomie in der Karriere sind sofort fertig
+function instantBuild(G, kind, type, editOf) {
+  if (isSandbox(G)) return true;
+  if (kind === 'lift') return !editOf && !G.lifts.length;
+  if (kind === 'move') return true;
+  return BUILDINGS[type].cat === 'gastro' && !G.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro');
+}
+function buildDays(days, express) { return express ? Math.max(1, Math.ceil(days / 2)) : days; }
+
 // ---------- Gebäude ----------
 function planBuilding(G, type, x, z, rot, moveOf) {
   const def = BUILDINGS[type];
   const res = { ok: false, err: '', type, x, z, rot, cost: moveOf ? 2500 : def.cost, trees: [] };
+  res.instant = instantBuild(G, moveOf ? 'move' : 'building', type);
+  res.days = res.instant ? 0 : BDAYS[type] || 2;
   const o = { x, z, w: def.w, d: def.d, rot };
   for (const [cx, cz] of rectCorners(o)) {
     if (!inPlay(cx, cz)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
@@ -428,16 +445,23 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   }
   res.trees = treesInRect(G, x, z, def.w, def.d, rot, 4);
   res.cost += res.trees.length * TREE_CLEAR;
+  if (res.express && res.days) { res.cost = Math.round(res.cost * (1 + EXPRESS)); res.days = buildDays(res.days, true); }
   if (def.type === 'aussicht') void 0;
   res.ok = true;
   return res;
 }
 
+function planBuildingX(G, type, x, z, rot, moveOf, express) {
+  const r = planBuilding(G, type, x, z, rot, moveOf);
+  if (express && r.days && r.ok) { r.express = true; r.cost = Math.round(r.cost * (1 + EXPRESS)); r.days = buildDays(r.days, true); }
+  return r;
+}
 function placeBuilding(G, plan, moveOf) {
   const def = BUILDINGS[plan.type];
   let b = moveOf;
   if (!b) {
-    b = { id: G.nextId++, kind: 'building', type: plan.type, inside: 0, visitsToday: 0, revenueToday: 0, revenueTotal: 0, cost: plan.cost };
+    b = { id: G.nextId++, kind: 'building', type: plan.type, level: 1, inside: 0, visitsToday: 0, revenueToday: 0, revenueTotal: 0, cost: plan.cost };
+    if (plan.days) b.build = { days: plan.days, total: plan.days };
     if (def.cat === 'gastro') {
       const used = new Set(G.buildings.map((q) => q.name));
       const free = HUT_NAMES.filter((n) => !used.has(n));
@@ -457,6 +481,26 @@ function placeBuilding(G, plan, moveOf) {
   pay(G, plan.cost, 'build');
   return b;
 }
+// Ausbau auf die nächste Stufe
+function planUpgrade(G, b, express) {
+  const lv = b.level || 1;
+  const res = { ok: false, err: '', cost: 0, days: 0 };
+  if (lv >= maxLevel(b.type)) { res.err = 'Höchste Stufe erreicht.'; return res; }
+  if (b.build) { res.err = 'Hier wird gerade gebaut.'; return res; }
+  const nx = BLEVELS[b.type][lv - 1];
+  res.next = nx; res.cost = nx.up;
+  res.days = isSandbox(G) ? 0 : Math.max(1, Math.ceil((BDAYS[b.type] || 2) * 0.75));
+  if (express && res.days) { res.cost = Math.round(res.cost * (1 + EXPRESS)); res.days = buildDays(res.days, true); }
+  res.ok = true;
+  return res;
+}
+function startUpgrade(G, b, plan) {
+  pay(G, plan.cost, 'build');
+  b.cost += plan.cost;
+  b.level = (b.level || 1) + 1;
+  if (plan.days) b.build = { days: plan.days, total: plan.days, upgrade: true };
+}
+
 function bDoor(b) {
   const d = BUILDINGS[b.type];
   const c = Math.cos(b.rot), s = Math.sin(b.rot);
@@ -526,8 +570,8 @@ function serialize(G) {
     cut, planted: G.treePlanted, owned: G.owned.map((v) => (v ? 1 : 0)), startOwned: G.startOwned,
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
-    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts })),
-    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal })),
+    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null })),
+    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {},
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,

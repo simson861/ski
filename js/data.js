@@ -114,6 +114,40 @@ const BUILDINGS = {
   aussicht:   { name: 'Aussichtsplattform', cat: 'sommer', w: 10, d: 10, cost: 35000, maint: 60, desc: 'Je höher gelegen, desto mehr Begeisterung. Im Sommer ein Magnet.' },
   bikeshop:   { name: 'Bike-Station', cat: 'sommer', w: 14, d: 12, cost: 30000, maint: 140, valley: true, season: 'summer', desc: 'Bikeverleih und Werkstatt. Mehr Mountainbiker kommen.' },
 };
+// Ausbaustufen (Stufe 1 = Grundwerte aus BUILDINGS)
+const BLEVELS = {
+  huette:     [{ name: 'Almhütte mit Terrasse', up: 30000, cap: 14, spend: 17, maint: 230 }, { name: 'Gourmethütte', up: 65000, cap: 20, spend: 25, maint: 380 }],
+  restaurant: [{ name: 'Panoramarestaurant', up: 90000, cap: 32, spend: 26, maint: 560 }, { name: 'Gipfelrestaurant mit Sonnendeck', up: 160000, cap: 46, spend: 31, maint: 820 }],
+  kiosk:      [{ name: 'Imbiss mit Sitzplätzen', up: 9000, cap: 6, spend: 8, maint: 70 }, { name: 'Schneebar', up: 18000, cap: 9, spend: 11, maint: 110 }],
+  schirmbar:  [{ name: 'Après-Ski-Alm', up: 45000, cap: 26, spend: 22, maint: 320 }, { name: 'Partystadl', up: 90000, cap: 40, spend: 26, maint: 500 }],
+  parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }],
+  hotel:      [{ name: '4-Sterne-Hotel', up: 160000, beds: 130, night: 125, maint: 1400 }, { name: '5-Sterne-Wellnesshotel', up: 300000, beds: 170, night: 190, maint: 2200, rep: 0.01 }],
+  verleih:    [{ name: 'Sportshop', up: 30000, rent: 0.42, maint: 220 }, { name: 'Testcenter', up: 60000, rent: 0.55, maint: 320 }],
+  skischule:  [{ name: 'Kinderland', up: 25000, lesson: 0.65, maint: 300 }, { name: 'Skiakademie', up: 55000, lesson: 0.8, maint: 420 }],
+  rettung:    [{ name: 'Bergrettung mit Motorschlitten', up: 40000, maint: 360 }, { name: 'Heliport', up: 140000, maint: 700, heli: true }],
+  kanone:     [{ name: 'Propellerkanone', up: 7000, radius: 90, power: 1.4, maint: 35 }, { name: 'Vollautomatische Anlage', up: 14000, radius: 110, power: 1.8, maint: 50, warm: true }],
+  pistenraupe:[{ name: 'Garage mit Windenraupe', up: 70000, groom: 10000, maint: 450 }, { name: 'Pistenzentrum', up: 140000, groom: 16000, maint: 650 }],
+  flutlicht:  [{ name: 'LED-Flutlicht', up: 5000, radius: 110, maint: 20 }, { name: 'Stadion-Flutlicht', up: 9000, radius: 140, maint: 28 }],
+  funpark:    [{ name: 'Snowpark', up: 40000, maint: 220, attract: 1.6 }, { name: 'Weltcup-Halfpipe', up: 90000, maint: 320, attract: 2.4 }],
+  spielplatz: [{ name: 'Erlebnisspielplatz', up: 25000, maint: 130, attract: 1.5 }, { name: 'Wasserspielpark', up: 50000, maint: 200, attract: 2.1 }],
+  aussicht:   [{ name: 'Skywalk', up: 50000, maint: 90, attract: 1.5 }, { name: 'Hängebrücke & Gipfelplattform', up: 110000, maint: 140, attract: 2.2 }],
+  bikeshop:   [{ name: 'Bike-Center', up: 30000, maint: 200 }, { name: 'E-Bike-Station', up: 55000, maint: 280 }],
+};
+// Bauzeit in Spieltagen
+const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, verleih: 2, skischule: 2, funpark: 2, rettung: 2, kanone: 1, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
+const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
+const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
+const _bdefCache = new Map();
+function bDef(b) {
+  const lv = b.level || 1;
+  const key = b.type + lv;
+  let d = _bdefCache.get(key);
+  if (!d) { d = { ...BUILDINGS[b.type] }; for (let i = 0; i < lv - 1; i++) Object.assign(d, BLEVELS[b.type][i]); d.level = lv; _bdefCache.set(key, d); }
+  return d;
+}
+function bName(b) { const lv = b.level || 1; return lv > 1 ? BLEVELS[b.type][lv - 2].name : BUILDINGS[b.type].name; }
+const maxLevel = (type) => 1 + (BLEVELS[type] ? BLEVELS[type].length : 0);
+
 const BCATS = [
   ['gastro', '🍲 Gastro'], ['service', '🏨 Service'], ['technik', '❄️ Technik'], ['sommer', '☀️ Sommer'],
 ];

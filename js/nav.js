@@ -19,6 +19,7 @@ class MinHeap {
 }
 
 function buildNav(G) {
+  const REAL = G;
   const nodes = []; // {x, z, y, p, k, lift, valley}
   const pathBase = new Map();
   const navPaths = G.paths.filter((p) => p.type !== 'rodel');
@@ -27,6 +28,8 @@ function buildNav(G) {
     p.pts.forEach((pt, k) => nodes.push({ x: pt.x, z: pt.z, y: pt.y, p, k, valley: inValley(G, pt.x, pt.z) }));
   }
   const liftTop = new Map();
+  const allLifts = G.lifts;
+  G = { ...G, lifts: G.lifts.filter((l) => !l.build), buildings: G.buildings.filter((b) => !b.build) };
   for (const l of G.lifts) {
     liftTop.set(l.id, nodes.length);
     const x = l.b.x + l.g.dx * 12, z = l.b.z + l.g.dz * 12;
@@ -127,11 +130,11 @@ function buildNav(G) {
   }
   // Licht
   const lamps = G.buildings.filter((b) => b.type === 'flutlicht');
-  const litAt = (x, z) => lamps.some((b) => Math.hypot(b.x - x, b.z - z) <= BUILDINGS.flutlicht.radius);
+  const litAt = (x, z) => lamps.some((b) => Math.hypot(b.x - x, b.z - z) <= bDef(b).radius);
   const lit = new Uint8Array(N);
   nodes.forEach((n, i) => { lit[i] = litAt(n.x, n.z) ? 1 : 0; });
-  G.nightLifts = 0;
-  for (const l of G.lifts) { l.night = litAt(l.a.x, l.a.z) && litAt(l.b.x, l.b.z); if (l.night) G.nightLifts++; }
+  let nightLifts = 0;
+  for (const l of allLifts) { l.night = !l.build && litAt(l.a.x, l.a.z) && litAt(l.b.x, l.b.z); if (l.night) nightLifts++; }
   for (const p of navPaths) { let c = 0; const b = pathBase.get(p.id); for (let k = 0; k < p.pts.length; k++) c += lit[b + k]; p.night = c >= p.pts.length * 0.6; }
 
   // Was erwartet einen oben am Lift?
@@ -153,5 +156,6 @@ function buildNav(G) {
     const last = pathBase.get(p.id) + p.pts.length - 1;
     p.deadEnd = !out[last].length && !nodes[last].valley;
   }
-  G.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts };
+  REAL.nightLifts = nightLifts;
+  REAL.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts };
 }

@@ -373,19 +373,35 @@ const S3 = {
   },
   syncBuilding(b) {
     const o = this.objs.get(b.id);
-    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y;
+    const lv = b.level || 1;
+    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '');
     if (o && o.sig === sig) return;
     if (o) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); }
-    const m = this.model('b-' + b.type, () => makeBuilding(b.type));
+    const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
     const grp = this.instModel(m, b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
-    if (b.type === 'flutlicht') {
-      const d = new THREE.Mesh(this.drapedDisc(b.x, b.z, BUILDINGS.flutlicht.radius), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
+    if (b.build) {
+      const prog = 1 - b.build.days / b.build.total;
+      grp.scale.y = b.build.upgrade ? 1 : 0.15 + 0.7 * prog;
+      const d = BUILDINGS[b.type];
+      const site = this.siteProps(0, 0, Math.max(d.w, d.d) * 0.7 + 4);
+      site.position.set(0, 0, 0); site.scale.y = 1 / grp.scale.y;
+      grp.add(site);
+    }
+    if (b.type === 'flutlicht' && !b.build) {
+      const d = new THREE.Mesh(this.drapedDisc(b.x, b.z, bDef(b).radius), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
       d.userData.pool = true; d.renderOrder = 2;
       grp.userData.poolMesh = d; this.root.add(d);
     }
     this.root.add(grp);
     this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh });
+  },
+  siteProps(x, z, r) {
+    const key = 'site' + Math.round(r);
+    if (!this.modelCache[key]) { const g = makeSite(Math.round(r)); g.shared = true; this.modelCache[key] = { body: g }; }
+    const me = new THREE.Mesh(this.modelCache[key].body, this.matBody);
+    me.position.set(x, x || z ? th(this.G, x, z) : 0, z); me.castShadow = true;
+    return me;
   },
   drapedDisc(cx, cz, R, seg = 16) {
     const G = this.G, pos = [], uv = [], idx = [];
@@ -402,7 +418,7 @@ const S3 = {
   syncLift(l) {
     const o = this.objs.get(l.id);
     const opts = l.opts || { color: LIFTS[l.type].color, extras: [] };
-    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' : '');
+    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '');
     if (o && o.sig === sig) return;
     if (o) this.root.remove(o.group);
     const G = this.G, def = LIFTS[l.type], g = l.g;
@@ -412,11 +428,12 @@ const S3 = {
     grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang), this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
     // Stützen
     const B = new GB();
-    for (const s of l.supports) if (!s.station) addPylon(B, l.type, s.x, s.ground, s.top, s.z, g.ang);
+    const prog = l.build ? 1 - l.build.days / l.build.total : 1;
+    for (const s of l.supports) if (!s.station && s.f <= prog + 0.01) addPylon(B, l.type, s.x, s.ground, s.top, s.z, g.ang);
     if (!B.empty) { const me = new THREE.Mesh(B.build(), this.matBody); me.castShadow = true; grp.add(me); }
     const tr = liftTrack(l.type);
     // Seile
-    if (def.carrier !== 'belt' && !def.rail) {
+    if (def.carrier !== 'belt' && !def.rail && !l.build) {
       const offs = def.cables === 2 ? [tr - 1.5, tr + 1.5] : def.cables === 3 ? [tr - 0.9, tr + 0.9, tr] : [tr];
       const pts = [];
       const n = Math.max(14, Math.ceil(g.len / 15));
@@ -455,7 +472,7 @@ const S3 = {
       }
     }
     // Fahrzeuge
-    if (def.carrier !== 'belt') {
+    if (def.carrier !== 'belt' && !l.build) {
       const hood = opts.extras.includes('hood');
       const mk = (kind) => {
         const key = 'car-' + l.type + kind + col + (hood ? 'h' : '');
@@ -994,7 +1011,7 @@ const S3 = {
       else if (o.kind === 'building') {
         const d = BUILDINGS[o.type];
         grp.add(this.ringMesh(o.x, o.z, Math.max(d.w, d.d) * 0.75 + 3, 0xffc400));
-        if (d.radius) grp.add(this.ringMesh(o.x, o.z, d.radius, 0x58b4ff));
+        if (d.radius) grp.add(this.ringMesh(o.x, o.z, bDef(o).radius, 0x58b4ff));
       } else if (o.kind === 'lift') {
         grp.add(this.ringMesh(o.a.x, o.a.z, 16, 0xffc400)); grp.add(this.ringMesh(o.b.x, o.b.z, 16, 0xffc400));
       } else if (o.kind === 'parcel') {

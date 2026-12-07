@@ -96,7 +96,8 @@ const UI = {
     for (const l of G.lifts) {
       const q = l.queue ? l.queue.reduce((s, k) => s + k.k, 0) : 0;
       let txt = '', cls = 'lbl';
-      if (l.broken > 0) { txt = '🔧'; cls += ' bad'; }
+      if (l.build) { txt = '🏗️ ' + l.build.days + ' T'; cls += ' warn'; }
+      else if (l.broken > 0) { txt = '🔧'; cls += ' bad'; }
       else if (!liftSeasonOk(G, l) && G.season === 'summer') continue;
       else if (!liftWindOk(G, l) && l.open) { txt = '🌬️'; cls += ' warn'; }
       else if (q >= 12) { txt = '⏳ ' + q; cls += q > 60 ? ' bad' : ' warn'; }
@@ -104,6 +105,7 @@ const UI = {
       if (!txt) continue;
       want.set('l' + l.id, { x: l.a.x, y: th(G, l.a.x, l.a.z) + 18, z: l.a.z, txt, cls, obj: l });
     }
+    for (const b of G.buildings) if (b.build) want.set('b' + b.id, { x: b.x, y: b.y + 16, z: b.z, txt: '🏗️ ' + b.build.days + ' T', cls: 'lbl warn', obj: b });
     for (const p of G.paths) if (p.deadEnd && p.type !== 'rodel') {
       const e = p.pts[p.pts.length - 1];
       want.set('p' + p.id, { x: e.x, y: e.y + 10, z: e.z, txt: '⚠️ Sackgasse', cls: 'lbl warn', obj: p });
@@ -167,7 +169,12 @@ const UI = {
       if (hn && G.day > 0 && !holidayName(seasonDate(G, G.day - 1))) this.toast('🎉 ' + hn + ' – jetzt kommen mehr Gäste!', 'good');
       for (const l of G.lifts) if (!liftWindOk(G, l) && l.open && liftSeasonOk(G, l)) this.toast('🌬️ Sturm: ' + escapeHtml(l.name) + ' bleibt heute zu.', 'warn');
       S3.renderSplat();
+      S3.syncAll();
       this.refreshSheet();
+    } else if (type === 'built') {
+      S3.syncAll();
+      const x = d.kind === 'lift' ? d.a.x : d.x, z = d.kind === 'lift' ? d.a.z : d.z;
+      S3.sparkle(x, z); Sound.play('fanfare');
     } else if (type === 'goal') {
       this.toast('🏆 Ziel erreicht: <b>' + escapeHtml(d.text) + '</b>' + (d.reward ? ' (+' + fmtMoney(d.reward) + ')' : ''), 'good', null, 6500);
       Sound.play('fanfare');
@@ -297,8 +304,10 @@ const UI = {
       else {
         const p = t.plan;
         this.liftOptions(t, ex);
+        if (p.ok && (p.days || t.opts.express)) this.expressChip(t.opts, ex, () => this.relift());
         if (p.ok) {
           s = d.icon + ' <b>' + d.name + '</b> <small>(' + MAKERS[d.maker] + ')</small> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · ' + fmtNum(d.cap) + ' P/h · ' + Math.max(1, Math.round(p.len / (d.speed / 7) / 60)) + ' min Fahrzeit<br>Kosten <b>' + fmtMoney(p.cost) + '</b> · Betrieb ' + fmtMoney(d.op + d.opM * p.len) + '/Tag' + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>');
+          s += '<br>' + this.buildTimeHtml(p);
           s += '<br><small>' + (p.inValley ? '✅ Talstation im Tal – hier steigen neue Gäste ein.' : G.lifts.some((l) => l !== t.editOf && inValley(G, l.a.x, l.a.z)) ? 'Talstation am Berg: Pisten sollten hierher führen.' : '⚠️ Nicht im Tal – Gäste brauchen einen Lift ab dem Tal.') + ' Punkte ziehen zum Anpassen.</small>';
         } else s = '⚠️ ' + escapeHtml(p.err) + '<br><small>Punkte ziehen zum Anpassen.</small>';
         if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.editOf ? 'Ändern' : 'Bauen'), () => this.confirm());
@@ -309,7 +318,9 @@ const UI = {
       else {
         const p = t.plan;
         s = p.ok ? '🏗️ <b>' + d.name + '</b> · ' + fmtMoney(p.cost) + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>') : '⚠️ ' + escapeHtml(p.err);
+        if (p.ok) s += '<br>' + this.buildTimeHtml(p);
         s += '<br><small>Gebäude ziehen zum Verschieben, Pfeile zum Drehen.</small>';
+        if (p.ok && (p.days || t.express)) this.expressChip(t, ex, () => this.replanBuilding());
         ok('↺', () => { t.rot -= Math.PI / 12; this.replanBuilding(); }, 'sec');
         ok('↻', () => { t.rot += Math.PI / 12; this.replanBuilding(); }, 'sec');
         if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.moveOf ? 'Versetzen' : 'Bauen'), () => this.confirm());
@@ -343,6 +354,19 @@ const UI = {
       row.appendChild(b);
     }
     ex.appendChild(row);
+  },
+  buildTimeHtml(p) {
+    if (p.instant && !isSandbox(this.G)) return '<small>🎁 Startbonus: sofort fertig</small>';
+    if (!p.days) return '<small>⚡ Sofort fertig</small>';
+    return '<small>🏗️ Bauzeit: ' + p.days + ' ' + (p.days === 1 ? 'Tag' : 'Tage') + '</small>';
+  },
+  expressChip(holder, ex, after) {
+    const on = !!holder.express;
+    const b = el('button', 'chip' + (on ? ' on' : ''), '⚡ Expressbau <small>+' + Math.round(EXPRESS * 100) + ' %, halbe Zeit</small>');
+    b.onclick = () => { holder.express = !on; after(); };
+    let row = ex.querySelector('.optrow');
+    if (!row) { row = el('div', 'optrow'); ex.appendChild(row); }
+    row.appendChild(b);
   },
   relift() {
     const t = this.tool, G = this.G;
@@ -406,7 +430,7 @@ const UI = {
       S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan });
       if (!d.live || performance.now() - d.live > 150) { d.live = performance.now(); this.hint(); }
     } else if (d.move) {
-      t.plan = planBuilding(this.G, t.type, g.x + d.ox, g.z + d.oz, t.rot, t.moveOf);
+      t.plan = planBuildingX(this.G, t.type, g.x + d.ox, g.z + d.oz, t.rot, t.moveOf, t.express);
       S3.showGhost({ kind: 'building', plan: t.plan });
     } else if (d.trees) this.paintTrees(px, py);
   },
@@ -447,7 +471,7 @@ const UI = {
   },
   replanBuilding() {
     const t = this.tool;
-    t.plan = planBuilding(this.G, t.type, t.plan.x, t.plan.z, t.rot, t.moveOf);
+    t.plan = planBuildingX(this.G, t.type, t.plan.x, t.plan.z, t.rot, t.moveOf, t.express);
     S3.showGhost({ kind: 'building', plan: t.plan });
     this.hint();
   },
@@ -484,7 +508,7 @@ const UI = {
     }
     if (t.kind === 'building') {
       if (!g) return;
-      t.plan = planBuilding(G, t.type, g.x, g.z, t.rot, t.moveOf);
+      t.plan = planBuildingX(G, t.type, g.x, g.z, t.rot, t.moveOf, t.express);
       S3.showGhost({ kind: 'building', plan: t.plan });
       this.hint();
       return;
@@ -515,13 +539,15 @@ const UI = {
       if (!canAfford(G, t.plan.cost)) return;
       const l = buildLift(G, t.plan, t.editOf);
       this.afterBuild(l.b.x, l.b.z, t.plan.cost, true);
-      this.toast(LIFTS[l.type].icon + ' <b>' + escapeHtml(l.name) + '</b> ' + (t.editOf ? 'wurde umgebaut.' : 'fährt!') + (l.deadEnd ? '<br><small>Jetzt eine Piste von der Bergstation ins Tal zeichnen.</small>' : ''), 'good');
+      if (l.build) this.toast('🏗️ Baustelle: <b>' + escapeHtml(l.name) + '</b> (' + LIFTS[l.type].name + ') fährt in ' + l.build.days + ' ' + (l.build.days === 1 ? 'Tag' : 'Tagen') + '.', 'info');
+      else this.toast(LIFTS[l.type].icon + ' <b>' + escapeHtml(l.name) + '</b> ' + (t.editOf ? 'wurde umgebaut.' : 'fährt!') + (l.deadEnd ? '<br><small>Jetzt eine Piste von der Bergstation ins Tal zeichnen.</small>' : ''), 'good');
       if (t.editOf) { this.cancelTool(); return; }
       t.a = null; t.b = null; t.plan = null; S3.clearGhost();
     } else if (t.kind === 'building' && t.plan && t.plan.ok) {
       if (!canAfford(G, t.plan.cost)) return;
       const b = placeBuilding(G, t.plan, t.moveOf);
       this.afterBuild(b.x, b.z, t.plan.cost, BUILDINGS[b.type].w > 6);
+      if (b.build) this.toast('🏗️ Baustelle eröffnet: ' + escapeHtml(BUILDINGS[b.type].name) + ' ist in ' + b.build.days + ' ' + (b.build.days === 1 ? 'Tag' : 'Tagen') + ' fertig.', 'info');
       if (t.moveOf) { this.cancelTool(); return; }
       t.plan = null; S3.clearGhost();
     } else if (t.kind === 'bulldoze' && t.target) {
@@ -594,7 +620,7 @@ const UI = {
   },
   selectObj(o) { S3.showGhost({ kind: 'sel', obj: o }); this.openSheet({ kind: 'obj', obj: o, live: true }); },
   showParcel(p) { S3.showGhost({ kind: 'sel', obj: { kind: 'parcel', p } }); this.openSheet({ kind: 'parcel', p }); },
-  objName(o) { return o.kind === 'building' ? o.name || BUILDINGS[o.type].name : o.name; },
+  objName(o) { return o.kind === 'building' ? o.name || bName(o) : o.name; },
   objPos(o) { if (o.kind === 'path') return [o.pts[0].x, o.pts[0].z]; if (o.kind === 'lift') return [o.a.x, o.a.z]; return [o.x, o.z]; },
 
   openSheet(s) { this.sheet = s; $('#sheet').hidden = false; $('#tray').hidden = true; this.refreshSheet(); },
@@ -660,11 +686,16 @@ const UI = {
     if (o.kind === 'lift') {
       row.appendChild(btn(o.open ? '⏸ Schließen' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
       row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'lift', type: o.type, a: { ...o.a }, b: { ...o.b }, editOf: o, opts: { color: o.opts.color, extras: [...o.opts.extras] } }); this.tool.plan = planLift(G, o.type, o.a, o.b, o, this.tool.opts); S3.showGhost({ kind: 'lift', a: o.a, b: o.b, plan: this.tool.plan }); this.hint(); }));
+      if (!o.build) row.appendChild(btn('🔧 Modernisieren', () => this.modernizeDlg(o), 'primary'));
     } else if (o.kind === 'path') {
       row.appendChild(btn(o.open ? '⏸ Sperren' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
       row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), editOf: o }); this.replan(); }));
     } else {
-      row.appendChild(btn('✥ Versetzen', () => { this.cancelTool(); this.setTool({ kind: 'building', type: o.type, moveOf: o }); this.tool.rot = o.rot; this.tool.plan = planBuilding(G, o.type, o.x, o.z, o.rot, o); S3.showGhost({ kind: 'building', plan: this.tool.plan }); this.hint(); }));
+      if ((o.level || 1) < maxLevel(o.type) && !o.build) {
+        const nx = BLEVELS[o.type][(o.level || 1) - 1];
+        row.appendChild(btn('⬆ Ausbauen: ' + escapeHtml(nx.name), () => this.upgradeDlg(o), 'primary'));
+      }
+      row.appendChild(btn('✥ Versetzen', () => { this.cancelTool(); this.setTool({ kind: 'building', type: o.type, moveOf: o }); this.tool.rot = o.rot; this.tool.plan = planBuildingX(G, o.type, o.x, o.z, o.rot, o); S3.showGhost({ kind: 'building', plan: this.tool.plan }); this.hint(); }));
     }
     if (o.kind !== 'building' || BUILDINGS[o.type].cat === 'gastro') row.appendChild(btn('✏️ Name', () => this.rename(o)));
     row.appendChild(btn('🧨 Abreißen', () => { this.closeSheet(); this.setTool({ kind: 'bulldoze' }); this.tool.target = o; S3.showGhost({ kind: 'sel', obj: o }); this.hint(); }, 'danger'));
@@ -676,7 +707,7 @@ const UI = {
     let html = '';
     if (o.kind === 'lift') {
       const def = LIFTS[o.type];
-      let status = liftRunning(G, o) ? '🟢 Fährt' : !o.open ? '⚪ Geschlossen' : o.broken > 0 ? '🔧 Störung' : !liftSeasonOk(G, o) ? '☀️ Im Sommer geschlossen' : !liftWindOk(G, o) ? '🌬️ Zu viel Wind' : '🌙 Betriebsschluss';
+      let status = o.build ? '🏗️ ' + (o.build.upgrade ? 'Umbau' : 'Im Bau') + ': noch ' + o.build.days + ' T' : liftRunning(G, o) ? '🟢 Fährt' : !o.open ? '⚪ Geschlossen' : o.broken > 0 ? '🔧 Störung' : !liftSeasonOk(G, o) ? '☀️ Im Sommer geschlossen' : !liftWindOk(G, o) ? '🌬️ Zu viel Wind' : '🌙 Betriebsschluss';
       if (o.night) status += ' · 💡 Flutlicht';
       const q = o.queue.reduce((s, k) => s + k.k, 0);
       const ex = (o.opts && o.opts.extras) || [];
@@ -701,11 +732,15 @@ const UI = {
         (o.type === 'piste' && G.season === 'winter' && sd < 25 ? '<p class="muted">Wenig Schnee – Schneekanonen helfen bei Frost.</p>' : '');
     } else {
       const d = BUILDINGS[o.type];
-      let h = '<div class="sub">' + escapeHtml(d.name) + '</div><p class="muted">' + escapeHtml(d.desc) + '</p><div class="stats">';
-      if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + d.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
+      const dd = bDef(o), lv = o.level || 1;
+      let h = '<div class="sub">' + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
+        (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#f2b134') + '</p>' : '') +
+        '<p class="muted">' + escapeHtml(d.desc) + '</p><div class="stats">';
+      if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + dd.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'hotel') h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
-      h += stat('Unterhalt', fmtMoney(d.maint) + '/Tag') + '</div>';
+      if (dd.beds) h += stat('Betten', dd.beds); if (dd.guests) h += stat('Gäste/Tag', '+' + dd.guests); if (dd.groom) h += stat('Präpariert', fmtNum(dd.groom / 1000) + ' km/Nacht'); if (dd.radius) h += stat('Reichweite', dd.radius + ' m');
+      h += stat('Unterhalt', fmtMoney(dd.maint) + '/Tag') + '</div>';
       html = h;
     }
     return html;
@@ -739,6 +774,65 @@ const UI = {
       '<div>🍽️ Hunger ' + bar(s.hunger, '#e07a2a') + '</div><div>⚡ Energie ' + bar(s.energy, '#2f74e0') + '</div></div>' +
       '<div class="sub">Gedanken</div>' + (s.thoughts.length ? '<ul class="thoughts">' + s.thoughts.map((t) => '<li>💭 ' + escapeHtml(t) + '</li>').join('') + '</ul>' : '<p class="muted">Noch keine.</p>') +
       '<p class="muted small">Fahrten heute: ' + s.runs + '</p>';
+  },
+  upgradeDlg(b) {
+    const G = this.G;
+    const card = $('#modal .mcard');
+    const nx = BLEVELS[b.type][(b.level || 1) - 1], cur = bDef(b);
+    const nd = { ...cur, ...nx };
+    const diff = (k, lab, f = (v) => v) => (nd[k] !== undefined && nd[k] !== cur[k] ? '<li>' + lab + ': ' + f(cur[k] ?? 0) + ' → <b>' + f(nd[k]) + '</b></li>' : '');
+    card.innerHTML = '<h2>⬆ ' + escapeHtml(bName(b)) + ' ausbauen</h2><p>Nächste Stufe: <b>' + escapeHtml(nx.name) + '</b></p><ul class="help">' +
+      diff('cap', 'Plätze') + diff('spend', 'Umsatz pro Gast', fmtMoney) + diff('beds', 'Betten') + diff('night', 'Preis pro Nacht', fmtMoney) + diff('guests', 'Zusätzliche Gäste') +
+      diff('groom', 'Präparierung pro Nacht', (v) => fmtNum(v / 1000) + ' km') + diff('radius', 'Reichweite', (v) => v + ' m') + diff('attract', 'Attraktivität', (v) => '×' + v) + diff('maint', 'Unterhalt/Tag', fmtMoney) + '</ul>';
+    const row = el('div', 'btnrow');
+    const go = (express) => {
+      const p = planUpgrade(G, b, express);
+      if (!p.ok) { this.toast(p.err, 'warn'); return; }
+      if (!canAfford(G, p.cost)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+      for (const s of G.skiers) if (s.st === 'inside' && s.building === b.id) { s.st = 'idle'; s.timer = 0.1; s.afterIdle = 'resume'; }
+      b.inside = 0;
+      startUpgrade(G, b, p);
+      $('#modal').hidden = true;
+      buildNav(G); S3.syncAll(); S3.sparkle(b.x, b.z); Sound.play('build');
+      this.toast(p.days ? '🏗️ Ausbau gestartet – fertig in ' + p.days + ' ' + (p.days === 1 ? 'Tag' : 'Tagen') + '.' : '⬆ Ausgebaut!', 'good');
+      this.refreshSheet(); this.updateHud(true); Game.save();
+    };
+    const p1 = planUpgrade(G, b, false), p2 = planUpgrade(G, b, true);
+    row.appendChild(btn('Abbrechen', () => { $('#modal').hidden = true; }));
+    row.appendChild(btn('⬆ ' + fmtMoney(p1.cost) + (p1.days ? ' · ' + p1.days + ' T' : ''), () => go(false), 'primary'));
+    if (p1.days > 1) row.appendChild(btn('⚡ ' + fmtMoney(p2.cost) + ' · ' + p2.days + ' T', () => go(true)));
+    card.appendChild(row);
+    $('#modal').hidden = false;
+  },
+  modernizeDlg(l) {
+    const G = this.G;
+    const card = $('#modal .mcard');
+    card.innerHTML = '<h2>🔧 ' + escapeHtml(l.name) + ' modernisieren</h2><p class="muted">Gleiche Trasse, neue Anlage oder neue Ausstattung. Während des Umbaus steht die Bahn still.</p>';
+    const list = el('div', 'modlist');
+    for (const k in LIFTS) {
+      const d = LIFTS[k];
+      if (k === 'teppich' && l.type !== 'teppich') continue;
+      const extras = k === l.type ? [...new Set([...(l.opts.extras || []), ...(d.opts || [])])] : [];
+      if (k === l.type && extras.length === (l.opts.extras || []).length) continue;
+      const p = planLift(G, k, l.a, l.b, l, { color: l.opts.color, extras });
+      const item = el('div', 'evcard');
+      item.innerHTML = '<div><b>' + d.icon + ' ' + (k === l.type ? 'Nachrüsten: ' + extras.filter((e) => !(l.opts.extras || []).includes(e)).map((e) => L_OPTS[e].name).join(' + ') : d.name) + '</b><br><small>' + (p.ok ? fmtNum(d.cap) + ' P/h · ' + (p.days ? p.days + ' Tage Umbau' : 'sofort') : '🔒 ' + escapeHtml(p.err)) + '</small></div>';
+      const b = btn(fmtMoney(p.cost), () => {
+        if (!canAfford(G, p.cost)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+        this.detachSkiers(l);
+        buildLift(G, p, l);
+        $('#modal').hidden = true;
+        this.afterBuild(l.b.x, l.b.z, p.cost, true);
+        this.toast(l.build ? '🏗️ Umbau zur ' + d.name + ' gestartet – ' + l.build.days + ' Tage.' : '🔧 ' + escapeHtml(l.name) + ' modernisiert!', 'good');
+        this.refreshSheet();
+      }, 'primary');
+      if (!p.ok) b.disabled = true;
+      item.appendChild(b); list.appendChild(item);
+    }
+    if (!list.children.length) list.innerHTML = '<p class="muted">Für diese Trasse gibt es keine passende Modernisierung.</p>';
+    card.appendChild(list);
+    const row = el('div', 'btnrow'); row.appendChild(btn('Schließen', () => { $('#modal').hidden = true; })); card.appendChild(row);
+    $('#modal').hidden = false;
   },
   async rename(o) { const n = await this.ask('Neuer Name', this.objName(o)); if (n) { o.name = n.slice(0, 30); this.refreshSheet(); } },
 
