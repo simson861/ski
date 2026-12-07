@@ -1,4 +1,4 @@
-# 🏔️ Gipfelglück – Baue dein Skigebiet
+# 🏔️ Pistengaudi – Baue dein Skigebiet
 
 Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mit dem Finger, baust Lifte, Hütten, Hotels und Schneekanonen, kaufst neue Hänge dazu und siehst deinen Gästen beim Skifahren zu. Im Sommer kommen Wanderer, Mountainbiker und Familien. Das Spiel ist für Handys gemacht und lässt sich als App installieren (PWA, läuft offline).
 
@@ -60,7 +60,7 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
   - Statistik pro Lift und Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
 - **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
-- **Speichern:** Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.gipfel`) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Spielstand laden“.
+- **Speichern:** Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.pistengaudi`, ältere `.gipfel`-Dateien gehen auch) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Spielstand laden“.
 
 ## Steuerung
 

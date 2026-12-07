@@ -1,4 +1,4 @@
-// Erzeugt die Kartendaten echter Gebiete für Gipfelglück (einmalig ausführen, Ergebnis liegt in data/maps/).
+// Erzeugt die Kartendaten echter Gebiete für Pistengaudi (einmalig ausführen, Ergebnis liegt in data/maps/).
 // Quellen: Höhen – AWS Terrain Tiles (Terrarium; u. a. SRTM, Copernicus/EU-DEM, Landesmodelle),
 //          Wald, Gewässer, Straßen, Gebäude, Orte, Lifte – © OpenStreetMap-Mitwirkende (ODbL) über die Overpass-API.
 // Aufruf: node tools/maps/build.js [id ...]
@@ -14,7 +14,7 @@ fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(CACHE, { recursive: true })
 function get(url, body) {
   return new Promise((res, rej) => {
     const u = new URL(url);
-    const req = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: body ? 'POST' : 'GET', headers: { 'User-Agent': 'gipfelglueck-mapbuilder/1.0', ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) } }, (r) => {
+    const req = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: body ? 'POST' : 'GET', headers: { 'User-Agent': 'pistengaudi-mapbuilder/1.0', ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) } }, (r) => {
       if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { res(get(r.headers.location, body)); return; }
       const ch = []; r.on('data', (d) => ch.push(d)); r.on('end', () => { const b = Buffer.concat(ch); if (r.statusCode !== 200) rej(new Error(url + ' -> ' + r.statusCode + ' ' + b.toString().slice(0, 300))); else res(b); });
     });
@@ -135,7 +135,7 @@ function overpass(q) {
   for (let i = 0; i < 80; i++) {
     const url = OVERPASS[i % 5 === 4 ? 1 : 0];
     try {
-      const b = execFileSync('curl', ['-sS', '-m', '300', '-A', 'gipfelglueck-mapbuilder/1.0', '--data-binary', '@' + qf, '-H', 'Content-Type: application/x-www-form-urlencoded', url], { maxBuffer: 1 << 30 });
+      const b = execFileSync('curl', ['-sS', '-m', '300', '-A', 'pistengaudi-mapbuilder/1.0', '--data-binary', '@' + qf, '-H', 'Content-Type: application/x-www-form-urlencoded', url], { maxBuffer: 1 << 30 });
       if (b.subarray(0, 200).toString().includes('"elements"') || b.subarray(0, 300).toString().includes('"version"')) { console.log('  Overpass ok', url, (b.length / 1e6).toFixed(1) + ' MB'); return b; }
       console.log('  Overpass Fehlerseite, neuer Versuch', i + 1);
     } catch (e) { console.log('  Overpass Fehler', i + 1, String(e.message).slice(0, 80)); }
