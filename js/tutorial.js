@@ -7,7 +7,7 @@ const TUT_STEPS = [
   { text: '👆 Setze den Finger in den <b>grünen Talboden</b> und ziehe den Hang hinauf. Dort entsteht die Bergstation.', done: () => UI.tool && UI.tool.kind === 'lift' && UI.tool.plan && UI.tool.plan.ok },
   { text: '✅ Prima! Mit den runden Punkten kannst du Tal- und Bergstation noch verschieben. Tippe dann auf <b>✓ Bauen</b>.', hl: '#hint .ok', done: (G) => G.lifts.length > 0 },
   { text: '⛷️ Jetzt eine <b>Piste</b>: Öffne <b>Wege</b> und wähle <b>Piste</b>.', hl: '#toolbar .tb[data-cat=path]', done: () => UI.tool && UI.tool.kind === 'path' },
-  { text: '✍️ Ziehe mit dem Finger von der <b>Bergstation</b> den Hang hinunter bis ins <b>Tal</b>. Je flacher die Piste, desto leichter (blau).', done: () => UI.tool && UI.tool.kind === 'path' && UI.tool.plan && UI.tool.plan.ok },
+  { text: '📍 Tippe den ersten Punkt an die <b>Bergstation</b> (grüner Kreis), dann weitere Punkte den Hang hinunter bis ins <b>Tal</b>. Punkte docken an Liften und Pisten an. Je flacher, desto leichter (blau).', done: () => UI.tool && UI.tool.kind === 'path' && UI.tool.plan && UI.tool.plan.ok },
   { text: '🎨 Die Punkte lassen sich verschieben, und unten stellst du die Breite ein. Dann <b>✓ Bauen</b>.', hl: '#hint .ok', done: (G) => G.paths.some((p) => p.type === 'piste') },
   { text: '🍲 Hungrige Gäste brauchen eine <b>Hütte</b>. Öffne <b>Gebäude</b> → Gastro → <b>Skihütte</b> und setze sie direkt <b>neben</b> die Piste.', hl: '#toolbar .tb[data-cat=build]', done: (G) => G.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro') },
   { text: '▶ Starte die Zeit! Die Gäste kommen mit dem Bus. <b>Tippe einen Skifahrer an</b>, um zu sehen, was er denkt.', hl: '#b-play', done: (G) => Tutorial.flags.guest },

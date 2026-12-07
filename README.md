@@ -28,7 +28,7 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
   - In der Karriere startest du mit drei Grundstücken im Tal und kaufst angrenzende dazu.
 - **Planungsansicht:** Beim Bauen zeigt die Karte Höhenlinien (alle 25 m) und schraffiert fremde Grundstücke. Für Pisten und Lifte erscheint ein Höhenprofil, bei Pisten farbig nach Steilheit.
 - **Freies Bauen ohne Raster:**
-  - **Pisten, Bike-Trails und Sommerrodelbahn** zeichnest du mit dem Finger. Danach verschiebst du die Punkte und stellst die Breite ein. Start und Ende docken automatisch an Lifte und andere Pisten an. Die Steilheit bestimmt die Farbe (blau, rot, schwarz).
+  - **Pisten, Bike-Trails, Rodelbahn und Tourenrouten** baust du, indem du Punkte nacheinander antippst. Grüne Kreise markieren Bergstationen (Start), blaue Talstationen (Ziel); Punkte in der Nähe docken dort oder an anderen Pisten an. Danach verschiebst du Punkte, nimmst mit ↶ den letzten zurück und stellst die Breite ein. Die Steilheit bestimmt die Farbe (blau, rot, schwarz).
   - **Lifte**: 13 Bahntypen von drei erfundenen Herstellern, vom Förderband über fixe und kuppelbare Sesselbahnen, Kabinen-, Kombi- und Funitelbahnen bis zur 3S-, Pendel- und Standseilbahn. Optional mit Wetterschutzhaube und Sitzheizung. Du ziehst sie von der Tal- zur Bergstation und kannst sie später modernisieren.
   - **Skitourenrouten** zeichnest du vom Tal bergauf.
   - **Gebäude** setzt du frei, drehst sie und versetzt sie später. Das Gelände wird dabei automatisch eingeebnet. Jedes Gebäude hat drei Ausbaustufen.
