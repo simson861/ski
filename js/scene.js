@@ -46,6 +46,8 @@ const S3 = {
     this.matRoof = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: 0xffffff });
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null } };
+    this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
     this.matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
     this.matFig = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.matFigJ = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -193,6 +195,87 @@ const S3 = {
     m.receiveShadow = true;
     this.terrain = m;
     this.root.add(m);
+  },
+  // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
+  patchBuildings(mat) {
+    const U = { uWinter: this.terrU.uWinter };
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying float vMat; varying vec3 vLp; varying vec3 vLn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; vLp = position; vLn = normal;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter;
+        float bHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
+        float bNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float bH = 0.0;
+        int bm = int(vMat + 0.5);
+        if (bm > 0) {
+          vec3 an = abs(vLn);
+          bool top = an.y > max(an.x, an.z);
+          vec2 uv = top ? vLp.xz : (an.x > an.z ? vLp.zy : vLp.xy);
+          float k = 1.0;
+          if (bm == 1) { // Blockbohlen, waagrecht
+            float row = floor(uv.y / 0.24), f = fract(uv.y / 0.24);
+            float gap = smoothstep(0.0, 0.14, f) * smoothstep(1.0, 0.8, f);
+            float grain = bNoise(vec2(uv.x * 0.7 + row * 3.1, uv.y * 30.0));
+            k = (0.8 + 0.25 * bHash(vec2(row, 3.0))) * (0.5 + 0.5 * gap) * (0.88 + 0.22 * grain);
+            bH = gap * 0.9 + grain * 0.15;
+          } else if (bm == 2 || bm == 9) { // Bretter senkrecht / Holzdielen
+            float a = bm == 2 ? uv.x : (top ? vLp.x : uv.x), w = bm == 2 ? 0.2 : 0.16;
+            float col = floor(a / w), f = fract(a / w);
+            float gap = smoothstep(0.0, 0.1, f) * smoothstep(1.0, 0.88, f);
+            float grain = bNoise(vec2(a * 25.0, (bm == 2 ? uv.y : vLp.z) * 0.8 + col * 4.0));
+            k = (0.82 + 0.22 * bHash(vec2(col, 1.0))) * (0.6 + 0.4 * gap) * (0.9 + 0.18 * grain);
+            bH = gap * 0.7;
+          } else if (bm == 3) { // Bruchsteinmauer
+            vec2 q = uv / vec2(0.8, 0.42); float r = floor(q.y);
+            q.x += mod(r, 2.0) * 0.5 + bHash(vec2(r, 9.0)) * 0.4;
+            vec2 c = floor(q), f = fract(q);
+            float e = min(min(f.x, 1.0 - f.x) * 0.8, min(f.y, 1.0 - f.y) * 0.42);
+            float mortar = smoothstep(0.015, 0.05, e);
+            float st = bNoise(uv * 5.0);
+            k = mix(1.12, (0.84 + 0.24 * bHash(c)) * (0.94 + 0.1 * st), mortar);
+            bH = mortar * (0.7 + 0.5 * st);
+          } else if (bm == 4) { // Putz
+            float n = bNoise(uv * 2.5) * 0.5 + bNoise(uv * 13.0) * 0.5;
+            k = 0.93 + 0.1 * n; bH = n * 0.12;
+          } else if (bm == 5) { // Dach: Winter Schnee, Sommer Schindeln
+            if (uWinter > 0.5) { float n = bNoise(uv * 0.45) * 0.7 + bNoise(uv * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; }
+            else {
+              vec2 q = uv / vec2(0.32, 0.2); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
+              vec2 f = fract(q); float e = min(min(f.x, 1.0 - f.x) * 0.32, f.y * 0.2);
+              k = (0.72 + 0.35 * bHash(floor(q))) * mix(0.55, 1.0, smoothstep(0.0, 0.025, e)); bH = f.y * 0.6;
+            }
+          } else if (bm == 6) { // Blech mit Stehfalz
+            float f = fract(uv.x / 0.55);
+            float rib = exp(-pow((f - 0.5) * 28.0, 2.0));
+            k = 0.94 + 0.06 * bNoise(uv * 1.5) - rib * 0.08; bH = rib;
+          } else if (bm == 7) { // Schnee
+            float n = bNoise(uv * 0.6) * 0.7 + bNoise(uv * 2.2) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.4;
+          } else if (bm == 8) { // Sichtbeton mit Schalungsfugen
+            float n = bNoise(uv * 2.2) * 0.7 + bNoise(uv * 9.0) * 0.3;
+            float j = smoothstep(0.012, 0.0, abs(fract(uv.y / 1.25) - 0.5) - 0.488) + smoothstep(0.012, 0.0, abs(fract(uv.x / 2.5) - 0.5) - 0.494);
+            k = (0.86 + 0.16 * n) * (1.0 - j * 0.25); bH = n * 0.2 - j * 0.6;
+          }
+          // feine Muster mit der Pixelgröße ausblenden (kein Flimmern aus der Ferne)
+          float bAA = smoothstep(0.035, 0.12, length(fwidth(uv)));
+          k = mix(k, 0.92, bAA); bH *= 1.0 - bAA;
+          diffuseColor.rgb *= k;
+        }`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (bm > 0) {
+          vec3 bsx = dFdx(-vViewPosition), bsy = dFdy(-vViewPosition);
+          vec3 br1 = cross(bsy, normal), br2 = cross(normal, bsx);
+          float bdet = dot(bsx, br1);
+          vec2 bdh = vec2(dFdx(bH), dFdy(bH)) * 0.6;
+          vec3 bgrad = sign(bdet) * (bdh.x * br1 + bdh.y * br2);
+          normal = normalize(abs(bdet) * normal - bgrad);
+        }`);
+    };
+    mat.customProgramCacheKey = () => 'bld';
+    mat.needsUpdate = true;
   },
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
   patchTerrain(mat, o = {}) {
@@ -674,7 +757,7 @@ const S3 = {
     for (const d of G.decor) {
       const m = d.kind === 'kirche' ? this.model('kirche', makeChurch) : d.kind === 'bus' ? this.model('bus', makeBusStop) : this.model('haus' + d.v, () => makeHouse(d.v));
       const g = this.instModel(m, d.x, th(G, d.x, d.z), d.z, d.rot, { extraRot: d.kind === 'kirche' ? Math.PI : 0 });
-      if (d.kind === 'haus') g.scale.setScalar(1.25);
+      if (d.kind === 'haus') g.scale.setScalar(1.15);
       this.root.add(g);
     }
   },
@@ -1461,7 +1544,7 @@ const S3 = {
     this.scene.fog.far = (c.dist * 4 + 4500) * fogD;
     this.renderer.setClearColor(hor);
     // Fenster und Leuchten
-    this.matWin.emissiveIntensity = 0.15 + n * 1.1;
+    this.matWin.emissiveIntensity = n * 1.25;
     const nightOn = G.time >= LIFT_CLOSE && G.time < NIGHT_CLOSE + 30;
     this.root.traverse((o) => {
       if (o.userData.glow) o.material.opacity = n * 0.95;
