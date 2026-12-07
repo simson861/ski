@@ -20,13 +20,13 @@ const Input = {
       else if (e.key === 'ArrowDown' || e.key === 's') { c.x -= f[0] * step; c.z -= f[1] * step; }
       else if (e.key === 'q') c.yaw -= 0.1; else if (e.key === 'e') c.yaw += 0.1;
       else if (e.key === '+' || e.key === '=') this.zoom(1 / 1.2); else if (e.key === '-') this.zoom(1.2);
-      else if (e.key === 'Escape') UI.cancelTool();
+      else if (e.key === 'Escape') { if (Photo.active) Photo.close(); else UI.cancelTool(); }
       else if (e.key === ' ') { UI.togglePause(); e.preventDefault(); }
       else return;
       c.follow = null;
     });
   },
-  zoom(f) { S3.cam.dist = clamp(S3.cam.dist * f, 60, 4200); },
+  zoom(f) { S3.cam.dist = clamp(S3.cam.dist * f, S3.photo ? 12 : 60, 4200); },
   pan(dx, dy) {
     const c = S3.cam;
     const k = c.dist * 0.77 / S3.H;
@@ -64,7 +64,7 @@ const Input = {
       if (this.pinch.d > 20 && d > 20) this.zoom(this.pinch.d / d);
       let da = ang - this.pinch.ang; if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2;
       c.yaw -= da;
-      c.pitch = clamp(c.pitch + (cy - this.pinch.cy) * 0.005, 0.2, 1.45);
+      c.pitch = clamp(c.pitch + (cy - this.pinch.cy) * 0.005, S3.photo ? 0.03 : 0.2, 1.45);
       this.pan(cx - this.pinch.cx, 0);
       this.pinch = { d, ang, cy, cx };
       return;
@@ -78,7 +78,7 @@ const Input = {
     if (!this.moved) return;
     const mx = e.clientX - this.last.x, my = e.clientY - this.last.y;
     if (this.mode === 'pan') this.pan(mx, my);
-    else if (this.mode === 'rotate') { S3.cam.yaw += mx * 0.006; S3.cam.pitch = clamp(S3.cam.pitch + my * 0.004, 0.2, 1.45); }
+    else if (this.mode === 'rotate') { S3.cam.yaw += mx * 0.006; S3.cam.pitch = clamp(S3.cam.pitch + my * 0.004, S3.photo ? 0.03 : 0.2, 1.45); }
     else if (this.mode === 'tool' || this.mode === 'handle') UI.onDragMove(e.clientX, e.clientY);
     this.last = { x: e.clientX, y: e.clientY };
   },

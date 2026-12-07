@@ -1,6 +1,6 @@
 # 🏔️ Gipfelglück – Baue dein Skigebiet
 
-Ein gemütliches Aufbauspiel in 3D. Du ziehst Pisten frei mit dem Finger, baust Lifte, Hütten, Hotels und Schneekanonen, kaufst neue Hänge dazu und siehst deinen Gästen beim Skifahren zu. Im Sommer kommen Wanderer, Mountainbiker und Familien. Das Spiel ist für Handys gemacht und lässt sich als App installieren (PWA, läuft offline).
+Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mit dem Finger, baust Lifte, Hütten, Hotels und Schneekanonen, kaufst neue Hänge dazu und siehst deinen Gästen beim Skifahren zu. Im Sommer kommen Wanderer, Mountainbiker und Familien. Das Spiel ist für Handys gemacht und lässt sich als App installieren (PWA, läuft offline).
 
 ## Spielen
 
@@ -10,20 +10,32 @@ Ein gemütliches Aufbauspiel in 3D. Du ziehst Pisten frei mit dem Finger, baust 
 ## Funktionen
 
 - **Echtes 3D** mit three.js:
-  - weiches Gelände mit Licht und Schatten
+  - weiches Gelände mit Licht, Schatten und Umgebungsverdeckung, Bergpanorama und Bergsee
+  - Pisten als scharfe Bänder mit Raupenrillen und farbigem Rand je Schwierigkeit
+  - realistische Größenverhältnisse von Gästen, Sesseln und Gebäuden (aus der Ferne werden Gäste vergrößert, damit man sie sieht)
+  - Wald aus Fichten, Zirben und Lärchen mit Fernbildern
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
   - Schneefall, Regen und Nebel
+  - Grafikstufen Niedrig, Mittel, Hoch und Ultra, dazu „Auto“, das bei Ruckeln herunterschaltet
 - **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln.
   - Bebaubar sind 5 × 5 km, aufgeteilt in 25 Grundstücke.
   - In der Karriere startest du mit drei Grundstücken im Tal und kaufst angrenzende dazu.
 - **Freies Bauen ohne Raster:**
   - **Pisten, Bike-Trails und Sommerrodelbahn** zeichnest du mit dem Finger. Danach verschiebst du die Punkte und stellst die Breite ein. Start und Ende docken automatisch an Lifte und andere Pisten an. Die Steilheit bestimmt die Farbe (blau, rot, schwarz).
-  - **Lifte** (Zauberteppich, Schlepplift, Sessellift, Gondelbahn) ziehst du von der Tal- zur Bergstation. Beide Stationen lassen sich nachträglich verschieben.
-  - **Gebäude** setzt du frei, drehst sie und versetzt sie später. Das Gelände wird dabei automatisch eingeebnet.
+  - **Lifte**: 13 Bahntypen von drei erfundenen Herstellern, vom Förderband über fixe und kuppelbare Sesselbahnen, Kabinen-, Kombi- und Funitelbahnen bis zur 3S-, Pendel- und Standseilbahn. Optional mit Wetterschutzhaube und Sitzheizung. Du ziehst sie von der Tal- zur Bergstation und kannst sie später modernisieren.
+  - **Skitourenrouten** zeichnest du vom Tal bergauf.
+  - **Gebäude** setzt du frei, drehst sie und versetzt sie später. Das Gelände wird dabei automatisch eingeebnet. Jedes Gebäude hat drei Ausbaustufen.
+  - **Bauzeit:** Bauen dauert Tage, mit sichtbarer Baustelle. Expressbau gibt es gegen Aufpreis.
 - **Gäste mit Persönlichkeit:**
   - Skifahrer haben unterschiedliches Können, werden hungrig und frieren.
   - Sie kehren in Hütten ein und feiern Après-Ski.
   - Antippen zeigt, was ein Gast denkt. Mit „Folgen“ begleitet die Kamera ihn.
+- **Zeit:** Tempo 1× bis 8×, dazu „bis morgen vorspulen“ und eine 3-Tage-Wettervorhersage.
+- **Beschneiung mit Wasser:** Schneekanonen brauchen Wasser. Der Bach reicht nur für wenige Kanonen, Speicherteiche speichern mehr.
+- **Wachsendes Dorf:** Nach jeder Saison entstehen neue Ferienhäuser im Tal. Mit Skibus, Straßenausbau und Bahnanschluss reisen mehr Gäste an.
+- **Freeride und Skitouren:** Profis fahren abseits der Pisten durch den Tiefschnee und hinterlassen Spuren. Tourengeher steigen mit Fellen auf. Lawinensprengmasten halten die Hänge nach Neuschnee offen.
+- **Fotomodus:** Oberfläche ausblenden, Kamera bis auf Augenhöhe, Tageszeit und Filter wählen, Bild speichern oder teilen.
+- **Umgebungsgeräusche:** Wind, Stimmen, Liftantrieb, Schneekanonen, Après-Ski-Musik und Vögel, je nach Kameraposition.
 - **Bergsommer:** Nach der Wintersaison folgt eine Sommersaison mit Wanderern, Mountainbikern, Familien, Spielplatz, Aussichtsplattform und Rodelbahn.
 - **Events:** Skirennen, Fackelabfahrt mit Feuerwerk, Après-Ski-Party, Bergfest und Bike-Rennen.
 - **Überblick:**
@@ -44,9 +56,9 @@ Ein gemütliches Aufbauspiel in 3D. Du ziehst Pisten frei mit dem Finger, baust 
 | Zoomen | 2 Finger spreizen | Mausrad / `+` `-` |
 | Drehen | 2 Finger drehen | rechte Maustaste ziehen / `Q` `E` |
 | Kippen | 2 Finger hoch/runter | rechte Maustaste ziehen |
-| Norden ausrichten | 🧭 | 🧭 |
-| Abbrechen | ✕ | `Esc` |
-| Pause | ⏸ | Leertaste |
+| Norden ausrichten | Kompass | Kompass |
+| Abbrechen | ✕ | `Esc` (auch Fotomodus beenden) |
+| Pause | Pause-Knopf | Leertaste |
 
 ## Auf GitHub Pages veröffentlichen
 
@@ -80,8 +92,11 @@ Klassische `<script>`-Dateien ohne Module und ohne Build. Die Reihenfolge in `in
 | `js/sim.js` | Tagesablauf, Saisons, Wetter, Wirtschaft, Attraktivität, Gäste-KI, Lifte, Events |
 | `js/models.js` | Low-Poly-Modelle aus Grundkörpern (Gebäude, Stationen, Sessel, Gondeln, Bäume, Figuren) |
 | `js/scene.js` | three.js-Szene: Gelände mit Textur, Wald, Objekte, Figuren, Licht, Himmel, Wetter, Partikel, Kamera, Bauvorschau |
+| `js/sound.js` | Klänge und Umgebungsgeräusche über WebAudio (ohne Audiodateien) |
 | `js/input.js` | Touch, Maus und Tastatur |
-| `js/ui.js` | HUD, Bauleiste, Werkzeuge und Editoren, Infofenster, Menü, Beschriftungen |
+| `js/icons.js` | Liniensymbole für Leiste, HUD und Knöpfe |
+| `js/ui.js` | HUD, Bauleiste, Werkzeuge und Editoren, Infofenster, Menü, Dorf, Beschriftungen |
+| `js/photo.js` | Fotomodus |
 | `js/tutorial.js` | Geführter Einstieg |
 | `js/main.js` | Start, Spielschleife, PWA |
 | `sw.js` | Service Worker für den Offline-Betrieb |

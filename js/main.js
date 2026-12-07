@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.0.0';
+const GAME_VERSION = '2.4.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
@@ -15,18 +15,36 @@ const Game = {
     this.showStart();
     let last = performance.now();
     const frame = (now) => {
-      const dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
       const G = this.G;
+      if (G && !this.demo && !this.skipping) this.autoQuality(raw);
       if (G) {
         if (this.demo) S3.cam.yaw += dt * 0.03;
+        else if (this.skipping) this.skipTick();
         else if ($('#modal').hidden) simStep(G, dt);
         S3.frame(dt);
-        if (!this.demo) { UI.updateHud(); UI.updateLabels(); }
+        if (!this.demo) { UI.updateHud(); if (!Photo.active) UI.updateLabels(); }
+        if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); }
       }
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
     this.setupPwa();
+  },
+
+  // Automatische Grafikstufe: bei dauerhaft wenig Bildern pro Sekunde eine Stufe herunter
+  autoQuality(raw) {
+    if (!S3.autoQ || raw > 0.25 || document.hidden) return;
+    const A = this.aq || (this.aq = { t: 0, n: 0, warm: 6 });
+    if (A.warm > 0) { A.warm -= raw; return; }
+    A.t += raw; A.n++;
+    if (A.t < 4) return;
+    const fps = A.n / A.t; A.t = 0; A.n = 0;
+    const order = ['niedrig', 'mittel', 'hoch', 'ultra'], i = order.indexOf(S3.quality);
+    if (fps < 27 && i > 0) {
+      S3.setQuality(order[i - 1], false, true); A.warm = 5;
+      UI.toast('Grafik automatisch auf „' + QUAL[order[i - 1]].name + '“ gestellt, damit es flüssig läuft.', 'info');
+    }
   },
 
   setupStart() {
@@ -114,6 +132,27 @@ const Game = {
       }
       this.loading(false);
     }, 30);
+  },
+
+  // ---------- Vorspulen ----------
+  skipDay() {
+    const G = this.G;
+    if (!G || this.demo || this.skipping || !$('#modal').hidden) return;
+    this.skipping = { day: G.day, season: G.season, from: G.time };
+    UI.cancelTool(); UI.closeSheet();
+    $('#skip').hidden = false;
+  },
+  stopSkip() { this.skipping = null; $('#skip').hidden = true; },
+  skipTick() {
+    const G = this.G, sk = this.skipping;
+    const t0 = performance.now();
+    while (performance.now() - t0 < 30) {
+      if (G.day !== sk.day || G.season !== sk.season || !$('#modal').hidden) { this.stopSkip(); return; }
+      step(G, 0.25);
+    }
+    const f = clamp((G.time - sk.from) / (DAY_END - sk.from), 0, 1);
+    $('#skip .sk-bar i').style.width = Math.round(f * 100) + '%';
+    $('#skip .sk-time').textContent = fmtTime(G.time) + ' Uhr · ' + fmtNum(G.today.guests) + ' Gäste';
   },
 
   // ---------- PWA ----------

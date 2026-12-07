@@ -9,28 +9,86 @@ const PARCEL = 1000, PARCELS = 5;       // 5×5 Grundstücke à 1 km²
 const BASE_ALT = 1000;
 const VILLAGE = { x: 3200, z: 5480 };
 const SPAWN = { x: 3200, z: 5380 };
-const VALLEY_Z = 4780;          // ab hier Talboden (bebaubar für Talgebäude)
-const MAN = 2.6;                // Figuren werden vergrößert dargestellt
+const VALLEY_Z = 4780;
+const LAKE = { x: 2080, z: 5470, r: 165 };     // Bergsee im Tal          // ab hier Talboden (bebaubar für Talgebäude)
+const MAN = 1.1;                // Figurenmaßstab (aus der Ferne wird zusätzlich vergrößert)
 
 const DAYS_WINTER = 30, DAYS_SUMMER = 20;
 const MIN_PER_SEC = 1.25;       // Spielminuten pro Sekunde bei Tempo 1
 const DAY_START = 465, DAY_END = 1350;    // 7:30 – 22:30
 const LIFT_OPEN = 510, LIFT_CLOSE = 990, NIGHT_CLOSE = 1260;
 
-const LIFTS = {
-  teppich: { name: 'Zauberteppich', icon: '🧒', base: 8000, perM: 60, minLen: 30, maxLen: 160, seats: 1, spacing: 6, speed: 5,
-    op: 150, opM: 0.4, wind: 999, ground: true, summer: false, pylonH: 0, cap: 600, color: 0x3f9d7a,
-    desc: 'Förderband für Anfänger und Kinder. Kurz und günstig.' },
-  schlepp: { name: 'Schlepplift', icon: '🎿', base: 15000, perM: 32, minLen: 120, maxLen: 1100, seats: 2, spacing: 14, speed: 22,
-    op: 400, opM: 0.4, wind: 75, ground: true, summer: false, pylonH: 9, cap: 900, color: 0xe0a030,
-    desc: 'Robuster Bügellift. Fährt auch bei Wind, ist aber anstrengend.' },
-  sessel: { name: 'Sessellift', icon: '🚡', base: 60000, perM: 85, minLen: 200, maxLen: 2200, seats: 4, spacing: 16, speed: 34,
-    op: 1100, opM: 1.0, wind: 65, ground: false, summer: true, pylonH: 13, cap: 2400, color: 0x2f7fd0,
-    desc: 'Vierersessel. Bequem und schnell, schließt aber bei Sturm.' },
-  gondel: { name: 'Gondelbahn', icon: '🚠', base: 150000, perM: 150, minLen: 400, maxLen: 3800, seats: 8, spacing: 32, speed: 46,
-    op: 2200, opM: 1.4, wind: 95, ground: false, summer: true, pylonH: 18, cap: 2800, color: 0xd6453a,
-    desc: 'Kabinenbahn für lange Strecken. Fährt fast immer, auch im Sommer.' },
+// Seilbahnen und Lifte (Hersteller sind erfunden, die Bahntypen sind echte Systeme)
+const MAKERS = { alpitec: 'Alpitec', gipfelwerk: 'Gipfelwerk', tauern: 'Tauern-Seiltechnik' };
+const LIFT_GROUPS = [['schlepp', '🎿 Schlepp & Band'], ['sessel', '🚡 Sessel'], ['kabine', '🚠 Kabinen'], ['pendel', '🚞 Pendel & Bahn']];
+const LIFT_COLORS = [0xd6453a, 0x2f7fd0, 0x2f9d6a, 0xf2b134, 0x3b3b4a, 0xf07c28, 0x9b59d0, 0xe8e8e8];
+const L_OPTS = {
+  hood: { name: 'Wetterschutzhaube', icon: '🫧', cost: 0.1, comfort: 0.15 },
+  heat: { name: 'Sitzheizung', icon: '🔥', cost: 0.06, comfort: 0.1 },
 };
+const LIFTS = {
+  teppich: { name: 'Förderband', maker: 'alpitec', group: 'schlepp', icon: '🧒', base: 8000, perM: 60, minLen: 30, maxLen: 160, seats: 1, spacing: 6, speed: 5,
+    op: 150, opM: 0.4, wind: 999, ground: true, summer: false, carrier: 'belt', station: 'hut', pylon: 'none', pylonH: 0, cap: 600, comfort: 0.3, color: 0x2f9d6a,
+    desc: 'Für Anfänger und Kinder auf dem Übungshang.' },
+  teller: { name: 'Tellerlift', maker: 'gipfelwerk', group: 'schlepp', icon: '🥏', base: 10000, perM: 22, minLen: 80, maxLen: 700, seats: 1, spacing: 8, speed: 18,
+    op: 220, opM: 0.3, wind: 80, ground: true, summer: false, carrier: 'plate', station: 'hut', pylon: 'tube', pylonH: 7, pylonSp: 70, cap: 700, comfort: 0.15, color: 0xf2b134,
+    desc: 'Einsitziger Schlepplift mit Teller. Billig, ideal für kurze Hänge.' },
+  schlepp: { name: 'Bügelschlepplift', maker: 'gipfelwerk', group: 'schlepp', icon: '🎿', base: 15000, perM: 32, minLen: 120, maxLen: 1200, seats: 2, spacing: 14, speed: 22,
+    op: 400, opM: 0.4, wind: 75, ground: true, summer: false, carrier: 'tbar', station: 'hut', pylon: 'tube', pylonH: 9, pylonSp: 80, cap: 1000, comfort: 0.15, color: 0xe0a030,
+    desc: 'Klassischer Doppelbügel. Robust bei Wind, aber anstrengend.' },
+  sessel2: { name: 'Fixe 2er-Sesselbahn', maker: 'tauern', group: 'sessel', icon: '🪑', base: 35000, perM: 55, minLen: 200, maxLen: 1600, seats: 2, spacing: 12, speed: 16,
+    op: 700, opM: 0.7, wind: 60, summer: true, carrier: 'chair', station: 'fix', pylon: 'tube', pylonH: 11, pylonSp: 110, cap: 1200, comfort: 0.3, color: 0x2f9d6a,
+    desc: 'Nostalgischer Doppelsessel mit fester Klemme. Günstig, aber langsam und kalt.' },
+  sessel4: { name: 'Fixe 4er-Sesselbahn', maker: 'tauern', group: 'sessel', icon: '🚡', base: 50000, perM: 70, minLen: 200, maxLen: 1800, seats: 4, spacing: 16, speed: 18,
+    op: 900, opM: 0.8, wind: 60, summer: true, carrier: 'chair', station: 'fix', pylon: 'tube', pylonH: 12, pylonSp: 115, cap: 2000, comfort: 0.4, color: 0x2f7fd0,
+    desc: 'Vierersessel mit fester Klemme. Solide Förderleistung, gemütliches Tempo.' },
+  sessel6: { name: 'Kuppelbare 6er-Sesselbahn', maker: 'gipfelwerk', group: 'sessel', icon: '🚡', base: 120000, perM: 110, minLen: 300, maxLen: 2600, seats: 6, spacing: 22, speed: 36,
+    op: 1300, opM: 1.0, wind: 70, summer: true, carrier: 'chair', station: 'modern', pylon: 'tube', pylonH: 14, pylonSp: 130, cap: 3000, comfort: 0.7, detach: true, opts: ['hood', 'heat'], color: 0xd6453a,
+    desc: 'Kuppelbar: In der Station langsam, auf der Strecke schnell. Optional mit Haube und Sitzheizung.' },
+  sessel8: { name: 'Kuppelbare 8er-Sesselbahn', maker: 'alpitec', group: 'sessel', icon: '🚡', base: 170000, perM: 140, minLen: 300, maxLen: 2800, seats: 8, spacing: 26, speed: 38,
+    op: 1600, opM: 1.1, wind: 70, summer: true, carrier: 'chair', station: 'modern', pylon: 'tube', pylonH: 15, pylonSp: 135, cap: 3600, comfort: 0.8, detach: true, opts: ['hood', 'heat'], color: 0x3b3b4a,
+    desc: 'Die Königsklasse der Sesselbahnen. Höchste Förderleistung, optional mit Haube und Sitzheizung.' },
+  gondel: { name: '10er-Kabinenbahn', maker: 'alpitec', group: 'kabine', icon: '🚠', base: 170000, perM: 160, minLen: 400, maxLen: 4000, seats: 10, spacing: 36, speed: 42,
+    op: 1800, opM: 1.3, wind: 85, summer: true, carrier: 'gondola', station: 'modern', pylon: 'tube', pylonH: 18, pylonSp: 190, cap: 3200, comfort: 0.9, color: 0xd6453a,
+    desc: 'Einseilumlaufbahn mit 10er-Kabinen. Warm, bequem und auch im Sommer gefragt.' },
+  kombi: { name: 'Kombibahn', maker: 'alpitec', group: 'kabine', icon: '🚡', base: 210000, perM: 170, minLen: 400, maxLen: 3200, seats: 6, spacing: 24, speed: 38,
+    op: 2000, opM: 1.3, wind: 70, summer: true, carrier: 'kombi', station: 'modern', pylon: 'tube', pylonH: 16, pylonSp: 160, cap: 3200, comfort: 0.8, detach: true, opts: ['hood', 'heat'], color: 0x2f7fd0,
+    desc: 'Sessel und Kabinen gemischt auf einem Seil – Skifahrer nehmen den Sessel, Fußgänger die Kabine.' },
+  funitel: { name: 'Funitel', maker: 'tauern', group: 'kabine', icon: '🚠', base: 320000, perM: 240, minLen: 600, maxLen: 4200, seats: 24, spacing: 70, speed: 44,
+    op: 2600, opM: 1.6, wind: 110, summer: true, carrier: 'funitel', station: 'large', pylon: 'tube', pylonH: 20, pylonSp: 230, cables: 2, cap: 3200, comfort: 0.9, minStars: 3, color: 0xf07c28,
+    desc: 'Große Kabinen an zwei Seilen – extrem windstabil. Ab 3 Sternen.' },
+  dreis: { name: '3S-Bahn', maker: 'alpitec', group: 'kabine', icon: '🚠', base: 520000, perM: 330, minLen: 800, maxLen: 6000, seats: 32, spacing: 110, speed: 50,
+    op: 3600, opM: 2.0, wind: 120, summer: true, carrier: 'tri', station: 'large', pylon: 'lattice', pylonH: 48, pylonSp: 750, cables: 3, maxSlope: 1.6, cap: 4000, comfort: 1, minStars: 3.5, color: 0x3b3b4a,
+    desc: 'Dreiseilumlaufbahn: riesige Spannweiten, kaum Stützen, fährt fast bei jedem Wetter. Ab 3,5 Sternen.' },
+  pendel: { name: 'Pendelbahn', maker: 'tauern', group: 'pendel', icon: '🚞', base: 380000, perM: 260, minLen: 600, maxLen: 4500, seats: 70, spacing: 0, speed: 60, shuttle: true, dwell: 18,
+    op: 2400, opM: 1.4, wind: 95, summer: true, carrier: 'tram', station: 'tram', pylon: 'lattice', pylonH: 45, pylonSp: 900, cables: 3, maxSlope: 2.2, cap: 1100, comfort: 0.95, minStars: 3, color: 0xd6453a,
+    desc: 'Zwei große Kabinen pendeln hin und her – perfekt für steile Gipfel. Ab 3 Sternen.' },
+  standseil: { name: 'Standseilbahn', maker: 'gipfelwerk', group: 'pendel', icon: '🚞', base: 300000, perM: 420, minLen: 300, maxLen: 3000, seats: 55, spacing: 0, speed: 32, shuttle: true, dwell: 15,
+    op: 2000, opM: 1.2, wind: 999, summer: true, rail: true, ground: true, carrier: 'train', station: 'rail', pylon: 'none', pylonH: 0, maxSlope: 0.9, cap: 1500, comfort: 0.85, color: 0xf2b134,
+    desc: 'Zug auf Schienen am Hang – völlig unabhängig vom Wind. Ideal als Zubringer.' },
+};
+const LIFT_ALIAS = { sessel: 'sessel6' };
+// Sessel und Kabinen nur leicht vergrößert (passend zu den Figuren)
+const CARRIER_SCALE = 1.1;
+// Seilhöhe in den Stationen (Umlaufrad) – Sessel und Kabinen hängen so, dass man ebenerdig einsteigt
+const STATION_H = { hut: 4.5, fix: 5.2, modern: 5.6, large: 7.4, tram: 9.5, rail: 0 };
+// halber Abstand zwischen Berg- und Talseil
+function liftTrack(type) {
+  const d = LIFTS[type];
+  return { belt: 0, plate: 2.4, tbar: 2.8, chair: 1.4 + d.seats * 0.36 * CARRIER_SCALE, gondola: 3.4, kombi: 1.4 + d.seats * 0.36 * CARRIER_SCALE, funitel: 5.2, tri: 5.8, tram: 6.5, train: 2.9 }[d.carrier];
+}
+
+function liftCost(def, len, opts) {
+  let f = 1;
+  for (const o of opts || []) if (L_OPTS[o]) f += L_OPTS[o].cost;
+  return Math.round((def.base + def.perM * len) * f);
+}
+function liftComfort(l) {
+  const d = LIFTS[l.type];
+  let c = d.comfort;
+  for (const o of (l.opts && l.opts.extras) || []) c += L_OPTS[o] ? L_OPTS[o].comfort : 0;
+  return Math.min(1, c);
+}
 
 // Wege: Pisten (Winter), Bike-Trails und Rodelbahn (Sommer)
 const PATHS = {
@@ -38,6 +96,8 @@ const PATHS = {
     desc: 'Mit dem Finger den Hang hinunterziehen. Die Steilheit bestimmt die Farbe.' },
   trail: { name: 'Bike-Trail', icon: '🚵', perM2: 0.9, width: [4, 10], defW: 6, season: 'summer',
     desc: 'Mountainbike-Strecke für den Sommer. Bergab ziehen.' },
+  tour: { name: 'Skitourenroute', icon: '🥾', perM: 6, base: 1500, width: [3, 3], defW: 3, season: 'winter', attraction: true,
+    desc: 'Aufstiegsspur für Tourengeher: im Tal beginnen und bergauf bis zu einer Piste ziehen. Tourengeher zahlen 12 € und fahren über Pisten oder Tiefschnee ab.' },
   rodel: { name: 'Sommerrodelbahn', icon: '🛷', perM: 260, base: 40000, width: [4, 4], defW: 4, season: 'summer', attraction: true,
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Startpunkt oben, bergab ziehen (max. 1,2 km).' },
 };
@@ -53,13 +113,67 @@ const BUILDINGS = {
   skischule:  { name: 'Skischule', cat: 'service', w: 14, d: 12, cost: 24000, maint: 220, valley: true, desc: 'Kurse für 40 €. Anfänger lernen schneller und sind zufriedener.' },
   funpark:    { name: 'Funpark', cat: 'service', w: 30, d: 40, cost: 45000, maint: 160, onPiste: true, season: 'winter', desc: 'Schanzen und Rails auf der Piste. Lockt junge Profis an.' },
   rettung:    { name: 'Pistenrettung', cat: 'technik', w: 14, d: 12, cost: 38000, maint: 260, desc: 'Hilft gestürzten Gästen und sprengt nach Neuschnee Lawinen ab.' },
-  kanone:     { name: 'Schneekanone', cat: 'technik', w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht).' },
+  kanone:     { name: 'Schneekanone', cat: 'technik', w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht, 400 m³ Wasser).' },
+  teich:      { name: 'Speicherteich', cat: 'technik', w: 46, d: 34, cost: 85000, maint: 160, water: 12000, desc: 'Speichert Wasser für die Schneekanonen. Ohne Teich reicht der Bach nur für wenige Kanonen pro Nacht.' },
+  sprengmast: { name: 'Lawinensprengmast', cat: 'technik', w: 4, d: 4, cost: 32000, maint: 45, desc: 'Löst nach Neuschnee per Fernzündung Lawinen kontrolliert aus. Pisten und Freeride-Hänge bleiben offen.' },
   pistenraupe:{ name: 'Pistenraupen-Garage', cat: 'technik', w: 18, d: 14, cost: 65000, maint: 320, groom: 6000, desc: 'Zwei Pistenraupen präparieren jede Nacht bis zu 6 km Piste.' },
   flutlicht:  { name: 'Flutlicht', cat: 'technik', w: 4, d: 4, cost: 6000, maint: 18, radius: 85, onPiste: true, desc: 'Beleuchtet Pisten für Nachtskilauf bis 21 Uhr.' },
   spielplatz: { name: 'Abenteuerspielplatz', cat: 'sommer', w: 22, d: 18, cost: 26000, maint: 90, season: 'summer', desc: 'Familien bleiben länger und sind zufriedener (nur im Sommer).' },
   aussicht:   { name: 'Aussichtsplattform', cat: 'sommer', w: 10, d: 10, cost: 35000, maint: 60, desc: 'Je höher gelegen, desto mehr Begeisterung. Im Sommer ein Magnet.' },
   bikeshop:   { name: 'Bike-Station', cat: 'sommer', w: 14, d: 12, cost: 30000, maint: 140, valley: true, season: 'summer', desc: 'Bikeverleih und Werkstatt. Mehr Mountainbiker kommen.' },
 };
+// Modellmaßstab: Gebäude in realistischer Größe (Grundfläche wächst mit)
+const BSCALE = { huette: 1.5, restaurant: 1.4, kiosk: 1.25, schirmbar: 1.3, hotel: 1.5, verleih: 1.35, skischule: 1.35, rettung: 1.35, bikeshop: 1.35, pistenraupe: 1.25, aussicht: 1.2, spielplatz: 1.15 };
+for (const k in BSCALE) { const d = BUILDINGS[k]; d.ms = BSCALE[k]; d.w = Math.round(d.w * d.ms); d.d = Math.round(d.d * d.ms); }
+// Ausbaustufen (Stufe 1 = Grundwerte aus BUILDINGS)
+const BLEVELS = {
+  huette:     [{ name: 'Almhütte mit Terrasse', up: 30000, cap: 14, spend: 17, maint: 230 }, { name: 'Gourmethütte', up: 65000, cap: 20, spend: 25, maint: 380 }],
+  restaurant: [{ name: 'Panoramarestaurant', up: 90000, cap: 32, spend: 26, maint: 560 }, { name: 'Gipfelrestaurant mit Sonnendeck', up: 160000, cap: 46, spend: 31, maint: 820 }],
+  kiosk:      [{ name: 'Imbiss mit Sitzplätzen', up: 9000, cap: 6, spend: 8, maint: 70 }, { name: 'Schneebar', up: 18000, cap: 9, spend: 11, maint: 110 }],
+  schirmbar:  [{ name: 'Après-Ski-Alm', up: 45000, cap: 26, spend: 22, maint: 320 }, { name: 'Partystadl', up: 90000, cap: 40, spend: 26, maint: 500 }],
+  parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }],
+  hotel:      [{ name: '4-Sterne-Hotel', up: 160000, beds: 130, night: 125, maint: 1400 }, { name: '5-Sterne-Wellnesshotel', up: 300000, beds: 170, night: 190, maint: 2200, rep: 0.01 }],
+  verleih:    [{ name: 'Sportshop', up: 30000, rent: 0.42, maint: 220 }, { name: 'Testcenter', up: 60000, rent: 0.55, maint: 320 }],
+  skischule:  [{ name: 'Kinderland', up: 25000, lesson: 0.65, maint: 300 }, { name: 'Skiakademie', up: 55000, lesson: 0.8, maint: 420 }],
+  rettung:    [{ name: 'Bergrettung mit Motorschlitten', up: 40000, maint: 360 }, { name: 'Heliport', up: 140000, maint: 700, heli: true }],
+  teich:      [{ name: 'Großer Speicherteich', up: 70000, water: 22000, maint: 230 }, { name: 'Speicherteich mit Pumpstation', up: 120000, water: 32000, refill: 2, maint: 320 }],
+  sprengmast: [{ name: 'Sprengmast-Netz', up: 26000, maint: 60, net: true }],
+  kanone:     [{ name: 'Propellerkanone', up: 7000, radius: 90, power: 1.4, maint: 35 }, { name: 'Vollautomatische Anlage', up: 14000, radius: 110, power: 1.8, maint: 50, warm: true }],
+  pistenraupe:[{ name: 'Garage mit Windenraupe', up: 70000, groom: 10000, maint: 450 }, { name: 'Pistenzentrum', up: 140000, groom: 16000, maint: 650 }],
+  flutlicht:  [{ name: 'LED-Flutlicht', up: 5000, radius: 110, maint: 20 }, { name: 'Stadion-Flutlicht', up: 9000, radius: 140, maint: 28 }],
+  funpark:    [{ name: 'Snowpark', up: 40000, maint: 220, attract: 1.6 }, { name: 'Weltcup-Halfpipe', up: 90000, maint: 320, attract: 2.4 }],
+  spielplatz: [{ name: 'Erlebnisspielplatz', up: 25000, maint: 130, attract: 1.5 }, { name: 'Wasserspielpark', up: 50000, maint: 200, attract: 2.1 }],
+  aussicht:   [{ name: 'Skywalk', up: 50000, maint: 90, attract: 1.5 }, { name: 'Hängebrücke & Gipfelplattform', up: 110000, maint: 140, attract: 2.2 }],
+  bikeshop:   [{ name: 'Bike-Center', up: 30000, maint: 200 }, { name: 'E-Bike-Station', up: 55000, maint: 280 }],
+};
+// Bauzeit in Spieltagen
+const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, verleih: 2, skischule: 2, funpark: 2, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
+const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
+const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
+const _bdefCache = new Map();
+function bDef(b) {
+  const lv = b.level || 1;
+  const key = b.type + lv;
+  let d = _bdefCache.get(key);
+  if (!d) { d = { ...BUILDINGS[b.type] }; for (let i = 0; i < lv - 1; i++) Object.assign(d, BLEVELS[b.type][i]); d.level = lv; _bdefCache.set(key, d); }
+  return d;
+}
+function bName(b) { const lv = b.level || 1; return lv > 1 ? BLEVELS[b.type][lv - 2].name : BUILDINGS[b.type].name; }
+const maxLevel = (type) => 1 + (BLEVELS[type] ? BLEVELS[type].length : 0);
+
+// Beschneiung: Wasser je Kanone und Nacht, freie Entnahme aus dem Bach
+const WATER_GUN = 400, WATER_STREAM = 1600;
+
+// Dorf: Infrastruktur, die die Gemeinde mit deinem Geld ausbaut
+const VILLAGE_PROJECTS = {
+  bus:  { name: 'Skibus-Linie', icon: '🚌', cost: 25000, daily: 300, days: 3, arrive: 220, desc: 'Busse bringen Gäste aus dem Umland – auch ohne Parkplatz. Kostet 300 € pro Tag.' },
+  road: { name: 'Straßenausbau', icon: '🛣️', cost: 150000, days: 10, arrive: 320, desc: 'Breitere Zufahrt mit Kreisverkehr: weniger Stau, mehr Tagesgäste.' },
+  mkt:  { name: 'Tourismusverband', icon: '📣', cost: 60000, days: 2, growth: 1.6, desc: 'Werbung für den Ort: Das Dorf wächst schneller, es entstehen mehr Ferienwohnungen.' },
+  rail: { name: 'Bahnanschluss', icon: '🚆', cost: 450000, days: 20, arrive: 650, minStars: 3, desc: 'Ein Bahnhof im Dorf. Viele Gäste reisen klimafreundlich mit dem Zug an (+ Ruf).' },
+};
+const VILLAGE_MAX = 60;     // maximale Zahl neuer Ferienhäuser
+const VILLAGE_BEDS = 8;     // Gästebetten je Ferienhaus
+
 const BCATS = [
   ['gastro', '🍲 Gastro'], ['service', '🏨 Service'], ['technik', '❄️ Technik'], ['sommer', '☀️ Sommer'],
 ];
@@ -122,6 +236,7 @@ const COMPLAINTS = {
   cold:   { icon: '🥶', text: 'Kälte', tip: 'Hütten zum Aufwärmen helfen.' },
   boring: { icon: '🥱', text: 'Zu wenig Abwechslung', tip: 'Mehr Pisten und Wege in verschiedenen Farben bauen.' },
   crowd:  { icon: '👥', text: 'Überfüllte Pisten', tip: 'Mehr Pisten bauen, um die Gäste zu verteilen.' },
+  free:   { icon: '🏔️', text: 'Freeride-Hänge gesperrt', tip: 'Ein Lawinensprengmast hält die Hänge nach Neuschnee offen.' },
 };
 function topComplaints(T, n = 2) {
   const c = T.cmp || {};
@@ -139,13 +254,18 @@ const GOALS = [
   { id: 'kanone', text: 'Stelle 5 Schneekanonen auf', reward: 10000, check: (G) => G.buildings.filter((b) => b.type === 'kanone').length >= 5 },
   { id: 'event', text: 'Veranstalte ein Event', reward: 8000, check: (G) => G.eventsHeld > 0 },
   { id: 'stern4', text: 'Erreiche 4 Sterne', reward: 25000, check: (G) => G.reputation >= 0.8 },
-  { id: 'gondel', text: 'Baue eine Gondelbahn', reward: 20000, check: (G) => G.lifts.some((l) => l.type === 'gondel') },
+  { id: 'gondel', text: 'Baue eine Kabinenbahn', reward: 20000, check: (G) => G.lifts.some((l) => LIFTS[l.type].group === 'kabine') },
+  { id: 'gipfel', text: 'Baue eine Pendel- oder 3S-Bahn', reward: 60000, check: (G) => G.lifts.some((l) => l.type === 'pendel' || l.type === 'dreis') },
   { id: 'sommer', text: 'Starte in die erste Sommersaison', reward: 15000, check: (G) => G.season === 'summer' },
   { id: 'nacht', text: 'Biete Nachtskilauf an', reward: 15000, check: (G) => G.nightLifts > 0 },
   { id: 'g1000', text: '1.000 Gäste an einem Tag', reward: 50000, check: (G) => G.record >= 1000 },
   { id: 'hotel', text: 'Baue ein Hotel', reward: 30000, check: (G) => G.buildings.some((b) => b.type === 'hotel') },
   { id: 'km20', text: '20 km Pisten', reward: 40000, check: (G) => G.paths.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) >= 20000 },
   { id: 'g3000', text: '3.000 Gäste an einem Tag', reward: 100000, check: (G) => G.record >= 3000 },
+  { id: 'teich', text: 'Baue einen Speicherteich', reward: 15000, check: (G) => G.buildings.some((b) => b.type === 'teich') },
+  { id: 'tour', text: 'Lege eine Skitourenroute an', reward: 10000, check: (G) => G.paths.some((p) => p.type === 'tour') },
+  { id: 'dorf', text: 'Das Dorf wächst auf 15 Ferienhäuser', reward: 40000, check: (G) => G.village && G.village.houses >= 15 },
+  { id: 'bahn', text: 'Hol den Bahnanschluss ins Dorf', reward: 80000, check: (G) => G.village && G.village.done.includes('rail') },
   { id: 'mio', text: '1 Million € auf dem Konto', reward: 0, check: (G) => G.money >= 1e6 },
 ];
 
