@@ -959,14 +959,42 @@ const S3 = {
     // Seile
     if (def.carrier !== 'belt' && !def.rail && !l.build) {
       const offs = def.cables === 2 ? [tr - 1.5, tr + 1.5] : def.cables === 3 ? [tr - 0.9, tr + 0.9, tr] : [tr];
-      const pts = [];
+      // Seil als dünner Kreuzquerschnitt (sichtbar aus allen Richtungen), Umlaufseil mit Bogen ums Umlenkrad
+      const pos = [], idx = [], lin = [], R = def.cables >= 2 ? 0.09 : 0.065;
+      const strip = (P) => {
+        for (let k = 0; k < P.length - 1; k++) lin.push(...P[k], ...P[k + 1]); // 1-Pixel-Linie für die Fernsicht
+        for (const [ox, oy] of [[R, 0], [0, R]]) {
+          const base = pos.length / 3;
+          for (let k = 0; k < P.length; k++) {
+            const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)];
+            const dx = b[0] - a[0], dz = b[2] - a[2], dl = Math.hypot(dx, dz) || 1, nx = -dz / dl, nz = dx / dl;
+            pos.push(P[k][0] - nx * ox, P[k][1] - oy, P[k][2] - nz * ox, P[k][0] + nx * ox, P[k][1] + oy, P[k][2] + nz * ox);
+          }
+          for (let k = 0; k < P.length - 1; k++) { const q = base + k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+        }
+      };
       const n = Math.max(14, Math.ceil(g.len / 15));
-      for (const side of [1, -1]) for (const off of offs) {
+      const loop = !def.shuttle && offs.length === 1;
+      for (const off of offs) {
         const dy = def.cables === 3 && off === tr ? -1.4 : 0;
-        for (let k = 0; k < n; k++) for (const f of [k / n, (k + 1) / n]) pts.push(lerp(g.ax, g.bx, f) - g.dz * off * side, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off * side);
+        if (loop) {
+          const P = [];
+          for (let k = 0; k <= n; k++) { const f = k / n; P.push([lerp(g.ax, g.bx, f) - g.dz * off, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off]); }
+          for (let k = 1; k < 12; k++) { const t = k / 12 * Math.PI; P.push([g.bx + g.dx * off * Math.sin(t) - g.dz * off * Math.cos(t), cableY(l, 1) + dy, g.bz + g.dz * off * Math.sin(t) + g.dx * off * Math.cos(t)]); }
+          for (let k = n; k >= 0; k--) { const f = k / n; P.push([lerp(g.ax, g.bx, f) + g.dz * off, cableY(l, f) + dy, lerp(g.az, g.bz, f) - g.dx * off]); }
+          for (let k = 1; k <= 12; k++) { const t = k / 12 * Math.PI; P.push([g.ax - g.dx * off * Math.sin(t) + g.dz * off * Math.cos(t), cableY(l, 0) + dy, g.az - g.dz * off * Math.sin(t) - g.dx * off * Math.cos(t)]); }
+          strip(P);
+        } else for (const side of [1, -1]) {
+          const P = [];
+          for (let k = 0; k <= n; k++) { const f = k / n; P.push([lerp(g.ax, g.bx, f) - g.dz * off * side, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off * side]); }
+          strip(P);
+        }
       }
-      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x24242a })));
+      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setIndex(idx); rg.computeVertexNormals();
+      if (!this.ropeMat) this.ropeMat = new THREE.MeshBasicMaterial({ color: 0x2a2a30, side: THREE.DoubleSide });
+      grp.add(new THREE.Mesh(rg, this.ropeMat));
+      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lin, 3));
+      grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2a30 })));
     }
     if (def.carrier === 'belt' || def.rail) {
       // Förderband bzw. Gleis mit Schwellen
@@ -1264,7 +1292,7 @@ const S3 = {
         const i = cnt[kind]++;
         const p = carPos(l, c);
         let y = def.rail ? th(G, p.x, p.z) + 0.5 : cableY(l, p.f);
-        const yaw = -l.g.ang + (def.shuttle ? 0 : p.up ? 0 : Math.PI);
+        const yaw = -l.g.ang + (def.shuttle ? 0 : p.yaw);
         this._e.set(0, yaw, def.rail ? slope : 0, 'YXZ'); this._q.setFromEuler(this._e);
         this._e.order = 'YXZ';
         const sc = def.rail ? 1 : CARRIER_S;
@@ -1273,11 +1301,11 @@ const S3 = {
         if (!c.riders.length || kind === 'gondola') continue;
         if (def.carrier === 'chair' || def.carrier === 'kombi') {
           const n = def.seats;
+          const hd = l.g.ang - p.yaw, hx = Math.cos(hd), hz = Math.sin(hd);
           c.riders.forEach((s, ri) => {
             const lz = (ri - (n - 1) / 2) * 0.65 * CARRIER_S;
-            const wx = p.x - l.g.dz * lz, wz = p.z + l.g.dx * lz;
-            const fw = p.up ? 1 : -1;
-            this.putFig('sit', wx + l.g.dx * 0.1 * fw, y - (STATION_H[def.station] - 0.5) - 0.45 * CARRIER_S, wz + l.g.dz * 0.1 * fw, Math.PI / 2 - l.g.ang + (p.up ? 0 : Math.PI), 0, 0, s.ci, CARRIER_S, true);
+            const wx = p.x - hz * lz, wz = p.z + hx * lz;
+            this.putFig('sit', wx + hx * 0.1, y - (STATION_H[def.station] - 0.5) - 0.45 * CARRIER_S, wz + hz * 0.1, Math.PI / 2 - hd, 0, 0, s.ci, CARRIER_S, true);
           });
         } else if (def.ground && !def.rail) {
           c.riders.forEach((s, ri) => {

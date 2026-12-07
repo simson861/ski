@@ -680,14 +680,14 @@ function makeStation(type, top, color) {
       if (!top) { B.mt(MT.BOARD).box(3, 2.4, 2.4, -2.5, 0, 0, PAL.wood); snowRoof(B, R, -2.5, 2.4, 0, 3, 2.4, 0.8, 0.4, false, PAL.wood); winF(B, W, lights, -0.95, 1.0, 0, 1.0, 0.8, 2, { cross: false }); }
       else B.mt(MT.PLAIN).box(1, 0.6, 2, 1, 0, 0, col);
     } else {
-      const hz = top ? 3 : -3;
-      B.mt(MT.STONE).box(4.2, 0.4, 3.4, -3.5, 0, hz, PAL.stone);
-      B.mt(MT.LOG).box(4, 2.6, 3.2, -3.5, 0.4, hz, PAL.wood);
-      snowRoof(B, R, -3.5, 3.0, hz, 4, 3.2, 1.2, 0.5, false, PAL.wood);
-      winF(B, W, lights, -1.45, 1.4, hz, 1.2, 0.9, 2, { cross: false });
-      B.mt(MT.PLAIN).cyl(0.22, 0.3, SH + 1.2, 8, 2, 0, 0, col);
-      B.box(0.6, 0.5, tr * 2 + 1.5, 2, SH + 0.8, 0, col);
-      B.cyl(tr, tr, 0.3, 18, 2, SH + 0.3, 0, PAL.metalD);
+      const hz = (top ? 1 : -1) * (tr + 3.2);
+      B.mt(MT.STONE).box(4.2, 0.4, 3.4, -2.5, 0, hz, PAL.stone);
+      B.mt(MT.LOG).box(4, 2.6, 3.2, -2.5, 0.4, hz, PAL.wood);
+      snowRoof(B, R, -2.5, 3.0, hz, 4, 3.2, 1.2, 0.5, false, PAL.wood);
+      winF(B, W, lights, -0.45, 1.4, hz, 1.2, 0.9, 2, { cross: false });
+      B.mt(MT.PLAIN).cyl(0.22, 0.3, SH + 1.2, 8, 0, 0, 0, col);
+      B.box(0.6, 0.5, tr * 2 + 1.5, 0, SH + 0.8, 0, col);
+      B.cyl(tr, tr, 0.3, 18, 0, SH + 0.3, 0, PAL.metalD);
     }
     B.mt(MT.PLAIN); R.mt(MT.PLAIN);
     return { body: B.build(), roof: R.empty ? null : R.build(), win: W.empty ? null : W.build(), lights };
@@ -697,10 +697,12 @@ function makeStation(type, top, color) {
     const wy = SH;
     B.mt(MT.CONCRETE).box(10, 0.5, tr * 2 + 6, 0, 0, 0, 0xc9c5be);
     B.mt(MT.PLAIN);
-    for (const z of [-tr - 1.4, tr + 1.4]) { B.box(0.5, wy, 0.5, -0.8, 0.5, z, steel); B.box(0.5, wy, 0.5, 2.0, 0.5, z, steel); B.box(3.3, 0.4, 0.5, 0.6, wy + 0.1, z, steel); }
-    B.box(1.4, 0.7, tr * 2 + 3.6, 0.6, wy + 0.5, 0, col);
-    B.box(3.2, 0.9, 1.6, 0.6, wy + 1.2, 0, col);
-    B.cyl(tr, tr, 0.45, 26, 0.6, wy - 0.25, 0, PAL.metalD); B.cyl(0.6, 0.6, 1.2, 8, 0.6, wy - 0.2, 0, steel);
+    for (const z of [-tr - 1.4, tr + 1.4]) { B.box(0.5, wy, 0.5, -1.4, 0.5, z, steel); B.box(0.5, wy, 0.5, 1.4, 0.5, z, steel); B.box(3.3, 0.4, 0.5, 0, wy + 0.1, z, steel); }
+    B.box(1.4, 0.7, tr * 2 + 3.6, 0, wy + 0.5, 0, col);
+    B.box(3.2, 0.9, 1.6, 0, wy + 1.2, 0, col);
+    B.cyl(tr, tr, 0.45, 26, 0, wy - 0.25, 0, PAL.metalD); B.cyl(0.6, 0.6, 1.2, 8, 0, wy - 0.2, 0, steel);
+    // Einstiegsband bzw. Ausstiegsrampe auf der Bergfahrtseite
+    B.mt(MT.PLAIN).box(5, 0.12, 2.2, top ? -4 : 3.5, 0.5, tr, top ? 0xf2f2f2 : 0x2a2a30);
     const hz = -tr - 4.2, hx = top ? 3 : -4;
     B.mt(MT.STONE).box(4.8, 0.5, 3.8, hx, 0, hz, PAL.stone);
     B.mt(MT.LOG).box(4.6, 2.7, 3.6, hx, 0.5, hz, PAL.wood);
@@ -723,51 +725,75 @@ function makeStation(type, top, color) {
     B.mt(MT.PLAIN); R.mt(MT.PLAIN);
     return { body: B.build(), roof: R.build(), win: W.build(), lights };
   }
-  // Kuppelbare Bahnen und große Stationen: Betonsockel, Stahlportale, Radhaube in Liftfarbe, Tonnendach, Glas
+  // Kuppelbare Bahnen und große Stationen: aufgeständerte Terminal-Haube über dem Umlenkrad,
+  // darüber ein Hallendach aus Holzleimbindern, Glaswände, Einstiegsband, Bedienkabine
   const large = st === 'large', tram = st === 'tram';
-  const L = tram ? 20 : large ? 30 : 22, Wd = 2 * tr + (tram ? 9 : large ? 9 : 7), eave = SH + (tram ? 3.4 : large ? 2.6 : 2.0);
+  const N = top ? 1 : -1; // Richtung, in der das Umlenkrad liegt (Seil kommt von der anderen Seite)
+  const L = tram ? 20 : large ? 30 : 22, Wd = 2 * tr + (tram ? 9 : large ? 9 : 7), eave = SH + (tram ? 3.4 : large ? 3.6 : 3.2);
   B.mt(MT.CONCRETE).box(L + 2, 0.7, Wd + 2, 0, 0, 0, 0xc9c5be);
-  B.mt(MT.PLAIN);
-  const nCol = tram ? 3 : large ? 5 : 4;
-  for (let i = 0; i < nCol; i++) { const x = -L / 2 + 1 + i * (L - 2) / (nCol - 1); for (const z of [-Wd / 2 + 0.3, Wd / 2 - 0.3]) B.box(0.45, eave - 0.7, 0.45, x, 0.7, z, steel); B.box(0.4, 0.5, Wd, x, eave - 0.5, 0, steel); }
-  for (const z of [-Wd / 2 + 0.3, Wd / 2 - 0.3]) B.box(L, 0.5, 0.4, 0, eave - 0.5, z, steel);
-  // Radhaube und Umlaufrad
-  B.mt(MT.METAL).box(9, 2.2, Wd - 1.4, 0, SH - 0.7, 0, col);
-  B.mt(MT.PLAIN).box(9.2, 0.25, Wd - 1.2, 0, SH + 1.5, 0, 0xf2f2f2);
-  B.cyl(tr, tr, 0.5, 28, 0, SH - 0.55, 0, PAL.metalD);
-  // Seitenwände: unten Beton, darüber Glas (bei großen Stationen geschlossen)
-  for (const sg of [-1, 1]) {
-    const z = sg * (Wd / 2 - 0.05);
-    if (large || tram) { B.mt(MT.CONCRETE).box(L, 2.6, 0.3, 0, 0.7, z, 0xd6d2cb); W.mt(MT.PLAIN).box(L - 1, eave - 3.6, 0.08, 0, 3.3, z, 0xbcd4ea); }
-    else { W.mt(MT.PLAIN).box(L * 0.55, eave - 1.4, 0.08, -L * 0.2, 0.7, z, 0xbcd4ea); B.mt(MT.PLAIN).box(L * 0.55, 0.12, 0.14, -L * 0.2, 1.8, z, steel); }
+  if (!tram) {
+    // Terminal-Haube: gerader Teil + halbrunde Nase um das Rad
+    const hy = SH + 0.45, hh = 2.2, hw = tr + 0.9, TL = L * 0.42;
+    const xs = N * 0.2, xe = -N * TL, mid = (xs + xe) / 2, len = Math.abs(xe - xs);
+    B.mt(MT.METAL).box(len, hh, hw * 2, mid, hy, 0, 0xf2f3f5);
+    B.add(new THREE.CylinderGeometry(hw, hw, hh, 20, 1, false, N > 0 ? 0 : Math.PI, Math.PI), 0xf2f3f5, B.mat(xs, hy + hh / 2, 0));
+    B.mt(MT.PLAIN).box(len, 0.7, hw * 2 + 0.04, mid, hy, 0, col);
+    B.add(new THREE.CylinderGeometry(hw + 0.02, hw + 0.02, 0.7, 20, 1, false, N > 0 ? 0 : Math.PI, Math.PI), col, B.mat(xs, hy + 0.35, 0));
+    B.box(len * 0.7, 0.12, 0.05, mid, hy + 1.5, hw + 0.03, 0x2a2a30); B.box(len * 0.7, 0.12, 0.05, mid, hy + 1.5, -hw - 0.03, 0x2a2a30);
+    // Laufschienen unter der Haube, Mittelstützen
+    for (const sz of [-tr, tr]) B.box(len, 0.3, 0.3, mid, SH + 0.1, sz, 0x4f5864);
+    for (const fx of [0.15, 0.55, 0.9]) B.cyl(0.35, 0.4, hy - 0.7, 10, xs + (xe - xs) * fx, 0.7, 0, 0x8f99a5);
+    B.cyl(tr, tr, 0.4, 28, 0, SH - 0.2, 0, PAL.metalD);
+  } else {
+    B.mt(MT.CONCRETE).box(7, eave + 3, Wd * 0.8, N * (L / 2 + 3), 0, 0, 0xc9c5be);
+    R.mt(MT.ROOF).box(7.6, 0.4, Wd * 0.8 + 0.6, N * (L / 2 + 3), eave + 3, 0, PAL.snow);
+    W.mt(MT.PLAIN).box(0.08, 2, Wd * 0.6, N * (L / 2 + 6.55), eave, 0, PAL.win);
   }
-  vaultRoof(R.mt(MT.ROOF), 0, eave, L + 1.6, Wd + 1.2, tram ? 1.6 : 2.4, PAL.snow);
-  vaultRoof(B.mt(MT.METAL), 0, eave - 0.35, L + 1.4, Wd + 1.0, tram ? 1.5 : 2.3, 0xe9edf2, 0.05);
-  // Stirnbögen und Traufband in Liftfarbe
-  for (const sg of [-1, 1]) vaultRoof(B.mt(MT.PLAIN), sg * (L / 2 + 0.7), eave - 0.5, 0.5, Wd + 1.4, tram ? 1.7 : 2.5, col, 0.6);
-  for (const sg of [-1, 1]) B.box(L + 1.6, 0.6, 0.3, 0, eave - 0.6, sg * (Wd / 2 + 0.55), col);
-  // Schriftband in Liftfarbe
-  B.mt(MT.PLAIN).box(L * 0.5, 1.0, 0.12, -L * 0.1, eave - 1.6, Wd / 2 + 0.2, col); B.box(L * 0.42, 0.14, 0.05, -L * 0.1, eave - 1.2, Wd / 2 + 0.28, 0xffffff);
+  // Einstiegsband (Tal) bzw. Ausstiegsrampe (Berg) auf der Bergfahrtseite
+  if (!tram) {
+    const lx = -N * (L * 0.3);
+    B.mt(MT.PLAIN).box(6, 0.12, 2.4, lx, 0.7, tr, top ? 0xf2f2f2 : 0x2a2a30);
+    if (!top) { for (const sg of [-1, 1]) B.box(6, 0.18, 0.12, lx, 0.72, tr + sg * 1.26, col); for (let k = 0; k < 3; k++) B.box(0.1, 1.0, 2.6, lx - 4.2 - k * 0.1, 0.7, tr, 0xf2b134); }
+    else B.box(5, 0.5, 2.4, lx - N * 5.2, 0.2, tr, 0xf2f2f2, 0, 0, N * 0.12);
+  }
+  // Hallendach aus Holzleimbindern
+  const nArch = Math.max(3, Math.round(L / 5)), span = Wd + 1.4, rise = tram ? 1.8 : 2.8;
+  for (let i = 0; i < nArch; i++) {
+    const ax = -L / 2 + 0.6 + i * (L - 1.2) / (nArch - 1);
+    vaultRoof(B.mt(MT.BOARD), ax, eave, 0.45, span, rise, 0xb07848, 0.55);
+    for (const sg of [-1, 1]) B.mt(MT.BOARD).box(0.45, eave - 0.7, 0.55, ax, 0.7, sg * (span / 2 - 0.25), 0xb07848);
+  }
+  vaultRoof(B.mt(MT.BOARD), 0, eave + 0.45, L + 0.8, span + 0.6, rise + 0.15, 0x8a5a36, 0.12);
+  vaultRoof(R.mt(MT.ROOF), 0, eave + 0.62, L + 1.4, span + 1.2, rise + 0.25, PAL.snow, 0.4);
+  // Seiten offen; nur oben ein Glasband als Windschutz, hinten am Rad eine Glaswand
+  for (const sg of [-1, 1]) {
+    B.mt(MT.PLAIN).box(L - 1, 1.4, 0.06, 0, eave - 1.5, sg * (span / 2 - 0.25), 0x7f97ab);
+    B.box(L - 1, 0.12, 0.14, 0, eave - 1.6, sg * (span / 2 - 0.25), 0x3b3b44);
+    B.mt(MT.CONCRETE).box(L, 0.9, 0.3, 0, 0.7, sg * (span / 2 - 0.25), 0xd6d2cb);
+  }
+  B.mt(MT.PLAIN).box(0.06, eave - 1.6, span - 1, N * (L / 2 - 0.4), 1.6, 0, 0x7f97ab);
+  for (let k = 0; k < 5; k++) B.box(0.14, eave - 1.6, 0.1, N * (L / 2 - 0.4), 1.6, -span / 2 + 0.5 + k * (span - 1) / 4, 0x3b3b44);
+  // Schriftband in Liftfarbe an der Stirn
+  B.mt(MT.PLAIN).box(0.2, 1.0, span * 0.6, -N * (L / 2 + 0.3), eave + 0.2, 0, col);
+  B.box(0.06, 0.14, span * 0.5, -N * (L / 2 + 0.42), eave + 0.55, 0, 0xffffff);
   // Bedienkabine seitlich
-  const cz = -Wd / 2 - 2.2, cx = top ? 4 : -5;
+  const cz = -span / 2 - 2.2, cx = -N * (L / 2 - 4);
   B.mt(MT.CONCRETE).box(4.4, 0.7, 3.6, cx, 0, cz, 0xc9c5be);
-  B.mt(MT.METAL).box(4.2, 2.8, 3.4, cx, 0.7, cz, 0xe4e7ec);
-  W.mt(MT.PLAIN).box(3.6, 1.2, 0.08, cx, 1.8, cz + 1.74, PAL.win); W.box(0.08, 1.2, 2.4, cx + (top ? -2.13 : 2.13), 1.8, cz, PAL.win);
+  B.mt(MT.BOARD).box(4.2, 2.8, 3.4, cx, 0.7, cz, 0x8a5a36);
+  W.mt(MT.PLAIN).box(3.6, 1.2, 0.08, cx, 1.8, cz + 1.74, PAL.win); W.box(0.08, 1.2, 2.4, cx - N * 2.13, 1.8, cz, PAL.win);
   R.mt(MT.ROOF).box(4.8, 0.35, 4.0, cx, 3.5, cz, PAL.snow);
   lights.push([cx, 2.6, cz + 2.6, 7]);
-  if (tram) { B.mt(MT.CONCRETE).box(7, eave + 3, Wd * 0.8, -L / 2 - 3, 0, 0, 0xc9c5be); R.mt(MT.ROOF).box(7.6, 0.4, Wd * 0.8 + 0.6, -L / 2 - 3, eave + 3, 0, PAL.snow); W.mt(MT.PLAIN).box(0.08, 2, Wd * 0.6, -L / 2 - 6.55, eave, 0, PAL.win); }
   if (!top) {
     queueMaze(B, -L / 2 - 13, -L / 2 - 1.2, Wd - 2, large || tram ? 5 : 4);
-    // Maschinenhaus mit Glasfront neben der Talstation
-    const mz = Wd / 2 + 3.2;
-    B.mt(MT.CONCRETE).box(9, 4.2, 4.6, -L / 2 + 5, 0, mz, 0xd6d2cb);
-    W.mt(MT.PLAIN).box(7.6, 2.0, 0.08, -L / 2 + 5, 1.6, mz + 2.32, PAL.win);
-    R.mt(MT.ROOF).box(9.6, 0.4, 5.2, -L / 2 + 5, 4.2, mz, PAL.snow);
-    B.mt(MT.PLAIN).box(4, 0.7, 0.1, -L / 2 + 5, 3.4, mz + 2.36, col);
-    lights.push([-L / 2 + 5, 2.4, mz + 3.2, 8]);
-  }
-  else { B.mt(MT.PLAIN); for (const sg of [-1, 1]) B.box(8, 0.8, 0.05, L / 2 + 4, 0.2, sg * (Wd / 2 - 1), 0xd6453a); }
-  lights.push([0, eave + 1, 0, 14], [-L * 0.1, 2.5, Wd / 2 + 1.6, 8]);
+    // Maschinenhaus mit Glasfront
+    const mz = span / 2 + 3.2;
+    B.mt(MT.CONCRETE).box(9, 4.2, 4.6, N * (L / 2 - 5), 0, mz, 0xd6d2cb);
+    W.mt(MT.PLAIN).box(7.6, 2.0, 0.08, N * (L / 2 - 5), 1.6, mz + 2.32, PAL.win);
+    R.mt(MT.ROOF).box(9.6, 0.4, 5.2, N * (L / 2 - 5), 4.2, mz, PAL.snow);
+    B.mt(MT.PLAIN).box(4, 0.7, 0.1, N * (L / 2 - 5), 3.4, mz + 2.36, col);
+    lights.push([N * (L / 2 - 5), 2.4, mz + 3.2, 8]);
+  } else { B.mt(MT.PLAIN); for (const sg of [-1, 1]) B.box(8, 0.8, 0.05, L / 2 + 4, 0.2, sg * (Wd / 2 - 1), 0xd6453a); }
+  lights.push([0, eave, 0, 14], [-N * (L / 2), 2.5, 0, 8]);
   B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
@@ -778,24 +804,69 @@ function addPylon(B, type, x, y0, top, z, ang) {
   const tr = liftTrack(type);
   const c = Math.cos(-ang), s = Math.sin(-ang);
   const rot = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  const steel = 0x7d8794, dark = 0x3c434d;
+  // Teil in lokalen Koordinaten (lx entlang der Seillinie, lz quer)
+  const part = (geo, col, lx, ly, lz, rx = 0, rz = 0) => { const [px, pz] = rot(lx, lz); B.add(geo, col, B.mat(px, ly, pz, -ang, rx, rz)); };
+  // Rollenbatterie: Träger mit Rollen, auf beiden Seilseiten
+  const sheaves = (yy, n, len) => {
+    for (const sz of [-1, 1]) for (const k of (def.cables === 2 ? [tr - 1.5, tr + 1.5] : [tr])) {
+      const lz = sz * k;
+      part(new THREE.BoxGeometry(len, 0.35, 0.3), dark, 0, yy + 0.35, lz);
+      for (let q = 0; q < n; q++) part(new THREE.CylinderGeometry(0.28, 0.28, 0.16, 10), 0x22262c, -len / 2 + (q + 0.5) * len / n, yy + 0.05, lz, Math.PI / 2);
+    }
+  };
   if (def.pylon === 'lattice') {
-    const g = new THREE.CylinderGeometry(1.2, 3.2, h, 4, 1, true);
-    B.add(g, 0x7d8794, B.mat(x, y0 + h / 2, z, -ang + Math.PI / 4));
-    for (let yy = 6; yy < h - 2; yy += 7) {
-      const w = lerp(4.4, 1.7, yy / h);
-      B.add(new THREE.BoxGeometry(w, 0.3, w), 0x5f6873, B.mat(x, y0 + yy, z, -ang));
+    // Fachwerkmast: vier Eckstiele, Querriegel und Diagonalen
+    const b0 = 3.4, b1 = 1.3, legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    const at = (t) => lerp(b0, b1, t);
+    for (const [sx, sz] of legs) {
+      const xa = sx * b0, za = sz * b0, xb = sx * b1, zb = sz * b1;
+      const L = Math.hypot(xb - xa, h, zb - za);
+      const m = new THREE.Matrix4().lookAt(new THREE.Vector3(xa, 0, za), new THREE.Vector3(xb, h, zb), new THREE.Vector3(0, 1, 0));
+      const g = new THREE.BoxGeometry(0.35, 0.35, L); g.applyMatrix4(new THREE.Matrix4().makeTranslation(0, 0, -L / 2)); g.applyMatrix4(m);
+      g.translate(xa, 0, za);
+      const g2 = g.clone(); g2.applyMatrix4(new THREE.Matrix4().makeRotationY(-ang)); g2.translate(x, y0, z);
+      B.add(g2, steel);
     }
-    B.add(new THREE.BoxGeometry(2.4, 1.6, tr * 2 + 5), LIFTS[type].color, B.mat(x, top - 0.3, z, -ang));
-    for (const sz of [-tr, tr]) { const [px, pz] = rot(0, sz); B.add(new THREE.BoxGeometry(3.4, 1, 1.6), 0x4f5864, B.mat(px, top + 0.4, pz, -ang)); }
-  } else {
-    B.add(new THREE.CylinderGeometry(0.35, 0.6, h + 0.5, 8), 0x8a939e, B.mat(x, y0 - 0.5 + (h + 0.5) / 2, z));
-    B.add(new THREE.BoxGeometry(0.8, 0.8, tr * 2 + 1.2), def.color, B.mat(x, top - 0.8, z, -ang));
-    // Rollenbatterien
-    for (const sz of [-tr, tr]) for (let k = -1; k <= 1; k++) {
-      const [px, pz] = rot(k * 0.8, sz);
-      B.add(new THREE.CylinderGeometry(0.32, 0.32, 0.25, 10), 0x3c434d, B.mat(px, top - 0.1, pz, -ang, Math.PI / 2));
+    const nSeg = Math.max(3, Math.round(h / 7));
+    for (let k = 1; k <= nSeg; k++) {
+      const t0 = (k - 1) / nSeg, t1 = k / nSeg, w0 = at(t0), w1 = at(t1), yA = y0 + h * t0, yB = y0 + h * t1;
+      for (const face of [0, 1, 2, 3]) {
+        // Querriegel
+        const ax = face < 2, sg = face % 2 ? 1 : -1;
+        if (ax) part(new THREE.BoxGeometry(w1 * 2, 0.18, 0.18), steel, 0, yB, sg * w1); else part(new THREE.BoxGeometry(0.18, 0.18, w1 * 2), steel, sg * w1, yB, 0);
+        // Diagonale
+        const pA = ax ? [-w0, yA, sg * w0] : [sg * w0, yA, -w0], pB = ax ? [w1, yB, sg * w1] : [sg * w1, yB, w1];
+        const [ax0, az0] = rot(pA[0], pA[2]), [bx0, bz0] = rot(pB[0], pB[2]);
+        const L = Math.hypot(bx0 - ax0, pB[1] - pA[1], bz0 - az0);
+        const m = new THREE.Matrix4().lookAt(new THREE.Vector3(ax0, pA[1], az0), new THREE.Vector3(bx0, pB[1], bz0), new THREE.Vector3(0, 1, 0));
+        const g = new THREE.BoxGeometry(0.12, 0.12, L); g.applyMatrix4(new THREE.Matrix4().makeTranslation(0, 0, -L / 2)); g.applyMatrix4(m); g.translate(ax0, pA[1], az0);
+        B.add(g, steel);
+      }
     }
-    if (h > 6) { const [px, pz] = rot(0, 0); B.add(new THREE.BoxGeometry(0.15, h * 0.6, 0.6), 0x5f6873, B.mat(px + 0.4, y0 + h * 0.35, pz, -ang)); }
+    // Querjoch mit Seilschuhen, Wartungsbühne mit Geländer
+    part(new THREE.BoxGeometry(2.6, 1.4, tr * 2 + 5), def.color, 0, top - 1.1, 0);
+    for (const sz of [-tr, tr]) part(new THREE.BoxGeometry(4.4, 0.9, 1.6), dark, 0, top + 0.1, sz);
+    part(new THREE.BoxGeometry(4.2, 0.12, tr * 2 + 6), 0x9aa4ae, 0, top - 2.0, 0);
+    for (const sg of [-1, 1]) part(new THREE.BoxGeometry(4.2, 0.9, 0.06), 0xd6453a, 0, top - 1.5, sg * (tr + 3));
+    return;
+  }
+  // Rohrstütze: konischer Mast, Kopfstück, Joch in Liftfarbe, Rollenbatterien, Bühne, Leiter
+  B.add(new THREE.CylinderGeometry(0.32, 0.55, h + 0.5, 12), 0x8f99a5, B.mat(x, y0 - 0.5 + (h + 0.5) / 2, z));
+  B.add(new THREE.CylinderGeometry(1.0, 1.1, 0.6, 12), 0x9a9894, B.mat(x, y0 + 0.1, z));
+  const yj = top - 1.0;
+  part(new THREE.BoxGeometry(0.9, 0.7, 1.0), 0x8f99a5, 0, yj - 0.5, 0);
+  part(new THREE.BoxGeometry(0.7, 0.55, tr * 2 + 1.6), def.color, 0, yj, 0);
+  for (const sz of [-tr, tr]) part(new THREE.BoxGeometry(0.3, 0.9, 0.3), dark, 0, yj - 0.1, sz);
+  const nR = def.detach ? 6 : 4, lenR = def.detach ? 3.6 : 2.4;
+  sheaves(top - 0.45, nR, lenR);
+  if (h > 7) {
+    // Wartungsbühne unter den Rollen und Leiter am Mast
+    part(new THREE.BoxGeometry(lenR + 0.6, 0.08, tr * 2 + 1.8), 0x9aa4ae, 0, yj - 0.9, 0);
+    for (const sg of [-1, 1]) part(new THREE.BoxGeometry(lenR + 0.6, 0.06, 0.06), 0xc8cdd3, 0, yj - 0.1, sg * (tr + 0.9));
+    part(new THREE.BoxGeometry(0.06, h - 2, 0.06), 0x5f6873, 0.6, y0 + (h - 2) / 2 + 0.5, -0.25);
+    part(new THREE.BoxGeometry(0.06, h - 2, 0.06), 0x5f6873, 0.6, y0 + (h - 2) / 2 + 0.5, 0.25);
+    for (let yy = y0 + 1.5; yy < top - 1.5; yy += 1.2) part(new THREE.BoxGeometry(0.05, 0.05, 0.5), 0x5f6873, 0.6, yy, 0);
   }
 }
 // Fahrzeuge: Ursprung am Seil, +x = Fahrtrichtung
@@ -808,23 +879,42 @@ function makeCarrier(type, color, hood) {
   const seatY = -(SH - 0.5) / CARRIER_SCALE, floorY = -(SH - 0.3) / CARRIER_SCALE;
   const chair = (n) => {
     const w = n * 0.65, y = seatY;
-    B.box(0.14, 0.2, 0.5, 0, -0.1, 0, PAL.metalD);
-    B.box(0.1, -y - 0.9, 0.1, 0, y + 0.9, 0, PAL.dark);
-    B.box(0.1, 0.1, w * 0.6, 0, y + 0.9, 0, PAL.dark);
-    for (const z of [-w * 0.3, w * 0.3]) B.box(0.08, 0.9, 0.08, -0.25, y, z, PAL.dark);
-    B.box(0.55, 0.12, w, 0.15, y - 0.12, 0, col); B.box(0.1, 0.75, w, -0.15, y - 0.05, 0, col, 0, 0, 0.12);
-    for (const z of [-w / 2, w / 2]) B.box(0.06, 0.5, 0.06, 0.15, y, z, PAL.dark);
-    B.box(0.05, 0.05, w, 0.55, y + 0.62, 0, PAL.metal); B.box(0.05, 0.05, w, 0.6, y - 0.45, 0, PAL.metal);
+    // Klemme und Gehänge (gebogener Bügel), Sitz mit Polstern, Lehne, Schließbügel, Fußraste
+    B.box(0.5, 0.3, 0.32, 0, -0.15, 0, PAL.metalD);
+    B.box(0.09, -y - 1.6, 0.09, -0.1, y + 1.6, 0, 0x3b3b44);
+    B.box(0.09, 0.09, 0.9, -0.1, y + 1.55, 0, 0x3b3b44);
+    for (const sz of [-1, 1]) { B.box(0.09, 0.09, w * 0.5 - 0.4, -0.1, y + 1.55, sz * (w * 0.25 + 0.2), 0x3b3b44, 0, sz * 0.5); B.box(0.08, 1.0, 0.08, -0.25, y + 0.55, sz * w * 0.42, 0x3b3b44); }
+    B.box(0.08, 0.08, w, -0.25, y + 1.05, 0, 0x3b3b44);
+    B.box(0.62, 0.16, w, 0.12, y - 0.18, 0, 0x2a2a30);
+    for (let i = 0; i < n; i++) {
+      const z = -w / 2 + (i + 0.5) * w / n;
+      B.box(0.56, 0.14, w / n - 0.06, 0.14, y - 0.04, z, col);
+      B.box(0.14, 0.72, w / n - 0.06, -0.16, y + 0.06, z, col, 0, 0, 0.12);
+    }
+    for (const z of [-w / 2, w / 2]) B.box(0.55, 0.06, 0.06, 0.15, y + 0.3, z, PAL.metal);
+    // Schließbügel (oben) mit Fußraste
+    B.box(0.06, 0.06, w, 0.62, y + 0.55, 0, PAL.metal);
+    for (const z of [-w * 0.3, w * 0.3]) B.box(0.05, 0.95, 0.05, 0.72, y - 0.45, z, PAL.metal);
+    B.box(0.32, 0.05, w * 0.8, 0.8, y - 0.92, 0, PAL.metal);
     if (hood) {
-      Gl.arc(0.05, y + 0.1, 0.85, -0.3, Math.PI * 0.62, -w / 2 - 0.05, w / 2 + 0.05, 10, 0xff9a40);
+      Gl.arc(0.05, y + 0.1, 0.85, -0.3, Math.PI * 0.62, -w / 2 - 0.05, w / 2 + 0.05, 12, 0xff8f2a);
       B.box(0.06, 0.06, w + 0.1, 0.05 + Math.cos(-0.3) * 0.85, y + 0.1 + Math.sin(-0.3) * 0.85, 0, PAL.dark);
     }
   };
-  const cabin = (L, Wd, H, y, glass = 0xcfe7ff) => {
-    B.box(L, H, Wd, 0, y, 0, col);
-    Gl.box(L + 0.06, H * 0.45, Wd * 0.88, 0, y + H * 0.4, 0, glass); Gl.box(L * 0.88, H * 0.45, Wd + 0.06, 0, y + H * 0.4, 0, glass);
-    B.box(L + 0.2, 0.25, Wd + 0.2, 0, y + H, 0, 0xf4f4f4);
-    B.box(L * 0.9, 0.2, Wd * 0.9, 0, y - 0.2, 0, PAL.dark);
+  // Kabine mit abgerundetem Querschnitt (Profil in x-y, Breite entlang z), große Fenster, Dachhaube
+  const cabin = (L, Wd, H, y, glass = 0x9fc1dc) => {
+    const r = Math.min(0.55, L * 0.22), sh = new THREE.Shape(), x0 = -L / 2, x1 = L / 2, y0 = y, y1 = y + H;
+    sh.moveTo(x0 + r, y0); sh.lineTo(x1 - r, y0); sh.quadraticCurveTo(x1, y0, x1, y0 + r); sh.lineTo(x1 + 0.08, y1 - r * 1.4);
+    sh.quadraticCurveTo(x1, y1, x1 - r * 1.2, y1); sh.lineTo(x0 + r * 1.2, y1); sh.quadraticCurveTo(x0, y1, x0 - 0.08, y1 - r * 1.4); sh.lineTo(x0, y0 + r); sh.quadraticCurveTo(x0, y0, x0 + r, y0);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: Wd, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2, curveSegments: 6 });
+    g.translate(0, 0, -Wd / 2);
+    B.add(g, col);
+    // Fensterband rundum (dunkles Glas), Türfuge, Bodenstreifen
+    Gl.box(L + 0.2, H * 0.42, Wd * 0.86, 0, y + H * 0.44, 0, glass);
+    Gl.box(L * 0.84, H * 0.42, Wd + 0.2, 0, y + H * 0.44, 0, glass);
+    B.box(0.06, H * 0.8, Wd + 0.22, 0, y + 0.1, 0, 0x2a2a30);
+    B.box(L * 0.9, 0.14, Wd + 0.2, 0, y + 0.2, 0, 0xf2f2f2);
+    B.box(L * 0.6, 0.18, Wd * 0.6, 0, y1 + 0.05, 0, 0x3b3b44);
   };
   switch (def.carrier) {
     case 'chair': chair(def.seats); break;

@@ -994,9 +994,24 @@ function carPos(l, c) {
   const tr = liftTrack(l.type);
   let f, up, side;
   if (def.shuttle) { f = c.pos / L; up = c.dir > 0; side = c === l.cars[0] ? 1 : -1; }
-  else { up = c.s < L; f = up ? c.s / L : (2 * L - c.s) / L; side = up ? 1 : -1; }
+  else {
+    // Umlaufbahnen: in den Stationen fahren die Fahrzeuge im Halbkreis um das Umlenkrad
+    const a = tr * Math.PI / 2, g = l.g;
+    const s = ((c.s % (2 * L)) + 2 * L) % (2 * L);
+    if (tr > 0 && L > a * 6 && !def.rail) {
+      if (Math.abs(s - L) < a) {
+        const th2 = (s - (L - a)) / (2 * a) * Math.PI;
+        return { x: g.bx + g.dx * tr * Math.sin(th2) - g.dz * tr * Math.cos(th2), z: g.bz + g.dz * tr * Math.sin(th2) + g.dx * tr * Math.cos(th2), f: 1, up: th2 < Math.PI / 2, yaw: th2, turn: true };
+      }
+      if (s > 2 * L - a || s < a) {
+        const th2 = (s < a ? s + a : s - (2 * L - a)) / (2 * a) * Math.PI;
+        return { x: g.ax - g.dx * tr * Math.sin(th2) + g.dz * tr * Math.cos(th2), z: g.az - g.dz * tr * Math.sin(th2) - g.dx * tr * Math.cos(th2), f: 0, up: th2 > Math.PI / 2, yaw: Math.PI - th2, turn: true };
+      }
+      up = s < L; f = up ? (s - a) / (L - 2 * a) : 1 - (s - L - a) / (L - 2 * a); side = up ? 1 : -1;
+    } else { up = s < L; f = up ? s / L : (2 * L - s) / L; side = up ? 1 : -1; }
+  }
   const x = lerp(l.g.ax, l.g.bx, f) - l.g.dz * tr * side, z = lerp(l.g.az, l.g.bz, f) + l.g.dx * tr * side;
-  return { x, z, f, up };
+  return { x, z, f, up, yaw: up ? 0 : Math.PI };
 }
 
 // ---------- Pistenraupen & Rodel ----------
