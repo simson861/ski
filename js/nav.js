@@ -1,8 +1,8 @@
 'use strict';
-// Wegenetz für die Skifahrer: Pisten, Verbindungen, Lifte
+// Wegenetz für Gäste: Knoten = Wegpunkte (alle 10 m) und Lift-Ausstiege
 
 const PREF = [
-  [0, 1, 0.1, 0.01],   // Anfänger
+  [0, 1, 0.08, 0.01],  // Anfänger
   [0, 0.7, 1, 0.22],   // Fortgeschrittene
   [0, 0.3, 0.8, 1],    // Profis
 ];
@@ -19,133 +19,139 @@ class MinHeap {
 }
 
 function buildNav(G) {
-  const out = new Array(N * N).fill(null);
-  const add = (from, e) => {
-    const arr = out[from] || (out[from] = []);
-    if (arr.some((o) => o.to === e.to && o.k === e.k && o.id === e.id)) return;
-    arr.push(e);
-  };
-  const dist2 = (a, b) => Math.hypot(tCX(a) - tCX(b), tCY(a) - tCY(b));
-  const pisteTiles = new Map();
-  for (const p of G.pistes) {
-    p.center.forEach((t, k) => { if (!pisteTiles.has(t)) pisteTiles.set(t, []); pisteTiles.get(t).push({ p, k }); });
+  const nodes = []; // {x, z, y, p, k, lift, valley}
+  const pathBase = new Map();
+  const navPaths = G.paths.filter((p) => p.type !== 'rodel');
+  for (const p of navPaths) {
+    pathBase.set(p.id, nodes.length);
+    p.pts.forEach((pt, k) => nodes.push({ x: pt.x, z: pt.z, y: pt.y, p, k, valley: inValley(G, pt.x, pt.z) }));
   }
-  const liftAt = new Map();
-  for (const l of G.lifts) { if (!liftAt.has(l.a)) liftAt.set(l.a, []); liftAt.get(l.a).push(l); }
-  const liftEdge = (from, l) => add(from, { to: l.b, k: 2, id: l.id, at: l.a, len: dist2(l.a, l.b) * 1.4 + dist2(from, l.a) });
-
-  const around = (from, r, fn) => {
-    const fx = from % N, fy = Math.floor(from / N);
-    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-      const x = fx + dx, y = fy + dy;
-      if (inMap(x, y)) fn(idx(x, y));
+  const liftTop = new Map();
+  for (const l of G.lifts) {
+    liftTop.set(l.id, nodes.length);
+    const x = l.b.x + l.g.dx * 12, z = l.b.z + l.g.dz * 12;
+    nodes.push({ x, z, y: th(G, x, z), lift: l, valley: inValley(G, l.b.x, l.b.z) });
+  }
+  const N = nodes.length;
+  const out = Array.from({ length: N }, () => []);
+  const add = (from, e) => { const arr = out[from]; if (!arr.some((o) => o.to === e.to && o.k === e.k && o.id === e.id)) arr.push(e); };
+  // Raster
+  const CS = 40, grid = new Map();
+  const key = (i, j) => i * 100000 + j;
+  nodes.forEach((n, i) => { if (n.lift) return; const k = key(Math.floor(n.x / CS), Math.floor(n.z / CS)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+  const near = (x, z, r, fn) => {
+    const i0 = Math.floor((x - r) / CS), i1 = Math.floor((x + r) / CS), j0 = Math.floor((z - r) / CS), j1 = Math.floor((z + r) / CS);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const q of grid.get(key(i, j)) || []) {
+      const d = Math.hypot(nodes[q].x - x, nodes[q].z - z);
+      if (d <= r) fn(q, d);
     }
   };
-  const linkTo = (from, r, selfId) => {
-    const hf = tH(G, from);
-    around(from, r, (t) => {
-      for (const { p, k } of pisteTiles.get(t) || []) {
-        if (p.id === selfId || k >= p.center.length - 1) continue;
-        if (tH(G, t) > hf + 6) continue;
-        if (t === from) continue;
-        add(from, { to: t, k: 1, id: p.id, len: dist2(from, t) });
-      }
-      for (const l of liftAt.get(t) || []) liftEdge(from, l);
-    });
+  const liftEdge = (from, l) => {
+    const n = nodes[from];
+    add(from, { to: liftTop.get(l.id), k: 2, id: l.id, at: { x: l.a.x, z: l.a.z }, len: l.g.len * 1.3 + Math.hypot(n.x - l.a.x, n.z - l.a.z) * 2 });
   };
 
-  for (const p of G.pistes) {
-    const c = p.center;
-    for (let k = 0; k < c.length - 1; k++) add(c[k], { to: c[k + 1], k: 0, id: p.id, len: dist2(c[k], c[k + 1]) });
-    // Abzweigungen und Lifte direkt neben der Piste
-    for (let k = 0; k < c.length; k++) {
-      const t = c[k];
-      around(t, 1, (n) => {
-        for (const l of liftAt.get(n) || []) liftEdge(t, l);
-        if (k < c.length - 1) {
-          for (const o of pisteTiles.get(n) || []) {
-            if (o.p.id === p.id || o.k >= o.p.center.length - 1 || n === t) continue;
-            if (tH(G, n) > tH(G, t) + 3) continue;
-            add(t, { to: n, k: 1, id: o.p.id, len: dist2(t, n) });
-          }
-        }
+  for (const p of navPaths) {
+    const b = pathBase.get(p.id), L = p.pts.length;
+    for (let k = 0; k < L - 1; k++) add(b + k, { to: b + k + 1, k: 0, id: p.id, len: Math.hypot(p.pts[k + 1].x - p.pts[k].x, p.pts[k + 1].z - p.pts[k].z) });
+    for (let k = 0; k < L; k++) {
+      const end = k === L - 1;
+      if (!end && k % 2) continue;
+      const from = b + k, n = nodes[from];
+      const best = new Map();
+      const R = end ? p.width / 2 + 40 : p.width / 2 + 35;
+      near(n.x, n.z, R, (q, d) => {
+        const m = nodes[q];
+        if (m.p === p || m.k >= m.p.pts.length - 1) return;
+        const lim = end ? m.p.width / 2 + p.width / 2 + 30 : (m.p.width + p.width) / 2 * 0.75 + 4;
+        if (d > lim || m.y > n.y + 3) return;
+        const cur = best.get(m.p.id);
+        if (!cur || d < cur[1]) best.set(m.p.id, [q, d]);
       });
+      for (const [id, [q, d]] of best) add(from, { to: q, k: 1, id, len: d + 1 });
+      for (const l of G.lifts) {
+        const d = Math.hypot(l.a.x - n.x, l.a.z - n.z);
+        if (d <= p.width / 2 + (end ? 60 : 22)) liftEdge(from, l);
+      }
     }
-    linkTo(c[c.length - 1], 2, p.id);
   }
-  for (const l of G.lifts) linkTo(l.b, 2, null);
+  for (const l of G.lifts) {
+    const from = liftTop.get(l.id), n = nodes[from];
+    const best = new Map();
+    near(n.x, n.z, 70, (q, d) => {
+      const m = nodes[q];
+      if (m.k >= m.p.pts.length - 1 || m.y > n.y + 6) return;
+      const cur = best.get(m.p.id);
+      if (!cur || d + m.k * 0.5 < cur[1]) best.set(m.p.id, [q, d + m.k * 0.5]);
+    });
+    for (const [id, [q, d]] of best) add(from, { to: q, k: 1, id, len: d + 1 });
+    for (const o of G.lifts) if (o !== l && Math.hypot(o.a.x - n.x, o.a.z - n.z) < 70) liftEdge(from, o);
+  }
+  // Im Tal läuft man zu jedem Tallift
+  const valleyLifts = G.lifts.filter((l) => inValley(G, l.a.x, l.a.z));
+  for (const n of nodes) if (!n.valley && valleyLifts.some((l) => Math.hypot(l.a.x - n.x, l.a.z - n.z) < 110)) n.valley = true;
+  nodes.forEach((n, i) => { if (n.valley && (n.lift || n.k === n.p.pts.length - 1 || n.k % 3 === 0)) for (const l of valleyLifts) liftEdge(i, l); });
 
-  // Im Tal kann man zu jedem Tallift laufen
-  const valleyLifts = G.lifts.filter((l) => G.vflag[l.a] >= 1);
-  for (let t = 0; t < N * N; t++) {
-    if (G.vflag[t] < 1) continue;
-    if (!(G.pisteCenter[t] || G.lifts.some((l) => l.b === t))) continue;
-    for (const l of valleyLifts) liftEdge(t, l);
-  }
-
-  // Entfernungen ins Tal (rückwärts)
-  const rev = new Array(N * N).fill(null);
-  for (let t = 0; t < N * N; t++) {
-    for (const e of out[t] || []) (rev[e.to] || (rev[e.to] = [])).push({ from: t, len: e.len, k: e.k });
-  }
-  const run = (useLifts) => {
-    const d = new Float64Array(N * N).fill(Infinity);
-    const h = new MinHeap();
-    for (let t = 0; t < N * N; t++) if (G.vflag[t] >= 1) { d[t] = 0; h.push(0, t); }
+  // Entfernungen ins Tal: je nach Wegtypen und mit/ohne Lift
+  const rev = Array.from({ length: N }, () => []);
+  for (let i = 0; i < N; i++) for (const e of out[i]) rev[e.to].push({ from: i, len: e.len, k: e.k, id: e.id });
+  const okType = (types, e) => { if (e.k === 2) return true; const p = G.byId.get(e.id); return p && types.includes(p.type); };
+  const run = (types, useLifts) => {
+    const d = new Float64Array(N).fill(Infinity), h = new MinHeap();
+    nodes.forEach((n, i) => { if (n.valley) { d[i] = 0; h.push(0, i); } });
     while (h.size) {
       const [dv, t] = h.pop();
       if (dv > d[t]) continue;
-      for (const r of rev[t] || []) {
+      for (const r of rev[t]) {
         if (!useLifts && r.k === 2) continue;
+        if (!okType(types, r)) continue;
         const nd = dv + r.len;
         if (nd < d[r.from]) { d[r.from] = nd; h.push(nd, r.from); }
       }
     }
     return d;
   };
-  const dist = run(true), distDown = run(false);
+  const modes = {
+    ski: ['piste'], hike: ['piste', 'trail'], bike: ['trail', 'piste'],
+  };
+  const dist = {}, distDown = {};
+  for (const m in modes) { dist[m] = run(modes[m], true); distDown[m] = run(modes[m], false); }
 
-  // Gebäude in Reichweite
-  const nearB = new Array(N * N).fill(null);
+  // Gastronomie in Reichweite
+  const nearB = Array.from({ length: N }, () => null);
   for (const b of G.buildings) {
     const def = BUILDINGS[b.type];
-    if (def.cat !== 'gastro') continue;
-    for (let y = b.y - 2; y < b.y + def.h + 2; y++) for (let x = b.x - 2; x < b.x + def.w + 2; x++) {
-      if (!inMap(x, y)) continue;
-      const t = idx(x, y);
-      (nearB[t] || (nearB[t] = [])).push(b.id);
-    }
+    if (def.cat !== 'gastro' && b.type !== 'spielplatz' && b.type !== 'aussicht') continue;
+    const r = Math.max(def.w, def.d) / 2 + 45;
+    nodes.forEach((n, i) => { if (Math.abs(n.x - b.x) < r && Math.abs(n.z - b.z) < r && Math.hypot(n.x - b.x, n.z - b.z) < r) (nearB[i] || (nearB[i] = [])).push(b.id); });
   }
-
-  // Beleuchtung
-  const lit = new Uint8Array(N * N);
-  for (const b of G.buildings) {
-    if (b.type !== 'flutlicht') continue;
-    const r = BUILDINGS.flutlicht.radius + 0.3;
-    around(idx(b.x, b.y), Math.ceil(r), (t) => { if (Math.hypot(tCX(t) - b.x - 0.5, tCY(t) - b.y - 0.5) <= r) lit[t] = 1; });
-  }
-  G.lit = lit;
-  let nl = 0;
-  for (const l of G.lifts) { l.night = !!(lit[l.a] && lit[l.b]); if (l.night) nl++; }
-  G.nightLifts = nl;
-  for (const p of G.pistes) {
-    const n = p.center.filter((t) => lit[t]).length;
-    p.night = n >= p.center.length * 0.6;
-  }
+  // Licht
+  const lamps = G.buildings.filter((b) => b.type === 'flutlicht');
+  const litAt = (x, z) => lamps.some((b) => Math.hypot(b.x - x, b.z - z) <= BUILDINGS.flutlicht.radius);
+  const lit = new Uint8Array(N);
+  nodes.forEach((n, i) => { lit[i] = litAt(n.x, n.z) ? 1 : 0; });
+  G.nightLifts = 0;
+  for (const l of G.lifts) { l.night = litAt(l.a.x, l.a.z) && litAt(l.b.x, l.b.z); if (l.night) G.nightLifts++; }
+  for (const p of navPaths) { let c = 0; const b = pathBase.get(p.id); for (let k = 0; k < p.pts.length; k++) c += lit[b + k]; p.night = c >= p.pts.length * 0.6; }
 
   // Was erwartet einen oben am Lift?
   for (const l of G.lifts) {
+    const from = liftTop.get(l.id);
     const pref = [0.05, 0.05, 0.05];
-    for (const e of out[l.b] || []) {
+    let any = false;
+    for (const e of out[from]) {
+      any = true;
       if (e.k === 2) { for (let s = 0; s < 3; s++) pref[s] = Math.max(pref[s], 0.5); continue; }
       const p = G.byId.get(e.id);
       if (!p) continue;
-      for (let s = 0; s < 3; s++) pref[s] = Math.max(pref[s], PREF[s][p.diff]);
+      for (let s = 0; s < 3; s++) pref[s] = Math.max(pref[s], p.type === 'piste' ? PREF[s][p.diff] : 0.6);
     }
-    if (!isFinite(dist[l.b])) for (let s = 0; s < 3; s++) pref[s] *= 0.1;
-    l.topPref = pref;
-    l.deadEnd = !(out[l.b] && out[l.b].length);
+    l.topPref = pref; l.deadEnd = !any;
+    l.noReturn = !isFinite(dist.ski[from]) && !isFinite(dist.hike[from]);
   }
-
-  G.nav = { out, dist, distDown, nearB, valleyLifts };
+  for (const p of navPaths) {
+    const last = pathBase.get(p.id) + p.pts.length - 1;
+    p.deadEnd = !out[last].length && !nodes[last].valley;
+  }
+  G.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts };
 }

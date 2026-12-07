@@ -1,0 +1,152 @@
+'use strict';
+// Gelände: Höhenfeld, Abfragen, Grundstücke, Einebnen, Wald
+
+const hIdx = (i, j) => j * HN + i;
+
+function genTerrain(G) {
+  const nz = makeNoise(G.seed), nz2 = makeNoise(G.seed + 77), nz3 = makeNoise(G.seed + 123);
+  const pr = mulberry32(G.seed + 5);
+  const peaks = [];
+  for (let k = 0; k < 9; k++) {
+    peaks.push({ u: 0.08 + pr() * 0.84, v: 0.04 + pr() * 0.2, a: 180 + pr() * 300, s: 0.035 + pr() * 0.05 });
+  }
+  const H = new Float32Array(HN * HN);
+  for (let j = 0; j < HN; j++) {
+    for (let i = 0; i < HN; i++) {
+      const x = i * CELL, z = j * CELL, u = x / WORLD, v = z / WORLD;
+      const t = clamp((0.83 - v) / 0.72, 0, 1);
+      let h = BASE_ALT + 1650 * Math.pow(t, 1.65);
+      const fade = smoothstep(0, 0.3, t);
+      const warp = nz.fbm(u * 2, v * 2) * 2.6;
+      h += Math.sin(u * Math.PI * 2 * 2.4 + warp) * 170 * fade;
+      h += (nz2.fbm(u * 5 + 3, v * 5 + 7, 5) - 0.5) * 300 * (0.12 + fade);
+      h += (nz3.fbm(u * 16, v * 16, 3) - 0.5) * 45 * fade;
+      for (const p of peaks) {
+        const dd = (u - p.u) ** 2 + (v - p.v) ** 2;
+        h += p.a * Math.exp(-dd / (2 * p.s * p.s));
+      }
+      // Berge am Rand (nicht bebaubar)
+      const ex = Math.max(0, (PLAY_MIN - x) / PLAY_MIN, (x - PLAY_MAX) / (WORLD - PLAY_MAX));
+      const ez = Math.max(0, (PLAY_MIN - z) / PLAY_MIN);
+      h += smoothstep(0, 1, ex) * 420 * (1 - smoothstep(0.72, 0.9, v)) + smoothstep(0, 1, ez) * 300;
+      // Talboden
+      const flat = smoothstep(0.66, 0.845, v) * (1 - smoothstep(0.2, 1, ex) * 0.6);
+      h = lerp(h, BASE_ALT + (nz.n2(u * 14, v * 14) - 0.5) * 8, flat);
+      H[hIdx(i, j)] = h;
+    }
+  }
+  G.H = H;
+  for (const op of G.levels) applyLevel(G, op, false);
+}
+
+function th(G, x, z) {
+  const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+  const H = G.H, a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];
+  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+function tgrad(G, x, z) {
+  const e = CELL * 0.8;
+  return [(th(G, x + e, z) - th(G, x - e, z)) / (2 * e), (th(G, x, z + e) - th(G, x, z - e)) / (2 * e)];
+}
+function tslope(G, x, z) { const [a, b] = tgrad(G, x, z); return Math.hypot(a, b); }
+
+const inPlay = (x, z) => x >= PLAY_MIN && x < PLAY_MAX && z >= PLAY_MIN && z < PLAY_MAX;
+function parcelOf(x, z) {
+  if (!inPlay(x, z)) return -1;
+  return Math.floor((z - PLAY_MIN) / PARCEL) * PARCELS + Math.floor((x - PLAY_MIN) / PARCEL);
+}
+function isOwned(G, x, z) { const p = parcelOf(x, z); return p >= 0 && !!G.owned[p]; }
+function parcelPrice(p) {
+  const px = p % PARCELS, pz = Math.floor(p / PARCELS);
+  return 60000 + (PARCELS - 1 - pz) * 35000 + Math.abs(px - 2) * 15000;
+}
+function parcelRect(p) {
+  const px = p % PARCELS, pz = Math.floor(p / PARCELS);
+  return { x0: PLAY_MIN + px * PARCEL, z0: PLAY_MIN + pz * PARCEL, x1: PLAY_MIN + (px + 1) * PARCEL, z1: PLAY_MIN + (pz + 1) * PARCEL };
+}
+function inValley(G, x, z) { return inPlay(x, z) && z > VALLEY_Z && th(G, x, z) < BASE_ALT + 40; }
+function inVillage(x, z) { return Math.hypot(x - VILLAGE.x, (z - VILLAGE.z) * 1.4) < 190; }
+
+// Gelände unter einem Rechteck einebnen (op: x, z, w, d, rot, pad, h)
+function applyLevel(G, op, compute = true) {
+  const c = Math.cos(op.rot), s = Math.sin(op.rot);
+  const pad = op.pad ?? 10;
+  const R = Math.hypot(op.w, op.d) / 2 + pad;
+  if (compute && op.h === undefined) {
+    let sum = 0, n = 0;
+    for (let a = -0.5; a <= 0.5; a += 0.25) for (let b = -0.5; b <= 0.5; b += 0.25) {
+      const lx = a * op.w, lz = b * op.d;
+      sum += th(G, op.x + lx * c - lz * s, op.z + lx * s + lz * c); n++;
+    }
+    op.h = sum / n;
+  }
+  const i0 = Math.max(0, Math.floor((op.x - R) / CELL)), i1 = Math.min(HN - 1, Math.ceil((op.x + R) / CELL));
+  const j0 = Math.max(0, Math.floor((op.z - R) / CELL)), j1 = Math.min(HN - 1, Math.ceil((op.z + R) / CELL));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const dx = i * CELL - op.x, dz = j * CELL - op.z;
+    const lx = dx * c + dz * s, lz = -dx * s + dz * c;
+    const ox = Math.max(0, Math.abs(lx) - op.w / 2), oz = Math.max(0, Math.abs(lz) - op.d / 2);
+    const out = Math.hypot(ox, oz);
+    const w = out <= 0 ? 1 : 1 - smoothstep(0, pad + CELL * 0.6, out);
+    if (w <= 0) continue;
+    const k = hIdx(i, j);
+    G.H[k] = lerp(G.H[k], op.h, w);
+  }
+  return { i0, i1, j0, j1 };
+}
+
+// Wald erzeugen: x, z, Größe, Variante je Baum
+function genTrees(G) {
+  const nz = makeNoise(G.seed + 300), nz2 = makeNoise(G.seed + 301);
+  const r = mulberry32(G.seed + 302);
+  const S = 24;
+  const n = Math.floor(WORLD / S);
+  const out = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + 0.15 + r() * 0.7) * S, z = (j + 0.15 + r() * 0.7) * S;
+    const u = x / WORLD, v = z / WORLD;
+    const h = th(G, x, z);
+    const line = 1960 + (nz2.n2(u * 9, v * 9) - 0.5) * 220;
+    if (h > line) continue;
+    const sl = tslope(G, x, z);
+    if (sl > 0.95) continue;
+    if (inVillage(x, z) || Math.abs(x - VILLAGE.x) < 18 && z > VILLAGE.z) continue;
+    let dens = nz.fbm(u * 7 + 11, v * 7 + 3, 4);
+    if (z > VALLEY_Z + 300) dens -= 0.1;
+    const near = clamp((line - h) / 140, 0, 1);
+    const p = clamp((dens - 0.4) * 3.6, 0, 1) * near;
+    if (r() > p) continue;
+    out.push(x, z, 0.7 + r() * 0.6 * (0.6 + near * 0.4), Math.floor(r() * 4));
+  }
+  G.trees = new Float32Array(out);
+  G.treeCount = out.length / 4;
+  G.treeAlive = new Uint8Array(G.treeCount).fill(1);
+  // Räumliches Raster für schnelle Suche
+  const CS = 64, cn = Math.ceil(WORLD / CS);
+  G.treeGrid = { CS, cn, cells: Array.from({ length: cn * cn }, () => []) };
+  for (let k = 0; k < G.treeCount; k++) {
+    const ci = Math.min(cn - 1, Math.floor(G.trees[k * 4] / CS)), cj = Math.min(cn - 1, Math.floor(G.trees[k * 4 + 1] / CS));
+    G.treeGrid.cells[cj * cn + ci].push(k);
+  }
+}
+// Bäume in der Nähe (Rückgabe: Indizes)
+function treesNear(G, x, z, r) {
+  const g = G.treeGrid, out = [];
+  const i0 = Math.max(0, Math.floor((x - r) / g.CS)), i1 = Math.min(g.cn - 1, Math.floor((x + r) / g.CS));
+  const j0 = Math.max(0, Math.floor((z - r) / g.CS)), j1 = Math.min(g.cn - 1, Math.floor((z + r) / g.CS));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const k of g.cells[j * g.cn + i]) {
+    if (!G.treeAlive[k]) continue;
+    if (Math.hypot(G.trees[k * 4] - x, G.trees[k * 4 + 1] - z) <= r) out.push(k);
+  }
+  return out;
+}
+// Bäume in gedrehtem Rechteck
+function treesInRect(G, x, z, w, d, rot, pad = 3) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return treesNear(G, x, z, Math.hypot(w, d) / 2 + pad).filter((k) => {
+    const dx = G.trees[k * 4] - x, dz = G.trees[k * 4 + 1] - z;
+    const lx = dx * c + dz * s, lz = -dx * s + dz * c;
+    return Math.abs(lx) <= w / 2 + pad && Math.abs(lz) <= d / 2 + pad;
+  });
+}
