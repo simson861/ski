@@ -270,6 +270,7 @@ const UI = {
     if (t.kind === 'building') t.rot = S3.cam.yaw;
     S3.setPlan(t.kind === 'path' || t.kind === 'lift' || t.kind === 'building');
     if (t.kind === 'lift' && !t.opts) t.opts = { color: LIFTS[t.type].color, extras: [] };
+    if (t.kind === 'path' && !t.ctrl) this.replan();
     this.hint();
     Tutorial.check(this.G);
   },
@@ -292,20 +293,23 @@ const UI = {
     if (t.kind === 'path') {
       const d = PATHS[t.type];
       if (d.season === 'summer' && G.season === 'winter') s = '<small>⚠️ Wird erst im Sommer genutzt.</small> ';
-      if (!t.ctrl) s += d.icon + ' <b>' + d.name + ':</b> ' + d.desc + ' <small>Zwei Finger bewegen die Karte.</small>';
-      else {
+      if (!t.ctrl || !t.ctrl.length) s += d.icon + ' <b>' + d.name + ':</b> ' + d.desc + '<br><small>📍 Tippe den ersten Punkt. Grüne Kreise = Bergstationen (Start), blaue = Talstationen (Ziel); Punkte in der Nähe docken an.</small>';
+      else if (t.ctrl.length === 1) {
+        s += d.icon + ' <b>Start gesetzt</b>' + (t.snaps && t.snaps[0] ? ' – 🔗 ' + escapeHtml(t.snaps[0]) : '') + '<br><small>Tippe den nächsten Punkt weiter unten am Hang.</small>';
+        ok('↶', () => this.undoPoint(), 'sec').title = 'Punkt zurück';
+      } else {
         const p = t.plan;
         if (p && p.ok) {
           s += (t.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span><b>' + DIFF[p.diff].name + 'e Piste</b> (' + DIFF[p.diff].long + ')' : d.icon + ' <b>' + d.name + '</b>') +
             ' · ' + fmtNum(p.len) + ' m · ↓ ' + fmtNum(p.drop) + ' Hm · max. ' + Math.round(p.maxSlope * 100) + ' %<br>Kosten <b>' + fmtMoney(p.cost) + '</b>' + (p.trees.length ? ' (' + p.trees.length + ' Bäume)' : '') +
             (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>');
-          const ends = [];
-          if (t.snapA) ends.push('Start: ' + escapeHtml(t.snapA));
-          if (t.snapB) ends.push('Ende: ' + escapeHtml(t.snapB));
+          const ends = [], sn = t.snaps || [];
+          if (sn[0]) ends.push('Start: ' + escapeHtml(sn[0]));
+          if (sn[sn.length - 1]) ends.push('Ende: ' + escapeHtml(sn[sn.length - 1]));
           if (inValley(G, p.pts[p.pts.length - 1].x, p.pts[p.pts.length - 1].z)) ends.push('endet im Tal ✅');
           if (ends.length) s += '<br><small>🔗 ' + ends.join(' · ') + '</small>';
         } else if (p) s += '⚠️ ' + escapeHtml(p.err);
-        s += '<br><small>Punkte ziehen zum Anpassen.</small>';
+        s += '<br><small>Weitere Punkte antippen verlängert die Strecke. Punkte ziehen zum Anpassen.</small>';
         if (p && p.pts && p.pts.length > 2) {
           let dist = 0; const pr = [];
           p.pts.forEach((q, i) => {
@@ -322,7 +326,7 @@ const UI = {
           r.oninput = () => { t.width = +r.value; lab.querySelector('b').textContent = t.width + ' m'; this.replan(); };
           lab.appendChild(r); ex.appendChild(lab);
         }
-        ok('✎', () => { t.ctrl = null; t.plan = null; t.raw = null; S3.clearGhost(); this.hint(); }, 'sec').title = 'Neu zeichnen';
+        ok('↶', () => this.undoPoint(), 'sec').title = 'Punkt zurück';
         if (p && p.ok && canAfford(G, p.cost)) ok('✓ Bauen', () => this.confirm());
       }
     } else if (t.kind === 'lift') {
@@ -415,7 +419,7 @@ const UI = {
   onPointerDown(px, py) {
     const t = this.tool; if (!t) return null;
     if (t.kind === 'path') {
-      if (t.ctrl) { const i = this.handleHit(px, py, t.ctrl); if (i >= 0) { this.drag = { handle: i }; return 'handle'; } return null; }
+      if (t.ctrl && t.ctrl.length) { const i = this.handleHit(px, py, t.ctrl); if (i >= 0) { this.drag = { handle: i }; return 'handle'; } }
       return null;
     }
     if (t.kind === 'lift') {
@@ -436,13 +440,6 @@ const UI = {
   },
   onDragStart(px, py) {
     const t = this.tool; if (!t) return false;
-    if (t.kind === 'path' && !t.ctrl) {
-      const g = S3.pickGround(px, py);
-      if (!g) return false;
-      t.raw = [[g.x, g.z]];
-      this.drag = { draw: true };
-      return true;
-    }
     if (t.kind === 'trees') { this.drag = { trees: true }; this.paintTrees(px, py); return true; }
     return false;
   },
@@ -450,11 +447,9 @@ const UI = {
     const t = this.tool, d = this.drag; if (!t || !d) return;
     const g = S3.pickGround(px, py);
     if (!g) return;
-    if (d.draw) {
-      const [lx, lz] = t.raw[t.raw.length - 1];
-      if (Math.hypot(g.x - lx, g.z - lz) >= 6) { t.raw.push([g.x, g.z]); S3.showGhost({ kind: 'path', raw: t.raw, width: t.width }); }
-    } else if (d.handle !== undefined) {
+    if (d.handle !== undefined) {
       t.ctrl[d.handle] = [g.x, g.z];
+      if (t.snaps) t.snaps[d.handle] = '';
       this.replan(true);
     } else if (d.end) {
       t[d.end] = { x: g.x, z: g.z };
@@ -470,21 +465,13 @@ const UI = {
     const t = this.tool, d = this.drag; this.drag = null;
     if (!t || !d) return;
     const G = this.G;
-    if (d.draw) {
-      if (t.raw.length >= 3) {
-        let ctrl = ctrlFromRaw(t.raw);
-        const a = snapPoint(G, ctrl[0][0], ctrl[0][1], 'start', t.type), b = snapPoint(G, ctrl[ctrl.length - 1][0], ctrl[ctrl.length - 1][1], 'end', t.type);
-        // Richtung bestimmen: Start oben
-        if (th(G, ctrl[0][0], ctrl[0][1]) < th(G, ctrl[ctrl.length - 1][0], ctrl[ctrl.length - 1][1])) ctrl = ctrl.reverse();
-        const sa = snapPoint(G, ctrl[0][0], ctrl[0][1], 'start', t.type), sb = snapPoint(G, ctrl[ctrl.length - 1][0], ctrl[ctrl.length - 1][1], 'end', t.type);
-        void a; void b;
-        if (sa) { ctrl[0] = [sa.x, sa.z]; t.snapA = sa.what; } else t.snapA = '';
-        if (sb) { ctrl[ctrl.length - 1] = [sb.x, sb.z]; t.snapB = sb.what; } else t.snapB = '';
-        t.ctrl = ctrl;
-        this.replan();
-      } else { t.raw = null; S3.clearGhost(); }
-      Tutorial.check(G);
-    } else if (d.handle !== undefined) this.replan();
+    if (d.handle !== undefined) {
+      // losgelassenen Punkt andocken
+      const [x, z] = t.ctrl[d.handle], sn = snapAny(G, x, z, t.type, this.snapRadius(), t.editOf);
+      t.snaps = t.snaps || t.ctrl.map(() => '');
+      if (sn) { t.ctrl[d.handle] = [sn.x, sn.z]; t.snaps[d.handle] = sn.what; Sound.play('click'); } else t.snaps[d.handle] = '';
+      this.replan(); Tutorial.check(G);
+    }
     else if (d.end) {
       if (d.fresh && (wasTap || !t.b || Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) < 15)) { t.b = null; t.plan = null; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
       if (t.a && t.b) { t.plan = planLift(G, t.type, t.a, t.b, t.editOf, t.opts); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan }); }
@@ -493,12 +480,38 @@ const UI = {
     else if (d.trees) S3.afterChange(false);
   },
   onDragCancel() { this.drag = null; },
+  // Fangradius in Metern: auf dem Handy etwa eine Fingerbreite
+  snapRadius() { return clamp(S3.cam.dist * 0.05, 30, 140); },
+  addPoint(g) {
+    const t = this.tool, G = this.G;
+    t.ctrl = t.ctrl || []; t.snaps = t.snaps || t.ctrl.map(() => '');
+    const sn = snapAny(G, g.x, g.z, t.type, this.snapRadius(), t.editOf);
+    const p = sn ? [sn.x, sn.z] : [g.x, g.z];
+    // Punkt anhängen – liegt er höher als der Start, wird er vorne eingefügt
+    const first = t.ctrl[0], last = t.ctrl[t.ctrl.length - 1];
+    const uphill = t.type === 'tour';
+    if (t.ctrl.length >= 2 && first && (uphill ? th(G, p[0], p[1]) < th(G, first[0], first[1]) - 3 : th(G, p[0], p[1]) > th(G, first[0], first[1]) + 3) && Math.hypot(p[0] - first[0], p[1] - first[1]) < Math.hypot(p[0] - last[0], p[1] - last[1])) {
+      t.ctrl.unshift(p); t.snaps.unshift(sn ? sn.what : '');
+    } else { t.ctrl.push(p); t.snaps.push(sn ? sn.what : ''); }
+    Sound.play(sn ? 'build' : 'click');
+    if (sn) this.toast('🔗 Angedockt: ' + escapeHtml(sn.what), 'good', null, 1800);
+    this.replan(); Tutorial.check(G);
+  },
+  undoPoint() {
+    const t = this.tool; if (!t || !t.ctrl) return;
+    t.ctrl.pop(); if (t.snaps) t.snaps.pop();
+    if (!t.ctrl.length) { t.ctrl = null; t.snaps = null; t.plan = null; }
+    this.replan(); if (!t.ctrl) this.hint();
+  },
   replan(fast) {
     const t = this.tool, G = this.G;
-    if (!t || !t.ctrl) return;
+    if (!t) return;
+    const docks = t.kind === 'path' ? liftDocks(G) : [];
+    if (!t.ctrl || !t.ctrl.length) { S3.showGhost({ kind: 'path', ctrl: [], width: t.width, raw: [], docks }); return; }
+    if (t.ctrl.length < 2) { t.plan = null; S3.showGhost({ kind: 'path', ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: t.ctrl, docks }); this.hint(); return; }
     t.plan = planPath(G, t.type, t.ctrl, t.width, t.editOf);
-    if (t.plan.ctrl !== t.ctrl) t.ctrl = t.plan.ctrl;
-    S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, width: t.width, raw: [] });
+    if (t.plan.ctrl !== t.ctrl) { t.ctrl = t.plan.ctrl; if (t.snaps) t.snaps.reverse(); }
+    S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: [], docks });
     if (!fast || !this._lastHint || performance.now() - this._lastHint > 150) { this._lastHint = performance.now(); this.hint(); }
   },
   replanBuilding() {
@@ -554,7 +567,7 @@ const UI = {
     }
     if (t.kind === 'trees') { this.paintTrees(px, py); S3.afterChange(false); return; }
     if (t.kind === 'land') { if (g) { const p = parcelOf(g.x, g.z); if (p >= 0) this.showParcel(p); } return; }
-    if (t.kind === 'path' && !t.ctrl) this.select(px, py);
+    if (t.kind === 'path') { if (g) this.addPoint(g); }
   },
 
   confirm() {
@@ -567,7 +580,7 @@ const UI = {
       if (p.type === 'piste' && p.closed && G.season === 'winter') this.toast('⚠️ ' + escapeHtml(p.name) + ': noch zu wenig Schnee – stelle Schneekanonen auf!', 'warn');
       else this.toast(PATHS[p.type].icon + ' <b>' + escapeHtml(p.name) + '</b> ist ' + (t.editOf ? 'geändert' : 'eröffnet') + '!' + (p.deadEnd ? ' <br><small>⚠️ ' + (p.type === 'tour' ? 'Die Route sollte im Tal beginnen und oben an einer Piste enden.' : 'Sie endet in einer Sackgasse – verbinde sie mit einem Lift oder dem Tal.') + '</small>' : ''), p.deadEnd ? 'warn' : 'good', p.deadEnd ? { x: p.pts[p.pts.length - 1].x, z: p.pts[p.pts.length - 1].z } : null);
       if (t.editOf) { this.cancelTool(); return; }
-      t.ctrl = null; t.plan = null; t.raw = null; S3.clearGhost();
+      t.ctrl = null; t.snaps = null; t.plan = null; t.raw = null; this.replan();
     } else if (t.kind === 'lift' && t.plan && t.plan.ok) {
       if (!canAfford(G, t.plan.cost)) return;
       const l = buildLift(G, t.plan, t.editOf);
@@ -722,7 +735,7 @@ const UI = {
       if (!o.build) row.appendChild(btn('🔧 Modernisieren', () => this.modernizeDlg(o), 'primary'));
     } else if (o.kind === 'path') {
       row.appendChild(btn(o.open ? '⏸ Sperren' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
-      row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), editOf: o }); this.replan(); }));
+      row.appendChild(btn('✥ Bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), snaps: o.ctrl.map(() => ''), editOf: o }); this.replan(); }));
     } else {
       if ((o.level || 1) < maxLevel(o.type) && !o.build) {
         const nx = BLEVELS[o.type][(o.level || 1) - 1];
@@ -1184,7 +1197,7 @@ const HELP_HTML = `
 <ul class="help">
 <li>☝️ <b>Ein Finger</b> verschiebt die Karte. <b>Zwei Finger</b>: spreizen = zoomen, drehen = Blickrichtung, gemeinsam hoch/runter = kippen. Maus: Rechtsklick ziehen = drehen, Mausrad = zoomen.</li>
 <li>🚡 <b>Lifte</b>: Von der Talstation den Hang hinauf ziehen. Neue Gäste kommen nur, wenn ein Lift im <b>Talboden</b> (grün) startet. Die Endpunkte lassen sich verschieben.</li>
-<li>⛷️ <b>Pisten</b>: Den Hang hinunter ziehen. Danach kannst du die Punkte verschieben und die Breite einstellen. Start und Ende docken automatisch an Lifte und andere Pisten an. Die Steilheit bestimmt die Farbe.</li>
+<li>⛷️ <b>Pisten</b>: Punkte nacheinander antippen, von der Bergstation den Hang hinunter. Punkte in der Nähe einer Liftstation (grüne Kreise = Bergstation, blaue = Talstation) oder einer anderen Piste docken automatisch an. Danach kannst du die Punkte verschieben, mit ↶ den letzten Punkt zurücknehmen und die Breite einstellen. Die Steilheit bestimmt die Farbe.</li>
 <li>🔁 Jede Piste sollte bei einer Talstation, einer anderen Piste oder im Tal enden. Sonst zeigt ein ⚠️ eine Sackgasse an.</li>
 <li>🍲 <b>Hütten</b> direkt neben den Pisten machen hungrige Gäste glücklich. Gebäude kannst du frei drehen und später versetzen.</li>
 <li>🗺️ <b>Land</b>: Kaufe angrenzende Grundstücke, um dein Gebiet zu vergrößern.</li>

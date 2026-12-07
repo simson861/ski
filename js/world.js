@@ -223,6 +223,32 @@ function ctrlFromRaw(raw) {
   return out;
 }
 
+// Andockpunkte für Wege: Ausstieg oben an jeder Bergstation, Zustieg unten an jeder Talstation
+function liftDocks(G) {
+  const out = [];
+  for (const l of G.lifts) {
+    const L = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z) || 1, dx = (l.b.x - l.a.x) / L, dz = (l.b.z - l.a.z) / L;
+    out.push({ x: l.b.x + dx * 16, z: l.b.z + dz * 16, top: true, what: 'Bergstation ' + l.name, lift: l });
+    out.push({ x: l.a.x - dx * 16, z: l.a.z - dz * 16, top: false, what: 'Talstation ' + l.name, lift: l });
+  }
+  return out;
+}
+// Einen gesetzten Punkt andocken: Liftstationen haben Vorrang, sonst der nächste Punkt auf einem passenden Weg
+function snapAny(G, x, z, type, r = 45, skip) {
+  let best = null, bd = r;
+  for (const d of liftDocks(G)) {
+    const dd = Math.hypot(d.x - x, d.z - z);
+    if (dd < bd) { bd = dd; best = { x: d.x, z: d.z, what: d.what, lift: true, top: d.top }; }
+  }
+  if (best) return best;
+  bd = Infinity;
+  for (const p of G.paths) {
+    if (p === skip || (p.type !== type && !(type === 'tour' && p.type === 'piste') && !(type === 'trail' && p.type === 'piste'))) continue;
+    const [d, k] = distToPath(p, x, z);
+    if (d < Math.max(r * 0.5, p.width / 2 + 10) && d < bd) { bd = d; best = { x: p.pts[k].x, z: p.pts[k].z, what: p.name, path: true }; }
+  }
+  return best;
+}
 function snapPoint(G, x, z, end, type) {
   // Startpunkte schnappen an Liftausstieg oder Wegpunkte, Endpunkte an Talstationen oder Wege
   let best = null, bd = 45;
@@ -244,9 +270,9 @@ function snapPoint(G, x, z, end, type) {
 function planPath(G, type, ctrl, width, editOf) {
   const def = PATHS[type];
   const res = { ok: false, err: '', type, ctrl, width, pts: [], len: 0, diff: 1, drop: 0, cost: 0, trees: [], maxSlope: 0, snaps: [] };
-  if (ctrl.length < 2) { res.err = 'Ziehe eine längere Strecke.'; return res; }
+  if (ctrl.length < 2) { res.err = 'Setze mindestens zwei Punkte.'; return res; }
   let pts2 = splinePts(ctrl, 10);
-  if (pts2.length < 4) { res.err = 'Ziehe eine längere Strecke (mind. 40 m).'; return res; }
+  if (pts2.length < 4) { res.err = 'Die Strecke ist zu kurz (mind. 40 m).'; return res; }
   if (th(G, pts2[0][0], pts2[0][1]) < th(G, pts2[pts2.length - 1][0], pts2[pts2.length - 1][1])) {
     ctrl = ctrl.slice().reverse(); res.ctrl = ctrl; pts2 = pts2.reverse();
   }
@@ -258,7 +284,7 @@ function planPath(G, type, ctrl, width, editOf) {
     const d = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
     len += d;
     const dh = pts[k].y - pts[k + 1].y;
-    if (dh < -5) { res.err = 'Die Strecke führt bergauf. Zeichne sie den Hang hinab.'; return res; }
+    if (dh < -5) { res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
     sl.push(Math.max(0, dh) / d);
   }
   res.len = len;

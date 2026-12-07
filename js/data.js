@@ -93,13 +93,13 @@ function liftComfort(l) {
 // Wege: Pisten (Winter), Bike-Trails und Rodelbahn (Sommer)
 const PATHS = {
   piste: { name: 'Piste', icon: '⛷️', perM2: 0.28, width: [16, 70], defW: 32, season: 'winter',
-    desc: 'Mit dem Finger den Hang hinunterziehen. Die Steilheit bestimmt die Farbe.' },
+    desc: 'Punkte nacheinander antippen, von der Bergstation hinunter ins Tal. Die Steilheit bestimmt die Farbe.' },
   trail: { name: 'Bike-Trail', icon: '🚵', perM2: 0.9, width: [4, 10], defW: 6, season: 'summer',
-    desc: 'Mountainbike-Strecke für den Sommer. Bergab ziehen.' },
+    desc: 'Mountainbike-Strecke für den Sommer. Punkte bergab antippen.' },
   tour: { name: 'Skitourenroute', icon: '🥾', perM: 6, base: 1500, width: [3, 3], defW: 3, season: 'winter', attraction: true,
-    desc: 'Aufstiegsspur für Tourengeher: im Tal beginnen und bergauf bis zu einer Piste ziehen. Tourengeher zahlen 12 € und fahren über Pisten oder Tiefschnee ab.' },
+    desc: 'Aufstiegsspur für Tourengeher: Punkte vom Tal bergauf bis zu einer Piste antippen. Tourengeher zahlen 12 € und fahren über Pisten oder Tiefschnee ab.' },
   rodel: { name: 'Sommerrodelbahn', icon: '🛷', perM: 260, base: 40000, width: [4, 4], defW: 4, season: 'summer', attraction: true,
-    desc: 'Rodelbahn auf Schienen. Familien lieben sie! Startpunkt oben, bergab ziehen (max. 1,2 km).' },
+    desc: 'Rodelbahn auf Schienen. Familien lieben sie! Punkte bergab antippen (max. 1,2 km).' },
 };
 
 const BUILDINGS = {
@@ -226,7 +226,7 @@ const FIRST = ['Anna', 'Ben', 'Clara', 'David', 'Emma', 'Felix', 'Greta', 'Hanne
 const SKIER_COLORS = [0xe2543f, 0x2f74e0, 0xf2b134, 0x2f9d6a, 0x9b59d0, 0xff7aa8, 0x18a0b8, 0xf07c28, 0x3b3b4a, 0xc0392b, 0xffffff, 0x6fcf4a];
 
 const COMPLAINTS = {
-  hard:   { icon: '😰', text: 'Pisten zu schwer', tip: 'Baue leichte (blaue) Pisten: flach oder quer zum Hang ziehen.' },
+  hard:   { icon: '😰', text: 'Pisten zu schwer', tip: 'Baue leichte (blaue) Pisten: Punkte flach oder quer zum Hang setzen.' },
   hunger: { icon: '🍽️', text: 'Hunger', tip: 'Baue Hütten oder Kioske direkt an die Pisten.' },
   queue:  { icon: '⏳', text: 'Lange Wartezeiten', tip: 'Baue weitere oder stärkere Lifte.' },
   bumpy:  { icon: '〰️', text: 'Buckelpisten', tip: 'Eine Pistenraupen-Garage präpariert nachts die Pisten.' },

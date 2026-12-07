@@ -1694,7 +1694,16 @@ const S3 = {
         grp.add(this.strip(pts, spec.width, col, 0.45));
         grp.add(this.strip(pts, Math.min(3, spec.width * 0.15), 0xffffff, 0.8, 1.2));
       }
-      if (spec.ctrl) spec.ctrl.forEach(([x, z], i) => grp.add(this.handleMesh(x, z, i === 0 ? 0x2f9d6a : i === spec.ctrl.length - 1 ? 0xd6453a : 0xffffff, hs * (i === 0 || i === spec.ctrl.length - 1 ? 1.2 : 0.9))));
+      // Andockziele: grüne Kreise an Bergstationen (Start), blaue an Talstationen (Ziel)
+      for (const d of spec.docks || []) {
+        const r = clamp(this.cam.dist * 0.03, 14, 70);
+        grp.add(this.ringMesh(d.x, d.z, r, d.top ? 0x34c759 : 0x0a84ff), this.ringMesh(d.x, d.z, r * 0.7, d.top ? 0x34c759 : 0x0a84ff));
+      }
+      if (spec.ctrl) spec.ctrl.forEach(([x, z], i) => {
+        const end = i === 0 || i === spec.ctrl.length - 1, snapped = spec.snaps && spec.snaps[i];
+        grp.add(this.handleMesh(x, z, snapped ? 0xffcc00 : i === 0 ? 0x2f9d6a : i === spec.ctrl.length - 1 ? 0xd6453a : 0xffffff, hs * (end ? 1.2 : 0.9)));
+        if (snapped) grp.add(this.ringMesh(x, z, hs * 2.2, 0xffcc00));
+      });
     } else if (spec.kind === 'lift') {
       const pl = spec.plan, ok = pl ? pl.ok : true;
       const a = spec.a, b = spec.b || spec.a;
