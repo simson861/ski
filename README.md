@@ -16,7 +16,8 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
   - Bergwald aus dichten Beständen mit Lichtungen; aus der Ferne wirkt er als geschlossene dunkle Fläche
   - Pisten als scharfe Bänder mit plastischen Raupenrillen, farbigem Rand und runden Pistenmarkierungen
   - realistische Gebäude im Alpenstil: Steinsockel, Holzbohlen und Putz, Fenster mit Rahmen, Läden und Blumenkästen, Balkone, Terrassen mit Sonnenschirmen, Schneedächer mit runden Kanten; die Oberflächen (Holz, Stein, Putz, Blech, Beton, Schnee) zeichnet ein eigener Shader mit Relief, nachts leuchten die Fenster
-  - Liftstationen mit Betonsockel, Stahlportalen, Radhaube und Tonnendach in Liftfarbe, Glaswänden, Bedienkabine sowie Warteschlangen-Gittern und Drehkreuzen an der Talstation
+  - Liftstationen: aufgeständerte Terminal-Haube über dem Umlenkrad, Hallendach aus Holzleimbindern, Einstiegsband, Bedienkabine, Maschinenhaus sowie Warteschlangen-Gitter und Drehkreuze an der Talstation; Sessel und Gondeln fahren in den Stationen um das Umlenkrad
+  - Stützen mit Joch, Rollenbatterien, Wartungsbühne und Leiter, Fachwerkmasten für Pendel- und 3S-Bahnen; sichtbare Seile, abgerundete Gondelkabinen, Sessel mit Polstern, Bügel und Fußraste
   - realistische Größenverhältnisse von Gästen, Sesseln und Gebäuden (aus der Ferne werden Gäste vergrößert, damit man sie sieht)
   - Wald aus Fichten, Zirben und Lärchen mit Fernbildern
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
