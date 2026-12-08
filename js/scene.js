@@ -97,7 +97,7 @@ const S3 = {
   setGame(G) {
     this.clearGame();
     this.G = G;
-    this.contourCanvas = null;
+    this.contourLabels = null;
     this.root = new THREE.Group(); this.scene.add(this.root);
     if (this.terrU) this.terrU.uWorld.value = WORLD;
     this.buildTerrain();
@@ -283,7 +283,12 @@ const S3 = {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
     this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD } };
     const forest = !!o.forest;
-    const U = { ...this.sparkleU, ...this.terrU, uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    if (!this.contourU) {
+      const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
+      this.contourU = { uContour: { value: 0 }, uCMask: { value: t }, uCSet: { value: new THREE.Vector3(1, 0, 0) } };
+    }
+    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle;
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
@@ -291,7 +296,7 @@ const S3 = {
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp; varying vec3 vWn;
-        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld;
+        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         float tHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -319,6 +324,20 @@ const S3 = {
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
         float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), uWinter) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);` : ''}
+        ${contour ? `
+        // Höhenlinien der Planungsansicht: aus der gezeichneten Höhe, daher immer passend und ohne Überlappung.
+        // Alle 20 m dünn (blendet aus, wenn sie zu dicht liegen), alle 100 m kräftig.
+        if (uContour > 0.5) {
+          float hc = vWp.y, fw = max(fwidth(hc), 0.001);
+          float d20 = abs(fract(hc / 20.0 + 0.5) - 0.5) * 20.0, d100 = abs(fract(hc / 100.0 + 0.5) - 0.5) * 100.0;
+          float l20 = (1.0 - smoothstep(fw * 0.5, fw * 1.3, d20)) * (1.0 - smoothstep(2.2, 4.5, fw));
+          float l100 = (1.0 - smoothstep(fw * 1.0, fw * 2.2, d100)) * (1.0 - smoothstep(12.0, 30.0, fw));
+          // Lücke in der Linie, wo die Höhenzahl auf dem Gelände liegt
+          float gap = smoothstep(0.25, 0.6, dot(texture2D(uCMask, vWp.xz / uWorld).rgb, uCSet));
+          l20 *= 1.0 - gap; l100 *= 1.0 - gap;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.33), l20 * 0.42);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.13, 0.2), l100 * 0.85);
+        }` : ''}
         float tBump = rockAmt * tn2 * 4.5 * (1.0 - ledge * 0.7) * (1.0 - tFar);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef USE_BUMPMAP
@@ -471,7 +490,6 @@ const S3 = {
       x.restore();
     }
     // Grundstücke
-    if (this.plan) { if (!this.contourCanvas) this.buildContours(); x.drawImage(this.contourCanvas, 0, 0); }
     const land = ov === 'land' || (UI.tool && UI.tool.kind === 'land');
     for (let p = 0; p < PARCELS * PARCELS; p++) {
       const r = parcelRect(p);
@@ -536,27 +554,104 @@ const S3 = {
     return c;
   },
   // ---------- Planungsansicht: Höhenlinien und schraffierte fremde Grundstücke ----------
-  setPlan(on) { if (this.plan === on) return; this.plan = on; if (this.G) this.renderSplat(); },
-  buildContours() {
-    const G = this.G, H = G.H, k = TEX / WORLD, c = document.createElement('canvas'); c.width = c.height = TEX;
-    const x = c.getContext('2d'), STEP = 25;
-    const minor = new Path2D(), major = new Path2D();
-    const P = (i, j) => [i * CELL * k, j * CELL * k];
-    for (let j = 0; j < HN - 1; j++) for (let i = 0; i < HN - 1; i++) {
-      const a = H[j * HN + i], b = H[j * HN + i + 1], d = H[(j + 1) * HN + i], e = H[(j + 1) * HN + i + 1];
-      const lo = Math.min(a, b, d, e), hi = Math.max(a, b, d, e);
-      for (let L = Math.ceil(lo / STEP) * STEP; L < hi; L += STEP) {
-        const pts = [];
-        const cut = (h0, h1, p0, p1) => { if ((h0 < L) !== (h1 < L)) { const t = (L - h0) / (h1 - h0); pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]); } };
-        cut(a, b, P(i, j), P(i + 1, j)); cut(b, e, P(i + 1, j), P(i + 1, j + 1)); cut(e, d, P(i + 1, j + 1), P(i, j + 1)); cut(d, a, P(i, j + 1), P(i, j));
-        const path = L % 100 === 0 ? major : minor;
-        for (let q = 0; q + 1 < pts.length; q += 2) { path.moveTo(pts[q][0], pts[q][1]); path.lineTo(pts[q + 1][0], pts[q + 1][1]); }
-      }
+  setPlan(on) {
+    if (this.plan === on) return;
+    this.plan = on;
+    if (this.contourU) this.contourU.uContour.value = on ? 1 : 0;
+    // Planungsansicht: Bäume und Felsbrocken ausblenden, damit die Höhenlinien frei liegen
+    if (this.treeGroup) this.treeGroup.visible = !on;
+    if (this.rocksMesh) this.rocksMesh.visible = !on;
+    if (on && !this.contourLabels) this.buildContourLabels();
+    if (this.contourLabels) { this.contourLabels.visible = on; this.cSet = -1; this.sizeContourLabels(); }
+    if (this.G) this.renderSplat();
+  },
+  // Höhenzahlen wie auf der Wanderkarte: flach auf dem Gelände, entlang der 100-m-Linie, Oberkante bergauf,
+  // die Linie ist dort unterbrochen (Maske im Gelände-Shader). Drei Größen für nah, mittel und fern.
+  buildContourLabels() {
+    const G = this.G, H = G.H;
+    if (this.contourLabels) { this.root.remove(this.contourLabels); this.contourLabels.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    const SETS = [{ h: 19, every: 100, min: 260 }, { h: 46, every: 100, min: 520 }, { h: 115, every: 200, min: 1150 }];
+    let lo = Infinity, hi = -Infinity; for (const h of H) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    const levels = []; for (let L = Math.ceil(lo / 100) * 100; L < hi; L += 100) levels.push(L);
+    // Schrift-Atlas: eine Zeile je Höhe, dunkle Schrift mit hellem Rand (ohne Kasten)
+    if (!this.cAtlas || this.cAtlas.key !== levels.join()) {
+      const CW = 256, CH = 64, cols = 2, rows = Math.ceil(levels.length / cols), c = document.createElement('canvas');
+      c.width = CW * cols; c.height = CH * Math.max(1, rows);
+      const x = c.getContext('2d'); x.font = '700 40px -apple-system, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+      const cell = {};
+      levels.forEach((L, i) => {
+        const cx = (i % cols) * CW, cy = Math.floor(i / cols) * CH, t = fmtNum(L);
+        x.strokeStyle = 'rgba(255,255,255,0.85)'; x.lineWidth = 9; x.strokeText(t, cx + CW / 2, cy + CH / 2 + 2);
+        x.fillStyle = '#1a2130'; x.fillText(t, cx + CW / 2, cy + CH / 2 + 2);
+        const w = Math.min(CW - 8, x.measureText(t).width + 14);
+        cell[L] = { u0: (cx + CW / 2 - w / 2) / c.width, u1: (cx + CW / 2 + w / 2) / c.width, v0: 1 - (cy + CH) / c.height, v1: 1 - cy / c.height, ratio: w / CH };
+      });
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      this.cAtlas = { key: levels.join(), tex, cell };
     }
-    x.lineCap = 'round';
-    x.strokeStyle = 'rgba(40,50,70,0.26)'; x.lineWidth = 1; x.stroke(minor);
-    x.strokeStyle = 'rgba(30,40,60,0.5)'; x.lineWidth = 1.7; x.stroke(major);
-    this.contourCanvas = c;
+    if (!this.cLabelMat) this.cLabelMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.cLabelMat.map = this.cAtlas.tex; this.cLabelMat.needsUpdate = true;
+    // Lückenmaske (R, G, B = drei Größen)
+    const MN = 1024, mask = new Uint8Array(MN * MN * 4), mk = MN / WORLD;
+    const grp = new THREE.Group(), meshes = [];
+    const hAt = (x, z) => th(G, clamp(x, 0, WORLD), clamp(z, 0, WORLD));
+    SETS.forEach((S, si) => {
+      const grid = new Map(), GS = S.min, pos = [], uv = [], idx = [];
+      const free = (x, z) => { const i = Math.floor(x / GS), j = Math.floor(z / GS); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const q of grid.get(a * 9999 + b) || []) if (Math.hypot(q[0] - x, q[1] - z) < S.min) return false; return true; };
+      const step = Math.max(1, Math.round(S.min / CELL / 2));
+      for (const L of levels) {
+        if (L % S.every) continue;
+        for (let j = 2; j < HN - 2; j += step) for (let i = 2; i < HN - 3; i++) {
+          const a = H[j * HN + i], b = H[j * HN + i + 1];
+          if ((a < L) === (b < L)) continue;
+          const x = (i + (L - a) / (b - a)) * CELL, z = j * CELL;
+          if (x < PLAY_MIN * 0.5 || z < PLAY_MIN * 0.5 || x > WORLD - PLAY_MIN * 0.5 || z > WORLD - PLAY_MIN * 0.5 || !free(x, z)) continue;
+          // Richtung bergauf und entlang der Linie
+          const e = 12, gx = hAt(x + e, z) - hAt(x - e, z), gz = hAt(x, z + e) - hAt(x, z - e), gl = Math.hypot(gx, gz);
+          if (gl < 0.4 || gl / (2 * e) > 1.3) continue;
+          const ux = gx / gl, uz = gz / gl, rx = -uz, rz = ux; // uz/ux bergauf, (rx, rz) Leserichtung
+          const C = this.cAtlas.cell[L], h = S.h, w = h * C.ratio;
+          // die Linie muss gerade genug durch das Feld laufen
+          if (Math.abs(hAt(x + rx * w / 2, z + rz * w / 2) - L) > h * 0.7 || Math.abs(hAt(x - rx * w / 2, z - rz * w / 2) - L) > h * 0.7) continue;
+          { const k = Math.floor(x / GS) * 9999 + Math.floor(z / GS); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, z]); }
+          // flaches Gitter auf dem Gelände (8 × 2 Felder)
+          const NU = 8, NV = 2, base = pos.length / 3;
+          for (let v = 0; v <= NV; v++) for (let u = 0; u <= NU; u++) {
+            const lu = (u / NU - 0.5) * w, lv = (v / NV - 0.5) * h, px = x + rx * lu + ux * lv, pz = z + rz * lu + uz * lv;
+            pos.push(px, hAt(px, pz) + 0.6, pz); uv.push(lerp(C.u0, C.u1, u / NU), lerp(C.v0, C.v1, v / NV));
+          }
+          for (let v = 0; v < NV; v++) for (let u = 0; u < NU; u++) { const q = base + v * (NU + 1) + u; idx.push(q, q + 1, q + NU + 2, q, q + NU + 2, q + NU + 1); }
+          // Maske: Rechteck etwas breiter als die Zahl
+          const mw = w / 2 + h * 0.35, mh = h * 0.42, R = Math.hypot(mw, mh);
+          for (let mz = Math.floor((z - R) * mk); mz <= Math.ceil((z + R) * mk); mz++) for (let mx = Math.floor((x - R) * mk); mx <= Math.ceil((x + R) * mk); mx++) {
+            if (mx < 0 || mz < 0 || mx >= MN || mz >= MN) continue;
+            const dx = (mx + 0.5) / mk - x, dz = (mz + 0.5) / mk - z;
+            if (Math.abs(dx * rx + dz * rz) <= mw && Math.abs(dx * ux + dz * uz) <= mh) mask[(mz * MN + mx) * 4 + si] = 255;
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+      g.computeBoundingSphere();
+      const me = new THREE.Mesh(g, this.cLabelMat); me.renderOrder = 3; me.visible = false;
+      grp.add(me); meshes.push(me);
+    });
+    const mt = this.contourU.uCMask.value;
+    if (mt.image.width === MN) { mt.image.data.set(mask); mt.needsUpdate = true; }
+    else { const t = new THREE.DataTexture(mask, MN, MN, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; this.contourU.uCMask.value = t; mt.dispose(); }
+    grp.visible = !!this.plan; grp.userData.meshes = meshes;
+    this.contourLabels = grp; this.root.add(grp);
+    this.cSet = -1;
+    this.sizeContourLabels();
+  },
+  // je nach Zoom die passende Größe zeigen (und ihre Lücken in den Linien)
+  sizeContourLabels() {
+    const g = this.contourLabels; if (!g || !g.visible) return;
+    const d = this.cam.dist, si = d < 1400 ? 0 : d < 3400 ? 1 : 2;
+    if (si === this.cSet) return;
+    this.cSet = si;
+    g.userData.meshes.forEach((m, i) => { m.visible = i === si; });
+    this.contourU.uCSet.value.set(si === 0 ? 1 : 0, si === 1 ? 1 : 0, si === 2 ? 1 : 0);
   },
   hatchPattern(x) {
     if (!this.hatchC) {
@@ -626,7 +721,7 @@ const S3 = {
     const G = this.G, Q = this.Q;
     if (!this.treeGeo) { this.treeGeo = { winter: makeTree(true), summer: makeTree(false) }; this.treeGeo.winter.shared = this.treeGeo.summer.shared = true; }
     if (this.treeGroup) this.root.remove(this.treeGroup);
-    this.treeGroup = new THREE.Group();
+    this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan;
     this.treeChunks = [];
     this.root.add(this.treeGroup);
     const CS = 640, cn = Math.ceil(WORLD / CS);
@@ -783,6 +878,7 @@ const S3 = {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     pts.forEach(([x, z, s, a], i) => { e.set(a * 0.3, a, a * 0.2); q.setFromEuler(e); m.compose(new THREE.Vector3(x, th(G, x, z) - s * 0.3, z), q, new THREE.Vector3(s, s * 0.7, s)); im.setMatrixAt(i, m); });
     im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
+    im.visible = !this.plan; this.rocksMesh = im;
     this.root.add(im);
   },
 
@@ -1111,16 +1207,19 @@ const S3 = {
   syncLift(l) {
     const o = this.objs.get(l.id);
     const opts = l.opts || { color: LIFTS[l.type].color, extras: [] };
-    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '');
+    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '') + ',' + (l.prev || '');
     if (o && o.sig === sig) return;
     if (o) this.root.remove(o.group);
     const G = this.G, def = LIFTS[l.type], g = l.g;
     const grp = new THREE.Group(); grp.userData.ref = l;
     const col = opts.color;
     const sb = this.model('st-' + l.type + 'b' + col, () => makeStation(l.type, false, col)), st = this.model('st-' + l.type + 't' + col, () => makeStation(l.type, true, col));
-    grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang), this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    // Mittelstation: die Talstation eines Folgeabschnitts steckt in der Bergstation des vorigen
+    const mid = midBelow(G, l);
+    if (!mid) grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
+    grp.add(this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
     // nachts Lichtschein unter dem Stationsdach
-    if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of [l.a, l.b]) {
+    if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of mid ? [l.b] : [l.a, l.b]) {
       const d = new THREE.Mesh(this.drapedDisc(e.x, e.z, 20), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
       d.userData.stationPool = true; d.renderOrder = 2; grp.add(d);
     }
@@ -1418,7 +1517,8 @@ const S3 = {
   // nach dem Bauen: Gelände, Textur, Bäume und Objekte aktualisieren
   afterChange(terrainChanged) {
     if (terrainChanged) {
-      this.updateTerrain(); this.contourCanvas = null;
+      this.updateTerrain();
+      if (this.contourLabels) { this.root.remove(this.contourLabels); this.contourLabels = null; if (this.plan) this.buildContourLabels(); }
       for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = '';
       for (const b of this.G.buildings) b.y = th(this.G, b.x, b.z);
     }
@@ -1843,6 +1943,7 @@ const S3 = {
     this.camera.lookAt(c.x, c.y + (this.photo ? Math.min(12, c.dist * 0.08) : 0), c.z);
     this.camera.near = Math.max(1.5, c.dist * 0.01);
     this.camera.far = CURMAP ? 46000 : 26000;
+    if (this.plan && (this.lblTick = (this.lblTick || 0) + 1) % 6 === 0) this.sizeContourLabels();
     this.camera.updateProjectionMatrix();
     this.sky.position.copy(this.camera.position); this.stars.position.copy(this.camera.position);
   },
@@ -1940,14 +2041,22 @@ const S3 = {
       });
     } else if (spec.kind === 'lift') {
       const pl = spec.plan, ok = pl ? pl.ok : true;
-      const a = spec.a, b = spec.b || spec.a;
-      const ya = th(G, a.x, a.z) + 12, yb = th(G, b.x, b.z) + 12;
-      const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, ya, a.z), new THREE.Vector3(b.x, yb, b.z)]);
-      const line = new THREE.Line(lg, new THREE.LineDashedMaterial({ color: ok ? 0x1f9a4a : 0xd03030, dashSize: 10, gapSize: 6, depthTest: false }));
-      line.computeLineDistances(); line.renderOrder = 9; grp.add(line);
-      grp.add(this.strip([{ x: a.x, z: a.z }, { x: b.x, z: b.z }], 6, ok ? 0x2fbf6a : 0xd03030, 0.35));
-      grp.add(this.handleMesh(a.x, a.z, 0x2f9d6a, hs * 1.2));
-      if (spec.b) grp.add(this.handleMesh(b.x, b.z, 0xd6453a, hs * 1.2));
+      const P = spec.b ? [spec.a, ...(spec.mids || []), spec.b] : [spec.a];
+      const secs = pl && pl.sections ? pl.sections : null;
+      for (let i = 0; i < Math.max(1, P.length - 1); i++) {
+        const a = P[i], b = P[i + 1] || a, sok = secs && secs[i] ? secs[i].ok : ok;
+        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, th(G, a.x, a.z) + 12, a.z), new THREE.Vector3(b.x, th(G, b.x, b.z) + 12, b.z)]);
+        const line = new THREE.Line(lg, new THREE.LineDashedMaterial({ color: sok ? 0x1f9a4a : 0xd03030, dashSize: 10, gapSize: 6, depthTest: false }));
+        line.computeLineDistances(); line.renderOrder = 9; grp.add(line);
+        grp.add(this.strip([{ x: a.x, z: a.z }, { x: b.x, z: b.z }], 6, sok ? 0x2fbf6a : 0xd03030, 0.35));
+      }
+      grp.add(this.handleMesh(spec.a.x, spec.a.z, 0x2f9d6a, hs * 1.2));
+      (spec.mids || []).forEach((m, i) => {
+        const sel = spec.midSel === i;
+        grp.add(this.handleMesh(m.x, m.z, sel ? 0x0a84ff : 0xffffff, hs * (sel ? 1.3 : 1.1)));
+        if (sel) grp.add(this.ringMesh(m.x, m.z, hs * 2.6, 0x0a84ff));
+      });
+      if (spec.b) grp.add(this.handleMesh(spec.b.x, spec.b.z, 0xd6453a, hs * 1.2));
     } else if (spec.kind === 'building') {
       const pl = spec.plan;
       const m = this.model('b-' + pl.type, () => makeBuilding(pl.type));

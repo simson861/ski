@@ -280,13 +280,17 @@ body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body
 /* Höhenprofil beim Planen */
 .prof { width: 100%; height: 44px; display: block; margin: 2px 0 2px; }
 .profw { position: relative; }
-.profw span { position: absolute; left: 4px; font-size: 10px; color: var(--muted); font-weight: 600; }
+.profw span { position: absolute; left: 24px; font-size: 10px; color: var(--muted); font-weight: 600; }
 .profw .pt { top: 0; } .profw .pb { bottom: 4px; }
 .prof line { vector-effect: non-scaling-stroke; } .prof polyline { vector-effect: non-scaling-stroke; }
 
 .profw .pm { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 2px solid #1d1d1f; font-size: 9px; font-style: normal; font-weight: 700; line-height: 12px; text-align: center; color: #1d1d1f; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
 .profw .pm.first { border-color: #2f9d6a; } .profw .pm.last { border-color: #d6453a; }
 .profw .pm.snap { background: #ffcc00; }
+.profw .pm.st { border-radius: 4px; width: 18px; height: 14px; margin: -11px 0 0 -9px; line-height: 10px; background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
+.profw .pm.st.first { background: #2f9d6a; border-color: #2f9d6a; } .profw .pm.st.last { background: #d6453a; border-color: #d6453a; }
+.profw .pm.sup { width: 6px; height: 6px; margin: -3px 0 0 -3px; border-width: 1.5px; box-shadow: none; }
+.lgrid { margin: 2px 0 6px; }
 .leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--muted); margin: 0 0 6px; align-items: center; }
 .leg i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 .leg small { flex-basis: 100%; font-size: 11px; }

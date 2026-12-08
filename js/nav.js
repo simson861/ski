@@ -102,12 +102,24 @@ function buildNav(G) {
   nodes.forEach((n, i) => { if (n.valley && (n.lift || n.k === n.p.pts.length - 1 || n.k % 3 === 0)) for (const l of valleyLifts) if (Math.hypot(l.a.x - n.x, l.a.z - n.z) < walkMax) liftEdge(i, l); });
 
   // Talfahrt: Kabinen- und Pendelbahnen ins Tal nehmen Gäste auch abwärts mit (Bergstation und Punkte in der Nähe)
-  const downAt = new Map();
-  for (const l of valleyLifts) {
-    if (!canRideDown(l)) continue;
-    const top = liftTop.get(l.id), cost = l.g.len * 1.3;
-    if (top !== undefined) downAt.set(top, { l, cost });
+  // Lifte mit Mittelstation: obere Abschnitte fahren zur Mittelstation, von dort weiter talwärts
+  const downAt = new Map(), doneDown = new Set();
+  const setDown = (l, cost) => {
+    const top = liftTop.get(l.id);
+    if (top !== undefined && (!downAt.has(top) || downAt.get(top).cost > cost)) downAt.set(top, { l, cost });
     near(l.b.x, l.b.z, 70, (q) => { const o = downAt.get(q); if (!o || o.cost > cost) downAt.set(q, { l, cost }); });
+    doneDown.add(l.id);
+  };
+  for (const l of valleyLifts) if (canRideDown(l)) setDown(l, l.g.len * 1.3);
+  for (let it = 0; it < 4; it++) {
+    let changed = false;
+    for (const l of G.lifts) {
+      if (doneDown.has(l.id) || !canRideDown(l)) continue;
+      let base = Infinity;
+      for (const [q, o] of downAt) if (Math.hypot(nodes[q].x - l.a.x, nodes[q].z - l.a.z) < 70) base = Math.min(base, o.cost);
+      if (isFinite(base)) { setDown(l, base + l.g.len * 1.3); changed = true; }
+    }
+    if (!changed) break;
   }
 
   // Entfernungen ins Tal: je nach Wegtypen und mit/ohne Lift

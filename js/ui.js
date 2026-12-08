@@ -356,22 +356,8 @@ const UI = {
       const d = LIFTS[t.type];
       if (!t.a) s = d.icon + ' <b>' + d.name + ':</b> Ziehe von der Talstation den Hang hinauf (oder tippe nacheinander Tal- und Bergstation).' + (G.lifts.some((l) => liftValley(G, l)) ? '' : '<br><small>Der erste Lift sollte im <b>grünen Talboden</b> starten.</small>');
       else if (!t.plan) s = d.icon + ' Jetzt die <b>Bergstation</b> antippen.';
-      else {
-        const p = t.plan;
-        this.liftOptions(t, ex);
-        if (p.ok && (p.days || t.opts.express)) this.expressChip(t.opts, ex, () => this.relift());
-        if (p.ok) {
-          s = d.icon + ' <b>' + d.name + '</b> <small>(' + MAKERS[d.maker] + ')</small> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · ' + fmtNum(d.cap) + ' P/h · ' + Math.max(1, Math.round(p.len / (d.speed / 7) / 60)) + ' min Fahrzeit<br>Kosten <b>' + fmtMoney(p.cost) + '</b> · Betrieb ' + fmtMoney(d.op + d.opM * p.len) + '/Tag' + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>');
-          s += '<br>' + this.buildTimeHtml(p);
-          const pr = [], N = 40;
-          for (let i = 0; i <= N; i++) { const f = i / N, x = lerp(p.a.x, p.b.x, f), z = lerp(p.a.z, p.b.z, f); pr.push([f * p.len, th(G, x, z), '#8e8e93']); }
-          const sh = STATION_H[d.station] || 5;
-          ex.insertAdjacentHTML('afterbegin', profileSvg(pr, [[0, pr[0][1] + sh], [p.len, pr[N][1] + sh]]));
-          s += '<br><small>' + (p.inValley ? '✅ Talstation im Tal – hier steigen neue Gäste ein.' : G.lifts.some((l) => l !== t.editOf && liftValley(G, l)) ? 'Talstation am Berg: Pisten sollten hierher führen.' : '⚠️ Nicht im Tal – Gäste brauchen einen Lift ab dem Tal.') + ' Punkte ziehen zum Anpassen.</small>';
-        } else s = '⚠️ ' + escapeHtml(p.err) + '<br><small>Punkte ziehen zum Anpassen.</small>';
-        if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.editOf ? 'Ändern' : 'Bauen'), () => this.confirm());
-      }
-    } else if (t.kind === 'building') {
+      else this.liftPanel(t, ex, ok), s = this.liftHead;
+    } else if (t.kind === 'building') {    } else if (t.kind === 'building') {
       const d = BUILDINGS[t.type];
       if (!t.plan) s = '🏗️ <b>' + d.name + ':</b> Tippe auf einen Bauplatz. <small>' + escapeHtml(d.desc) + '</small>';
       else {
@@ -397,6 +383,59 @@ const UI = {
     h.hidden = false;
   },
 
+  // Bau-Menü für Lifte: Kennzahlen, Höhenprofil mit Stationen und Stützen, Mittelstationen
+  liftPanel(t, ex, ok) {
+    const G = this.G, d = LIFTS[t.type], p = t.plan, P = [t.a, ...(t.mids || []), t.b];
+    let s = d.icon + ' <b>' + d.name + '</b> <small>(' + MAKERS[d.maker] + ')</small>';
+    if (P.length > 2) s += ' · <b>' + (P.length - 1) + ' Abschnitte</b>';
+    if (!p.ok) s += '<br>⚠️ ' + escapeHtml(p.err);
+    // Höhenprofil entlang aller Abschnitte, Seil über die Stützen
+    const pr = [], cable = [], marks = [];
+    let base = 0;
+    for (let i = 0; i < P.length - 1; i++) {
+      const A = P[i], B = P[i + 1], L = Math.hypot(B.x - A.x, B.z - A.z), N = Math.max(8, Math.round(L / 60));
+      for (let k = i ? 1 : 0; k <= N; k++) { const f = k / N; pr.push([base + f * L, th(G, lerp(A.x, B.x, f), lerp(A.z, B.z, f)), '#8e8e93']); }
+      if (L > 10 && th(G, B.x, B.z) > th(G, A.x, A.z)) {
+        const fake = { type: t.type, a: A, b: B }; initLiftRuntime(G, fake);
+        for (const q of fake.supports) { cable.push([base + q.f * L, q.top]); if (!q.station) marks.push([base + q.f * L, q.top, 'sup', '']); }
+      }
+      marks.push([base, th(G, A.x, A.z) + (STATION_H[d.station] || 5), i === 0 ? 'first st' : 'st mid', i === 0 ? 'T' : 'M']);
+      base += L;
+    }
+    marks.push([base, th(G, t.b.x, t.b.z) + (STATION_H[d.station] || 5), 'last st', 'B']);
+    ex.insertAdjacentHTML('beforeend', profileSvg(pr, cable.length > 1 ? cable : null, marks));
+    if (p.ok) {
+      const ride = Math.max(1, Math.round(p.len / (d.speed / 7) / 60)), op = (p.sections || [p]).reduce((a, r) => a + d.op + d.opM * r.len, 0);
+      ex.insertAdjacentHTML('beforeend', '<div class="pgrid lgrid">' +
+        '<span>Länge<b>' + fmtNum(p.len) + ' m</b></span><span>Höhenunterschied<b>' + fmtNum(p.rise) + ' Hm</b></span>' +
+        '<span>Fahrzeit<b>' + ride + ' min</b></span><span>Förderleistung<b>' + fmtNum(d.cap) + ' P/h</b></span>' +
+        '<span>Baukosten<b' + (canAfford(G, p.cost) ? '' : ' class="negt"') + '>' + fmtMoney(p.cost) + '</b></span>' +
+        '<span>Bauzeit<b>' + (p.instant && !isSandbox(G) ? 'sofort 🎁' : !p.days ? 'sofort' : p.days + ' ' + (p.days === 1 ? 'Tag' : 'Tage')) + '</b></span>' +
+        '<span>Betrieb<b>' + fmtMoney(op) + '/Tag</b></span><span>Wind bis<b>' + d.wind + ' km/h</b></span>' +
+        '</div>');
+      s += '<br><small>' + (p.inValley ? '✅ Talstation im Tal – hier steigen neue Gäste ein.' : G.lifts.some((l) => l !== t.editOf && liftValley(G, l)) ? 'Talstation am Berg: Pisten sollten hierher führen.' : '⚠️ Nicht im Tal – Gäste brauchen einen Lift ab dem Tal.') + '</small>';
+    }
+    s += '<br><small class="tipline">Stationen ziehen zum Verschieben' + (t.editOf ? '' : ' · Mittelstation: Gäste können dort aus- und umsteigen') + '</small>';
+    this.liftOptions(t, ex);
+    if (p.ok && (p.days || t.opts.express)) this.expressChip(t.opts, ex, () => this.relift());
+    if (!t.editOf) {
+      if (t.midSel !== undefined && t.midSel !== null && t.mids[t.midSel]) ok('− Mittelstation', () => { t.mids.splice(t.midSel, 1); t.midSel = null; this.relift(); }, 'sec');
+      else if ((t.mids || []).length < 3) ok('＋ Mittelstation', () => this.addMid(), 'sec');
+    }
+    if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.editOf ? 'Ändern' : 'Bauen'), () => this.confirm());
+    this.liftHead = s;
+  },
+  // neue Mittelstation in die Mitte des längsten Abschnitts
+  addMid() {
+    const t = this.tool, P = [t.a, ...(t.mids = t.mids || []), t.b];
+    let bi = 0, bl = -1;
+    for (let i = 0; i < P.length - 1; i++) { const L = Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); if (L > bl) { bl = L; bi = i; } }
+    t.mids.splice(bi, 0, { x: (P[bi].x + P[bi + 1].x) / 2, z: (P[bi].z + P[bi + 1].z) / 2 });
+    t.midSel = null; Sound.play('click');
+    this.relift();
+  },
+  planLiftTool(t) { return planLiftChain(this.G, t.type, [t.a, ...(t.mids || []), t.b], t.editOf, t.opts); },
+  liftGhost(t) { S3.showGhost({ kind: 'lift', a: t.a, b: t.b, mids: t.mids || [], midSel: t.midSel, plan: t.plan }); },
   liftOptions(t, ex) {
     const d = LIFTS[t.type];
     const row = el('div', 'optrow');
@@ -429,7 +468,8 @@ const UI = {
   },
   relift() {
     const t = this.tool, G = this.G;
-    if (t.a && t.b) { t.plan = planLift(G, t.type, t.a, t.b, t.editOf, t.opts); S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan }); }
+    if (t.a && t.b) { t.plan = this.planLiftTool(t); this.liftGhost(t); }
+    void G;
     this.hint();
   },
 
@@ -447,8 +487,11 @@ const UI = {
     }
     if (t.kind === 'lift') {
       if (t.a && t.b) {
-        const i = this.handleHit(px, py, [[t.a.x, t.a.z], [t.b.x, t.b.z]]);
-        if (i >= 0) { this.drag = { end: i ? 'b' : 'a' }; return 'handle'; }
+        const P = [t.a, ...(t.mids || []), t.b];
+        const i = this.handleHit(px, py, P.map((q) => [q.x, q.z]));
+        if (i === 0) { this.drag = { end: 'a' }; return 'handle'; }
+        if (i === P.length - 1) { this.drag = { end: 'b' }; return 'handle'; }
+        if (i > 0) { this.drag = { mid: i - 1 }; return 'handle'; }
         return null;
       }
       if (!t.a) { const g = S3.pickGround(px, py); if (g) { t.a = { x: g.x, z: g.z }; this.drag = { end: 'b', fresh: true }; S3.showGhost({ kind: 'lift', a: t.a }); return 'tool'; } }
@@ -475,10 +518,10 @@ const UI = {
       t.ctrl[d.handle] = [g.x, g.z];
       if (t.snaps) t.snaps[d.handle] = '';
       this.replan(true);
-    } else if (d.end) {
-      t[d.end] = { x: g.x, z: g.z };
-      if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) { t.plan = planLift(this.G, t.type, t.a, t.b, t.editOf, t.opts); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } }
-      S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan });
+    } else if (d.end || d.mid !== undefined) {
+      if (d.mid !== undefined) { d.moved = true; t.mids[d.mid] = { x: g.x, z: g.z }; } else t[d.end] = { x: g.x, z: g.z };
+      if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) { t.plan = this.planLiftTool(t); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } }
+      this.liftGhost(t);
       if (!d.live || performance.now() - d.live > 150) { d.live = performance.now(); this.hint(); }
     } else if (d.move) {
       t.plan = planBuildingX(this.G, t.type, g.x + d.ox, g.z + d.oz, t.rot, t.moveOf, t.express);
@@ -501,9 +544,13 @@ const UI = {
       if (sn) { t.ctrl[d.handle] = [sn.x, sn.z]; t.snaps[d.handle] = sn.what; Sound.play('click'); } else t.snaps[d.handle] = '';
       this.replan(); Tutorial.check(G);
     }
-    else if (d.end) {
+    else if (d.mid !== undefined) {
+      // Tippen wählt die Mittelstation aus (zum Entfernen), Ziehen verschiebt sie
+      t.midSel = wasTap && !d.moved ? (t.midSel === d.mid ? null : d.mid) : null;
+      this.relift();
+    } else if (d.end) {
       if (d.fresh && (wasTap || !t.b || Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) < 15)) { t.b = null; t.plan = null; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
-      if (t.a && t.b) { t.plan = planLift(G, t.type, t.a, t.b, t.editOf, t.opts); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan }); }
+      if (t.a && t.b) { t.plan = this.planLiftTool(t); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } this.liftGhost(t); }
       this.hint(); Tutorial.check(G);
     } else if (d.move) this.hint();
     else if (d.trees) S3.afterChange(false);
@@ -601,10 +648,11 @@ const UI = {
     if (t.kind === 'lift') {
       if (!g) return;
       if (!t.a) { t.a = { x: g.x, z: g.z }; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
+      if (t.b && t.midSel !== undefined && t.midSel !== null) { t.midSel = null; this.relift(); return; } // Auswahl aufheben
       t.b = { x: g.x, z: g.z };
-      t.plan = planLift(G, t.type, t.a, t.b, t.editOf, t.opts);
+      t.plan = this.planLiftTool(t);
       if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; }
-      S3.showGhost({ kind: 'lift', a: t.a, b: t.b, plan: t.plan });
+      this.liftGhost(t);
       this.hint(); Tutorial.check(G);
       return;
     }
@@ -639,12 +687,13 @@ const UI = {
       t.ctrl = null; t.snaps = null; t.plan = null; t.raw = null; this.replan();
     } else if (t.kind === 'lift' && t.plan && t.plan.ok) {
       if (!canAfford(G, t.plan.cost)) return;
-      const l = buildLift(G, t.plan, t.editOf);
+      const ls = buildLiftChain(G, t.plan, t.editOf), l = ls[ls.length - 1];
+      const nm = ls.length > 1 ? ls[0].name.replace(/ I$/, '') + ' (' + ls.length + ' Abschnitte)' : l.name;
       this.afterBuild(l.b.x, l.b.z, t.plan.cost, true);
-      if (l.build) this.toast('🏗️ Baustelle: <b>' + escapeHtml(l.name) + '</b> (' + LIFTS[l.type].name + ') fährt in ' + l.build.days + ' ' + (l.build.days === 1 ? 'Tag' : 'Tagen') + '.', 'info');
-      else this.toast(LIFTS[l.type].icon + ' <b>' + escapeHtml(l.name) + '</b> ' + (t.editOf ? 'wurde umgebaut.' : 'fährt!') + (l.deadEnd ? '<br><small>Jetzt eine Piste von der Bergstation ins Tal zeichnen.</small>' : ''), 'good');
+      if (l.build) this.toast('🏗️ Baustelle: <b>' + escapeHtml(nm) + '</b> (' + LIFTS[l.type].name + ') fährt in ' + l.build.days + ' ' + (l.build.days === 1 ? 'Tag' : 'Tagen') + '.', 'info');
+      else this.toast(LIFTS[l.type].icon + ' <b>' + escapeHtml(nm) + '</b> ' + (t.editOf ? 'wurde umgebaut.' : 'fährt!') + (l.deadEnd ? '<br><small>Jetzt eine Piste von der Bergstation ins Tal zeichnen.</small>' : ''), 'good');
       if (t.editOf) { this.cancelTool(); return; }
-      t.a = null; t.b = null; t.plan = null; S3.clearGhost();
+      t.a = null; t.b = null; t.mids = []; t.midSel = null; t.plan = null; S3.clearGhost();
     } else if (t.kind === 'building' && t.plan && t.plan.ok) {
       if (!canAfford(G, t.plan.cost)) return;
       const b = placeBuilding(G, t.plan, t.moveOf);

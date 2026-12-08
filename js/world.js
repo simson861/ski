@@ -65,6 +65,14 @@ function startParcels(G) {
     own(best); cur = best;
   }
 }
+// echte Stationsgebäude (OSM) an den Liftstationen entfernen – dort steht die Station des Spiels
+function clearDecorAtLifts(G) {
+  if (!CURMAP || !G.decor.length) return;
+  const st = G.lifts.flatMap((l) => liftStations(l));
+  const n = G.decor.length;
+  G.decor = G.decor.filter((d) => !st.some((s) => Math.hypot(s.x - d.x, s.z - d.z) < 120 && obbOverlap(s, d, 16)));
+  if (G.decor.length !== n) G.decorGrid = null;
+}
 // Zubringer: echte Bahnen, die im Ort (Talboden oder bei einer Ortschaft) beginnen
 function feederCandidates(M) {
   const near = (x, z, d) => Math.hypot(x - M.town.x, z - M.town.z) < d || M.towns.some((t) => Math.hypot(t.x - x, t.z - z) < d * 0.25);
@@ -90,6 +98,7 @@ function addFeeders(G) {
     l.cost = 0; // Bestand: beim Abriss gibt es nichts zurück
     l.feeder = true;
   }
+  clearDecorAtLifts(G);
 }
 
 
@@ -460,7 +469,8 @@ function planPath(G, type, ctrl, width, editOf) {
   for (const p of pts) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe das Grundstück unter „Land“.'; return res; }
-    if (inVillage(p.x, p.z)) { res.err = 'Nicht durch das Dorf.'; return res; }
+    // echte Karten: Pisten dürfen Nebenstraßen und Güterwege queren, aber keine Hauptstraße oder Bahn
+    if (CURMAP ? Maps.onRoad(CURMAP, p.x, p.z, 2, 8) : inVillage(p.x, p.z)) { res.err = CURMAP ? 'Nicht über die Hauptstraße oder die Bahn.' : 'Nicht durch das Dorf.'; return res; }
     if (inLake(p.x, p.z)) { res.err = 'Nicht über den See.'; return res; }
   }
   // Hindernisse
@@ -470,7 +480,8 @@ function planPath(G, type, ctrl, width, editOf) {
     if (o.ref.kind === 'lift') continue;
     if (o.ref.kind === 'building' && BUILDINGS[o.ref.type].onPiste) continue;
     for (let k = 0; k < pts.length; k += 2) {
-      if (pointInRect(o, pts[k].x, pts[k].z, width * 0.3)) { res.err = 'Ein Gebäude steht im Weg.'; return res; }
+      // echte Häuser (OSM) nur direkt auf der Linie, eigene Gebäude mit Abstand
+      if (pointInRect(o, pts[k].x, pts[k].z, o.ref.real ? 2 : width * 0.3)) { res.err = (o.ref.real ? 'Ein Haus' : 'Ein Gebäude') + ' steht im Weg.'; return res; }
     }
   }
   // Bäume
@@ -534,12 +545,52 @@ function planLift(G, type, a, b, editOf, opts) {
   }
   const fake = { type, a, b };
   const obs = obstacles(G, editOf, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, r: len / 2 + 60 });
-  for (const s of liftStations(fake)) for (const o of obs) if (obbOverlap(s, o, 2)) { res.err = 'Eine Station ist blockiert.'; return res; }
+  const linked = (o) => editOf && o.ref.kind === 'lift' && (o.ref.id === editOf.prev || o.ref.id === editOf.next);
+  for (const s of liftStations(fake)) for (const o of obs) if (!linked(o) && obbOverlap(s, o, 2)) { res.err = 'Eine Station ist blockiert.'; return res; }
   // Seilverlauf prüfen: Zwischenpunkte im eigenen Gelände
   for (let f = 0.1; f < 1; f += 0.1) if (!isOwned(G, lerp(a.x, b.x, f), lerp(a.z, b.z, f))) { res.err = 'Die Trasse führt über fremdes Gelände.'; return res; }
   res.inValley = inValley(G, a.x, a.z);
   res.ok = true;
   return res;
+}
+
+// ---------- Lifte mit Mittelstationen ----------
+// Jeder Abschnitt ist ein eigener Lift (eigene Seilschleife), verbunden über prev/next.
+// Gäste können an der Mittelstation aus- und umsteigen.
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+function midBelow(G, l) { const p = l.prev && G.byId && G.byId.get(l.prev); return p && !p.removed && Math.hypot(p.b.x - l.a.x, p.b.z - l.a.z) < 12 ? p : null; }
+function liftChain(G, l) {
+  let f = l; for (let g = 0; g < 8 && midBelow(G, f); g++) f = midBelow(G, f);
+  const out = [f];
+  for (let g = 0; g < 8; g++) { const n = out[out.length - 1].next && G.byId.get(out[out.length - 1].next); if (!n || n.removed || midBelow(G, n) !== out[out.length - 1]) break; out.push(n); }
+  return out;
+}
+// P: Punkte von der Tal- zur Bergstation, dazwischen Mittelstationen; jeder Abschnitt muss bergauf führen
+function planLiftChain(G, type, P, editOf, opts) {
+  if (P.length <= 2) { const r = planLift(G, type, P[0], P[1], editOf, opts); r.sections = [r]; return r; }
+  const secs = [];
+  for (let i = 0; i < P.length - 1; i++) {
+    const r = planLift(G, type, P[i], P[i + 1], null, opts);
+    if (r.ok && Math.hypot(r.a.x - P[i].x, r.a.z - P[i].z) > 0.5) { r.ok = false; r.err = 'Der Abschnitt führt bergab – Mittelstationen müssen höher liegen als die Station davor.'; }
+    secs.push(r);
+  }
+  const bad = secs.findIndex((r) => !r.ok);
+  const res = {
+    ok: bad < 0, err: bad < 0 ? '' : (ROMAN[bad] ? 'Abschnitt ' + ROMAN[bad] + ': ' : '') + secs[bad].err, type, opts,
+    a: { ...P[0] }, b: { ...P[P.length - 1] }, sections: secs,
+    len: secs.reduce((s, r) => s + r.len, 0), rise: secs.reduce((s, r) => s + r.rise, 0), cost: secs.reduce((s, r) => s + r.cost, 0),
+    instant: secs[0].instant, inValley: secs[0].inValley,
+  };
+  if (res.instant) for (const r of secs) { r.instant = true; r.days = 0; }
+  res.days = Math.max(...secs.map((r) => r.days || 0));
+  return res;
+}
+function buildLiftChain(G, plan, editOf) {
+  if (plan.sections.length <= 1) return [buildLift(G, plan, editOf)];
+  const ls = plan.sections.map((sec) => buildLift(G, sec));
+  const base = ls[0].name;
+  ls.forEach((l, i) => { l.name = base + ' ' + ROMAN[i]; if (i) { l.prev = ls[i - 1].id; ls[i - 1].next = l.id; } });
+  return ls;
 }
 
 function buildLift(G, plan, editOf) {
@@ -769,7 +820,10 @@ function parcelBuyable(G, p) {
 function removeObject(G, o) {
   let refund = 0;
   if (o.kind === 'path') G.paths = G.paths.filter((p) => p !== o);
-  else if (o.kind === 'lift') { refund = o.cost * 0.4; G.lifts = G.lifts.filter((l) => l !== o); }
+  else if (o.kind === 'lift') {
+    refund = o.cost * 0.4; G.lifts = G.lifts.filter((l) => l !== o);
+    for (const l of G.lifts) { if (l.prev === o.id) delete l.prev; if (l.next === o.id) delete l.next; }
+  }
   else if (o.kind === 'building') { refund = o.cost * 0.4; G.buildings = G.buildings.filter((b) => b !== o); }
   o.removed = true;
   G.byId.delete(o.id);
@@ -788,7 +842,7 @@ function serialize(G) {
     cut, planted: G.treePlanted, owned: G.owned.map((v) => (v ? 1 : 0)), startOwned: G.startOwned,
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
-    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined })),
+    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined, prev: l.prev || undefined, next: l.next || undefined })),
     buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {},
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
@@ -821,6 +875,7 @@ function deserialize(str) {
     G.paths.push(q);
   }
   for (const l of o.lifts) { const type = LIFT_ALIAS[l.type] || l.type; G.lifts.push({ ...l, type, opts: l.opts || { color: LIFTS[type].color, extras: [] }, kind: 'lift', broken: 0, ridesToday: 0 }); }
+  clearDecorAtLifts(G);
   for (const b of o.buildings) G.buildings.push({ ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: th(G, b.x, b.z) });
   Object.assign(G, {
     nextId: o.nextId, money: o.mode === 'sandbox' ? Infinity : o.money, loan: o.loan, price: o.price, prices: o.prices || {},
