@@ -9,30 +9,12 @@
 // Voraussetzung: Playwright mit Chromium (lokal installiert oder global: NODE_PATH=$(npm root -g)).
 // Endet mit Code 1, wenn ein Kriterium verfehlt wird.
 
-const path = require('path'), fs = require('fs'), os = require('os'), cp = require('child_process');
-
-function loadPlaywright() {
-  try { return require('playwright'); } catch (e) { /* weiter */ }
-  try { return require(path.join(cp.execSync('npm root -g').toString().trim(), 'playwright')); } catch (e) { /* weiter */ }
-  console.error('Playwright nicht gefunden (npm i -D playwright oder global installieren).'); process.exit(2);
-}
-
-async function startServer() {
-  if (process.env.PG_URL) return { url: process.env.PG_URL.replace(/\/$/, ''), stop() {} };
-  const root = path.join(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-camtest-'));
-  const env = { ...process.env, APP_ENV: 'development', APP_DATA_DIR: data, DEV_LOGIN_EMAIL: 'kamera-test@example.invalid' };
-  cp.execFileSync('php', ['bin/console', 'migrate'], { cwd: root, env, stdio: 'ignore' });
-  const port = 18000 + Math.floor(Math.random() * 2000);
-  const srv = cp.spawn('php', ['-S', '127.0.0.1:' + port, '-t', 'public', 'tests/dev-router.php'], { cwd: root, env: { ...env, PHP_CLI_SERVER_WORKERS: '4' }, stdio: 'ignore' });
-  const url = 'http://127.0.0.1:' + port;
-  for (let i = 0; i < 50; i++) { try { await fetch(url + '/health'); break; } catch (e) { await new Promise((r) => setTimeout(r, 200)); } }
-  return { url, stop() { srv.kill(); fs.rmSync(data, { recursive: true, force: true }); } };
-}
+const { loadPlaywright, startServer, BROWSER_ARGS } = require('./testlib');
 
 (async () => {
   const { chromium } = loadPlaywright();
   const server = await startServer();
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ args: BROWSER_ARGS });
   const results = [];
   const check = (name, ok, detail) => { results.push({ name, ok, detail }); console.log((ok ? '✔' : '✘') + ' ' + name + ' – ' + detail); };
   const errors = [];

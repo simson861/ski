@@ -222,6 +222,15 @@ canvas + .sub, .tabbody canvas { width: 100%; display: block; }
 #b-compass { position: fixed; right: calc(8px + var(--sar)); top: calc(var(--hudh, 52px) + 6px + var(--sat)); z-index: 4; width: 36px; height: 36px; }
 #b-compass .ico { width: 19px; height: 19px; color: var(--red); }
 #tut:not([hidden]) ~ #b-compass { display: none; }
+#b-tilt { position: fixed; right: calc(8px + var(--sar)); top: calc(var(--hudh, 52px) + 48px + var(--sat)); z-index: 4; width: 36px; height: 36px; font-size: 11.5px; font-weight: 750; letter-spacing: 0.02em; }
+/* Touch: Knöpfe mindestens 44 px, keine Doppeltipp-Vergrößerung der Seite */
+@media (pointer: coarse) {
+  #b-compass, #b-tilt { width: 44px; height: 44px; }
+  #b-tilt { top: calc(var(--hudh, 52px) + 56px + var(--sat)); }
+  .hint-btns button { height: 44px; min-width: 44px; }
+}
+html { touch-action: pan-x pan-y; overscroll-behavior: none; }
+button, .lbl, .tb { touch-action: manipulation; }
 
 /* Zeitraffer */
 #skip { position: fixed; inset: 0; z-index: 9; display: grid; place-items: end center; padding: 0 16px calc(110px + var(--sab)); pointer-events: none; }
@@ -247,7 +256,7 @@ canvas + .sub, .tabbody canvas { width: 100%; display: block; }
 .moditem .small { font-size: 12px; }
 
 /* Fotomodus */
-body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body.photo #toasts, body.photo #b-compass, body.photo #tut { display: none !important; }
+body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body.photo #toasts, body.photo #b-compass, body.photo #b-tilt, body.photo #tut { display: none !important; }
 #photobar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--sab)); z-index: 8; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
   padding: 8px 10px; border-radius: 26px; width: min(560px, calc(100% - 20px)); }
 #photobar .ph-time { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; font-size: 13px; font-weight: 600; }

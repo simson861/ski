@@ -23,6 +23,19 @@ const CAM = {
   yaw: 0.006, pitch: 0.004, // Drehen/Kippen mit der Maus (rad pro Pixel)
   inertia: 0.3,  // Trägheit nach dem Loslassen (Zeitkonstante, s)
 };
+// Touch-Gesten wie in Karten-Apps (CSS-Pixel): erst nach einigen Pixeln wird entschieden, was die Geste ist,
+// danach ist sie bis zum Loslassen festgelegt
+const TOUCH = {
+  slop: 7,          // Tippen bis zu dieser Bewegung
+  decide: 12,       // zwei Finger: Entscheidung Kippen/Karte nach dieser Bewegung
+  tiltAng: 30,      // Kippen: Fingerbewegung höchstens so viele Grad von der Senkrechten
+  tiltDist: 0.1,    // Kippen: Fingerabstand ändert sich um weniger als 10 %
+  rotStart: 12,     // Drehen erst ab dieser Verdrehung (Grad)
+  tilt: 0.005,      // Kippen (rad pro Pixel)
+  dtapMs: 300, dtapPx: 40, // Doppeltipp: Zeit und Abstand zum ersten Tipp
+  twoTapMs: 300,    // Zwei-Finger-Tipp: höchstens so lange
+  oneZoom: 0.01,    // Einhand-Zoom: ln-Faktor pro Pixel (nach unten = hinein)
+};
 
 const Input = {
   pts: new Map(), mode: null, start: null, last: null, pinch: null, moved: false, button: 0,
@@ -39,6 +52,8 @@ const Input = {
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => this.keydown(e));
     window.addEventListener('keyup', (e) => this.keyup(e));
+    // iOS Safari: Seitenzoom per Pinch abseits der Karte verhindern (user-scalable=no wird dort ignoriert)
+    for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
     const release = () => { this.keys.clear(); this.shift = this.mod = false; };
     window.addEventListener('blur', release);
     document.addEventListener('visibilitychange', release);
@@ -71,10 +86,12 @@ const Input = {
     this.keys.delete(e.code);
   },
   // Norden oben: weich zurückdrehen (um die Bildmitte)
-  north() {
+  north(pitch) {
     const c = S3.cam, to = Math.round(c.yaw / (Math.PI * 2)) * Math.PI * 2;
-    this.fly = { t: 0, dur: 0.4, yaw: [c.yaw, to] };
+    this.fly = { t: 0, dur: 0.4, yaw: [c.yaw, to], pitch: pitch === undefined ? null : [c.pitch, pitch] };
   },
+  // Neigung weich ändern (2D/3D-Knopf)
+  tiltTo(pitch) { const c = S3.cam; this.inert = null; this.fly = { t: 0, dur: 0.45, pitch: [c.pitch, clamp(pitch, S3.pitchMin(), S3.pitchMax())] }; },
 
   // ---------- Spielschleife ----------
   tick(dt) {
@@ -108,6 +125,7 @@ const Input = {
       const F = this.fly; F.t = Math.min(F.dur, F.t + dt);
       const u = F.t / F.dur, e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
       if (F.yaw) c.yaw = lerp(F.yaw[0], F.yaw[1], e);
+      if (F.pitch) c.pitch = lerp(F.pitch[0], F.pitch[1], e);
       if (F.to) {
         c.x = lerp(F.from.x, F.to.x, e); c.y = lerp(F.from.y, F.to.y, e); c.z = lerp(F.from.z, F.to.z, e);
         c.dist = Math.exp(lerp(Math.log(F.from.dist), Math.log(F.to.dist), e));
@@ -152,7 +170,7 @@ const Input = {
   // sofortiger Zoom zur Bildmitte (Zwei-Finger-Geste)
   zoom(f) { S3.cam.dist = clamp(S3.cam.dist * f, S3.zoomMin(), S3.zoomMax()); },
   dblclick(e) {
-    if (e.button !== 0 || UI.tool || !S3.G) return;
+    if (e.button !== 0 || UI.tool || !S3.G || this.lastType === 'touch') return;
     S3.syncCamera();
     const g = S3.pickGround(e.clientX, e.clientY); if (!g) return;
     const c = S3.cam;
@@ -218,12 +236,15 @@ const Input = {
 
   // ---------- Zeiger ----------
   cursor(k) { if (this.cv) this.cv.style.cursor = k; },
-  sample() { // für die Trägheit: Verlauf der letzten Bewegungen
-    const c = S3.cam, now = performance.now();
+  // für die Trägheit: Verlauf der letzten Bewegungen (Zeit = Zeitstempel des Ereignisses, nicht der Verarbeitung)
+  sample(t) {
+    const c = S3.cam, now = t || performance.now();
     this.samples.push({ t: now, x: c.x, z: c.z, yaw: c.yaw, pitch: c.pitch, a: this.lastA || 0, b: this.lastB || 0 });
-    while (this.samples.length && now - this.samples[0].t > 120) this.samples.shift();
+    while (this.samples.length > 2 && now - this.samples[0].t > 120) this.samples.shift();
   },
   down(e) {
+    this.lastType = e.pointerType;
+    if (e.pointerType === 'touch') { this.tDown(e); return; }
     this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (e.target.setPointerCapture) try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
     if (this.pts.size === 1) {
@@ -253,6 +274,7 @@ const Input = {
     }
   },
   move(e) {
+    if (e.pointerType === 'touch') { this.tMove(e); return; }
     if (!this.pts.has(e.pointerId)) {
       // Schweben: Hand zeigt, dass man das Gelände greifen kann (nicht mit aktivem Werkzeug)
       if (e.target === this.cv && e.pointerType === 'mouse' && !this.pts.size) this.cursor(UI.tool ? '' : 'grab');
@@ -284,32 +306,161 @@ const Input = {
     const mx = e.clientX - this.last.x, my = e.clientY - this.last.y;
     if (this.mode === 'pan') {
       if (this.grab) this.panTo(e.clientX, e.clientY); else this.pan(mx, my);
-      this.sample();
+      this.sample(e.timeStamp);
     } else if (this.mode === 'rotate') {
       this.lastA = mx * CAM.yaw; this.lastB = my * CAM.pitch;
       this.orbitStep(this.lastA, this.lastB);
-      this.sample();
+      this.sample(e.timeStamp);
     } else if (this.mode === 'tool' || this.mode === 'handle') UI.onDragMove(e.clientX, e.clientY);
     this.last = { x: e.clientX, y: e.clientY };
   },
   up(e, cancel) {
+    if (e.pointerType === 'touch') { this.tUp(e, cancel); return; }
     if (!this.pts.has(e.pointerId)) return;
     this.pts.delete(e.pointerId);
     if (this.mode === 'pinch') { if (!this.pts.size) this.mode = null; this.start = null; return; }
     if (this.pts.size) return;
     if (this.mode === 'tool' || this.mode === 'handle') { if (cancel) UI.onDragCancel(); else UI.onDragEnd(e.clientX, e.clientY, !this.moved); }
     else if (!this.moved && this.start && !cancel && this.button === 0 && !e.altKey) UI.onTap(e.clientX, e.clientY);
-    else if (this.moved && !cancel && (this.mode === 'pan' || this.mode === 'rotate')) this.fling();
+    else if (this.moved && !cancel && (this.mode === 'pan' || this.mode === 'rotate')) this.fling(this.mode, e.timeStamp);
     if (this.mode === 'rotate') S3.showPivot(null);
     if (this.mode === 'pan' || this.mode === 'rotate') this.cursor(e.pointerType === 'mouse' && !UI.tool ? 'grab' : '');
     this.mode = null; this.start = null;
   },
+  // ---------- Touch ----------
+  // 1 Finger: Gelände greifen (Schwung nach dem Loslassen), Tippen wählt aus, Doppeltipp zoomt hinein,
+  // Doppeltipp und halten + hoch/runter = Einhand-Zoom. Im Baumodus verschiebt 1 Finger die Karte, außer er
+  // startet auf einem Griff oder dem Gebäude. 2 Finger: parallel senkrecht = Kippen, sonst Karte (Pinch am
+  // Fingermittelpunkt, Verschieben, Drehen ab 12°); Zwei-Finger-Tipp zoomt heraus.
+  tDown(e) {
+    const T = this.T || (this.T = { pts: new Map(), lastTap: null });
+    if (T.pts.size >= 2) return; // dritter Finger: nicht beachten
+    const x = e.clientX, y = e.clientY, now = e.timeStamp;
+    T.pts.set(e.pointerId, { x, y, x0: x, y0: y });
+    if (e.target.setPointerCapture) try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
+    this.stopMotion();
+    if (T.pts.size === 1) {
+      T.moved = false; T.mode = null; T.t0 = now; this.grab = null; this.pivot = null; this.samples = [];
+      const L = T.lastTap;
+      T.lastTap = null;
+      if (!UI.tool && L && now - L.t < TOUCH.dtapMs && Math.hypot(x - L.x, y - L.y) < TOUCH.dtapPx) {
+        // zweiter Tipp: beim Loslassen hineinzoomen, beim Ziehen Einhand-Zoom
+        S3.syncCamera(); const g = S3.pickGround(x, y);
+        T.mode = 'dtap'; T.anchor = g ? { x: g.x, y: g.y, z: g.z } : null; T.ly = y;
+        return;
+      }
+      const m = UI.onPointerDown(x, y, true);
+      if (m) T.mode = m;
+    } else {
+      // zweiter Finger: Werkzeug loslassen, Geste noch offen
+      if (T.mode === 'tool' || T.mode === 'handle') UI.onDragCancel();
+      const [a, b] = [...T.pts.values()];
+      for (const q of [a, b]) { q.x0 = q.x; q.y0 = q.y; }
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      T.mode = 'two'; T.t2 = now; T.rot = false;
+      T.d0 = Math.hypot(a.x - b.x, a.y - b.y); T.ang0 = Math.atan2(b.y - a.y, b.x - a.x);
+      T.prev = { d: T.d0, ang: T.ang0, mid };
+      T.grab = this.grabAt(mid.x, mid.y);
+    }
+  },
+  tMove(e) {
+    const T = this.T;
+    if (!T || !T.pts.has(e.pointerId)) return;
+    const p = T.pts.get(e.pointerId);
+    p.x = e.clientX; p.y = e.clientY;
+    if (T.pts.size === 1) {
+      if (T.mode === 'done' || T.mode === 'tilt') return; // nach einer Zwei-Finger-Geste: bis zum Loslassen gesperrt
+      if (!T.moved && Math.hypot(p.x - p.x0, p.y - p.y0) > TOUCH.slop) {
+        T.moved = true;
+        if (T.mode === 'dtap') T.mode = 'onezoom';
+        else if (!T.mode) T.mode = UI.onDragStart(p.x0, p.y0, true) ? 'tool' : 'pan';
+        if (T.mode === 'pan') {
+          this.grab = this.grabAt(p.x0, p.y0); S3.cam.follow = null; T.last = { x: p.x0, y: p.y0 };
+          this.samples = []; this.sample(T.t0); // Startpunkt: auch kurze, schnelle Wischer bekommen Schwung
+        }
+      }
+      if (!T.moved) return;
+      if (T.mode === 'pan') {
+        if (this.grab) this.panTo(p.x, p.y); else this.pan(p.x - T.last.x, p.y - T.last.y);
+        T.last = { x: p.x, y: p.y };
+        this.sample(e.timeStamp);
+      } else if (T.mode === 'onezoom') {
+        this.scaleAbout(S3.cam.follow ? null : T.anchor, Math.exp(-(p.y - T.ly) * TOUCH.oneZoom));
+        T.ly = p.y;
+      } else if (T.mode === 'tool' || T.mode === 'handle') UI.onDragMove(p.x, p.y);
+      return;
+    }
+    // zwei Finger
+    const [a, b] = [...T.pts.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (T.mode === 'two') {
+      const va = { x: a.x - a.x0, y: a.y - a.y0 }, vb = { x: b.x - b.x0, y: b.y - b.y0 };
+      const ma = Math.hypot(va.x, va.y), mb = Math.hypot(vb.x, vb.y);
+      // beide Finger melden ihre Bewegung getrennt: entscheiden, wenn sich beide bewegt haben (oder einer deutlich)
+      if (!(Math.max(ma, mb) >= TOUCH.decide && Math.min(ma, mb) >= TOUCH.decide * 0.5) && Math.max(ma, mb) < TOUCH.decide * 2) return;
+      const tan = Math.tan(TOUCH.tiltAng * Math.PI / 180), vert = (v) => Math.abs(v.x) <= Math.abs(v.y) * tan;
+      const tilt = ma > TOUCH.decide * 0.5 && mb > TOUCH.decide * 0.5 && Math.sign(va.y) === Math.sign(vb.y) && vert(va) && vert(vb) && Math.abs(d / T.d0 - 1) < TOUCH.tiltDist;
+      T.mode = tilt ? 'tilt' : 'map';
+    }
+    const c = S3.cam;
+    if (T.mode === 'tilt') {
+      // nur Kippen, um die Bildmitte: Zoom, Drehen und Verschieben gesperrt
+      this.pivot = null;
+      this.orbitStep(0, (mid.y - T.prev.mid.y) * TOUCH.tilt);
+    } else if (T.mode === 'map') {
+      const wrap = (v) => (v > Math.PI ? v - Math.PI * 2 : v < -Math.PI ? v + Math.PI * 2 : v);
+      let da = wrap(ang - T.prev.ang);
+      if (!T.rot && Math.abs(wrap(ang - T.ang0)) > TOUCH.rotStart * Math.PI / 180) { T.rot = true; da = 0; } // ab hier drehen, ohne Sprung
+      const G0 = T.grab;
+      if (G0) {
+        // Drehen und Zoomen um den gegriffenen Punkt, dann diesen wieder unter den Fingermittelpunkt legen
+        if (T.rot && da) { this.pivot = G0; this.orbitStep(-da, 0); }
+        if (T.prev.d > 20 && d > 20) this.scaleAbout(G0, T.prev.d / d);
+        this.grab = G0; this.panTo(mid.x, mid.y);
+      } else {
+        if (T.rot) c.yaw -= da;
+        if (T.prev.d > 20 && d > 20) this.zoom(T.prev.d / d);
+        this.pan(mid.x - T.prev.mid.x, mid.y - T.prev.mid.y);
+      }
+      c.follow = null;
+    }
+    T.prev = { d, ang, mid };
+  },
+  tUp(e, cancel) {
+    const T = this.T;
+    if (!T || !T.pts.has(e.pointerId)) return;
+    const p = T.pts.get(e.pointerId), now = e.timeStamp;
+    T.pts.delete(e.pointerId);
+    if (T.pts.size === 1) {
+      // einer von zwei Fingern hebt ab
+      if (T.mode === 'two' && !cancel && now - T.t2 < TOUCH.twoTapMs) {
+        // Zwei-Finger-Tipp: herauszoomen (am Mittelpunkt der Finger)
+        const q = [...T.pts.values()][0];
+        this.zoomAt(Math.log(2), (p.x + q.x) / 2, (p.y + q.y) / 2);
+        T.mode = 'done';
+      } else if (T.mode === 'map') {
+        // mit dem verbliebenen Finger weiter verschieben
+        const q = [...T.pts.values()][0];
+        T.mode = 'pan'; T.moved = true; this.grab = this.grabAt(q.x, q.y); T.last = { x: q.x, y: q.y }; this.samples = []; this.sample(now);
+      } else if (T.mode !== 'tilt') T.mode = 'done';
+      return;
+    }
+    if (T.pts.size) return;
+    const mode = T.mode;
+    T.mode = null;
+    if (cancel) { if (mode === 'tool' || mode === 'handle') UI.onDragCancel(); return; }
+    if (mode === 'tool' || mode === 'handle') UI.onDragEnd(p.x, p.y, !T.moved);
+    else if (mode === 'dtap' && !T.moved) this.zoomAt(-Math.log(2), p.x, p.y); // Doppeltipp: hineinzoomen
+    else if (mode === 'pan') this.fling('pan', now);
+    else if (!mode && !T.moved) { UI.onTap(p.x, p.y); T.lastTap = { x: p.x, y: p.y, t: now }; }
+  },
+
   // Trägheit: Geschwindigkeit der letzten ~100 ms weiterlaufen lassen (nur wenn zuletzt noch bewegt)
-  fling() {
-    const S = this.samples, now = performance.now();
-    if (!this.inertiaOn || S.length < 2 || now - S[S.length - 1].t > 60) return;
+  fling(kind, tUp) {
+    const S = this.samples, now = tUp || performance.now();
+    if (!this.inertiaOn || S.length < 2 || now - S[S.length - 1].t > 100) return;
     const a = S[0], b = S[S.length - 1], dt = Math.max(0.016, (b.t - a.t) / 1000);
-    if (this.mode === 'pan') {
+    if (kind === 'pan') {
       let vx = (b.x - a.x) / dt, vz = (b.z - a.z) / dt;
       const v = Math.hypot(vx, vz), vmax = S3.cam.dist * 3; // begrenzt: höchstens gut eine Bildbreite Nachlauf
       if (v > vmax) { vx *= vmax / v; vz *= vmax / v; }

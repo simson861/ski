@@ -2,9 +2,13 @@
 // Geführter Einstieg
 
 const TUT_STEPS = [
-  { text: (G) => '👋 <b>Willkommen in ' + (CURMAP ? escapeHtml(CURMAP.town.name) : 'deinem Skigebiet') + '!</b><br>Ein Finger verschiebt die Karte, zwei Finger zoomen, drehen und kippen. Vorne liegt das Dorf, dahinter der Berg.' + (G.lifts.some((l) => l.feeder) ? ' Die <b>Talbahnen</b> aus dem Ort fahren schon – oben baust du dein Skigebiet.' : ''), btn: 'Los geht\'s' },
+  { text: (G) => '👋 <b>Willkommen in ' + (CURMAP ? escapeHtml(CURMAP.town.name) : 'deinem Skigebiet') + '!</b><br>' + (UI.isTouch() ? 'Ein Finger verschiebt die Karte, zwei Finger zoomen und drehen, zwei Finger <b>parallel hoch/runter</b> kippen. Doppeltippen zoomt hinein, Zwei-Finger-Tipp heraus.' : 'Links ziehen verschiebt die Karte, das Mausrad zoomt, rechts ziehen dreht und kippt.') + ' Vorne liegt das Dorf, dahinter der Berg.' + (G.lifts.some((l) => l.feeder) ? ' Die <b>Talbahnen</b> aus dem Ort fahren schon – oben baust du dein Skigebiet.' : ''), btn: 'Los geht\'s' },
   { text: '🚡 Gäste brauchen zuerst einen <b>Lift</b>. Öffne <b>Lifte</b> und wähle den <b>Sessellift</b>.', hl: '#toolbar .tb[data-cat=lift]', done: () => UI.tool && UI.tool.kind === 'lift' },
-  { text: (G) => G.lifts.some((l) => l.feeder) ? '👆 Setze den Finger in die Nähe einer <b>Bergstation der Talbahn</b> und ziehe den Hang hinauf. Dort entsteht die Bergstation.' : '👆 Setze den Finger in den <b>grünen Talboden</b> und ziehe den Hang hinauf. Dort entsteht die Bergstation.', done: () => UI.tool && UI.tool.kind === 'lift' && UI.tool.plan && UI.tool.plan.ok },
+  { text: (G) => {
+    const at = G.lifts.some((l) => l.feeder) ? 'in die Nähe einer <b>Bergstation der Talbahn</b>' : 'in den <b>grünen Talboden</b>';
+    return UI.isTouch() ? '👆 Tippe ' + at + ' – dort entsteht die Talstation. Dann tippe weiter oben am Hang für die <b>Bergstation</b>. (Ziehen verschiebt die Karte.)'
+      : '👆 Setze die Maus ' + at + ' und ziehe den Hang hinauf. Dort entsteht die Bergstation.';
+  }, done: () => UI.tool && UI.tool.kind === 'lift' && UI.tool.plan && UI.tool.plan.ok },
   { text: '✅ Prima! Mit den runden Punkten kannst du Tal- und Bergstation noch verschieben. Tippe dann auf <b>✓ Bauen</b>.', hl: '#hint .ok', done: (G) => G.lifts.some((l) => !l.feeder) },
   { text: '⛷️ Jetzt eine <b>Piste</b>: Öffne <b>Wege</b> und wähle <b>Piste</b>.', hl: '#toolbar .tb[data-cat=path]', done: () => UI.tool && UI.tool.kind === 'path' },
   { text: (G) => '📍 Tippe den ersten Punkt an die <b>Bergstation</b> (grüner Kreis), dann weitere Punkte den Hang hinunter bis ' + (G.lifts.some((l) => l.feeder) ? 'zur <b>Talstation deines Lifts</b>' : 'ins <b>Tal</b>') + '. Punkte docken an Liften und Pisten an. Je flacher, desto leichter (blau).', done: () => UI.tool && UI.tool.kind === 'path' && UI.tool.plan && UI.tool.plan.ok },

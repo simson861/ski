@@ -79,14 +79,16 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
 
 | Aktion | Handy | Computer |
 | --- | --- | --- |
-| Karte verschieben | 1 Finger ziehen | linke Maustaste ziehen (der gegriffene Punkt bleibt unter dem Mauszeiger) / `W` `A` `S` `D` oder Pfeiltasten, mit `Shift` 3× schneller |
-| Zoomen | 2 Finger spreizen | Mausrad oder Trackpad-Pinch zum Mauszeiger / `+` `-` (auch Ziffernblock) |
-| Hinfahren | – | Doppelklick auf das Gelände (ohne Werkzeug) |
-| Drehen | 2 Finger drehen | rechte oder mittlere Maustaste waagrecht ziehen, Laptop: `Alt` + links – dreht um den markierten Punkt unter dem Mauszeiger / `Q` `E` |
-| Kippen | 2 Finger hoch/runter | rechte oder mittlere Maustaste senkrecht ziehen / `R` `F` oder `Bild↑` `Bild↓` |
-| Norden ausrichten | Kompass | Kompass / `N` oder `Pos1` |
+| Karte verschieben | 1 Finger ziehen (Punkt bleibt unter dem Finger, Schwung nach dem Loslassen); auch 2 Finger gemeinsam | linke Maustaste ziehen (der gegriffene Punkt bleibt unter dem Mauszeiger) / `W` `A` `S` `D` oder Pfeiltasten, mit `Shift` 3× schneller |
+| Zoomen | 2 Finger spreizen (am Mittelpunkt der Finger) / Doppeltippen = hinein, Zwei-Finger-Tipp = heraus / Doppeltippen, halten und hoch/runter ziehen = mit einer Hand | Mausrad oder Trackpad-Pinch zum Mauszeiger / `+` `-` (auch Ziffernblock) |
+| Hinfahren | Doppeltippen | Doppelklick auf das Gelände (ohne Werkzeug) |
+| Drehen | 2 Finger drehen (ab 12° Verdrehung) | rechte oder mittlere Maustaste waagrecht ziehen, Laptop: `Alt` + links – dreht um den markierten Punkt unter dem Mauszeiger / `Q` `E` |
+| Kippen | 2 Finger parallel hoch/runter / Knopf **2D/3D** | rechte oder mittlere Maustaste senkrecht ziehen / `R` `F` oder `Bild↑` `Bild↓` |
+| Norden ausrichten | Kompass antippen (lange drücken: auch Neigung zurück) | Kompass / `N` oder `Pos1` |
 | Abbrechen | ✕ | `Esc` (auch Fotomodus beenden) |
 | Pause | Pause-Knopf | Leertaste |
+
+Zwei Finger: In den ersten gut 10 px wird entschieden, was die Geste ist – bewegen sich beide Finger parallel und überwiegend senkrecht (höchstens 30° schräg, Abstand ändert sich um weniger als 10 %), wird nur gekippt; sonst wird gezoomt, verschoben und (ab 12°) gedreht, aber nicht gekippt. Bauen mit dem Finger: Ziehen verschiebt immer die Karte, außer es startet auf einem runden Punkt (Griff) oder dem Gebäude; Lifte setzt man durch Antippen von Tal- und Bergstation, Bäume wischt man nur mit eingeschaltetem 🖌 Pinsel. Zwei Finger navigieren immer.
 
 Tastatur über die Lage der Tasten (gleich auf QWERTZ, QWERTY und AZERTY); sie reagiert nicht, solange `Strg`, `Alt` oder `Cmd` gedrückt ist oder ein Eingabefeld den Fokus hat. Nach dem Loslassen gleitet die Karte kurz nach – abschaltbar unter Menü → Spiel → **Trägheit**.
 
@@ -190,6 +192,8 @@ Laufende Spiele zeigen dann „Neue Version verfügbar – tippen zum Aktualisie
 `/?bench=1` baut ein festes Testgebiet (10 Lifte, 13 Pisten, 92 Gebäude, gut 300 Gäste um 11 Uhr, immer gleicher Zufall) und misst drei Ansichten (Start, Talstation, Übersicht): Dreiecke und Draw-Calls getrennt für Bild und Schattenpass sowie die JS-Zeit pro Frame (Simulation, Szene, Rendern, UI). Das Ergebnis erscheint als Tabelle mit Bildern und steht in `window.BENCH`. Parameter: `q=niedrig|mittel|hoch|ultra` (Grafikstufe), `w=` Frames zum Einschwingen (Standard 45), `n=` gemessene Frames (Standard 90). Im Benchmark wird nichts gespeichert.
 
 ## Kamerasteuerung testen
+
+`node tools/touch-test.js` prüft die Touch-Gesten (Fenster 390×844, Finger über das Chrome DevTools Protocol `Input.dispatchTouchEvent`): Pinch am Fingermittelpunkt, keine Nebenbei-Drehung oder -Kippung, Kippen nur mit parallelen senkrechten Fingern, Schwung, Doppeltipp, Zwei-Finger-Tipp, Einhand-Zoom, Lift per Tippen–Tippen, Griffe, Bäume-Pinsel, Kompass und 2D/3D.
 
 `node tools/camera-test.js` prüft die Maus- und Tastatursteuerung im echten Spiel (Playwright mit Chromium als Entwicklungswerkzeug, lokal oder global installiert; startet selbst einen PHP-Testserver mit Dev-Anmeldung, oder `PG_URL=…` für einen laufenden). Geprüft werden u. a.: Zoom zum Mauszeiger und Greifen mit links (Punkt bleibt unter dem Mauszeiger, < 5 px), Drehen um den Punkt unter dem Mauszeiger, gleichmäßiges Fahren mit `W`, `Shift` schneller, `Strg`+`D` ohne Wirkung, Herauszoomen auf echten Karten bis 7.000 m.
 
