@@ -142,7 +142,7 @@ Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Ad
 
 Damit installierte Apps das Update bekommen, die Version an drei Stellen gemeinsam erhöhen:
 
-- `CACHE` in `public/sw.js`
+- `CACHE` in `templates/sw.js` (der Service Worker wird über PHP mit `Cache-Control: no-store` ausgeliefert, damit kein Zwischenspeicher wie Cloudflare einen alten Stand hält; `/version` zeigt die ausgelieferte Version)
 - `GAME_VERSION` in `public/js/main.js`
 - alle `?v=` in `templates/app.html` und `public/manifest.webmanifest`
 
@@ -189,7 +189,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/cloud.js` | Spielstände mit dem Server abgleichen (je Platz: Hochladen, Löschen, Konflikte zwischen Geräten) |
 | `js/bench.js` | Benchmark-Modus (`?bench=1`) |
 | `js/main.js` | Start, Spielschleife, Auto-Grafik, Leerlauf, PWA |
-| `sw.js` | Service Worker für den Offline-Betrieb |
+| `sw.js` (liegt unter `templates/`, ausgeliefert über PHP) | Service Worker für den Offline-Betrieb |
 | `data/maps/` | Kartendaten der echten Gebiete (erzeugt, nicht von Hand bearbeiten) |
 | `tools/maps/` | Werkzeug, das die Kartendaten erzeugt (Node.js, ohne Abhängigkeiten) |
 

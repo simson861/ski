@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache.
 const CHANGELOG = [
+  { v: '2.21.2', items: [
+    '🔄 Updates kommen jetzt auf allen Geräten sofort an (der Server liefert die Update-Datei nie mehr aus einem Zwischenspeicher)',
+  ] },
   { v: '2.21.1', items: [
     '📲 Installierte App auf iPhone/iPad holt sich neue Versionen jetzt von selbst – auch aus älteren Versionen heraus',
   ] },

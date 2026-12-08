@@ -17,6 +17,14 @@ final class App
             self::health();
             return;
         }
+        if ($p === '/sw.js') {
+            self::serviceWorker();
+            return;
+        }
+        if ($p === '/version') {
+            Http::text(200, self::version());
+            return;
+        }
         if ($p === '/' || $p === '/index.html') {
             if ($m !== 'GET' && $m !== 'HEAD') {
                 Http::text(405, 'Methode nicht erlaubt');
@@ -80,6 +88,27 @@ final class App
         }
     }
 
+    /**
+     * Service Worker über PHP statt als statische Datei: so steht nie ein alter Stand in einem Zwischenspeicher
+     * (Cloudflare speichert .js-Dateien ohne Cache-Angabe sonst stundenlang – dann sehen alle Browser die alte
+     * sw.js, behalten den alten Service Worker und zeigen weiter die alte Spielversion).
+     */
+    private static function serviceWorker(): void
+    {
+        header('Content-Type: application/javascript; charset=utf-8');
+        header('Cache-Control: no-cache, no-store, must-revalidate');
+        header('CDN-Cache-Control: no-store');
+        header('Service-Worker-Allowed: /');
+        readfile(ROOT . '/templates/sw.js');
+    }
+
+    /** ausgelieferte Spielversion (aus dem Cache-Namen des Service Workers), z. B. zum Prüfen nach dem Deploy */
+    public static function version(): string
+    {
+        $src = (string) @file_get_contents(ROOT . '/templates/sw.js');
+        return preg_match("/const CACHE = 'pistengaudi-([0-9.]+)'/", $src, $m) ? $m[1] : 'unbekannt';
+    }
+
     /** Spielseite nur angemeldet */
     private static function page(): void
     {
@@ -89,6 +118,7 @@ final class App
         }
         header('Content-Type: text/html; charset=utf-8');
         header('Cache-Control: no-cache');
+        header('CDN-Cache-Control: no-store');
         readfile(ROOT . '/templates/app.html');
     }
 
