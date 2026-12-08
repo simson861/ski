@@ -75,7 +75,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Statistik pro Lift und Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
 - **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
-- **Hall of Fame** (Startbildschirm und Menü → Spiel): je Gebiet die Bestwerte aus Karriere-Spielen – Pistenkilometer, Gäste-Rekordtag, Bewertung und Lifte. Gezeigt werden Vorname und Anfangsbuchstabe des Nachnamens; wer nicht erscheinen möchte, nimmt dort den Haken heraus.
+- **Hall of Fame** (Startbildschirm und Menü → Spiel): je Gebiet die Bestwerte aus Karriere-Spielen – Pistenkilometer, Gäste-Rekordtag, Bewertung und Lifte. Gezeigt werden Vorname und Anfangsbuchstabe des Nachnamens; wer nicht erscheinen möchte, nimmt dort den Haken heraus. Mit 👀 siehst du dir das Skigebiet eines anderen Spielers an (sein bester Karriere-Spielstand auf diesem Gebiet): Es läuft wie ein normales Spiel, du kannst dich umschauen und alles antippen, aber es gibt keine Bauleiste und nichts wird gespeichert; „Zurück“ führt zum Startbildschirm.
 - **Neuigkeiten:** Unten auf dem Startbildschirm steht, was in den letzten Versionen neu ist (`public/js/news.js`, bei jeder Version ergänzen).
 - **Speichern:** Bis zu **5 Spielstände**. Ein neues Spiel kommt auf den ersten freien Platz; sind alle belegt, wählst du, welcher überschrieben wird. Laden und Löschen unter „Spielstände“ auf dem Startbildschirm oder unter Menü → Spiel. Angemeldet werden alle Plätze mit dem Server abgeglichen. Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.pistengaudi`, ältere `.gipfel`-Dateien gehen auch) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Aus Datei laden“ (sie kommt auf einen freien Platz).
 
@@ -136,7 +136,7 @@ Sind weder `ALLOWED_EMAILS` noch `ALLOWED_DOMAINS` gesetzt, darf jedes Google-Ko
 
 ### Datenschutz
 
-Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie bis zu 5 Spielstände (je Platz mit bis zu 10 älteren Sicherungsständen) und für die Hall of Fame je Gebiet die Bestwerte aus Karriere-Spielen. In der Hall of Fame sehen andere Spieler nur Vorname und Anfangsbuchstaben des Nachnamens; das lässt sich dort abschalten.
+Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie bis zu 5 Spielstände (je Platz mit bis zu 10 älteren Sicherungsständen) und für die Hall of Fame je Gebiet die Bestwerte aus Karriere-Spielen. In der Hall of Fame sehen andere Spieler nur Vorname und Anfangsbuchstaben des Nachnamens und können sich das beste Karriere-Skigebiet je Gebiet ansehen; beides lässt sich dort abschalten.
 
 ## Neue Version veröffentlichen
 
@@ -158,7 +158,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `src/bootstrap.php` | Zeitzone Europe/Berlin, Fehlerbehandlung (immer ins Container-Log), Autoloader, Datenverzeichnis anlegen |
 | `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/health`, `/api/…` |
 | `src/Auth.php` | Google-Anmeldung (OpenID Connect) und Sitzung im Datenverzeichnis |
-| `src/Fame.php` | Hall of Fame: Bestwerte je Spieler und Gebiet, Ranglisten, Ausblenden (`GET/PUT /api/fame`) |
+| `src/Fame.php` | Hall of Fame: Bestwerte je Spieler und Gebiet, Ranglisten, Ausblenden (`GET/PUT /api/fame`), Skigebiet ansehen (`GET /api/fame/view?user=…&map=…`) |
 | `src/Api.php`, `src/Saves.php` | Spielstand-API (`GET /api/saves`, `GET/PUT/DELETE /api/save?slot=1…5`, `GET /api/me`) und Speicherung mit Revision und Sicherungen je Platz |
 | `src/Db.php`, `src/Migrator.php`, `migrations/` | SQLite im Datenverzeichnis, Migrationen per `bin/console migrate` |
 | `src/Config.php`, `src/Http.php`, `src/Paths.php` | Umgebungsvariablen, Proxy-Header (HTTPS, Client-IP), Pfade |

@@ -1032,6 +1032,7 @@ const UI = {
     const T = [['overview', 'Übersicht'], ['pisten', 'Pisten'], ['finance', 'Finanzen'], ['village', 'Dorf'], ['events', 'Events'], ['stats', 'Statistik'], ['goals', 'Ziele'], ['log', 'Meldungen'], ['game', 'Spiel']];
     for (const [id, name] of T) {
       if (id === 'goals' && isSandbox(G)) continue;
+      if (id === 'game' && Game.viewing) continue; // fremdes Skigebiet: kein Speichern, Laden, Exportieren
       const b = el('button', tab === id ? 'on' : '', name);
       b.onclick = () => { this.sheet.tab = id; this.sheet.live = id === 'overview'; this.refreshSheet(); };
       tabs.appendChild(b);

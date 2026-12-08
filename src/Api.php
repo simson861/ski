@@ -22,6 +22,13 @@ final class Api
             Http::json(200, ['user' => $user]);
             return;
         }
+        if ($path === '/fame/view' && $method === 'GET') {
+            // Skigebiet eines anderen Spielers ansehen (nur lesen)
+            $owner = ctype_digit((string) ($_GET['user'] ?? '')) ? (int) $_GET['user'] : 0;
+            $v = Fame::viewSave($user['id'], $owner, (string) ($_GET['map'] ?? ''));
+            Http::json($v ? 200 : 404, $v ? ['view' => $v] : ['error' => 'nicht_verfuegbar']);
+            return;
+        }
         if ($path === '/fame') {
             if ($method === 'GET') {
                 Http::json(200, ['maps' => Fame::board($user['id']), 'hidden' => Fame::hidden($user['id'])]);

@@ -136,6 +136,19 @@ check('ausgeblendet für andere', count(App\Fame::board($uid)['donautal']) === 1
 App\Fame::setHidden($uid2, false);
 check('wieder sichtbar', count(App\Fame::board($uid)['donautal']) === 2);
 
+echo "Skigebiete ansehen\n";
+$info = static fn (string $map, string $mode, float $km): string => json_encode(['map' => $map, 'mode' => $mode, 'km' => $km]);
+Saves::store($uid2, 1, str_replace('100', '111', $save), null, '2.22.0', $info('donautal', 'karriere', 3));
+Saves::store($uid2, 2, str_replace('100', '222', $save), null, '2.22.0', $info('donautal', 'karriere', 9));
+Saves::store($uid2, 3, str_replace('100', '333', $save), null, '2.22.0', $info('donautal', 'sandbox', 50));
+$v = App\Fame::viewSave($uid, $uid2, 'donautal');
+check('bester Karriere-Spielstand des Gebiets', $v !== null && $v['slot'] === 2 && str_contains($v['data'], '222') && $v['name'] === 'Carl');
+check('Board liefert die Kennung zum Ansehen', (App\Fame::board($uid)['donautal'][0]['uid'] ?? 0) === $uid2);
+check('ohne Eintrag oder Spielstand nichts', App\Fame::viewSave($uid, $uid2, 'ischgl') === null && App\Fame::viewSave($uid, 999, 'donautal') === null && App\Fame::viewSave($uid, $uid2, '../x') === null);
+App\Fame::setHidden($uid2, true);
+check('ausgeblendete Spieler kann man nicht ansehen', App\Fame::viewSave($uid, $uid2, 'donautal') === null && App\Fame::viewSave($uid2, $uid2, 'donautal') !== null);
+App\Fame::setHidden($uid2, false);
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');
