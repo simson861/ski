@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.22.0', items: [
+    '👀 Skigebiete anderer Spieler ansehen: in der Hall of Fame auf 👀 tippen – alles läuft, gespeichert wird nichts',
+  ] },
   { v: '2.21.3', items: [
     '✨ Neuigkeiten mit allen Versionen seit 1.0',
   ] },
@@ -114,6 +117,16 @@ const News = {
   // ---------- Hall of Fame ----------
   CATS: [['km', 'Pistenkilometer', (e) => String(e.km.toFixed(1)).replace('.', ',') + ' km'], ['guests', 'Gäste-Rekord', (e) => fmtNum(e.guests) + ' / Tag'],
     ['rating', 'Bewertung', (e) => (Math.round(e.rating * 50) / 10).toFixed(1).replace('.', ',') + ' ★'], ['lifts', 'Lifte', (e) => fmtNum(e.lifts)]],
+  // Skigebiet eines anderen Spielers laden (nur ansehen, wird nicht gespeichert)
+  async view(uid, map, name) {
+    let r = null;
+    try { r = await Cloud.api('GET', '/fame/view?user=' + uid + '&map=' + encodeURIComponent(map)); } catch (e) { r = null; }
+    if (!r || r.status !== 200 || !r.data || !r.data.view) { UI.toast('Dieses Skigebiet lässt sich gerade nicht ansehen.', 'warn'); return; }
+    $('#modal').hidden = true;
+    if (Game.G && !Game.demo && !Game.viewing) Game.save(); // eigenes Spiel vorher sichern
+    UI.cancelTool(); UI.closeSheet();
+    Game.loadString(r.data.view.data, { name: r.data.view.name || name, map });
+  },
   async fame() {
     const card = $('#modal .mcard');
     card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Wird geladen …</p>';
@@ -130,7 +143,7 @@ const News = {
     const st = { map: maps.includes(this.lastMap) ? this.lastMap : maps[0], cat: this.lastCat || 'km' };
     const render = () => {
       this.lastMap = st.map; this.lastCat = st.cat;
-      card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Bestwerte aus Karriere-Spielen je Gebiet (Freies Bauen zählt nicht). Angezeigt werden Vorname und Anfangsbuchstabe.</p>';
+      card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Bestwerte aus Karriere-Spielen je Gebiet (Freies Bauen zählt nicht). Angezeigt werden Vorname und Anfangsbuchstabe. Mit 👀 siehst du dir ein Skigebiet an.</p>';
       if (!maps.length) card.insertAdjacentHTML('beforeend', '<p>Noch keine Einträge. Spiele eine Karriere – deine Bestwerte erscheinen hier, sobald dein Spielstand auf dem Server gespeichert ist.</p>');
       else {
         const mt = el('div', 'tabs fame-maps');
@@ -145,12 +158,14 @@ const News = {
         list.forEach((e, i) => {
           const row = el('div', 'fame-row' + (e.me ? ' me' : ''));
           row.innerHTML = '<span class="fr">' + (medal[i] || i + 1 + '.') + '</span><span class="fn">' + escapeHtml(e.name) + (e.me ? ' <span class="slot-tag">du' + (e.hidden ? ', verborgen' : '') + '</span>' : '') + '</span><b>' + cat[2](e) + '</b>';
+          // fremdes Skigebiet ansehen
+          if (!e.me && e.uid) { const v = btn('👀', () => this.view(e.uid, st.map, e.name), 'sec fame-view'); v.title = 'Skigebiet ansehen'; v.setAttribute('aria-label', 'Skigebiet von ' + e.name + ' ansehen'); row.appendChild(v); }
           tbl.appendChild(row);
         });
         card.appendChild(tbl);
       }
       const opt = el('label', 'fame-opt');
-      opt.innerHTML = '<input type="checkbox"' + (data.hidden ? '' : ' checked') + '> Mich in der Hall of Fame zeigen';
+      opt.innerHTML = '<input type="checkbox"' + (data.hidden ? '' : ' checked') + '> Mich in der Hall of Fame zeigen (andere können dann mein bestes Skigebiet ansehen)';
       opt.querySelector('input').onchange = async (ev) => {
         try { const r = await Cloud.api('PUT', '/fame', { hidden: !ev.target.checked }); if (r.status === 200) data.hidden = r.data.hidden; } catch (e) { /* offline */ }
       };

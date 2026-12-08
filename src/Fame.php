@@ -43,11 +43,50 @@ final class Fame
                 continue;
             }
             $maps[$r['map']][] = [
-                'name' => self::shortName((string) $r['name']), 'km' => (float) $r['piste_km'], 'lifts' => (int) $r['lifts'],
+                'uid' => (int) $r['user_id'], 'name' => self::shortName((string) $r['name']), 'km' => (float) $r['piste_km'], 'lifts' => (int) $r['lifts'],
                 'guests' => (int) $r['guests'], 'rating' => (float) $r['rating'], 'me' => (int) $r['user_id'] === $uid, 'hidden' => (bool) $r['hidden'],
             ];
         }
         return $maps;
+    }
+
+    /**
+     * Skigebiet eines Spielers zum Ansehen: der Karriere-Spielstand auf diesem Gebiet mit den meisten Pistenkilometern.
+     * Nur für Spieler mit Hall-of-Fame-Eintrag auf diesem Gebiet, die sich nicht ausgeblendet haben.
+     * @return array{name: string, data: string, slot: int}|null
+     */
+    public static function viewSave(int $viewer, int $owner, string $map): ?array
+    {
+        if (!preg_match('/^[a-z0-9_-]{1,32}$/', $map) || ($owner !== $viewer && self::hidden($owner))) {
+            return null;
+        }
+        $pdo = Db::pdo();
+        $st = $pdo->prepare('SELECT u.name FROM fame f JOIN users u ON u.id = f.user_id WHERE f.user_id = ? AND f.map = ?');
+        $st->execute([$owner, $map]);
+        $name = $st->fetchColumn();
+        if ($name === false) {
+            return null;
+        }
+        $best = null;
+        $bestKm = -1.0;
+        $st = $pdo->prepare('SELECT slot, info FROM save_slots WHERE user_id = ?');
+        $st->execute([$owner]);
+        foreach ($st->fetchAll() as $r) {
+            $info = json_decode((string) $r['info'], true);
+            if (!is_array($info) || ($info['mode'] ?? '') !== 'karriere' || (($info['map'] ?? null) ?: 'fantasie') !== $map) {
+                continue;
+            }
+            $km = is_numeric($info['km'] ?? null) ? (float) $info['km'] : 0.0;
+            if ($km > $bestKm) {
+                $bestKm = $km;
+                $best = (int) $r['slot'];
+            }
+        }
+        if ($best === null) {
+            return null;
+        }
+        $s = Saves::load($owner, $best);
+        return $s ? ['name' => self::shortName((string) $name), 'data' => $s['data'], 'slot' => $best] : null;
     }
 
     /** „Anna Berger“ → „Anna B.“ */

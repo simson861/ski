@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.21.3';
+const GAME_VERSION = '2.22.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -143,6 +143,7 @@ const Game = {
     const lo = $('#s-logout'); if (lo) lo.onclick = (e) => { e.preventDefault(); Cloud.logout(); };
   },
   showStart() {
+    if (this.viewing) { this.viewing = null; this.viewUi(); }
     const latest = Slots.latest(), has = latest > 0, used = Slots.used().length;
     $('#s-cont').hidden = !has;
     if (has) $('#s-cont').innerHTML = 'Weiterspielen <small>' + escapeHtml((Slots.info(latest) || {}).name || '') + '</small>';
@@ -228,7 +229,7 @@ const Game = {
     c.yaw = Math.atan2(dx, -dz); c.dist = S3.W < 600 ? 2600 : 2200; c.pitch = 0.42;
   },
   save(manual) {
-    if (!this.G || this.demo || Bench.on) return; // der Benchmark überschreibt keinen Spielstand
+    if (!this.G || this.demo || Bench.on || this.viewing) return; // Benchmark und fremde Skigebiete werden nie gespeichert
     let ok = false;
     try { ok = Slots.write(this.slot, serialize(this.G), Slots.infoOf(this.G)); } catch (e) { ok = false; }
     if (ok) Cloud.queue(this.slot);
@@ -242,15 +243,30 @@ const Game = {
     this.slot = n; Slots.cur = n;
     this.loadString(s);
   },
+  // Ansehen-Modus: keine Bauleiste, oben ein Hinweis mit „Zurück“
+  viewUi() {
+    let bar = $('#viewbar');
+    if (!this.viewing) { if (bar) bar.hidden = true; return; }
+    if (!bar) {
+      bar = el('div', '', ''); bar.id = 'viewbar';
+      document.body.appendChild(bar);
+    }
+    bar.innerHTML = '<span>👀 Skigebiet von <b>' + escapeHtml(this.viewing.name) + '</b> · ' + escapeHtml(Slots.mapName(this.G && this.G.map)) + ' <small>– nur ansehen</small></span>';
+    bar.appendChild(btn('Zurück', () => this.endView(), 'primary'));
+    bar.hidden = false;
+    $('#toolbar').hidden = true;
+  },
+  endView() { this.viewing = null; this.viewUi(); UI.cancelTool(); UI.closeSheet(); this.showStart(); },
   // während des Spiels zu einem anderen Spielstand wechseln: aktuellen vorher speichern
   switchSlot(n) {
     if (this.G && !this.demo) this.save();
     UI.cancelTool(); UI.closeSheet();
     this.load(n);
   },
-  async loadString(s) {
+  // view: fremdes Skigebiet ansehen ({ name, map }) – läuft, wird aber nie gespeichert
+  async loadString(s, view) {
     $('#start').hidden = true;
-    this.loading(true, 'Spielstand wird geladen …');
+    this.loading(true, view ? 'Skigebiet von ' + view.name + ' wird geladen …' : 'Spielstand wird geladen …');
     const mapId = saveMapId(s);
     if (mapId) {
       try { await Maps.load(mapId); } catch (e) {
@@ -263,8 +279,12 @@ const Game = {
       try {
         const G = deserialize(s);
         G.speed = 0;
+        this.viewing = view || null;
+        if (view) { G.tutorial = -1; G.speed = 1; }
         this.use(G);
-        UI.toast('Willkommen zurück! ' + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '. Drücke ▶ zum Weiterspielen.', 'good');
+        this.viewUi();
+        if (view) UI.toast('👀 Du siehst dir das Skigebiet von <b>' + escapeHtml(view.name) + '</b> an. Schau dich um, tippe Pisten, Lifte und Gäste an – gespeichert wird hier nichts.', 'info', null, 8000);
+        else UI.toast('Willkommen zurück! ' + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '. Drücke ▶ zum Weiterspielen.', 'good');
       } catch (e) {
         console.error(e);
         UI.toast('⚠️ Der Spielstand konnte nicht geladen werden.', 'bad');
