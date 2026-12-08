@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.22.1', items: [
+    '👀 Ansehen-Modus ist jetzt wirklich nur zum Ansehen: in Fenstern lässt sich nichts mehr kaufen, bauen oder ändern',
+  ] },
   { v: '2.22.0', items: [
     '👀 Skigebiete anderer Spieler ansehen: in der Hall of Fame auf 👀 tippen – alles läuft, gespeichert wird nichts',
   ] },

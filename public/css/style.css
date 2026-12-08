@@ -371,3 +371,6 @@ input[type=range] { touch-action: none; min-height: 32px; cursor: pointer; }
 .pgrid .wide { grid-column: span 2; }
 .pcard .btnrow { margin-top: 8px; }
 .pcard .btn { padding: 7px 12px; font-size: 13px; }
+/* Ansehen-Modus: gesperrte Bedienelemente in Fenstern */
+.view-note { margin: 0 0 8px; }
+.view-locked, .view-locked:hover { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }

@@ -219,7 +219,7 @@ const UI = {
     } else if (type === 'goal') {
       this.toast('🏆 Ziel erreicht: <b>' + escapeHtml(d.text) + '</b>' + (d.reward ? ' (+' + fmtMoney(d.reward) + ')' : ''), 'good', null, 6500);
       Sound.play('fanfare');
-    } else if (type === 'seasonEnd') this.seasonReport(d);
+    } else if (type === 'seasonEnd') { if (Game.viewing) this.toast('🏁 Die Saison ist zu Ende.', 'info'); else this.seasonReport(d); }
     else if (type === 'tracks') S3.tracksDirty = true;
     else if (type === 'blast') { for (const b of G.buildings) if (b.type === 'sprengmast') S3.puff(b.x, b.z + 35, 25, 16); for (const p of G.paths.filter((q) => q.type === 'piste' && q.diff >= 2).slice(0, 3)) S3.puff(p.pts[0].x, p.pts[0].z - 60, 30, 18); Sound.play('boom'); }
     else if (type === 'avalanche') { if (Math.random() < 0.7) S3.puff(d.x + (Math.random() - 0.5) * 30, d.z + (Math.random() - 0.5) * 30, 4, 22); }
@@ -858,6 +858,18 @@ const UI = {
       title.textContent = G.season === 'summer' ? 'Bergsommer' : 'Skigebiet';
       body.appendChild(this.menu(s.tab));
     }
+    this.lockView(body);
+  },
+  // Ansehen-Modus (fremdes Skigebiet): in Fenstern nur anschauen. Alle Knöpfe, Regler und Eingaben sind gesperrt –
+  // außer Reitern/Filtern und reinen Ansichtsknöpfen (Klasse view-ok: Zeigen, Folgen, Zum Dorf).
+  lockView(root) {
+    if (!Game.viewing || !root) return;
+    let n = 0;
+    root.querySelectorAll('button, input, select, textarea').forEach((e) => {
+      if (e.closest('.tabs') || e.classList.contains('view-ok')) return;
+      e.disabled = true; e.classList.add('view-locked'); e.tabIndex = -1; n++;
+    });
+    if (n && !root.querySelector('.view-note')) root.insertBefore(el('p', 'view-note muted small', '👀 Nur ansehen – im Skigebiet eines anderen Spielers kannst du nichts ändern.'), root.firstChild);
   },
 
   objInfo(o) {
@@ -934,7 +946,7 @@ const UI = {
     const w = el('div');
     w.appendChild(el('div', 'live', this.guestLive(s)));
     const row = el('div', 'btnrow');
-    row.appendChild(btn(S3.cam.follow === s ? '📷 Nicht mehr folgen' : '📷 Folgen', () => { S3.cam.follow = S3.cam.follow === s ? null : s; if (S3.cam.follow) S3.cam.dist = Math.min(S3.cam.dist, 260); this.refreshSheet(); }));
+    row.appendChild(btn(S3.cam.follow === s ? '📷 Nicht mehr folgen' : '📷 Folgen', () => { S3.cam.follow = S3.cam.follow === s ? null : s; if (S3.cam.follow) S3.cam.dist = Math.min(S3.cam.dist, 260); this.refreshSheet(); }, 'view-ok'));
     w.appendChild(row);
     return w;
   },
@@ -1233,7 +1245,7 @@ const UI = {
         '<span class="wide">Von<b>' + escapeHtml(from) + '</b></span><span class="wide">Nach<b>' + escapeHtml(to) + '</b></span>' +
         '</div>' + (p.deadEnd ? '<p class="warnt small">⚠️ Sackgasse – das Ende führt weder zu einem Lift noch ins Tal (talwärts fahren nur Kabinen- und Pendelbahnen).</p>' : '');
       const row = el('div', 'btnrow');
-      row.appendChild(btn('📍 Zeigen', () => { S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); this.selectObj(p); }));
+      row.appendChild(btn('📍 Zeigen', () => { S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); this.selectObj(p); }, 'view-ok'));
       row.appendChild(btn('✥ Bearbeiten', () => { this.closeSheet(); this.setTool({ kind: 'path', type: p.type, width: p.width, ctrl: p.ctrl.map((q) => [...q]), snaps: p.ctrl.map(() => ''), editOf: p }); this.replan(); S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); }));
       row.appendChild(btn(p.open ? '⏸ Sperren' : '▶ Öffnen', () => { p.open = !p.open; buildNav(G); updatePathStatus(G); S3.renderSplat(); this.refreshSheet(); }));
       card.appendChild(row);
@@ -1265,7 +1277,7 @@ const UI = {
     }
     c.appendChild(list);
     const r = el('div', 'btnrow');
-    r.appendChild(btn('🔭 Zum Dorf', () => { this.closeSheet(); const vf = villageFocus(); S3.cam.x = vf.x; S3.cam.z = vf.z + (CURMAP ? 0 : 40); S3.cam.dist = CURMAP ? 1100 : 700; S3.cam.yaw = CURMAP ? S3.cam.yaw : Math.PI; }));
+    r.appendChild(btn('🔭 Zum Dorf', () => { this.closeSheet(); const vf = villageFocus(); S3.cam.x = vf.x; S3.cam.z = vf.z + (CURMAP ? 0 : 40); S3.cam.dist = CURMAP ? 1100 : 700; S3.cam.yaw = CURMAP ? S3.cam.yaw : Math.PI; }, 'view-ok'));
     if (isSandbox(G)) r.appendChild(btn('🏘️ +5 Häuser', () => { V.houses = Math.min(villageSites(G).length, V.houses + 5); clearVillageTrees(G); computePlan(G); S3.syncAll(); this.refreshSheet(); }));
     c.appendChild(r);
   },
