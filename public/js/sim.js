@@ -14,6 +14,14 @@ function msg(G, text, kind = 'info', at) {
 const isWinter = (G) => G.season === 'winter';
 const countB = (G, type) => G.buildings.reduce((s, b) => s + (b.type === type && !b.build ? 1 : 0), 0);
 const sumB = (G, type, key, dflt = 0) => G.buildings.reduce((s, b) => s + (b.type === type && !b.build ? (bDef(b)[key] ?? dflt) : 0), 0);
+// Pistenraupen: Leistung aller fertigen Garagen pro Nacht gegen die Länge aller Pisten (gleiche Rechnung wie die Nacht
+// in endDay); soon = Garagen, die gerade gebaut oder ausgebaut werden (Stufe zählt schon die neue), up = noch ausbaubar
+function groomInfo(G) {
+  const need = G.paths.reduce((s, p) => s + (p.type === 'piste' ? p.len : 0), 0);
+  let soon = 0, nSoon = 0, up = 0;
+  for (const b of G.buildings) if (b.type === 'pistenraupe') { if (b.build) { soon += bDef(b).groom || 0; nSoon++; } else if ((b.level || 1) < maxLevel(b.type)) up++; }
+  return { need, cap: sumB(G, 'pistenraupe', 'groom'), garages: countB(G, 'pistenraupe'), soon, nSoon, up };
+}
 const maxB = (G, type, key, dflt = 0) => G.buildings.reduce((m, b) => (b.type === type && !b.build ? Math.max(m, bDef(b)[key] ?? dflt) : m), 0);
 
 // ---------- Wetter ----------

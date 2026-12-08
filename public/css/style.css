@@ -446,3 +446,7 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 /* Nickname */
 .fame-nick { margin: 10px 0 0; } .fame-nick .linkbtn { padding: 0; font-size: inherit; }
 .nick-err { margin: 8px 2px 0; line-height: 1.4; }
+/* Pistenraupen: Auslastung */
+.groombar { display: flex; align-items: center; gap: 4px; margin-top: 8px; } .groombar .bar { flex: 1; margin-left: 0; }
+.box > p.pos, .box > p.negt, .box > p.warnt { margin: 0 0 8px; font-size: 13.5px; line-height: 1.4; }
+.box > p.pos { font-weight: 600; }
