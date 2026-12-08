@@ -22,6 +22,18 @@ final class Api
             Http::json(200, ['user' => $user]);
             return;
         }
+        if ($path === '/fame') {
+            if ($method === 'GET') {
+                Http::json(200, ['maps' => Fame::board($user['id']), 'hidden' => Fame::hidden($user['id'])]);
+                return;
+            }
+            if ($method === 'PUT') {
+                $in = json_decode((string) Http::body(4096), true);
+                Fame::setHidden($user['id'], is_array($in) && !empty($in['hidden']));
+                Http::json(200, ['hidden' => Fame::hidden($user['id'])]);
+                return;
+            }
+        }
         if ($path === '/saves' && $method === 'GET') {
             Http::json(200, ['slots' => Saves::list($user['id']), 'max' => Saves::SLOTS]);
             return;
@@ -86,6 +98,10 @@ final class Api
         }
         $info = $in['info'] ?? '';
         $r = Saves::store($uid, $slot, $data, $base, (string) ($in['version'] ?? ''), is_string($info) ? $info : '');
+        // Bestwerte aus Karriere-Spielen für die Hall of Fame
+        if ($r['ok'] && isset($in['fame'])) {
+            Fame::record($uid, $in['fame']);
+        }
         Http::json($r['ok'] ? 200 : 409, ['rev' => $r['rev'], 'updated_at' => $r['updated_at'], 'conflict' => !$r['ok']]);
     }
 }

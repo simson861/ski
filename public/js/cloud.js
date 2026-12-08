@@ -121,7 +121,9 @@ const Cloud = {
     try {
       const lm = this.slotMeta(n);
       const info = Slots.info(n);
-      const r = await this.api('PUT', '/save', { slot: n, data, base: force || lm.fresh ? 'force' : (lm.rev ?? null), version: GAME_VERSION, info: info ? JSON.stringify(info) : '' });
+      // Karriere: Bestwerte für die Hall of Fame mitschicken (der Server merkt sich je Gebiet das Maximum)
+      const fame = info && info.mode === 'karriere' && info.km !== undefined ? { map: info.map || 'fantasie', km: info.km, lifts: info.lifts, guests: info.guests, rating: info.rating } : undefined;
+      const r = await this.api('PUT', '/save', { slot: n, data, base: force || lm.fresh ? 'force' : (lm.rev ?? null), version: GAME_VERSION, info: info ? JSON.stringify(info) : '', fame });
       if (r.status === 200) this.setSlot(n, { rev: r.data.rev, dirty: Slots.data(n) !== data, at: r.data.updated_at, fresh: false });
       else if (r.status === 409) await this.conflict(n, r.data);
       else console.warn('Spielstand nicht hochgeladen', r.status, r.data);

@@ -117,6 +117,22 @@ $m2 = Saves::meta($uid2, 1);
 check('alter Spielstand wird Platz 1 (Revision bleibt)', $m2 !== null && $m2['rev'] === 7 && Saves::load($uid2, 1)['data'] === $save);
 check('Migration erneut ausführbar, ändert nichts', Saves::load($uid, 1)['rev'] === 3 && count(Saves::list($uid)) === 3);
 
+echo "Hall of Fame\n";
+check('Kurzname', App\Fame::shortName('Anna Maria Berger') === 'Anna B.' && App\Fame::shortName('Carl') === 'Carl' && App\Fame::shortName('  ') === 'Anonym');
+check('Bestwerte eintragen', App\Fame::record($uid, ['map' => 'donautal', 'km' => 12.5, 'lifts' => 6, 'guests' => 900, 'rating' => 0.7]));
+App\Fame::record($uid, ['map' => 'donautal', 'km' => 8, 'lifts' => 9, 'guests' => 1200, 'rating' => 0.5]);
+App\Fame::record($uid2, ['map' => 'donautal', 'km' => 20, 'lifts' => 3, 'guests' => 300, 'rating' => 0.9]);
+$b = App\Fame::board($uid)['donautal'] ?? [];
+check('je Wert das Maximum', count($b) === 2 && $b[1]['km'] === 12.5 && $b[1]['lifts'] === 9 && $b[1]['guests'] === 1200 && $b[1]['rating'] === 0.7 && $b[1]['me']);
+check('sortiert nach Pistenkilometern, Namen gekürzt', $b[0]['km'] === 20.0 && $b[0]['name'] === 'Carl' && !$b[0]['me']);
+check('ungültige Angaben werden ignoriert', !App\Fame::record($uid, ['map' => '../x', 'km' => 5]) && !App\Fame::record($uid, 'kaputt') && !App\Fame::record($uid, ['map' => 'x', 'km' => 0, 'lifts' => 0]));
+App\Fame::record($uid, ['map' => 'ischgl', 'km' => 99999, 'lifts' => 2]);
+check('Werte werden begrenzt', (App\Fame::board($uid)['ischgl'][0]['km'] ?? 0) === 1000.0);
+App\Fame::setHidden($uid2, true);
+check('ausgeblendet für andere', count(App\Fame::board($uid)['donautal']) === 1 && count(App\Fame::board($uid2)['donautal']) === 2 && App\Fame::hidden($uid2));
+App\Fame::setHidden($uid2, false);
+check('wieder sichtbar', count(App\Fame::board($uid)['donautal']) === 2);
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');

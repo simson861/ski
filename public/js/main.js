@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.20.0';
+const GAME_VERSION = '2.21.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -103,6 +103,8 @@ const Game = {
     $('#s-helpbox').innerHTML = HELP_HTML;
     $('#s-install').onclick = () => this.install();
     $('#s-import').onclick = () => SaveFile.import();
+    $('#s-fame').onclick = () => News.fame();
+    $('#s-news').onclick = () => News.show();
   },
   // Gebietsauswahl: fiktiver Berg oder echtes Skigebiet
   async pickArea(mode) {
@@ -145,13 +147,17 @@ const Game = {
     $('#s-cont').hidden = !has;
     if (has) $('#s-cont').innerHTML = 'Weiterspielen <small>' + escapeHtml((Slots.info(latest) || {}).name || '') + '</small>';
     $('#s-slots').hidden = !used;
-    $('#s-slots').textContent = 'Spielstände (' + used + '/' + Slots.MAX + ')';
+    $('#s-slots').textContent = '📂 Spielstände (' + used + '/' + Slots.MAX + ')';
     $('#s-nostore').hidden = Store.ok();
     $('#s-old').hidden = !Store.get('gipfelglueck-save-v1') || has;
-    const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+    const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
     $('#s-install').hidden = standalone || location.protocol === 'file:';
+    // Knopfraster: bei ungerader Zahl sichtbarer Knöpfe nimmt der letzte die ganze Breite
+    const vis = [...document.querySelectorAll('.s-grid .btn')].filter((b) => !b.hidden);
+    vis.forEach((b, i) => b.classList.toggle('wide', vis.length % 2 === 1 && i === vis.length - 1));
+    News.badge();
     $('#start').hidden = false;
-    for (const id of ['#toolbar', '#hud', '#hint', '#tray', '#tut', '#b-compass']) $(id).hidden = true;
+    for (const id of ['#toolbar', '#hud', '#hint', '#tray', '#tut', '#b-compass', '#b-tilt']) $(id).hidden = true;
     UI.closeSheet();
     for (const [, l] of UI.labels) l.remove(); UI.labels.clear();
     $('#s-area').hidden = true; $('#s-main').hidden = false;
@@ -198,7 +204,7 @@ const Game = {
     S3.setGame(G);
     UI.setGame(G);
     $('#start').hidden = true;
-    $('#b-compass').hidden = false;
+    $('#b-compass').hidden = false; $('#b-tilt').hidden = false;
     S3.cam.x = 3200; S3.cam.z = 4650; S3.cam.dist = S3.W < 600 ? 1500 : 1300; S3.cam.pitch = 0.5; S3.cam.yaw = 0; S3.cam.follow = null;
     if (CURMAP) this.camToMountain(G);
     if (G.tutorial >= 0) Tutorial.start(G);
@@ -294,19 +300,37 @@ const Game = {
     window.addEventListener('appinstalled', () => { this.installEvt = null; $('#s-install').hidden = true; });
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       const hadController = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      const reload = () => { if (reloaded) return; reloaded = true; location.reload(); };
+      // neue Version aktivieren und neu laden. Auf iOS (installierte App) kommt „controllerchange“ nicht immer –
+      // deshalb auch auf den Zustand des neuen Workers achten und nach kurzer Zeit auf jeden Fall neu laden.
+      const activate = (w) => {
+        if (this.G && !this.demo) this.save();
+        try { window.sessionStorage.setItem('pg-sw-activate', String(Date.now())); } catch (e) { /* egal */ }
+        w.addEventListener('statechange', () => { if (w.state === 'activated') reload(); });
+        w.postMessage('skipWaiting');
+        setTimeout(reload, 2500);
+      };
       navigator.serviceWorker.register('./sw.js').then((reg) => {
         const ask = (w) => {
-          if (!navigator.serviceWorker.controller) return;
-          const t = el('div', 'toast good link', '✨ Neue Version verfügbar – <b>tippen zum Aktualisieren</b>');
-          t.onclick = () => { this.save(); w.postMessage('skipWaiting'); };
+          if (!navigator.serviceWorker.controller) return; // allererste Installation: nichts zu tun
+          // auf dem Startbildschirm (kein laufendes Spiel) gleich aktualisieren – außer wir haben es eben erst versucht
+          let last = 0; try { last = +window.sessionStorage.getItem('pg-sw-activate') || 0; } catch (e) { /* egal */ }
+          if ((!this.G || this.demo) && Date.now() - last > 60000) { activate(w); return; }
+          if (document.querySelector('.toast.update')) return;
+          const t = el('div', 'toast good link update', '✨ Neue Version verfügbar – <b>tippen zum Aktualisieren</b>');
+          t.onclick = () => { t.innerHTML = '⏳ Wird aktualisiert …'; activate(w); };
           $('#toasts').prepend(t);
         };
         if (reg.waiting) ask(reg.waiting);
         reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed') ask(w); }); });
-        setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+        // regelmäßig und beim Zurückkehren in die App nach einer neuen Version sehen (iOS prüft beim Fortsetzen nicht selbst)
+        const check = () => reg.update().catch(() => {});
+        setInterval(check, 30 * 60 * 1000);
+        let lastCheck = Date.now();
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastCheck > 60000) { lastCheck = Date.now(); check(); } });
       }).catch(() => {});
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; location.reload(); });
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reload(); });
     }
   },
   async install() {

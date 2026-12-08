@@ -1,9 +1,9 @@
 // Service Worker: Offline-Spielen. Bei neuer Version CACHE erhöhen.
-const CACHE = 'pistengaudi-2.20.0';
+const CACHE = 'pistengaudi-2.21.0';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css', './js/vendor/three.min.js',
   './js/util.js', './js/data.js', './js/maps.js', './js/terrain.js', './js/world.js', './js/nav.js', './js/sim.js', './js/models.js',
-  './js/scene.js', './js/sound.js', './js/input.js', './js/icons.js', './js/ui.js', './js/photo.js', './js/savefile.js', './js/tutorial.js', './js/cloud.js', './js/bench.js', './js/main.js',
+  './js/scene.js', './js/sound.js', './js/input.js', './js/icons.js', './js/ui.js', './js/photo.js', './js/savefile.js', './js/tutorial.js', './js/news.js', './js/cloud.js', './js/bench.js', './js/main.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png',
 ];
 
