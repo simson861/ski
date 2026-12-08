@@ -2339,6 +2339,11 @@ const S3 = {
     let j = 0; while (j < R.length - 2 && R[j + 1] < r) j++;
     return lerp(ringH(j), ringH(j + 1), clamp((r - R[j]) / (R[j + 1] - R[j]), 0, 1));
   },
+  // Grenzen der Kamera – an einer Stelle für Eingabe (Input) und updateCamera
+  zoomMin() { return this.photo ? 12 : 60; },
+  zoomMax() { return CURMAP ? 7000 : 4200; },
+  pitchMin() { return this.photo ? 0.03 : 0.2; },
+  pitchMax() { return 1.45; },
   updateCamera() {
     const c = this.cam;
     if (c.follow) {
@@ -2347,10 +2352,17 @@ const S3 = {
       else { c.x += (s.x - c.x) * 0.15; c.z += (s.z - c.z) * 0.15; }
     }
     c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
-    c.dist = clamp(c.dist, this.photo ? 12 : 60, CURMAP ? 7000 : 4200);
-    c.pitch = clamp(c.pitch, this.photo ? 0.03 : 0.2, 1.45);
     const gy = th(this.G, c.x, c.z);
     c.y += (gy - c.y) * 0.25;
+    this.syncCamera();
+    if (this.plan && (this.lblTick = (this.lblTick || 0) + 1) % 6 === 0) this.sizeContourLabels();
+  },
+  // Kamera aus S3.cam setzen (ohne Glättung) – auch direkt aus der Eingabe, damit Strahlen zum Bild passen
+  syncCamera() {
+    const c = this.cam;
+    c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
+    c.dist = clamp(c.dist, this.zoomMin(), this.zoomMax());
+    c.pitch = clamp(c.pitch, this.pitchMin(), this.pitchMax());
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const px = c.x - Math.sin(c.yaw) * cp * c.dist, pz = c.z + Math.cos(c.yaw) * cp * c.dist;
     let py = c.y + sp * c.dist;
@@ -2360,9 +2372,51 @@ const S3 = {
     this.camera.lookAt(c.x, c.y + (this.photo ? Math.min(12, c.dist * 0.08) : 0), c.z);
     this.camera.near = Math.max(1.5, c.dist * 0.01);
     this.camera.far = CURMAP ? 46000 : 26000;
-    if (this.plan && (this.lblTick = (this.lblTick || 0) + 1) % 6 === 0) this.sizeContourLabels();
     this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
     this.sky.position.copy(this.camera.position); this.stars.position.copy(this.camera.position);
+  },
+  // Blickziel entlang des Sichtstrahls auf den Boden schieben. Kamera und Bild bleiben dabei gleich,
+  // nur Ziel und Abstand ändern sich – so wandert nach Verschieben, Zoomen oder Drehen nichts nach.
+  retarget() {
+    const c = this.cam, G = this.G;
+    if (this.photo || !G) return;
+    const cp = Math.cos(c.pitch), ux = -Math.sin(c.yaw) * cp, uy = Math.sin(c.pitch), uz = Math.cos(c.yaw) * cp;
+    const px = c.x + ux * c.dist, py = c.y + uy * c.dist, pz = c.z + uz * c.dist;
+    const lo = this.zoomMin(), hi = this.zoomMax();
+    let t = c.dist;
+    for (let k = 0; k < 10; k++) {
+      const x = px - ux * t, z = pz - uz * t;
+      const tn = clamp((py - th(G, clamp(x, 0, WORLD), clamp(z, 0, WORLD))) / uy, lo, hi);
+      if (Math.abs(tn - t) < 0.01) { t = tn; break; }
+      t += (tn - t) * 0.8;
+    }
+    const x = px - ux * t, z = pz - uz * t;
+    if (x < 200 || z < 200 || x > WORLD - 200 || z > WORLD - 100) return; // außerhalb: lieber nichts ändern
+    c.x = x; c.y = py - uy * t; c.z = z; c.dist = t;
+  },
+  // Sichtstrahl durch eine Bildschirmstelle (Ursprung und Richtung, Weltkoordinaten)
+  rayAt(px, py) {
+    this._ndc.set(px / this.W * 2 - 1, -(py / this.H) * 2 + 1);
+    this._ray.setFromCamera(this._ndc, this.camera);
+    return this._ray.ray;
+  },
+  // kleiner Punkt am Drehpunkt (immer gleich groß, immer sichtbar)
+  showPivot(p) {
+    if (!this.pivotSp) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const x = cv.getContext('2d');
+      x.fillStyle = 'rgba(255,255,255,0.35)'; x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill();
+      x.lineWidth = 5; x.strokeStyle = 'rgba(20,30,45,0.85)'; x.beginPath(); x.arc(32, 32, 20, 0, Math.PI * 2); x.stroke();
+      x.fillStyle = '#ffffff'; x.beginPath(); x.arc(32, 32, 7, 0, Math.PI * 2); x.fill();
+      x.lineWidth = 2.5; x.stroke();
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      this.pivotSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false, fog: false }));
+      this.pivotSp.renderOrder = 999; this.pivotSp.scale.set(0.045, 0.045, 1);
+      this.scene.add(this.pivotSp);
+    }
+    if (!p) { this.pivotSp.visible = false; return; }
+    this.pivotSp.position.set(p.x, p.y + 0.5, p.z); this.pivotSp.visible = true;
   },
   focus(x, z, dist) { this.cam.x = x; this.cam.z = z; if (dist) this.cam.dist = dist; this.cam.follow = null; },
 

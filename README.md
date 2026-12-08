@@ -79,13 +79,16 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
 
 | Aktion | Handy | Computer |
 | --- | --- | --- |
-| Karte verschieben | 1 Finger ziehen | linke Maustaste ziehen / Pfeiltasten |
-| Zoomen | 2 Finger spreizen | Mausrad / `+` `-` |
-| Drehen | 2 Finger drehen | rechte Maustaste ziehen / `Q` `E` |
-| Kippen | 2 Finger hoch/runter | rechte Maustaste ziehen |
-| Norden ausrichten | Kompass | Kompass |
+| Karte verschieben | 1 Finger ziehen | linke Maustaste ziehen (der gegriffene Punkt bleibt unter dem Mauszeiger) / `W` `A` `S` `D` oder Pfeiltasten, mit `Shift` 3× schneller |
+| Zoomen | 2 Finger spreizen | Mausrad oder Trackpad-Pinch zum Mauszeiger / `+` `-` (auch Ziffernblock) |
+| Hinfahren | – | Doppelklick auf das Gelände (ohne Werkzeug) |
+| Drehen | 2 Finger drehen | rechte oder mittlere Maustaste waagrecht ziehen, Laptop: `Alt` + links – dreht um den markierten Punkt unter dem Mauszeiger / `Q` `E` |
+| Kippen | 2 Finger hoch/runter | rechte oder mittlere Maustaste senkrecht ziehen / `R` `F` oder `Bild↑` `Bild↓` |
+| Norden ausrichten | Kompass | Kompass / `N` oder `Pos1` |
 | Abbrechen | ✕ | `Esc` (auch Fotomodus beenden) |
 | Pause | Pause-Knopf | Leertaste |
+
+Tastatur über die Lage der Tasten (gleich auf QWERTZ, QWERTY und AZERTY); sie reagiert nicht, solange `Strg`, `Alt` oder `Cmd` gedrückt ist oder ein Eingabefeld den Fokus hat. Nach dem Loslassen gleitet die Karte kurz nach – abschaltbar unter Menü → Spiel → **Trägheit**.
 
 ## Betrieb auf dem Server
 
@@ -185,6 +188,10 @@ Laufende Spiele zeigen dann „Neue Version verfügbar – tippen zum Aktualisie
 ## Leistung messen
 
 `/?bench=1` baut ein festes Testgebiet (10 Lifte, 13 Pisten, 92 Gebäude, gut 300 Gäste um 11 Uhr, immer gleicher Zufall) und misst drei Ansichten (Start, Talstation, Übersicht): Dreiecke und Draw-Calls getrennt für Bild und Schattenpass sowie die JS-Zeit pro Frame (Simulation, Szene, Rendern, UI). Das Ergebnis erscheint als Tabelle mit Bildern und steht in `window.BENCH`. Parameter: `q=niedrig|mittel|hoch|ultra` (Grafikstufe), `w=` Frames zum Einschwingen (Standard 45), `n=` gemessene Frames (Standard 90). Im Benchmark wird nichts gespeichert.
+
+## Kamerasteuerung testen
+
+`node tools/camera-test.js` prüft die Maus- und Tastatursteuerung im echten Spiel (Playwright mit Chromium als Entwicklungswerkzeug, lokal oder global installiert; startet selbst einen PHP-Testserver mit Dev-Anmeldung, oder `PG_URL=…` für einen laufenden). Geprüft werden u. a.: Zoom zum Mauszeiger und Greifen mit links (Punkt bleibt unter dem Mauszeiger, < 5 px), Drehen um den Punkt unter dem Mauszeiger, gleichmäßiges Fahren mit `W`, `Shift` schneller, `Strg`+`D` ohne Wirkung, Herauszoomen auf echten Karten bis 7.000 m.
 
 ## Kartendaten echter Gebiete erzeugen
 
