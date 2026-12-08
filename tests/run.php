@@ -149,6 +149,20 @@ App\Fame::setHidden($uid2, true);
 check('ausgeblendete Spieler kann man nicht ansehen', App\Fame::viewSave($uid, $uid2, 'donautal') === null && App\Fame::viewSave($uid2, $uid2, 'donautal') !== null);
 App\Fame::setHidden($uid2, false);
 
+echo "Nickname\n";
+$nick = static fn ($v) => App\Fame::cleanNickname($v);
+check('gültige Nicknames', $nick('Pistenfuchs') === 'Pistenfuchs' && $nick('  Ski   Hase 7 ') === 'Ski Hase 7' && $nick('Jörg_99') === 'Jörg_99' && $nick('a.bc') === 'a.bc' && $nick('a.b') === '!zeichen');
+check('zu kurz / zu lang', $nick('ab') === '!laenge' && $nick(str_repeat('x', 21)) === '!laenge' && $nick(5) === '!ungueltig');
+check('ungültige Zeichen', $nick('<b>Max</b>') === '!zeichen' && $nick('-Max') === '!zeichen' && $nick('Ma__x') === '!zeichen' && $nick('😀😀😀') === '!zeichen');
+check('gesperrte Wörter, auch verschleiert', $nick('Admin123') === '!wort' && $nick('F4ck_Fuck') === '!wort' && $nick('Pisten Gaudi') === '!wort' && $nick('n4zi') === '!wort');
+check('ohne Nickname gekürzter Name', App\Fame::nickname($uid2) === null && App\Fame::board($uid)['donautal'][0]['name'] === 'Carl');
+check('Nickname setzen', App\Fame::setNickname($uid2, 'Schneekönig') === ['ok' => true, 'nickname' => 'Schneekönig'] && App\Fame::nickname($uid2) === 'Schneekönig');
+check('in der Hall of Fame und beim Ansehen', App\Fame::board($uid)['donautal'][0]['name'] === 'Schneekönig' && App\Fame::viewSave($uid, $uid2, 'donautal')['name'] === 'Schneekönig');
+check('schon vergeben (Groß-/Kleinschreibung, Leerzeichen egal)', App\Fame::setNickname($uid, 'schnee könig') === ['ok' => false, 'error' => 'vergeben']);
+check('eigenen Nickname anders schreiben', App\Fame::setNickname($uid2, 'SchneeKönig')['ok'] && App\Fame::nickname($uid2) === 'SchneeKönig');
+check('ändern gibt den alten frei', App\Fame::setNickname($uid2, 'Talfahrer')['ok'] && App\Fame::setNickname($uid, 'Schneekönig')['ok']);
+check('Fehler beim Setzen ändert nichts', App\Fame::setNickname($uid, 'x')['error'] === 'laenge' && App\Fame::nickname($uid) === 'Schneekönig');
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');

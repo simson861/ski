@@ -41,7 +41,7 @@ function reporter() {
 
 // Spiel öffnen (Dev-Anmeldung) und ein freies Spiel starten; Grafik niedrig, pausiert, Tutorial zu
 async function openGame(page, url, map) {
-  await page.goto(url + '/auth/dev');
+  await login(page, url);
   await page.goto(url + '/');
   await page.waitForFunction(() => typeof Game !== 'undefined' && typeof S3 !== 'undefined' && S3.renderer, null, { timeout: 120000 });
   await startGame(page, map);
@@ -52,4 +52,12 @@ async function startGame(page, map) {
   await page.evaluate(() => { Game.G.speed = 0; Game.G.tutorial = -1; for (const s of ['#tut', '#tray']) { const e = document.querySelector(s); if (e) e.hidden = true; } UI.cancelTool(); });
 }
 
-module.exports = { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame, startGame };
+// Dev-Anmeldung; der Testspieler bekommt gleich einen Nickname, sonst verdeckt die Nickname-Abfrage das Spiel
+async function login(page, url) {
+  await page.goto(url + '/auth/dev');
+  await page.evaluate(async () => {
+    await fetch('/api/nickname', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Pistengaudi': '1' }, body: JSON.stringify({ nickname: 'Testspieler' }) });
+  });
+}
+
+module.exports = { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame, startGame, login };

@@ -22,6 +22,13 @@ final class Api
             Http::json(200, ['user' => $user]);
             return;
         }
+        if ($path === '/nickname' && $method === 'PUT') {
+            // Nickname für die Hall of Fame wählen oder ändern
+            $in = json_decode((string) Http::body(4096), true);
+            $r = Fame::setNickname($user['id'], is_array($in) ? ($in['nickname'] ?? null) : null);
+            Http::json($r['ok'] ? 200 : 422, $r);
+            return;
+        }
         if ($path === '/fame/view' && $method === 'GET') {
             // Skigebiet eines anderen Spielers ansehen (nur lesen)
             $owner = ctype_digit((string) ($_GET['user'] ?? '')) ? (int) $_GET['user'] : 0;

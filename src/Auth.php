@@ -56,7 +56,7 @@ final class Auth
             self::logout();
             return null;
         }
-        return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'picture' => $u['picture']];
+        return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'picture' => $u['picture'], 'nickname' => Fame::nickname((int) $u['id'])];
     }
 
     public static function configured(): bool

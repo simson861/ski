@@ -43,6 +43,7 @@ const Cloud = {
     } else if (!m.uid) this.setMeta({ ...m, uid: this.user.id });
     await this.pull();
     this.ready = true; // erster Abgleich fertig
+    this.ensureNick(); // noch kein Nickname? Jetzt wählen (läuft im Hintergrund weiter)
     window.addEventListener('online', () => this.flush());
     return true;
   },
@@ -140,6 +141,59 @@ const Cloud = {
       const open = Game.G && !Game.demo && Game.slot === n;
       if (await this.download(n)) { if (open) Game.load(n); else if (!(Game.G && !Game.demo)) Game.showStart(); }
     } else await this.upload(n, Slots.data(n), true);
+  },
+  // ---------- Nickname für die Hall of Fame ----------
+  NICK_ERR: {
+    laenge: 'Dein Nickname muss 3 bis 20 Zeichen lang sein.',
+    zeichen: 'Erlaubt sind Buchstaben, Ziffern, Leerzeichen und . _ - (nicht am Anfang oder Ende und nicht doppelt).',
+    wort: 'Dieser Nickname ist nicht erlaubt. Bitte wähle einen anderen.',
+    vergeben: 'Diesen Nickname hat schon jemand. Bitte wähle einen anderen.',
+    ungueltig: 'Bitte gib einen Nickname ein.',
+  },
+  // Wer noch keinen Nickname hat (neu angemeldet oder schon länger dabei), muss beim Öffnen einen wählen
+  async ensureNick() {
+    if (!this.user || this.user.nickname || this.nickOpen) return;
+    while (!$('#modal').hidden) await new Promise((r) => setTimeout(r, 400)); // erst andere Fenster (z. B. Konflikt) fertig
+    if (!this.user.nickname) await this.nickDlg(false);
+  },
+  // change: Nickname ändern (mit Abbrechen); sonst Pflicht beim ersten Mal
+  nickDlg(change) {
+    if (this.nickOpen) return Promise.resolve(null);
+    this.nickOpen = true;
+    return new Promise((res) => {
+      const card = $('#modal .mcard');
+      card.innerHTML = '<h2>🏷️ ' + (change ? 'Nickname ändern' : 'Wähle deinen Nickname') + '</h2>' +
+        '<p>' + (change ? 'Unter diesem Namen erscheinst du in der Hall of Fame.' : 'Unter diesem Namen erscheinst du in der <b>Hall of Fame</b> – dein echter Name wird dort nicht gezeigt.') + '</p>' +
+        '<p class="muted small">3–20 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ -</p>';
+      const inp = el('input', 'nick-in'); inp.maxLength = 20; inp.value = this.user.nickname || ''; inp.placeholder = 'z. B. Pistenfuchs';
+      inp.autocomplete = 'off'; inp.setAttribute('aria-label', 'Nickname'); inp.spellcheck = false;
+      const err = el('p', 'negt small nick-err'); err.hidden = true;
+      card.append(inp, err);
+      const row = el('div', 'btnrow');
+      const done = (v) => { this.nickOpen = false; $('#modal').hidden = true; res(v); };
+      if (change) row.appendChild(btn('Abbrechen', () => done(null)));
+      const ok = btn(change ? 'Speichern' : 'Los geht\'s', async () => {
+        const v = inp.value.trim();
+        if (v.length < 3) { err.textContent = this.NICK_ERR.laenge; err.hidden = false; inp.focus(); return; }
+        ok.disabled = true;
+        let r = null;
+        try { r = await this.api('PUT', '/nickname', { nickname: v }); } catch (e) { r = null; }
+        ok.disabled = false;
+        if (r && r.status === 200 && r.data && r.data.ok) {
+          this.user.nickname = r.data.nickname; Game.showUser();
+          UI.toast('🏷️ Du heißt in der Hall of Fame jetzt <b>' + escapeHtml(r.data.nickname) + '</b>.', 'good');
+          done(r.data.nickname); return;
+        }
+        err.textContent = r && r.data && this.NICK_ERR[r.data.error] ? this.NICK_ERR[r.data.error] : 'Das hat nicht geklappt – bist du online? Bitte versuche es noch einmal.';
+        err.hidden = false; inp.focus();
+      }, 'primary');
+      row.appendChild(ok);
+      card.appendChild(row);
+      inp.onkeydown = (e) => { if (e.key === 'Enter') ok.click(); };
+      inp.oninput = () => { err.hidden = true; };
+      $('#modal').hidden = false;
+      setTimeout(() => inp.focus(), 50);
+    });
   },
   logout() {
     Game.save();
