@@ -32,7 +32,8 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Wald aus Fichten, Zirben und Lärchen mit Fernbildern
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
   - Schneefall, Regen und Nebel
-  - Grafikstufen Niedrig, Mittel, Hoch und Ultra, dazu „Auto“, das bei Ruckeln herunterschaltet
+  - Grafikstufen Niedrig, Mittel, Hoch und Ultra, dazu „Auto“: passt bei Ruckeln zuerst stufenlos die Pixeldichte an, dann die Stufe, und schaltet bei flüssigem Lauf wieder hoch (nie über die Voreinstellung: Handy Mittel, PC Hoch)
+  - Sparsame Darstellung ohne sichtbaren Unterschied: Detailstufen für Liftfahrzeuge, Stützen, Stationen und Wald (nach Bildschirmgröße), Schatten nur für Objekte, deren Schatten ins Bild fallen kann, zusammengeführte Gebäude und Liftteile, Gelände in Kacheln; pausiert und ohne Bewegung wird nur zweimal pro Sekunde gezeichnet
 - **Echte Skigebiete:** Beim Start wählst du zwischen dem erfundenen **Fantasieberg** und echten Gebieten:
   - **Ischgl** (Silvretta Arena, Paznaun), **Arlberg** (St. Anton, St. Christoph, Stuben), **Sonnenkopf** (Klösterle), **Silvretta Montafon** (Schruns bis Gaschurn) und **Fridingen an der Donau** (Oberes Donautal bis Beuron)
   - echtes Gelände (Höhenmodell), Wald, Fels, Gletscher, Seen, Flüsse, Straßen, Gleise und alle Häuser der Orte aus OpenStreetMap, ringsum das echte Bergpanorama bis 42 km
@@ -175,10 +176,15 @@ Laufende Spiele zeigen dann „Neue Version verfügbar – tippen zum Aktualisie
 | `js/savefile.js` | Spielstand als Datei exportieren und importieren |
 | `js/tutorial.js` | Geführter Einstieg |
 | `js/cloud.js` | Spielstand mit dem Server abgleichen (Anmeldung, Hochladen, Konflikte zwischen Geräten) |
-| `js/main.js` | Start, Spielschleife, PWA |
+| `js/bench.js` | Benchmark-Modus (`?bench=1`) |
+| `js/main.js` | Start, Spielschleife, Auto-Grafik, Leerlauf, PWA |
 | `sw.js` | Service Worker für den Offline-Betrieb |
 | `data/maps/` | Kartendaten der echten Gebiete (erzeugt, nicht von Hand bearbeiten) |
 | `tools/maps/` | Werkzeug, das die Kartendaten erzeugt (Node.js, ohne Abhängigkeiten) |
+
+## Leistung messen
+
+`/?bench=1` baut ein festes Testgebiet (10 Lifte, 13 Pisten, 92 Gebäude, gut 300 Gäste um 11 Uhr, immer gleicher Zufall) und misst drei Ansichten (Start, Talstation, Übersicht): Dreiecke und Draw-Calls getrennt für Bild und Schattenpass sowie die JS-Zeit pro Frame (Simulation, Szene, Rendern, UI). Das Ergebnis erscheint als Tabelle mit Bildern und steht in `window.BENCH`. Parameter: `q=niedrig|mittel|hoch|ultra` (Grafikstufe), `w=` Frames zum Einschwingen (Standard 45), `n=` gemessene Frames (Standard 90). Im Benchmark wird nichts gespeichert.
 
 ## Kartendaten echter Gebiete erzeugen
 
