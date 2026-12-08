@@ -24,7 +24,7 @@ function buildNav(G) {
   const REAL = G;
   const nodes = []; // {x, z, y, p, k, lift, valley}
   const pathBase = new Map();
-  const navPaths = G.paths.filter((p) => p.type !== 'rodel');
+  const navPaths = G.paths.filter((p) => p.type !== 'rodel' && p.type !== 'loipe'); // Rodelbahn und Loipe sind eigene Wege
   for (const p of navPaths) {
     pathBase.set(p.id, nodes.length);
     p.pts.forEach((pt, k) => nodes.push({ x: pt.x, z: pt.z, y: pt.y, p, k, valley: inValley(G, pt.x, pt.z) }));

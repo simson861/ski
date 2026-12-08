@@ -1,5 +1,5 @@
 <?php
-// JSON-API für das Spiel: angemeldeter Benutzer und Spielstand
+// JSON-API für das Spiel: angemeldeter Benutzer und Spielstände (Plätze 1–5)
 declare(strict_types=1);
 
 namespace App;
@@ -22,9 +22,24 @@ final class Api
             Http::json(200, ['user' => $user]);
             return;
         }
+        if ($path === '/saves' && $method === 'GET') {
+            Http::json(200, ['slots' => Saves::list($user['id']), 'max' => Saves::SLOTS]);
+            return;
+        }
         if ($path === '/save') {
-            if ($method === 'GET') {
-                self::getSave($user['id'], isset($_GET['meta']));
+            // Platz 1–5; ohne Angabe Platz 1 (ältere Spielversionen kennen nur einen Spielstand)
+            $slot = isset($_GET['slot']) ? (ctype_digit((string) $_GET['slot']) ? (int) $_GET['slot'] : 0) : 1;
+            if ($method === 'GET' || $method === 'DELETE') {
+                if (!Saves::validSlot($slot)) {
+                    Http::json(422, ['error' => 'slot']);
+                    return;
+                }
+                if ($method === 'GET') {
+                    self::getSave($user['id'], $slot, isset($_GET['meta']));
+                } else {
+                    $base = isset($_GET['base']) && ctype_digit((string) $_GET['base']) ? (int) $_GET['base'] : null;
+                    Http::json(200, ['deleted' => Saves::delete($user['id'], $slot, $base)]);
+                }
                 return;
             }
             if ($method === 'PUT') {
@@ -35,14 +50,14 @@ final class Api
         Http::json(404, ['error' => 'not_found']);
     }
 
-    private static function getSave(int $uid, bool $metaOnly): void
+    private static function getSave(int $uid, int $slot, bool $metaOnly): void
     {
         if ($metaOnly) {
-            $m = Saves::meta($uid);
+            $m = Saves::meta($uid, $slot);
             Http::json($m ? 200 : 404, $m ? ['save' => $m] : ['save' => null]);
             return;
         }
-        $s = Saves::load($uid);
+        $s = Saves::load($uid, $slot);
         Http::json($s ? 200 : 404, ['save' => $s]);
     }
 
@@ -64,7 +79,13 @@ final class Api
             Http::json(422, ['error' => 'base']);
             return;
         }
-        $r = Saves::store($uid, $data, $base, (string) ($in['version'] ?? ''));
+        $slot = $in['slot'] ?? 1;
+        if (!Saves::validSlot($slot)) {
+            Http::json(422, ['error' => 'slot']);
+            return;
+        }
+        $info = $in['info'] ?? '';
+        $r = Saves::store($uid, $slot, $data, $base, (string) ($in['version'] ?? ''), is_string($info) ? $info : '');
         Http::json($r['ok'] ? 200 : 409, ['rev' => $r['rev'], 'updated_at' => $r['updated_at'], 'conflict' => !$r['ok']]);
     }
 }

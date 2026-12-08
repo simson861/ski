@@ -1,10 +1,10 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.19.0';
+const GAME_VERSION = '2.20.0';
 
 const Game = {
-  G: null, demo: false, installEvt: null,
+  G: null, demo: false, installEvt: null, slot: 1,
 
   init() {
     Sound.init();
@@ -97,7 +97,8 @@ const Game = {
     $('#s-new').onclick = () => this.pickArea('karriere');
     $('#s-sandbox').onclick = () => this.pickArea('sandbox');
     $('#s-back').onclick = () => { $('#s-area').hidden = true; $('#s-main').hidden = false; };
-    $('#s-cont').onclick = () => this.load();
+    $('#s-cont').onclick = () => this.load(Slots.latest());
+    $('#s-slots').onclick = () => UI.slotDlg({ title: 'Spielstände', text: 'Bis zu ' + Slots.MAX + ' Spielstände – wähle einen zum Weiterspielen.', pick: 'manage' }).then(() => this.showStart());
     $('#s-help').onclick = () => { const h = $('#s-helpbox'); h.hidden = !h.hidden; };
     $('#s-helpbox').innerHTML = HELP_HTML;
     $('#s-install').onclick = () => this.install();
@@ -118,8 +119,10 @@ const Game = {
       const b = el('button', 'area');
       b.innerHTML = '<span class="ai">' + it.icon + '</span><span class="at"><b>' + escapeHtml(it.name) + '</b><small>' + escapeHtml(it.sub) + '</small><span class="meta">' + escapeHtml(it.meta) + '</span></span>';
       b.onclick = async () => {
-        if (Store.get(SAVE_KEY) && !(await UI.confirmDlg(mode === 'sandbox' ? 'Freies Bauen?' : 'Neues Spiel?', 'Dein bisheriger Spielstand wird überschrieben.', mode === 'sandbox' ? 'Los geht\'s' : 'Neu starten'))) return;
-        this.start(mode, it.id, $('#s-feeders').checked);
+        // neuer Spielstand: erster freier Platz, sonst fragen, welcher überschrieben wird
+        const n = await Slots.forNew();
+        if (!n) return;
+        this.start(mode, it.id, $('#s-feeders').checked, n);
       };
       list.appendChild(b);
     }
@@ -138,8 +141,11 @@ const Game = {
     const lo = $('#s-logout'); if (lo) lo.onclick = (e) => { e.preventDefault(); Cloud.logout(); };
   },
   showStart() {
-    const has = !!Store.get(SAVE_KEY);
+    const latest = Slots.latest(), has = latest > 0, used = Slots.used().length;
     $('#s-cont').hidden = !has;
+    if (has) $('#s-cont').innerHTML = 'Weiterspielen <small>' + escapeHtml((Slots.info(latest) || {}).name || '') + '</small>';
+    $('#s-slots').hidden = !used;
+    $('#s-slots').textContent = 'Spielstände (' + used + '/' + Slots.MAX + ')';
     $('#s-nostore').hidden = Store.ok();
     $('#s-old').hidden = !Store.get('gipfelglueck-save-v1') || has;
     const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
@@ -163,7 +169,7 @@ const Game = {
     S3.setGame(this.demoG);
     S3.cam.x = 3150; S3.cam.z = 3500; S3.cam.dist = 3900; S3.cam.pitch = 0.2; S3.cam.yaw = -0.25;
   },
-  async start(mode, mapId, feeders) {
+  async start(mode, mapId, feeders, slot) {
     this.loading(true, mapId ? 'Karte wird geladen …' : 'Berg wird erschaffen …');
     let map = null;
     if (mapId) {
@@ -177,11 +183,14 @@ const Game = {
     setTimeout(() => {
       const G = newGame(mode, 0, { map, feeders });
       G.speed = mode === 'sandbox' ? 1 : 0;
+      this.slot = slot || Slots.firstFree() || Slots.cur; Slots.cur = this.slot;
       this.use(G);
       this.save();
+      Cloud.queue(this.slot, true); // neuer Spielstand ersetzt einen alten Stand dieses Platzes auch auf dem Server
       this.loading(false);
       if (mode === 'karriere') Tutorial.start(G);
       else UI.toast('🏗️ Freies Bauen: Das ganze Gebiet gehört dir, Geld spielt keine Rolle.', 'good', null, 7000);
+      if (CURMAP && CURMAP.climate && CURMAP.climate.note) setTimeout(() => UI.toast(escapeHtml(CURMAP.climate.note), 'info', null, 12000), 1200);
     }, 30);
   },
   use(G) {
@@ -215,13 +224,23 @@ const Game = {
   save(manual) {
     if (!this.G || this.demo || Bench.on) return; // der Benchmark überschreibt keinen Spielstand
     let ok = false;
-    try { ok = Store.set(SAVE_KEY, serialize(this.G)); } catch (e) { ok = false; }
-    if (ok) Cloud.queue();
+    try { ok = Slots.write(this.slot, serialize(this.G), Slots.infoOf(this.G)); } catch (e) { ok = false; }
+    if (ok) Cloud.queue(this.slot);
     if (manual) UI.toast(ok ? '💾 Gespeichert.' : '⚠️ Speichern ist hier nicht möglich.', ok ? 'good' : 'warn');
   },
-  load() {
-    const s = Store.get(SAVE_KEY);
-    if (s) this.loadString(s);
+  // Spielstand eines Platzes laden (Standard: der zuletzt gespielte)
+  load(n) {
+    n = n || Slots.latest();
+    const s = n && Slots.data(n);
+    if (!s) return;
+    this.slot = n; Slots.cur = n;
+    this.loadString(s);
+  },
+  // während des Spiels zu einem anderen Spielstand wechseln: aktuellen vorher speichern
+  switchSlot(n) {
+    if (this.G && !this.demo) this.save();
+    UI.cancelTool(); UI.closeSheet();
+    this.load(n);
   },
   async loadString(s) {
     $('#start').hidden = true;

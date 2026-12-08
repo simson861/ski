@@ -3,9 +3,9 @@
 
 function newToday() {
   return {
-    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, land: 0, reward: 0,
+    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, land: 0, reward: 0,
     costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0,
-    build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0,
+    build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0,
     cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0 },
   };
 }
@@ -283,6 +283,8 @@ function distSeg(px, pz, ax, az, bx, bz) {
   return [Math.hypot(ax + dx * u - px, az + dz * u - pz), u];
 }
 // Abstand Punkt -> Weg (gibt [Abstand, Punktindex] zurück)
+// Loipe als Runde (Ende = Start)?
+function isLoopPath(p) { const a = p.pts[0], b = p.pts[p.pts.length - 1]; return Math.hypot(a.x - b.x, a.z - b.z) < 8; }
 function distToPath(p, x, z) {
   let best = 1e9, bk = 0;
   const P = p.pts;
@@ -397,7 +399,7 @@ function liftDocks(G) {
 // Einen gesetzten Punkt andocken: Liftstationen haben Vorrang, sonst der nächste Punkt auf einem passenden Weg
 function snapAny(G, x, z, type, r = 45, skip) {
   let best = null, bd = r;
-  for (const d of liftDocks(G)) {
+  if (type !== 'loipe') for (const d of liftDocks(G)) {
     const dd = Math.hypot(d.x - x, d.z - z);
     if (dd < bd) { bd = dd; best = { x: d.x, z: d.z, what: d.what, lift: true, top: d.top }; }
   }
@@ -439,10 +441,15 @@ function planPath(G, type, ctrl, width, editOf) {
   const def = PATHS[type];
   const res = { ok: false, err: '', type, ctrl, width, pts: [], len: 0, diff: 1, drop: 0, cost: 0, trees: [], maxSlope: 0, snaps: [] };
   if (ctrl.length < 2) { res.err = 'Setze mindestens zwei Punkte.'; return res; }
+  const flat = !!def.flat; // Loipe: kein Gefälle nötig, Richtung wie gezeichnet
+  if (flat && ctrl.length >= 3 && Math.hypot(ctrl[0][0] - ctrl[ctrl.length - 1][0], ctrl[0][1] - ctrl[ctrl.length - 1][1]) < 60) {
+    // endet nahe am Start: zur Runde schließen
+    ctrl = ctrl.slice(0, -1).concat([[ctrl[0][0], ctrl[0][1]]]); res.ctrl = ctrl; res.loop = true;
+  }
   let pts2 = splinePts(ctrl, 10);
   if (pts2.length < 4) { res.err = 'Die Strecke ist zu kurz (mind. 40 m).'; return res; }
-  if (th(G, pts2[0][0], pts2[0][1]) < th(G, pts2[pts2.length - 1][0], pts2[pts2.length - 1][1])) {
-    ctrl = ctrl.slice().reverse(); res.ctrl = ctrl; pts2 = pts2.reverse();
+  if (!flat && th(G, pts2[0][0], pts2[0][1]) < th(G, pts2[pts2.length - 1][0], pts2[pts2.length - 1][1])) {
+    ctrl = ctrl.slice().reverse(); res.ctrl = ctrl; pts2 = pts2.reverse(); res.reversed = true;
   }
   const pts = pts2.map(([x, z]) => ({ x, z, y: th(G, x, z) }));
   res.pts = pts;
@@ -452,19 +459,27 @@ function planPath(G, type, ctrl, width, editOf) {
     const d = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
     len += d;
     const dh = pts[k].y - pts[k + 1].y;
-    if (dh < -5) { res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
-    sl.push(Math.max(0, dh) / d);
+    if (dh < -5 && !flat) { res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
+    sl.push(Math.abs(dh) / d);
+    if (dh < 0) res.climb = (res.climb || 0) - dh;
   }
   res.len = len;
   res.drop = pts[0].y - pts[pts.length - 1].y;
-  const si = slopeInfo(pts), mx = si.mx;
-  res.maxSlope = mx; res.slope = si.seg; res.diff = si.diff;
+  if (flat) {
+    // Loipe: Steigung in beide Richtungen über je 30 m, höchstens 20 %
+    let mxs = 0;
+    for (let k = 0; k + 3 < pts.length; k++) mxs = Math.max(mxs, Math.abs(pts[k + 3].y - pts[k].y) / Math.max(1, Math.hypot(pts[k + 3].x - pts[k].x, pts[k + 3].z - pts[k].z)));
+    res.maxSlope = mxs; res.diff = 1; res.slope = pts.map(() => 0);
+    if (mxs > 0.2) { res.err = 'Zu steil für eine Loipe (höchstens 20 % Steigung).'; return res; }
+  }
+  const si = flat ? { mx: 0, seg: res.slope, diff: 1 } : slopeInfo(pts), mx = si.mx;
+  if (!flat) { res.maxSlope = mx; res.slope = si.seg; res.diff = si.diff; }
   const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : 0.45;
   if (mx > maxAllowed) { res.err = 'Zu steil' + (type === 'piste' ? ' – dort ist eine Felswand!' : ' für diesen Weg.'); return res; }
   if (type === 'rodel' && len > 1200) { res.err = 'Eine Rodelbahn darf höchstens 1,2 km lang sein.'; return res; }
   // Mindestgefälle je nach Länge (ca. 2 %), damit auch kurze Übungshänge am Förderband gehen
   const minDrop = Math.max(2, len * 0.02);
-  if (res.drop < minDrop) { res.err = 'Zu wenig Gefälle: Die Strecke fällt nur ' + Math.max(0, Math.round(res.drop)) + ' m, nötig sind mindestens ' + Math.ceil(minDrop) + ' m.'; return res; }
+  if (!flat && res.drop < minDrop) { res.err = 'Zu wenig Gefälle: Die Strecke fällt nur ' + Math.max(0, Math.round(res.drop)) + ' m, nötig sind mindestens ' + Math.ceil(minDrop) + ' m.'; return res; }
   // Grundstück
   for (const p of pts) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
@@ -500,7 +515,7 @@ function buildPath(G, plan, editOf) {
   let p = editOf;
   if (!p) {
     const used = new Set(G.paths.map((q) => q.name));
-    const list = plan.type === 'piste' ? PISTE_NAMES : plan.type === 'trail' ? TRAIL_NAMES : plan.type === 'tour' ? ['Gamsspur', 'Gipfelsteig', 'Fellweg', 'Steinbockroute', 'Morgenrot-Spur', 'Firnweg'] : ['Alpine Coaster', 'Gipfelflitzer', 'Murmelbahn', 'Kurvenrausch'];
+    const list = plan.type === 'piste' ? PISTE_NAMES : plan.type === 'trail' ? TRAIL_NAMES : plan.type === 'tour' ? ['Gamsspur', 'Gipfelsteig', 'Fellweg', 'Steinbockroute', 'Morgenrot-Spur', 'Firnweg'] : plan.type === 'loipe' ? ['Donautal-Loipe', 'Albloipe', 'Waldrunde', 'Talloipe', 'Sonnenloipe', 'Höhenloipe', 'Panoramaloipe'] : ['Alpine Coaster', 'Gipfelflitzer', 'Murmelbahn', 'Kurvenrausch'];
     const free = list.filter((n) => !used.has(n));
     p = { id: G.nextId++, kind: 'path', type: plan.type, name: free.length ? pick(free) : def.name + ' ' + (G.paths.length + 1), open: true, closed: '', runsToday: 0, cost: 0 };
     G.paths.push(p); G.byId.set(p.id, p);

@@ -115,6 +115,8 @@ const PATHS = {
     desc: 'Mountainbike-Strecke für den Sommer. Punkte bergab antippen.' },
   tour: { name: 'Skitourenroute', icon: '🥾', perM: 6, base: 1500, width: [3, 3], defW: 3, season: 'winter', attraction: true,
     desc: 'Aufstiegsspur für Tourengeher: Punkte vom Tal bergauf bis zu einer Piste antippen. Tourengeher zahlen 12 € und fahren über Pisten oder Tiefschnee ab.' },
+  loipe: { name: 'Loipe', icon: '🎿', perM: 9, base: 4000, width: [4, 8], defW: 5, season: 'winter', attraction: true, flat: true,
+    desc: 'Langlaufspur – braucht kein Gefälle. Punkte nacheinander antippen; endet sie nahe am Start, wird sie eine Runde. Langläufer zahlen 8 € und parken am ersten Punkt.' },
   rodel: { name: 'Sommerrodelbahn', icon: '🛷', perM: 260, base: 40000, width: [4, 4], defW: 4, season: 'summer', attraction: true,
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Punkte bergab antippen (max. 1,2 km).' },
 };
