@@ -97,7 +97,7 @@ const S3 = {
   setGame(G) {
     this.clearGame();
     this.G = G;
-    this.contourCanvas = null;
+    this.contourLabels = null;
     this.root = new THREE.Group(); this.scene.add(this.root);
     if (this.terrU) this.terrU.uWorld.value = WORLD;
     this.buildTerrain();
@@ -283,7 +283,9 @@ const S3 = {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
     this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD } };
     const forest = !!o.forest;
-    const U = { ...this.sparkleU, ...this.terrU, uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    this.contourU = this.contourU || { uContour: { value: 0 } };
+    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle;
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
@@ -291,7 +293,7 @@ const S3 = {
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp; varying vec3 vWn;
-        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld;
+        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour;
         float tHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -319,6 +321,17 @@ const S3 = {
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
         float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), uWinter) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);` : ''}
+        ${contour ? `
+        // Höhenlinien der Planungsansicht: aus der gezeichneten Höhe, daher immer passend und ohne Überlappung.
+        // Alle 20 m dünn (blendet aus, wenn sie zu dicht liegen), alle 100 m kräftig.
+        if (uContour > 0.5) {
+          float hc = vWp.y, fw = max(fwidth(hc), 0.001);
+          float d20 = abs(fract(hc / 20.0 + 0.5) - 0.5) * 20.0, d100 = abs(fract(hc / 100.0 + 0.5) - 0.5) * 100.0;
+          float l20 = (1.0 - smoothstep(fw * 0.5, fw * 1.3, d20)) * (1.0 - smoothstep(2.2, 4.5, fw));
+          float l100 = (1.0 - smoothstep(fw * 1.0, fw * 2.2, d100)) * (1.0 - smoothstep(12.0, 30.0, fw));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.33), l20 * 0.42);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.13, 0.2), l100 * 0.85);
+        }` : ''}
         float tBump = rockAmt * tn2 * 4.5 * (1.0 - ledge * 0.7) * (1.0 - tFar);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef USE_BUMPMAP
@@ -471,7 +484,6 @@ const S3 = {
       x.restore();
     }
     // Grundstücke
-    if (this.plan) { if (!this.contourCanvas) this.buildContours(); x.drawImage(this.contourCanvas, 0, 0); }
     const land = ov === 'land' || (UI.tool && UI.tool.kind === 'land');
     for (let p = 0; p < PARCELS * PARCELS; p++) {
       const r = parcelRect(p);
@@ -536,27 +548,66 @@ const S3 = {
     return c;
   },
   // ---------- Planungsansicht: Höhenlinien und schraffierte fremde Grundstücke ----------
-  setPlan(on) { if (this.plan === on) return; this.plan = on; if (this.G) this.renderSplat(); },
-  buildContours() {
-    const G = this.G, H = G.H, k = TEX / WORLD, c = document.createElement('canvas'); c.width = c.height = TEX;
-    const x = c.getContext('2d'), STEP = 25;
-    const minor = new Path2D(), major = new Path2D();
-    const P = (i, j) => [i * CELL * k, j * CELL * k];
-    for (let j = 0; j < HN - 1; j++) for (let i = 0; i < HN - 1; i++) {
-      const a = H[j * HN + i], b = H[j * HN + i + 1], d = H[(j + 1) * HN + i], e = H[(j + 1) * HN + i + 1];
-      const lo = Math.min(a, b, d, e), hi = Math.max(a, b, d, e);
-      for (let L = Math.ceil(lo / STEP) * STEP; L < hi; L += STEP) {
-        const pts = [];
-        const cut = (h0, h1, p0, p1) => { if ((h0 < L) !== (h1 < L)) { const t = (L - h0) / (h1 - h0); pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]); } };
-        cut(a, b, P(i, j), P(i + 1, j)); cut(b, e, P(i + 1, j), P(i + 1, j + 1)); cut(e, d, P(i + 1, j + 1), P(i, j + 1)); cut(d, a, P(i, j + 1), P(i, j));
-        const path = L % 100 === 0 ? major : minor;
-        for (let q = 0; q + 1 < pts.length; q += 2) { path.moveTo(pts[q][0], pts[q][1]); path.lineTo(pts[q + 1][0], pts[q + 1][1]); }
+  setPlan(on) {
+    if (this.plan === on) return;
+    this.plan = on;
+    if (this.contourU) this.contourU.uContour.value = on ? 1 : 0;
+    if (on && !this.contourLabels) this.buildContourLabels();
+    if (this.contourLabels) this.contourLabels.visible = on;
+    if (this.G) this.renderSplat();
+  },
+  // Beschriftung der 100-m-Höhenlinien: Punkte auf den Linien (Rasterverfahren), mit Abstand zueinander
+  buildContourLabels() {
+    const G = this.G, H = G.H, grp = new THREE.Group(), pts = [];
+    if (this.contourLabels) { this.root.remove(this.contourLabels); this.contourLabels.traverse((o) => { if (o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } }); }
+    const SP = 650, MIN = 380, grid = new Map(), GS = MIN;
+    const free = (x, z) => {
+      const i = Math.floor(x / GS), j = Math.floor(z / GS);
+      for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const q of grid.get(a * 9999 + b) || []) if (Math.hypot(q[0] - x, q[1] - z) < MIN) return false;
+      return true;
+    };
+    const take = (x, z, L) => { const k = Math.floor(x / GS) * 9999 + Math.floor(z / GS); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, z]); pts.push([x, z, L]); };
+    // Höhenlinien je Stufe zeilenweise abtasten: Schnittpunkte auf waagrechten Rasterkanten, Abstand entlang der Zeilen
+    const step = Math.max(1, Math.round(SP / CELL / 2));
+    let lo = Infinity, hi = -Infinity; for (const h of H) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    for (let L = Math.ceil(lo / 100) * 100; L < hi; L += 100) {
+      for (let j = 1; j < HN - 1; j += step) for (let i = 1; i < HN - 2; i++) {
+        const a = H[j * HN + i], b = H[j * HN + i + 1];
+        if ((a < L) === (b < L)) continue;
+        const x = (i + (L - a) / (b - a)) * CELL, z = j * CELL;
+        if (x < PLAY_MIN * 0.5 || z < PLAY_MIN * 0.5 || x > WORLD - PLAY_MIN * 0.5 || z > WORLD - PLAY_MIN * 0.5) continue;
+        if (tslope(G, x, z) > 1.4 || !free(x, z)) continue;
+        take(x, z, L);
       }
     }
-    x.lineCap = 'round';
-    x.strokeStyle = 'rgba(40,50,70,0.26)'; x.lineWidth = 1; x.stroke(minor);
-    x.strokeStyle = 'rgba(30,40,60,0.5)'; x.lineWidth = 1.7; x.stroke(major);
-    this.contourCanvas = c;
+    const tex = new Map();
+    const mkTex = (L) => {
+      if (tex.has(L)) return tex.get(L);
+      const c = document.createElement('canvas'); c.width = 160; c.height = 52;
+      const x = c.getContext('2d'), t = fmtNum(L) + ' m';
+      x.font = '600 30px -apple-system, system-ui, sans-serif';
+      const w = Math.min(152, x.measureText(t).width + 26);
+      x.fillStyle = 'rgba(255,255,255,0.9)'; x.beginPath(); if (x.roundRect) x.roundRect((160 - w) / 2, 6, w, 40, 20); else x.rect((160 - w) / 2, 6, w, 40); x.fill();
+      x.fillStyle = '#1c2433'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, 80, 27);
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 2;
+      tex.set(L, tx); return tx;
+    };
+    for (const [x, z, L] of pts) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mkTex(L), transparent: true, depthWrite: false, depthTest: false, sizeAttenuation: false, fog: false }));
+      sp.position.set(x, th(G, x, z) + 4, z); sp.userData.L = L; sp.renderOrder = 8;
+      grp.add(sp);
+    }
+    grp.visible = !!this.plan;
+    this.contourLabels = grp; this.root.add(grp);
+    this.sizeContourLabels();
+  },
+  // feste Bildschirmgröße; nur Beschriftungen in der Nähe des Blickpunkts zeigen
+  sizeContourLabels() {
+    const g = this.contourLabels; if (!g || !g.visible) return;
+    const hpx = 22, k = hpx / this.H * 2 * Math.tan(this.camera.fov * Math.PI / 360), c = this.cam, R = Math.max(800, c.dist * 1.25);
+    // aus der Ferne nur jede zweite bzw. fünfte Linie beschriften
+    const every = c.dist > 4500 ? 500 : c.dist > 2400 ? 200 : 100;
+    for (const sp of g.children) { sp.scale.set(k * 160 / 52, k, 1); sp.visible = sp.userData.L % every === 0 && Math.hypot(sp.position.x - c.x, sp.position.z - c.z) < R; }
   },
   hatchPattern(x) {
     if (!this.hatchC) {
@@ -1111,16 +1162,19 @@ const S3 = {
   syncLift(l) {
     const o = this.objs.get(l.id);
     const opts = l.opts || { color: LIFTS[l.type].color, extras: [] };
-    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '');
+    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '') + ',' + (l.prev || '');
     if (o && o.sig === sig) return;
     if (o) this.root.remove(o.group);
     const G = this.G, def = LIFTS[l.type], g = l.g;
     const grp = new THREE.Group(); grp.userData.ref = l;
     const col = opts.color;
     const sb = this.model('st-' + l.type + 'b' + col, () => makeStation(l.type, false, col)), st = this.model('st-' + l.type + 't' + col, () => makeStation(l.type, true, col));
-    grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang), this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    // Mittelstation: die Talstation eines Folgeabschnitts steckt in der Bergstation des vorigen
+    const mid = midBelow(G, l);
+    if (!mid) grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
+    grp.add(this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
     // nachts Lichtschein unter dem Stationsdach
-    if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of [l.a, l.b]) {
+    if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of mid ? [l.b] : [l.a, l.b]) {
       const d = new THREE.Mesh(this.drapedDisc(e.x, e.z, 20), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
       d.userData.stationPool = true; d.renderOrder = 2; grp.add(d);
     }
@@ -1418,7 +1472,8 @@ const S3 = {
   // nach dem Bauen: Gelände, Textur, Bäume und Objekte aktualisieren
   afterChange(terrainChanged) {
     if (terrainChanged) {
-      this.updateTerrain(); this.contourCanvas = null;
+      this.updateTerrain();
+      if (this.contourLabels) { this.root.remove(this.contourLabels); this.contourLabels = null; if (this.plan) this.buildContourLabels(); }
       for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = '';
       for (const b of this.G.buildings) b.y = th(this.G, b.x, b.z);
     }
@@ -1843,6 +1898,7 @@ const S3 = {
     this.camera.lookAt(c.x, c.y + (this.photo ? Math.min(12, c.dist * 0.08) : 0), c.z);
     this.camera.near = Math.max(1.5, c.dist * 0.01);
     this.camera.far = CURMAP ? 46000 : 26000;
+    if (this.plan && (this.lblTick = (this.lblTick || 0) + 1) % 6 === 0) this.sizeContourLabels();
     this.camera.updateProjectionMatrix();
     this.sky.position.copy(this.camera.position); this.stars.position.copy(this.camera.position);
   },
@@ -1940,14 +1996,22 @@ const S3 = {
       });
     } else if (spec.kind === 'lift') {
       const pl = spec.plan, ok = pl ? pl.ok : true;
-      const a = spec.a, b = spec.b || spec.a;
-      const ya = th(G, a.x, a.z) + 12, yb = th(G, b.x, b.z) + 12;
-      const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, ya, a.z), new THREE.Vector3(b.x, yb, b.z)]);
-      const line = new THREE.Line(lg, new THREE.LineDashedMaterial({ color: ok ? 0x1f9a4a : 0xd03030, dashSize: 10, gapSize: 6, depthTest: false }));
-      line.computeLineDistances(); line.renderOrder = 9; grp.add(line);
-      grp.add(this.strip([{ x: a.x, z: a.z }, { x: b.x, z: b.z }], 6, ok ? 0x2fbf6a : 0xd03030, 0.35));
-      grp.add(this.handleMesh(a.x, a.z, 0x2f9d6a, hs * 1.2));
-      if (spec.b) grp.add(this.handleMesh(b.x, b.z, 0xd6453a, hs * 1.2));
+      const P = spec.b ? [spec.a, ...(spec.mids || []), spec.b] : [spec.a];
+      const secs = pl && pl.sections ? pl.sections : null;
+      for (let i = 0; i < Math.max(1, P.length - 1); i++) {
+        const a = P[i], b = P[i + 1] || a, sok = secs && secs[i] ? secs[i].ok : ok;
+        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, th(G, a.x, a.z) + 12, a.z), new THREE.Vector3(b.x, th(G, b.x, b.z) + 12, b.z)]);
+        const line = new THREE.Line(lg, new THREE.LineDashedMaterial({ color: sok ? 0x1f9a4a : 0xd03030, dashSize: 10, gapSize: 6, depthTest: false }));
+        line.computeLineDistances(); line.renderOrder = 9; grp.add(line);
+        grp.add(this.strip([{ x: a.x, z: a.z }, { x: b.x, z: b.z }], 6, sok ? 0x2fbf6a : 0xd03030, 0.35));
+      }
+      grp.add(this.handleMesh(spec.a.x, spec.a.z, 0x2f9d6a, hs * 1.2));
+      (spec.mids || []).forEach((m, i) => {
+        const sel = spec.midSel === i;
+        grp.add(this.handleMesh(m.x, m.z, sel ? 0x0a84ff : 0xffffff, hs * (sel ? 1.3 : 1.1)));
+        if (sel) grp.add(this.ringMesh(m.x, m.z, hs * 2.6, 0x0a84ff));
+      });
+      if (spec.b) grp.add(this.handleMesh(spec.b.x, spec.b.z, 0xd6453a, hs * 1.2));
     } else if (spec.kind === 'building') {
       const pl = spec.plan;
       const m = this.model('b-' + pl.type, () => makeBuilding(pl.type));

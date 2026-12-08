@@ -901,7 +901,13 @@ function updateSkier(G, s, dt, dm) {
     case 'fade': s.timer -= dt; s.alpha = Math.max(0, s.timer); if (s.timer <= 0) finishSkier(G, s); break;
     case 'down': {
       s.timer -= dt;
-      if (s.timer <= 0) { const l = G.byId.get(s.downLift); if (l) { s.x = l.a.x - l.g.dx * 14; s.z = l.a.z - l.g.dz * 14; } goExit(G, s); }
+      if (s.timer <= 0) {
+        const l = G.byId.get(s.downLift);
+        if (l) { s.x = l.a.x - l.g.dx * 14; s.z = l.a.z - l.g.dz * 14; }
+        // an einer Mittelstation weiter talwärts (umsteigen), sonst nach Hause
+        if (l && !liftValley(G, l)) { s.st = 'idle'; s.timer = 0.01; s.node = nearestNode(G, s.x, s.z); s.afterIdle = null; if (s.node < 0) goExit(G, s); }
+        else goExit(G, s);
+      }
       break;
     }
   }
