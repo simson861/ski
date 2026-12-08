@@ -1,5 +1,5 @@
 // Service Worker: Offline-Spielen. Bei neuer Version CACHE erhöhen.
-const CACHE = 'pistengaudi-2.21.2';
+const CACHE = 'pistengaudi-2.21.3';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css', './js/vendor/three.min.js',
   './js/util.js', './js/data.js', './js/maps.js', './js/terrain.js', './js/world.js', './js/nav.js', './js/sim.js', './js/models.js',
