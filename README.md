@@ -32,7 +32,7 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
 - **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln (echte Gebiete 9,6 bzw. 12,8 km).
   - Bebaubar sind 5 × 5 km, aufgeteilt in 25 Grundstücke.
   - In der Karriere startest du mit drei Grundstücken im Tal und kaufst angrenzende dazu.
-- **Planungsansicht:** Beim Bauen zeigt die Karte Höhenlinien (dünn alle 20 m, kräftig alle 100 m mit Höhenangabe) und schraffiert fremde Grundstücke. Für Pisten und Lifte erscheint ein Höhenprofil, bei Pisten farbig nach Steilheit.
+- **Planungsansicht:** Beim Bauen zeigt die Karte Höhenlinien (dünn alle 20 m, kräftig alle 100 m; die Höhe steht wie auf der Wanderkarte flach im Gelände in einer Lücke der Linie) und schraffiert fremde Grundstücke. Für Pisten und Lifte erscheint ein Höhenprofil, bei Pisten farbig nach Steilheit.
 - **Lift-Baumenü:** Länge, Höhenunterschied, Fahrzeit, Förderleistung, Baukosten, Bauzeit, Betriebskosten und Windgrenze, dazu ein Profil mit Seil, Stützen und Stationen.
 - **Mittelstationen:** Beim Liftbau mit „＋ Mittelstation“ weitere Abschnitte anlegen (bis zu 4). So werden auch lange Bahnen möglich. Gäste können an der Mittelstation aus- und umsteigen, Kabinenbahnen bringen sie abschnittsweise wieder ins Tal.
 - **Freies Bauen ohne Raster:**
