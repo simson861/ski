@@ -14,7 +14,7 @@ const Game = {
     this.setupStart();
     this.showStart();
     // angemeldet? Spielstand mit dem Server abgleichen (ohne Netz geht es lokal weiter)
-    Cloud.init().then((ok) => { if (ok && (!this.G || this.demo) && !$('#start').hidden) this.showStart(); this.showUser(); });
+    if (!Bench.on) Cloud.init().then((ok) => { if (ok && (!this.G || this.demo) && !$('#start').hidden) this.showStart(); this.showUser(); });
     let last = performance.now();
     const frame = (now) => {
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
@@ -169,7 +169,7 @@ const Game = {
     c.yaw = Math.atan2(dx, -dz); c.dist = S3.W < 600 ? 2600 : 2200; c.pitch = 0.42;
   },
   save(manual) {
-    if (!this.G || this.demo) return;
+    if (!this.G || this.demo || Bench.on) return; // der Benchmark überschreibt keinen Spielstand
     let ok = false;
     try { ok = Store.set(SAVE_KEY, serialize(this.G)); } catch (e) { ok = false; }
     if (ok) Cloud.queue();
@@ -263,4 +263,5 @@ window.addEventListener('DOMContentLoaded', () => {
   if (!(test.getContext('webgl2') || test.getContext('webgl'))) { $('#start .start-card').insertAdjacentHTML('beforeend', '<p class="warnt">⚠️ Dein Gerät unterstützt kein WebGL – das Spiel kann hier nicht laufen.</p>'); $('#start').hidden = false; return; }
   Game.init();
   window.SKI = { Game, S3, UI, get G() { return Game.G; } };
+  if (Bench.on) Bench.run();
 });
