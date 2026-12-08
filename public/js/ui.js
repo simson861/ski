@@ -959,6 +959,7 @@ const UI = {
       if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
       if (dd.beds) h += stat('Betten', dd.beds); if (dd.guests) h += stat('Gäste/Tag', '+' + dd.guests); if (dd.groom) h += stat('Präpariert', fmtNum(dd.groom / 1000) + ' km/Nacht'); if (dd.radius) h += stat('Reichweite', dd.radius + ' m');
       h += stat('Unterhalt', fmtMoney(dd.maint) + '/Tag') + '</div>';
+      if (o.type === 'pistenraupe') h += this.groomHtml('🚜 Alle Pistenraupen im Gebiet'); // reichen alle Pistenraupen zusammen für das Gebiet?
       html = h;
     }
     return html;
@@ -1280,6 +1281,23 @@ const UI = {
       (fac.holiday > 1 ? row('🎉', 'Ferien', fac.holiday, hol) : '') + (fac.event > 1 ? row('🎪', 'Event', fac.event, EVENTS[G.activeEvent.id].name) : ''));
     return h;
   },
+  // Reichen die Pistenraupen für alle Pisten? (Pisten-Übersicht und Pistenraupen-Garage)
+  groomHtml(title = '🚜 Pistenraupen') {
+    const G = this.G, g = groomInfo(G);
+    const km = (m) => (m / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km';
+    if (!g.need) return box(title, '<p class="muted small">Noch keine Pisten zum Präparieren.' + (g.garages ? ' Deine Pistenraupen schaffen ' + km(g.cap) + ' pro Nacht.' : '') + '</p>');
+    const more = g.up ? 'Baue eine weitere Pistenraupen-Garage oder baue eine Garage aus.' : 'Baue eine weitere Pistenraupen-Garage.';
+    let st;
+    if (!g.cap) st = '<p class="negt">❌ Keine Pistenraupen' + (g.soon ? ' – ' + (g.nSoon === 1 ? 'eine Garage ist' : g.nSoon + ' Garagen sind') + ' im Bau.' : ': Deine Pisten werden nachts nicht präpariert und werden zu Buckelpisten.') + '</p>' + (g.soon ? '' : '<p class="muted small">Baue eine Pistenraupen-Garage (Gebäude → Technik).</p>');
+    else if (g.cap >= g.need) st = '<p class="pos">✅ Die Pistenraupen reichen für alle Pisten' + (g.cap - g.need >= 500 ? ' – noch ' + km(g.cap - g.need) + ' Reserve.' : ', aber knapp.') + '</p>';
+    else st = '<p class="warnt"><b>⚠️ Die Pistenraupen reichen nicht:</b> Etwa ' + km(g.need - g.cap) + ' Piste bleiben jede Nacht unpräpariert und werden buckelig.</p><p class="muted small">' + (g.soon && g.cap + g.soon >= g.need ? 'Die Garage im Bau schließt die Lücke.' : more) + '</p>';
+    const kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
+    const ratio = g.cap ? g.need / g.cap : 1;
+    return box(title, st +
+      '<div class="kv">' + kv('Präparierleistung', km(g.cap) + ' / Nacht') + kv('Pisten gesamt', km(g.need)) + kv('Garagen', g.garages + (g.nSoon ? ' <small class="muted">+ ' + g.nSoon + ' im Bau</small>' : '')) + '</div>' +
+      '<div class="groombar">' + bar(Math.min(1, ratio), ratio > 1 ? '#ff3b30' : ratio > 0.85 ? '#ff9f0a' : '#34c759') + '<small class="muted">' + (!g.cap ? '' : ratio > 1 ? 'Bedarf: ' + Math.round(ratio * 100) + ' % der Leistung' : Math.round(ratio * 100) + ' % ausgelastet') + '</small></div>' +
+      (G.season === 'summer' ? '<p class="muted small">☀️ Im Sommer ruhen die Pistenraupen.</p>' : ''), g.cap < g.need ? 'warnbox' : '');
+  },
   // Übersicht aller Pisten und Wege mit allen Kennzahlen
   pistenTab(c) {
     const G = this.G, W = G.season === 'winter';
@@ -1290,6 +1308,7 @@ const UI = {
     c.innerHTML = '<div class="stats">' + stat('Pisten gesamt', kmS(kmOf((p) => p.type === 'piste')) + ' <small class="muted">(' + pistes.length + ')</small>') +
       [1, 2, 3].map((d) => stat('<span class="dot" style="background:' + DIFF[d].col + '"></span>' + DIFF[d].name, kmS(kmOf((p) => p.type === 'piste' && p.diff === d)))).join('') +
       (G.paths.some((p) => p.type !== 'piste') ? stat('Trails · Touren · Rodel', kmS(kmOf((p) => p.type !== 'piste'))) : '') + '</div>';
+    if (pistes.length) c.insertAdjacentHTML('beforeend', this.groomHtml());
     if (!G.paths.length) { c.insertAdjacentHTML('beforeend', '<p class="muted">Noch keine Pisten. Öffne unten <b>Wege</b> → <b>Piste</b> und tippe Punkte von einer Bergstation hinunter ins Tal.</p>'); return; }
     // Filter
     const tabs = el('div', 'tabs pfilter');
