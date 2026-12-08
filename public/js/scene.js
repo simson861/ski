@@ -380,15 +380,20 @@ const S3 = {
         vec2 tp = vWp.xz;
         float tn = tFbm(tp * 0.009);
         float tFar = smoothstep(500.0, 2200.0, length(uCam - vWp));
-        float tn2 = mix(tTri(vWp, vWn, 0.045), 0.35 + tn * 0.3, tFar);
         float tLo = uRockLo - (1.0 - uWinter) * 0.1 - smoothstep(2400.0, 3200.0, vWp.y) * 0.05;
-        float rockAmt = smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.22 + (tn2 - 0.5) * 0.1) * uRockOn;
-        float strata = 0.5 + 0.5 * sin(vWp.y * 0.11 + tn * 7.0);
-        vec3 rockCol = mix(vec3(0.085, 0.09, 0.1), vec3(0.25, 0.25, 0.26), clamp(tn2 * 1.15 - 0.16, 0.0, 1.0));
-        // Schnee in Rinnen und auf flacheren Absätzen
-        float ledge = uWinter * smoothstep(0.5, 0.64 + tFar * 0.1, mix(tTri(vWp + 50.0, vWn, 0.022), tn, tFar * 0.6) + (1.0 - tSlope) * 0.3 - 0.12);
-        rockCol = mix(rockCol, vec3(0.88, 0.91, 0.97), ledge * 0.7);
-        diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockAmt);
+        // Früh aussteigen: die Rauschanteile heben die Steilheit um höchstens 0,141 (tFbm ≤ 0,9375) – liegt
+        // tSlope + 0,15 unter tLo (oder ist Fels abgeschaltet), ist rockAmt exakt 0. Dann entfallen das teure
+        // dreiseitige Rauschen, die Schneeabsätze und die Felsfarbe; das Ergebnis bleibt pixelgleich.
+        float tn2 = 0.0, rockAmt = 0.0, ledge = 0.0;
+        if (uRockOn > 0.5 && tSlope + 0.15 >= tLo) {
+          tn2 = mix(tTri(vWp, vWn, 0.045), 0.35 + tn * 0.3, tFar);
+          rockAmt = smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.22 + (tn2 - 0.5) * 0.1) * uRockOn;
+          vec3 rockCol = mix(vec3(0.085, 0.09, 0.1), vec3(0.25, 0.25, 0.26), clamp(tn2 * 1.15 - 0.16, 0.0, 1.0));
+          // Schnee in Rinnen und auf flacheren Absätzen
+          ledge = uWinter * smoothstep(0.5, 0.64 + tFar * 0.1, mix(tTri(vWp + 50.0, vWn, 0.022), tn, tFar * 0.6) + (1.0 - tSlope) * 0.3 - 0.12);
+          rockCol = mix(rockCol, vec3(0.88, 0.91, 0.97), ledge * 0.7);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockAmt);
+        }
         diffuseColor.rgb *= 1.0 + (tNoise(tp * 0.05) - 0.5) * 0.06 * (1.0 - rockAmt);
         ${forest ? `
         float fDen = texture2D(uForest, vWp.xz / uWorld).r;
