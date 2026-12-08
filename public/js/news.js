@@ -3,6 +3,15 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.23.0', items: [
+    '📊 Neues Menü: Reiter mit Symbolen, am PC als Leiste links – alles in übersichtlichen Kästen',
+    '💶 Finanzen neu: Kontostand, heute/gestern/Saison auf einen Blick, Ticketpreis mit Fair-Markierung, Einnahmen und Ausgaben nebeneinander, Kredit mit Zinsen pro Tag',
+    '🚦 Übersicht zeigt den Engpass: Was begrenzt gerade die Zahl der Gäste?',
+    '❄️ Schneekanonen, Flutlichter und Sprengmasten mehrfach hintereinander aufstellen – das Werkzeug bleibt aktiv',
+    '🏘️ Dorfausbau direkt in der Bauleiste: Gebäude → Dorf',
+    '👀 Im Ansehen-Modus läuft die Zeit ganz normal weiter – ohne Pause, Zeitraffer und Vorspulen',
+    '📅 Datum oben links mit Jahr (Skiarena Donautal: ab Winter 2040)',
+  ] },
   { v: '2.22.1', items: [
     '👀 Ansehen-Modus ist jetzt wirklich nur zum Ansehen: in Fenstern lässt sich nichts mehr kaufen, bauen oder ändern',
   ] },

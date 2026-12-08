@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.22.1';
+const GAME_VERSION = '2.23.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -246,6 +246,8 @@ const Game = {
   // Ansehen-Modus: keine Bauleiste, oben ein Hinweis mit „Zurück“
   viewUi() {
     let bar = $('#viewbar');
+    // Ansehen-Modus: Die Zeit läuft im normalen Tempo weiter – ohne Pause, Zeitraffer und Vorspulen
+    document.body.classList.toggle('viewing', !!this.viewing);
     if (!this.viewing) { if (bar) bar.hidden = true; return; }
     if (!bar) {
       bar = el('div', '', ''); bar.id = 'viewbar';
@@ -296,7 +298,7 @@ const Game = {
   // ---------- Vorspulen ----------
   skipDay() {
     const G = this.G;
-    if (!G || this.demo || this.skipping || !$('#modal').hidden) return;
+    if (!G || this.demo || this.viewing || this.skipping || !$('#modal').hidden) return;
     this.skipping = { day: G.day, season: G.season, from: G.time };
     UI.cancelTool(); UI.closeSheet();
     $('#skip').hidden = false;

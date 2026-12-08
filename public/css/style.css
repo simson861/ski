@@ -374,3 +374,68 @@ input[type=range] { touch-action: none; min-height: 32px; cursor: pointer; }
 /* Ansehen-Modus: gesperrte Bedienelemente in Fenstern */
 .view-note { margin: 0 0 8px; }
 .view-locked, .view-locked:hover { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
+/* Ansehen-Modus: Zeitsteuerung ausblenden (die Zeit läuft normal weiter) */
+body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: none; }
+.card.off { opacity: 0.55; }
+
+/* ---------- Menü (Skigebiet): Reiter mit Symbolen, Kästen, Finanzen ---------- */
+.menutabs button { display: inline-flex; align-items: center; gap: 5px; }
+.menutabs .mi { font-size: 15px; line-height: 1; }
+.box { background: rgba(255, 255, 255, 0.72); border-radius: 18px; padding: 12px 14px; margin: 10px 0; box-shadow: inset 0 0 0 0.5px rgba(60, 60, 67, 0.1); }
+.box h3 { margin: 0 0 8px; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+.box > :last-child { margin-bottom: 0; }
+.box .btnrow { margin-top: 10px; }
+.box .fac:last-child { border-bottom: 0; }
+.box.warnbox { background: rgba(255, 159, 10, 0.1); }
+.box .help { margin: 0; padding-left: 4px; list-style: none; }
+.box .help li { margin: 4px 0; font-size: 13.5px; line-height: 1.4; }
+.ovhead { margin: 10px 0 8px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.kpi { background: rgba(255, 255, 255, 0.72); border-radius: 16px; padding: 9px 12px; display: flex; flex-direction: column; gap: 1px; box-shadow: inset 0 0 0 0.5px rgba(60, 60, 67, 0.1); min-width: 0; }
+.kpi > span { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.kpi b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpi b small { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.kpi.main { grid-column: 1 / -1; background: linear-gradient(150deg, rgba(10, 132, 255, 0.12), rgba(90, 200, 250, 0.1)); }
+.kpi.main b { font-size: 28px; letter-spacing: -0.02em; }
+.kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+.kv > div { display: flex; flex-direction: column; min-width: 0; }
+.kv > div > span { font-size: 11.5px; color: var(--muted); } .kv b { font-size: 14.5px; font-weight: 650; }
+.kv.lim .eng b { color: #b25000; }
+.kv .tag { font-style: normal; font-size: 10px; padding: 1px 6px; margin-left: 2px; }
+.tag.bad { background: rgba(255, 59, 48, 0.14); color: #c4000f; }
+.price { display: flex; align-items: center; gap: 10px; }
+.price b { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.prange { position: relative; margin: 4px 0 0; }
+.prange input { width: 100%; accent-color: var(--accent); height: 28px; position: relative; z-index: 1; }
+.fairmark { position: absolute; top: 2px; bottom: 2px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #34c759; box-shadow: 0 0 0 1.5px #fff; }
+.pscale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.pscale span:nth-child(2) { color: #1d7a36; font-weight: 600; }
+.tbl.cmp th { font-size: 11.5px; color: var(--muted); font-weight: 600; text-align: right; }
+.tbl.cmp td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl.cmp tr.grp td, .tbl.cmp td[colspan] { text-align: left !important; }
+.tbl.cmp tr.grp td { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 650; padding-top: 12px; border-bottom: 0; }
+.tbl.cmp tr.inv td { color: var(--muted); border-bottom: 0; }
+.loan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.loan > div { display: flex; flex-direction: column; } .loan b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.box .bar { width: 100%; margin: 4px 0; }
+.box .fac .bar { width: 120px; }
+.goalhead { display: flex; align-items: center; gap: 8px; margin: 10px 0; } .goalhead .bar { flex: 1; }
+/* PC: breiteres Menü mit Reiter-Leiste links */
+@media (min-width: 900px) {
+  #sheet.menu { width: 680px; max-width: calc(100vw - 40px); }
+  .menuwrap { display: grid; grid-template-columns: 158px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .tabs.menutabs { flex-direction: column; flex-wrap: nowrap; background: none; padding: 0; border-radius: 0; gap: 2px; position: sticky; top: 0; overflow: visible; }
+  .menutabs button { justify-content: flex-start; padding: 9px 12px; border-radius: 12px; font-size: 14px; flex: 0 0 auto; }
+  .menutabs button:hover:not(.on) { background: var(--fill); }
+  .menutabs button.on { background: var(--accent); color: #fff; box-shadow: 0 3px 10px rgba(10, 132, 255, 0.28); }
+  .menuwrap .tabbody { padding-top: 0; }
+  .menuwrap .tabbody > :first-child { margin-top: 0; }
+  .kv { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.kpis.fin { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kpis.fin .kpi:not(.main) b { font-size: 15px; }
+@media (min-width: 900px) { .kpis.fin .kpi:not(.main) b { font-size: 17px; } }
+/* Handy: Menü darf höher werden */
+@media (max-width: 899px) { #sheet.menu { max-height: 80vh; } }
+/* Handy: Datum mit Jahr ohne Kalender-Symbol, damit die Anzeige nicht in eine eigene Zeile rutscht */
+@media (max-width: 440px) { #h-date .ico { display: none; } #h-date { padding-left: 10px; } }
