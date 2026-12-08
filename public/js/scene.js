@@ -118,6 +118,7 @@ const S3 = {
     this.seasonShown = G.season;
   },
   clearGame() {
+    this.casters = null;
     if (this.root) {
       this.scene.remove(this.root);
       this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
@@ -896,6 +897,48 @@ const S3 = {
     if (!opts.ghost) this.addGlows(grp, m.lights);
     return grp;
   },
+  // ---------- Schattenwerfer ----------
+  // Ein statisches Objekt wirft nur Schatten, wenn es im Schattenbereich liegt und es selbst oder sein Schatten
+  // (in Sonnenrichtung verlängert) im Bild landen kann. Figuren, Pistenraupen und Verkehr nur aus der Nähe.
+  _sph: new THREE.Sphere(), _frus: new THREE.Frustum(), _pm: new THREE.Matrix4(),
+  updateShadowCasters(force) {
+    if (!this.sun.castShadow || !this.sunDir) return;
+    if (!force && (this.lodTick || 0) % 10) return;
+    if (this.castersDirty !== false || !this.casters) {
+      this.casters = [];
+      this.root.updateWorldMatrix(true, true);
+      this.root.traverse((o) => {
+        if (!o.isMesh || o.parent === this.treeGroup || (o.isInstancedMesh && !o.frustumCulled)) return;
+        if (o.userData.cast === undefined) o.userData.cast = o.castShadow;
+        if (!o.userData.cast) return;
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        this.casters.push(o);
+      });
+      this.castersDirty = false;
+    }
+    const c = this.cam, R = (this.shadowR || 1400) * 1.42, cam = this.camera, sph = this._sph;
+    cam.updateMatrixWorld();
+    this._frus.setFromProjectionMatrix(this._pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const hx = -this.sunDir.x, hz = -this.sunDir.z, hl = Math.hypot(hx, hz) || 1, tanEl = Math.max(0.12, Math.tan(this.sunEl || 0.5));
+    for (const o of this.casters) {
+      sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+      if (Math.hypot(sph.center.x - c.x, sph.center.z - c.z) > R + sph.radius) { o.castShadow = false; continue; }
+      const L = Math.min(400, sph.radius * 2 / tanEl) / 2;
+      sph.center.x += hx / hl * L; sph.center.z += hz / hl * L; sph.radius += L;
+      o.castShadow = this._frus.intersectsSphere(sph);
+    }
+    // kleine bewegte Objekte: Schatten nur aus der Nähe
+    const near = this.photo || c.dist < 700;
+    for (const k in this.fig) this.fig[k].o.castShadow = this.fig[k].j.castShadow = near;
+    if (this.catMesh) this.catMesh.castShadow = near;
+    if (this.carMesh) this.carMesh.castShadow = this.busMesh.castShadow = near;
+    // nahe Liftfahrzeuge: nur wenn die Trasse den Schattenbereich berührt
+    for (const l of this.G.lifts) {
+      const o = this.objs.get(l.id), cars = o && o.group.userData.cars; if (!cars || !l.g) continue;
+      const inArea = distSeg(c.x, c.z, l.g.ax, l.g.az, l.g.bx, l.g.bz)[0] < R;
+      for (const k in cars) cars[k].im.castShadow = inArea;
+    }
+  },
   // Modell mit vereinfachter Fernversion (ab LIFT_LOD.station Metern): Baukörper und Dach als Quader
   lodModel(m, key, x, y, z, rot) {
     const full = this.instModel(m, 0, 0, 0, 0);
@@ -1005,6 +1048,7 @@ const S3 = {
       if (at) { const site = this.siteProps(0, 0, 14); site.position.set(at.x, th(G, at.x, at.z), at.z); grp.add(site); }
     }
     this.root.add(grp);
+    this.castersDirty = true;
   },
   buildTraffic() {
     const mk = (geo, n) => { const im = new THREE.InstancedMesh(geo, this.matBody, n); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.root.add(im); return im; };
@@ -1110,7 +1154,7 @@ const S3 = {
       this.carMesh.setMatrixAt(n, m); this.carMesh.setColorAt(n, c.set(a.col)); n++;
     }
     this.cars = this.cars.filter((a) => !a.dead);
-    this.carMesh.count = n; this.carMesh.instanceMatrix.needsUpdate = true; if (this.carMesh.instanceColor) this.carMesh.instanceColor.needsUpdate = true;
+    this.carMesh.count = n; this.carMesh.visible = n > 0; this.carMesh.instanceMatrix.needsUpdate = true; if (this.carMesh.instanceColor) this.carMesh.instanceColor.needsUpdate = true;
     n = 0;
     for (const b of this.buses) {
       const L = (RT.roads[b.h] || RT.roads[0]).len;
@@ -1124,7 +1168,7 @@ const S3 = {
       this.busMesh.setMatrixAt(n++, m);
     }
     this.buses = this.buses.filter((b) => !b.dead);
-    this.busMesh.count = n; this.busMesh.instanceMatrix.needsUpdate = true;
+    this.busMesh.count = n; this.busMesh.visible = n > 0; this.busMesh.instanceMatrix.needsUpdate = true;
     // Zug: hält morgens und abends im Bahnhof
     if (V.done.includes('rail') && RT.rail) {
       if (!this.trainSt && dm > 0) for (const T0 of [490, 550, 610, 670, 730, 980, 1040, 1100]) if (prev < T0 && t >= T0) this.trainSt = { s: 0, wait: 0, stopped: false };
@@ -1155,6 +1199,7 @@ const S3 = {
     this.buildPoles();
     this.syncVillage();
     this.updateLiftLod(true);
+    this.castersDirty = true;
   },
   syncBuilding(b) {
     const o = this.objs.get(b.id);
@@ -1663,7 +1708,8 @@ const S3 = {
       }
       for (const k in cars) {
         const set = cars[k]; set.im.count = cnt[k]; set.im.instanceMatrix.needsUpdate = true; set.lo.count = far[k]; set.lo.instanceMatrix.needsUpdate = true;
-        if (set.gl) { set.gl.count = cnt[k]; set.gl.instanceMatrix.needsUpdate = true; }
+        set.im.visible = cnt[k] > 0; set.lo.visible = far[k] > 0; // leere Instanzen kosten sonst einen Draw-Call (auch im Schatten)
+        if (set.gl) { set.gl.count = cnt[k]; set.gl.instanceMatrix.needsUpdate = true; set.gl.visible = cnt[k] > 0; }
       }
     }
     // Gäste
@@ -1715,7 +1761,8 @@ const S3 = {
       n++;
     }
     this.sledMesh.count = n; this.sledMesh.instanceMatrix.needsUpdate = true;
-    for (const k in this.fig) { const f = this.fig[k]; f.o.count = f.j.count = f.n; }
+    for (const k in this.fig) { const f = this.fig[k]; f.o.count = f.j.count = f.n; f.o.visible = f.j.visible = f.n > 0; }
+    this.catMesh.visible = this.catMesh.count > 0; this.sledMesh.visible = this.sledMesh.count > 0;
   },
 
   // ---------- Himmel, Licht, Wetter ----------
@@ -1910,6 +1957,7 @@ const S3 = {
     }
     // Schatten folgen der Kamera
     const c = this.cam, R = this.photo ? 1300 : clamp(c.dist * 0.95, 180, 1400);
+    this.shadowR = R; this.sunEl = el; (this.sunDir || (this.sunDir = new THREE.Vector3())).copy(dir);
     this.sun.position.set(c.x + dir.x * 2500, c.y + dir.y * 2500, c.z + dir.z * 2500);
     this.sun.target.position.set(c.x, c.y, c.z);
     const sc = this.sun.shadow.camera;
@@ -2157,6 +2205,7 @@ const S3 = {
     this.updateTreeLod();
     this.updateLiftLod();
     this.updateLighting(dt);
+    this.updateShadowCasters();
     this.updateDynamic();
     this.updateTraffic(dt);
     this.updateParticles(dt);
