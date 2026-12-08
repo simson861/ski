@@ -839,7 +839,8 @@ function makeStation(type, top, color) {
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
 // Stütze (wird je Lift zusammengebaut): Rohr oder Gittermast
-function addPylon(B, type, x, y0, top, z, ang) {
+// low: vereinfachte Stütze für die Ferne (Mast, Joch, Rollenbatterien als Block; ohne Leiter, Bühne, einzelne Rollen)
+function addPylon(B, type, x, y0, top, z, ang, low) {
   const def = LIFTS[type];
   const h = top - y0;
   const tr = liftTrack(type);
@@ -848,6 +849,21 @@ function addPylon(B, type, x, y0, top, z, ang) {
   const steel = 0x7d8794, dark = 0x3c434d;
   // Teil in lokalen Koordinaten (lx entlang der Seillinie, lz quer)
   const part = (geo, col, lx, ly, lz, rx = 0, rz = 0) => { const [px, pz] = rot(lx, lz); B.add(geo, col, B.mat(px, ly, pz, -ang, rx, rz)); };
+  if (low) {
+    if (def.pylon === 'lattice') {
+      // Fachwerkmast als schlanker Pyramidenstumpf, Joch und Seilschuhe
+      const g = new THREE.CylinderGeometry(1.3 * Math.SQRT2, 3.4 * Math.SQRT2, h, 4, 1, true); g.rotateY(Math.PI / 4);
+      part(g, steel, 0, y0 + h / 2, 0);
+      part(new THREE.BoxGeometry(2.6, 1.4, tr * 2 + 5), def.color, 0, top - 1.1, 0);
+      for (const sz of [-tr, tr]) part(new THREE.BoxGeometry(4.4, 0.9, 1.6), dark, 0, top + 0.1, sz);
+      return;
+    }
+    B.add(new THREE.CylinderGeometry(0.32, 0.55, h + 0.5, 6, 1, true), 0x8f99a5, B.mat(x, y0 - 0.5 + (h + 0.5) / 2, z));
+    const yj = top - 1.0, lenR = def.detach ? 3.6 : 2.4;
+    part(new THREE.BoxGeometry(0.7, 0.55, tr * 2 + 1.6), def.color, 0, yj, 0);
+    for (const sz of [-1, 1]) for (const k of (def.cables === 2 ? [tr - 1.5, tr + 1.5] : [tr])) part(new THREE.BoxGeometry(lenR, 0.6, 0.3), dark, 0, top - 0.45, sz * k);
+    return;
+  }
   // Rollenbatterie: Träger mit Rollen, auf beiden Seilseiten
   const sheaves = (yy, n, len) => {
     for (const sz of [-1, 1]) for (const k of (def.cables === 2 ? [tr - 1.5, tr + 1.5] : [tr])) {
@@ -997,6 +1013,50 @@ function makeCarrier(type, color, hood) {
   return { body: B.build(), glass: Gl.empty ? null : Gl.build() };
 }
 
+// Vereinfachtes Fahrzeug für die Ferne (höchstens 36 Dreiecke): gleiche Farben und Umrisse wie makeCarrier
+function makeCarrierLow(type, color) {
+  const B = new GB();
+  const def = LIFTS[type];
+  const col = color ?? def.color, glass = 0x6f879c;
+  const SH = STATION_H[def.station] || 5;
+  const seatY = -(SH - 0.5) / CARRIER_SCALE, floorY = -(SH - 0.3) / CARRIER_SCALE;
+  const cabin = (L, Wd, H, y) => {
+    B.box(0.18, -(y + H), 0.18, 0, y + H, 0, PAL.dark);
+    B.box(L, H, Wd, 0, y, 0, col);
+    B.box(L + 0.1, H * 0.42, Wd + 0.1, 0, y + H * 0.44, 0, glass);
+  };
+  switch (def.carrier) {
+    case 'chair': case 'kombi': {
+      const w = def.seats * 0.65, y = seatY;
+      B.box(0.09, -y - 1.6, 0.09, -0.1, y + 1.6, 0, 0x3b3b44);
+      B.box(0.62, 0.16, w, 0.12, y - 0.18, 0, col);
+      B.box(0.14, 0.72, w, -0.16, y + 0.06, 0, col, 0, 0, 0.12);
+      break;
+    }
+    case 'gondola': cabin(2.2, 2.0, 2.3, floorY); break;
+    case 'funitel': cabin(3.0, 4.0, 2.5, floorY); break;
+    case 'tri': cabin(4.2, 3.2, 2.6, floorY); break;
+    case 'tram': cabin(7.4, 3.8, 3.3, floorY); break;
+    case 'train': B.box(9.5, 3.2, 2.8, 0, 0.3, 0, col); B.box(9.6, 1, 2.9, 0, 2.1, 0, glass); break;
+    case 'tbar': B.box(0.08, 3.5, 0.08, 0, -3.5, 0, PAL.dark); B.box(0.15, 0.15, 1.5, 0, -3.6, 0, PAL.dark); break;
+    case 'plate': B.box(0.06, 3.2, 0.06, 0, -3.3, 0, PAL.dark); B.box(0.64, 0.1, 0.64, 0, -3.45, 0, col); break;
+    default: B.box(0.1, 0.1, 0.1, 0, 0, 0, PAL.dark);
+  }
+  return B.build();
+}
+// Vereinfachtes Gebäude für die Ferne: Baukörper und Dach als Quader in den Durchschnittsfarben des Modells
+function lowHull(m) {
+  const B = new GB(), R = new GB();
+  const avg = (g) => { const c = g.attributes.color.array; let r = 0, gg = 0, b = 0; const n = c.length / 3; for (let i = 0; i < c.length; i += 3) { r += c[i]; gg += c[i + 1]; b += c[i + 2]; } return new THREE.Color(r / n, gg / n, b / n); };
+  const box = (T, g, mat) => {
+    if (!g) return;
+    g.computeBoundingBox(); const bb = g.boundingBox, sx = bb.max.x - bb.min.x, sy = bb.max.y - bb.min.y, sz = bb.max.z - bb.min.z;
+    if (!(sx > 0 && sy > 0 && sz > 0)) return;
+    T.mt(mat).box(sx, sy, sz, (bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2, avg(g).getHex());
+  };
+  box(B, m.body, MT.PLAIN); box(R, m.roof, MT.ROOF);
+  return { body: B.empty ? null : B.build(), roof: R.empty ? null : R.build(), win: null, lights: [] };
+}
 // Bäume (Fichte), Winter- und Sommerversion
 function makeTree(winter) {
   // Schlanke Fichte: 6 hängende Etagen, oben spitz, Schnee auf den Zweigen

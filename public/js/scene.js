@@ -9,6 +9,8 @@ const QUAL = {
   ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, sparkle: true, powder: true },
 };
 const CARRIER_S = CARRIER_SCALE;
+// Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
+const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 
 function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -894,6 +896,30 @@ const S3 = {
     if (!opts.ghost) this.addGlows(grp, m.lights);
     return grp;
   },
+  // Modell mit vereinfachter Fernversion (ab LIFT_LOD.station Metern): Baukörper und Dach als Quader
+  lodModel(m, key, x, y, z, rot) {
+    const full = this.instModel(m, 0, 0, 0, 0);
+    const lowM = this.model(key + '-low', () => lowHull(m));
+    const low = this.instModel(lowM, 0, 0, 0, 0, { ghost: true });
+    const lod = new THREE.LOD();
+    lod.addLevel(full, 0); lod.addLevel(low, LIFT_LOD.station);
+    lod.position.set(x, y, z); lod.rotation.y = -rot;
+    lod.userData.lights = full.userData.lights;
+    return lod;
+  },
+  // Stützen: alle 10 Frames je Gruppe zwischen voller und einfacher Version wählen
+  updateLiftLod(force) {
+    if (!force && (this.lodTick || 0) % 10) return;
+    const cp = this.camera.position, D2 = LIFT_LOD.pylon * LIFT_LOD.pylon;
+    for (const o of this.objs.values()) {
+      const P = o.group.userData.pylons; if (!P) continue;
+      for (const ch of P) {
+        let near = !!this.photo;
+        for (const [x, y, z] of ch.pts) if ((x - cp.x) ** 2 + (y - cp.y) ** 2 + (z - cp.z) ** 2 < D2) { near = true; break; }
+        ch.full.visible = near; ch.low.visible = !near;
+      }
+    }
+  },
   addGlows(grp, lights) {
     if (!lights) return;
     for (const [lx, ly, lz, sz] of lights) {
@@ -1128,6 +1154,7 @@ const S3 = {
     for (const [id, o] of this.objs) if (!live.has(id)) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); this.objs.delete(id); }
     this.buildPoles();
     this.syncVillage();
+    this.updateLiftLod(true);
   },
   syncBuilding(b) {
     const o = this.objs.get(b.id);
@@ -1216,18 +1243,25 @@ const S3 = {
     const sb = this.model('st-' + l.type + 'b' + col, () => makeStation(l.type, false, col)), st = this.model('st-' + l.type + 't' + col, () => makeStation(l.type, true, col));
     // Mittelstation: die Talstation eines Folgeabschnitts steckt in der Bergstation des vorigen
     const mid = midBelow(G, l);
-    if (!mid) grp.add(this.instModel(sb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
-    grp.add(this.instModel(st, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    if (!mid) grp.add(this.lodModel(sb, 'st-' + l.type + 'b' + col, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
+    grp.add(this.lodModel(st, 'st-' + l.type + 't' + col, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
     // nachts Lichtschein unter dem Stationsdach
     if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of mid ? [l.b] : [l.a, l.b]) {
       const d = new THREE.Mesh(this.drapedDisc(e.x, e.z, 20), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
       d.userData.stationPool = true; d.renderOrder = 2; grp.add(d);
     }
-    // Stützen
-    const B = new GB();
+    // Stützen in Gruppen zu vier: nah mit allen Details, aus der Ferne vereinfacht (siehe updateLiftLod)
     const prog = l.build ? 1 - l.build.days / l.build.total : 1;
-    for (const s of l.supports) if (!s.station && s.f <= prog + 0.01) addPylon(B, l.type, s.x, s.ground, s.top, s.z, g.ang);
-    if (!B.empty) { const me = new THREE.Mesh(B.build(), this.matBody); me.castShadow = true; grp.add(me); }
+    const sup = l.supports.filter((s) => !s.station && s.f <= prog + 0.01);
+    grp.userData.pylons = [];
+    for (let i = 0; i < sup.length; i += 4) {
+      const ch = sup.slice(i, i + 4), Bf = new GB(), Bl = new GB();
+      for (const s of ch) { addPylon(Bf, l.type, s.x, s.ground, s.top, s.z, g.ang); addPylon(Bl, l.type, s.x, s.ground, s.top, s.z, g.ang, true); }
+      const full = new THREE.Mesh(Bf.build(), this.matBody), low = new THREE.Mesh(Bl.build(), this.matBody);
+      full.castShadow = low.castShadow = true; low.visible = false;
+      grp.add(full, low);
+      grp.userData.pylons.push({ full, low, pts: ch.map((s) => [s.x, (s.ground + s.top) / 2, s.z]) });
+    }
     const tr = liftTrack(l.type);
     // Seile
     if (def.carrier !== 'belt' && !def.rail && !l.build) {
@@ -1308,12 +1342,17 @@ const S3 = {
           this.modelCache[key] = m;
         }
         const m = this.modelCache[key];
+        const lk = 'carlow-' + (kind === 'gondola' ? 'gondel' : l.type) + col;
+        if (!this.modelCache[lk]) { this.modelCache[lk] = makeCarrierLow(kind === 'gondola' ? 'gondel' : l.type, col); this.modelCache[lk].shared = true; }
         const n = l.cars.filter((c) => (c.kind || 'main') === kind).length || 1;
+        // nah: volles Modell mit Schatten; ab LIFT_LOD.near das einfache Modell ohne Schatten; ab LIFT_LOD.far gar nicht
         const im = new THREE.InstancedMesh(m.body, this.matBody, n); im.castShadow = true; im.frustumCulled = false;
-        grp.add(im);
+        const lo = new THREE.InstancedMesh(this.modelCache[lk], this.matBody, n); lo.castShadow = false; lo.frustumCulled = false;
+        im.count = lo.count = 0;
+        grp.add(im, lo);
         let gl = null;
-        if (m.glass) { gl = new THREE.InstancedMesh(m.glass, this.matGlass, n); gl.frustumCulled = false; gl.renderOrder = 4; grp.add(gl); }
-        return { im, gl };
+        if (m.glass) { gl = new THREE.InstancedMesh(m.glass, this.matGlass, n); gl.frustumCulled = false; gl.renderOrder = 4; gl.count = 0; grp.add(gl); }
+        return { im, gl, lo };
       };
       grp.userData.cars = { main: mk('main') };
       if (def.carrier === 'kombi') grp.userData.cars.gondola = mk('gondola');
@@ -1587,20 +1626,24 @@ const S3 = {
         continue;
       }
       if (!cars) continue;
-      const cnt = { main: 0, gondola: 0 };
+      const cnt = { main: 0, gondola: 0 }, far = { main: 0, gondola: 0 };
       const slope = Math.atan2(l.g.by - l.g.ay, l.g.len);
+      const cp = this.camera.position, N2 = LIFT_LOD.near * LIFT_LOD.near, F2 = LIFT_LOD.far * LIFT_LOD.far;
       for (const c of l.cars) {
         const kind = c.kind || 'main';
         const set = cars[kind]; if (!set) continue;
-        const i = cnt[kind]++;
         const p = carPos(l, c);
         let y = def.rail ? th(G, p.x, p.z) + 0.5 : cableY(l, p.f);
+        // Entfernung zur Kamera: nah volles Modell, mittel einfaches, sehr weit gar nicht
+        const d2 = (p.x - cp.x) ** 2 + (y - cp.y) ** 2 + (p.z - cp.z) ** 2;
+        if (d2 > F2 && !this.photo) continue;
+        const near = d2 < N2 || this.photo;
         const yaw = -l.g.ang + (def.shuttle ? 0 : p.yaw);
         this._e.set(0, yaw, def.rail ? slope : 0, 'YXZ'); this._q.setFromEuler(this._e);
         this._e.order = 'YXZ';
         const sc = def.rail ? 1 : CARRIER_S;
         this._m.compose(this._v.set(p.x, y, p.z), this._q, this._s.set(sc, sc, sc));
-        set.im.setMatrixAt(i, this._m); if (set.gl) set.gl.setMatrixAt(i, this._m);
+        if (near) { const i = cnt[kind]++; set.im.setMatrixAt(i, this._m); if (set.gl) set.gl.setMatrixAt(i, this._m); } else set.lo.setMatrixAt(far[kind]++, this._m);
         if (!c.riders.length || kind === 'gondola') continue;
         if (def.carrier === 'chair' || def.carrier === 'kombi') {
           const n = def.seats;
@@ -1618,7 +1661,10 @@ const S3 = {
           });
         }
       }
-      for (const k in cars) { const set = cars[k]; set.im.count = cnt[k]; set.im.instanceMatrix.needsUpdate = true; if (set.gl) { set.gl.count = cnt[k]; set.gl.instanceMatrix.needsUpdate = true; } }
+      for (const k in cars) {
+        const set = cars[k]; set.im.count = cnt[k]; set.im.instanceMatrix.needsUpdate = true; set.lo.count = far[k]; set.lo.instanceMatrix.needsUpdate = true;
+        if (set.gl) { set.gl.count = cnt[k]; set.gl.instanceMatrix.needsUpdate = true; }
+      }
     }
     // Gäste
     for (const s of G.skiers) {
@@ -2109,6 +2155,7 @@ const S3 = {
     this.onSeason();
     this.updateCamera();
     this.updateTreeLod();
+    this.updateLiftLod();
     this.updateLighting(dt);
     this.updateDynamic();
     this.updateTraffic(dt);
