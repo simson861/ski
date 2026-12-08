@@ -13,6 +13,7 @@ const CARRIER_S = CARRIER_SCALE;
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
 const TREE_CHUNK = 320;  // Wald-Chunks in Metern
+const BCELL = 320;       // Zellgröße für zusammengeführte Gebäude in Metern
 const CLOUDY = ['wolken', 'schnee', 'nebel', 'sturm', 'regen', 'gewitter'];
 
 function radialTexture(stops, size = 128) {
@@ -53,6 +54,10 @@ const S3 = {
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD } };
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
+    // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
+    this.matBodyM = this.matBody.clone(); this.matRoofM = this.matRoof.clone();
+    this.patchBuildings(this.matBodyM, true); this.patchBuildings(this.matRoofM, true);
+    this.mergedMat = new Map([[this.matBody, this.matBodyM], [this.matRoof, this.matRoofM], [this.matWin, this.matWin]]);
     this.matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
     this.matFig = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.matFigJ = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -126,7 +131,7 @@ const S3 = {
       this.scene.remove(this.root);
       this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
     }
-    this.objs.clear(); this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null;
+    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null;
   },
 
   // ---------- Gelände ----------
@@ -271,12 +276,13 @@ const S3 = {
     }
   },
   // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
-  patchBuildings(mat) {
+  // merged: zusammengeführte Teile – Modellkoordinaten kommen aus aLp/aLn statt position/normal
+  patchBuildings(mat, merged) {
     const U = { uWinter: this.terrU.uWinter };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying float vMat; varying vec3 vLp; varying vec3 vLn;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; vLp = position; vLn = normal;');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying float vMat; varying vec3 vLp; varying vec3 vLn;' + (merged ? ' attribute vec3 aLp; attribute vec3 aLn;' : ''))
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; ' + (merged ? 'vLp = aLp; vLn = aLn;' : 'vLp = position; vLn = normal;'));
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter;
         float bHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
@@ -348,7 +354,7 @@ const S3 = {
           normal = normalize(abs(bdet) * normal - bgrad);
         }`);
     };
-    mat.customProgramCacheKey = () => 'bld';
+    mat.customProgramCacheKey = () => (merged ? 'bldM' : 'bld');
     mat.needsUpdate = true;
   },
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
@@ -1050,7 +1056,7 @@ const S3 = {
   model(key, fn) { if (!this.modelCache[key]) { const m = fn(); for (const g of [m.body, m.roof, m.win]) if (g) g.shared = true; this.modelCache[key] = m; } return this.modelCache[key]; },
   instModel(m, x, y, z, rot, opts = {}) {
     const grp = new THREE.Group();
-    const add = (geo, mat, cast) => { if (!geo) return; const me = new THREE.Mesh(geo, mat); me.castShadow = cast; me.receiveShadow = true; grp.add(me); return me; };
+    const add = (geo, mat, cast) => { if (!geo) return; const me = new THREE.Mesh(geo, mat); me.castShadow = cast; me.receiveShadow = true; me.userData.stat = true; grp.add(me); return me; };
     add(m.body, opts.mat || this.matBody, true); add(m.roof, opts.mat || this.matRoof, true); add(m.win, opts.mat || this.matWin, false);
     grp.position.set(x, y, z); grp.rotation.y = -rot + (opts.extraRot || 0);
     grp.userData.lights = m.lights;
@@ -1080,12 +1086,19 @@ const S3 = {
     cam.updateMatrixWorld();
     this._frus.setFromProjectionMatrix(this._pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const hx = -this.sunDir.x, hz = -this.sunDir.z, hl = Math.hypot(hx, hz) || 1, tanEl = Math.max(0.12, Math.tan(this.sunEl || 0.5));
+    const test = (s) => {
+      if (Math.hypot(s.center.x - c.x, s.center.z - c.z) > R + s.radius) return false;
+      const L = Math.min(400, s.radius * 2 / tanEl) / 2;
+      s.center.x += hx / hl * L; s.center.z += hz / hl * L; s.radius += L;
+      return this._frus.intersectsSphere(s);
+    };
     for (const o of this.casters) {
-      sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
-      if (Math.hypot(sph.center.x - c.x, sph.center.z - c.z) > R + sph.radius) { o.castShadow = false; continue; }
-      const L = Math.min(400, sph.radius * 2 / tanEl) / 2;
-      sph.center.x += hx / hl * L; sph.center.z += hz / hl * L; sph.radius += L;
-      o.castShadow = this._frus.intersectsSphere(sph);
+      const S = o.userData.spheres;
+      if (S) { // zusammengeführt: wirft Schatten, wenn eines der Teile es einzeln täte
+        let on = false;
+        for (let i = 0; i < S.length && !on; i++) on = test(sph.copy(S[i]));
+        o.castShadow = on;
+      } else o.castShadow = test(sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld));
     }
     // kleine bewegte Objekte: Schatten nur aus der Nähe
     const near = this.photo || c.dist < 700;
@@ -1100,6 +1113,80 @@ const S3 = {
     }
   },
   // Modell mit vereinfachter Fernversion (ab LIFT_LOD.station Metern): Baukörper und Dach als Quader
+  // ---------- Statische Teile zusammenführen (weniger Draw-Calls) ----------
+  // Modellteile (userData.stat) eines Objekts einsammeln: Geometrie, Material, Weltmatrix, Schattenwurf.
+  // take: aus der Szene nehmen (sie werden nur noch zusammengeführt gezeichnet)
+  collectStatics(obj, take, out = []) {
+    obj.updateWorldMatrix(true, true); // auch die Eltern (z. B. LOD in der noch nicht eingehängten Liftgruppe)
+    const hit = [];
+    obj.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.userData.stat && this.mergedMat.has(o.material)) hit.push(o); });
+    for (const o of hit) {
+      out.push({ geo: o.geometry, mat: o.material, mw: o.matrixWorld.clone(), cast: o.castShadow });
+      if (take) o.parent.remove(o);
+    }
+    return out;
+  },
+  // Teile je Zelle (cs Meter, 0 = alles zusammen) und Material zu einem Mesh zusammenführen.
+  // Positionen relativ zur Zellmitte (Genauigkeit), Normalen gedreht; aLp/aLn = Modellkoordinaten für die Muster.
+  mergeStatics(parts, cs = 0) {
+    const groups = new Map(), out = [];
+    for (const p of parts) {
+      const e = p.mw.elements, k = cs ? Math.floor(e[12] / cs) + ',' + Math.floor(e[14] / cs) : '0';
+      let g = groups.get(k); if (!g) groups.set(k, (g = new Map()));
+      let l = g.get(p.mat); if (!l) g.set(p.mat, (l = [])); l.push(p);
+    }
+    const nm = new THREE.Matrix3();
+    for (const g of groups.values()) for (const [mat, list] of g) {
+      let n = 0, ox = 0, oz = 0;
+      for (const p of list) { n += p.geo.attributes.position.count; ox += p.mw.elements[12]; oz += p.mw.elements[14]; }
+      ox = Math.round(ox / list.length); oz = Math.round(oz / list.length);
+      const lp = mat !== this.matWin, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3).fill(1), am = new Float32Array(n);
+      const aLp = lp ? new Float32Array(n * 3) : null, aLn = lp ? new Float32Array(n * 3) : null;
+      let o = 0, cast = false;
+      const spheres = []; // Hüllkugeln der einzelnen Teile (Weltkoordinaten) für den Schattentest
+      for (const p of list) {
+        if (!p.geo.boundingSphere) p.geo.computeBoundingSphere();
+        if (p.cast) spheres.push(p.geo.boundingSphere.clone().applyMatrix4(p.mw));
+        const A = p.geo.attributes, P = A.position.array, N = A.normal.array, cnt = A.position.count, e = p.mw.elements;
+        nm.getNormalMatrix(p.mw); const q = nm.elements;
+        for (let i = 0; i < cnt; i++) {
+          const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], j = (o + i) * 3;
+          pos[j] = e[0] * x + e[4] * y + e[8] * z + e[12] - ox; pos[j + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[j + 2] = e[2] * x + e[6] * y + e[10] * z + e[14] - oz;
+          const a = N[i * 3], b = N[i * 3 + 1], c = N[i * 3 + 2];
+          let u = q[0] * a + q[3] * b + q[6] * c, v = q[1] * a + q[4] * b + q[7] * c, w = q[2] * a + q[5] * b + q[8] * c;
+          const l = Math.hypot(u, v, w) || 1; nor[j] = u / l; nor[j + 1] = v / l; nor[j + 2] = w / l;
+        }
+        if (A.color) col.set(A.color.array, o * 3);
+        if (A.aMat) am.set(A.aMat.array, o);
+        if (lp) { aLp.set(P, o * 3); aLn.set(N, o * 3); }
+        cast = cast || p.cast; o += cnt;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aMat', new THREE.BufferAttribute(am, 1));
+      if (lp) { geo.setAttribute('aLp', new THREE.BufferAttribute(aLp, 3)); geo.setAttribute('aLn', new THREE.BufferAttribute(aLn, 3)); }
+      geo.computeBoundingSphere();
+      const me = new THREE.Mesh(geo, this.mergedMat.get(mat));
+      me.position.set(ox, 0, oz); me.castShadow = cast; me.receiveShadow = true; me.userData.merged = true; me.userData.spheres = spheres;
+      out.push(me);
+    }
+    return out;
+  },
+  // Gebäude: fertige Gebäude je 640-m-Zelle zusammengeführt; nach Änderungen nur betroffene Zellen neu
+  flushBuildingCells() {
+    if (!this.cellDirty || !this.cellDirty.size) return;
+    if (!this.cellMeshes) this.cellMeshes = new Map();
+    for (const key of this.cellDirty) {
+      for (const me of this.cellMeshes.get(key) || []) { this.root.remove(me); me.geometry.dispose(); }
+      const parts = [];
+      for (const o of this.objs.values()) if (o.cell === key && o.parts) parts.push(...o.parts);
+      const ms = this.mergeStatics(parts);
+      for (const me of ms) this.root.add(me);
+      this.cellMeshes.set(key, ms);
+    }
+    this.cellDirty.clear();
+    this.castersDirty = true;
+  },
   lodModel(m, key, x, y, z, rot) {
     const full = this.instModel(m, 0, 0, 0, 0);
     const lowM = this.model(key + '-low', () => lowHull(m));
@@ -1111,16 +1198,24 @@ const S3 = {
     return lod;
   },
   // Stützen: alle 10 Frames je Gruppe zwischen voller und einfacher Version wählen
+  // Ist der ganze Lift weit weg (alle Stationen und Stützen in der einfachen Stufe), zeigt die zusammengeführte Fernversion.
   updateLiftLod(force) {
     if (!force && (this.lodTick || 0) % 10) return;
-    const cp = this.camera.position, D2 = LIFT_LOD.pylon * LIFT_LOD.pylon;
+    const cp = this.camera.position, D2 = LIFT_LOD.pylon * LIFT_LOD.pylon, S = LIFT_LOD.station;
     for (const o of this.objs.values()) {
       const P = o.group.userData.pylons; if (!P) continue;
+      const F = o.group.userData.lodFar;
+      let anyNear = !!this.photo;
       for (const ch of P) {
         let near = !!this.photo;
         for (const [x, y, z] of ch.pts) if ((x - cp.x) ** 2 + (y - cp.y) ** 2 + (z - cp.z) ** 2 < D2) { near = true; break; }
-        ch.full.visible = near; ch.low.visible = !near;
+        ch.near = near; if (near) anyNear = true;
       }
+      // gleiche Entfernung wie THREE.LOD (Kamera zum Stationsursprung)
+      if (F && !anyNear) for (const lod of F.lods) if (lod.position.distanceTo(cp) < S) { anyNear = true; break; }
+      const isFar = !!F && F.far.length > 0 && !anyNear;
+      if (F) { F.isFar = isFar; for (const me of F.far) me.visible = isFar; for (const lod of F.lods) lod.visible = !isFar; }
+      for (const ch of P) { ch.full.visible = !isFar && ch.near; ch.low.visible = !isFar && !ch.near; }
     }
   },
   addGlows(grp, lights) {
@@ -1136,12 +1231,15 @@ const S3 = {
   buildDecor() {
     const G = this.G;
     if (CURMAP) return this.buildTown();
+    const parts = [];
     for (const d of G.decor) {
       const m = d.kind === 'kirche' ? this.model('kirche', makeChurch) : d.kind === 'bus' ? this.model('bus', makeBusStop) : this.model('haus' + d.v, () => makeHouse(d.v));
       const g = this.instModel(m, d.x, th(G, d.x, d.z), d.z, d.rot, { extraRot: d.kind === 'kirche' ? Math.PI : 0 });
       if (d.kind === 'haus') g.scale.setScalar(1.15);
+      this.collectStatics(g, true, parts);
       this.root.add(g);
     }
+    for (const me of this.mergeStatics(parts, BCELL)) this.root.add(me);
   },
 
   // echte Orte: Häuser in Kacheln zu je einer Geometrie zusammengefasst, große Kirchen als Modell
@@ -1173,7 +1271,7 @@ const S3 = {
     const sig = V.houses + '|' + V.done.join(',') + '|' + (V.proj ? V.proj.id + V.proj.days : '');
     if (sig === this.villageSig) return;
     this.villageSig = sig;
-    if (this.villageGrp) this.root.remove(this.villageGrp);
+    if (this.villageGrp) { this.root.remove(this.villageGrp); for (const me of this.villageGrp.userData.merged || []) me.geometry.dispose(); }
     const grp = new THREE.Group(); this.villageGrp = grp;
     for (const o of villageBuilt(G)) {
       const g = this.instModel(this.model('haus' + o.v, () => makeHouse(o.v)), o.x, th(G, o.x, o.z), o.z, o.rot);
@@ -1207,6 +1305,9 @@ const S3 = {
       const at = V.proj.id === 'road' ? { x: vf.x + 26, z: vf.z - 20 } : V.proj.id === 'bus' ? { x: SPAWN.x + 30, z: SPAWN.z + 22 } : null;
       if (at) { const site = this.siteProps(0, 0, 14); site.position.set(at.x, th(G, at.x, at.z), at.z); grp.add(site); }
     }
+    // Häuser und Bahnhof je Material zusammengeführt (Lichter bleiben an ihren Gruppen)
+    grp.userData.merged = this.mergeStatics(this.collectStatics(grp, true), BCELL);
+    for (const me of grp.userData.merged) grp.add(me);
     this.root.add(grp);
     this.castersDirty = true; this.nightList = null;
   },
@@ -1355,7 +1456,12 @@ const S3 = {
     for (const b of G.buildings) { live.add(b.id); this.syncBuilding(b); }
     for (const l of G.lifts) { live.add(l.id); this.syncLift(l); }
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
-    for (const [id, o] of this.objs) if (!live.has(id)) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); this.objs.delete(id); }
+    for (const [id, o] of this.objs) if (!live.has(id)) {
+      this.root.remove(o.group); if (o.extra) this.root.remove(o.extra);
+      if (o.cell != null) (this.cellDirty || (this.cellDirty = new Set())).add(o.cell);
+      this.objs.delete(id);
+    }
+    this.flushBuildingCells();
     this.buildPoles();
     this.syncVillage();
     this.updateLiftLod(true);
@@ -1367,7 +1473,8 @@ const S3 = {
     const cap = b.type === 'teich' ? waterCap(this.G) : 0, fill = cap ? clamp((this.G.water || 0) / cap, 0, 1) : 0;
     const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '');
     if (o && o.sig === sig) return;
-    if (o) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); }
+    if (!this.cellDirty) this.cellDirty = new Set();
+    if (o) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); if (o.cell != null) this.cellDirty.add(o.cell); }
     const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
     const grp = this.instModel(m, b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
@@ -1393,8 +1500,11 @@ const S3 = {
       d.userData.pool = true; d.renderOrder = 2;
       grp.userData.poolMesh = d; this.root.add(d);
     }
+    // fertige Gebäude: Modellteile werden je Zelle zusammengeführt gezeichnet (Gruppe behält Lichter usw.)
+    let parts = null, cell = null;
+    if (!b.build) { parts = this.collectStatics(grp, true); cell = Math.floor(b.x / BCELL) + ',' + Math.floor(b.z / BCELL); this.cellDirty.add(cell); }
     this.root.add(grp);
-    this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh });
+    this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh, parts, cell });
   },
   siteProps(x, z, r) {
     const key = 'site' + Math.round(r);
@@ -1448,8 +1558,10 @@ const S3 = {
     const sb = this.model('st-' + l.type + 'b' + col, () => makeStation(l.type, false, col)), st = this.model('st-' + l.type + 't' + col, () => makeStation(l.type, true, col));
     // Mittelstation: die Talstation eines Folgeabschnitts steckt in der Bergstation des vorigen
     const mid = midBelow(G, l);
-    if (!mid) grp.add(this.lodModel(sb, 'st-' + l.type + 'b' + col, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
-    grp.add(this.lodModel(st, 'st-' + l.type + 't' + col, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    const lods = [];
+    if (!mid) lods.push(this.lodModel(sb, 'st-' + l.type + 'b' + col, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
+    lods.push(this.lodModel(st, 'st-' + l.type + 't' + col, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    for (const lod of lods) grp.add(lod);
     // nachts Lichtschein unter dem Stationsdach
     if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of mid ? [l.b] : [l.a, l.b]) {
       const d = new THREE.Mesh(this.drapedDisc(e.x, e.z, 20), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
@@ -1467,6 +1579,14 @@ const S3 = {
       grp.add(full, low);
       grp.userData.pylons.push({ full, low, pts: ch.map((s) => [s.x, (s.ground + s.top) / 2, s.z]) });
     }
+    // Fernversion des ganzen Lifts: einfache Stationen und Stützen je Material zusammengeführt.
+    // Wird gezeigt, wenn ohnehin alle Teile in der einfachen Stufe wären (siehe updateLiftLod).
+    const farParts = [];
+    for (const lod of lods) this.collectStatics(lod.levels[1].object, false, farParts);
+    for (const ch of grp.userData.pylons) { ch.low.userData.stat = true; this.collectStatics(ch.low, false, farParts); }
+    const far = this.mergeStatics(farParts);
+    for (const me of far) { me.visible = false; grp.add(me); }
+    grp.userData.lodFar = { far, lods, isFar: false };
     const tr = liftTrack(l.type);
     // Seile
     if (def.carrier !== 'belt' && !def.rail && !l.build) {
@@ -1775,7 +1895,7 @@ const S3 = {
     this.seasonShown = this.G.season;
     this.buildBaseColors(); this.renderSplat(); this.buildTrees(); this.buildPoles(); this.buildPanorama(); this.buildLake();
     const winter = this.G.season === 'winter';
-    this.matRoof.color.set(winter ? 0xffffff : 0x8a4a3a);
+    this.matRoof.color.set(winter ? 0xffffff : 0x8a4a3a); this.matRoofM.color.copy(this.matRoof.color);
     if (this.terrU) this.terrU.uWinter.value = winter ? 1 : 0;
   },
 

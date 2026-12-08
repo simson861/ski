@@ -137,6 +137,11 @@ const Bench = {
     wrap(UI, 'updateHud', 'ui'); wrap(UI, 'updateLabels', 'ui');
   },
   async run() {
+    // Wolken unabhängig vom übrigen Zufall setzen (neue three.js-Objekte verbrauchen Zufallszahlen für ihre UUID)
+    // und fürs Bild jeweils auf diesen Anfang zurück (sie ziehen mit der echten Zeit)
+    const cr = mulberry32(this.SEED + 1);
+    for (const c of S3.clouds) { c.position.set(cr() * WORLD * 1.4 - WORLD * 0.2, 3400 + cr() * 700, cr() * WORLD * 1.2 - WORLD * 0.3); const sc = 900 + cr() * 900; c.scale.set(sc, sc * 0.45, 1); }
+    const clouds = S3.clouds.map((c) => c.position.x);
     const q = (location.search.match(/[?&]q=(\w+)/) || [])[1];
     S3.autoQ = false;
     if (q && QUAL[q]) S3.setQuality(q, false, true);
@@ -168,6 +173,7 @@ const Bench = {
         ms: { sim: ms('sim'), scene: +((st.frame - st.render) / N).toFixed(2), render: ms('render'), ui: ms('ui'), frame: +wall.toFixed(1) },
         guests: G.skiers.length,
       };
+      S3.clouds.forEach((c, i) => { c.position.x = clouds[i]; });
       S3.renderer.render(S3.scene, S3.camera);
       row.shot = S3.renderer.domElement.toDataURL('image/jpeg', 0.85);
       res.push(row);
