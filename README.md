@@ -4,8 +4,18 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
 
 ## Spielen
 
-- **Online:** über GitHub Pages (siehe unten).
-- **Lokal:** den Ordner mit einem kleinen Server ausliefern, z. B. `npx serve .`. Direkt als Datei geöffnet läuft das Spiel auch, aber ohne Offline-Funktion.
+Das Spiel läuft auf einem eigenen Server (PHP 8.4 in FrankenPHP). Spieler melden sich mit ihrem **Google-Konto** an; die Spielstände liegen auf dem Server und sind auf allen Geräten verfügbar. Im Browser bleibt eine Kopie, damit das Spiel auch offline weiterläuft – beim nächsten Mal mit Verbindung wird abgeglichen.
+
+Lokal testen (Code schreibgeschützt wie auf dem Server):
+
+```
+docker run --rm -p 8080:8080 -e SERVER_NAME=:8080 -e APP_DATA_DIR=/data \
+  -e APP_ENV=development -e DEV_LOGIN_EMAIL=ich@example.de \
+  -v "$PWD":/app:ro -v "$PWD/.localdata":/data dunglas/frankenphp:1-php8.4
+docker exec <container> php /app/bin/console migrate   # einmalig: Datenbank anlegen
+```
+
+Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrate`, dann `APP_ENV=development DEV_LOGIN_EMAIL=ich@example.de php -S localhost:8080 -t public tests/dev-router.php`. Mit `APP_ENV=development` und `DEV_LOGIN_EMAIL` zeigt die Anmeldeseite einen Knopf „ohne Google anmelden“ – **nur für die Entwicklung**, im Betrieb nie setzen.
 
 ## Funktionen
 
@@ -76,27 +86,75 @@ Ein Aufbauspiel in 3D mit hellem, modernem Glas-Design. Du ziehst Pisten frei mi
 | Abbrechen | ✕ | `Esc` (auch Fotomodus beenden) |
 | Pause | Pause-Knopf | Leertaste |
 
-## Auf GitHub Pages veröffentlichen
+## Betrieb auf dem Server
 
-Das Spiel besteht nur aus statischen Dateien mit relativen Pfaden. Es gibt keinen Build-Schritt.
+Zielumgebung: PHP 8.4 in FrankenPHP (Caddy) im Docker-Container, Document Root `public/`, unbekannte Pfade gehen an `public/index.php`. Der Code liegt schreibgeschützt unter `/app`; geschrieben wird nur ins Datenverzeichnis (`APP_DATA_DIR`). HTTPS endet vor der App (Cloudflare). Deploy: Git-Commit holen, `composer install --no-dev --no-scripts --no-plugins`, Container neu starten – es gibt **keinen** npm- oder sonstigen Build (die Spieldateien liegen fertig unter `public/`).
 
-1. Unter **Settings → Pages** bei *Build and deployment* die Quelle **Deploy from a branch** wählen.
-2. Den Branch `main` und den Ordner **`/ (root)`** wählen und speichern.
-3. Nach etwa einer Minute ist das Spiel unter `https://<benutzer>.github.io/ski/` erreichbar.
+Nach einem Deploy mit neuen Migrationen (Ordner `migrations/`) einmal ausführen:
+
+```
+php bin/console migrate      # ohne Rückfragen; "php bin/console status" zeigt offene Migrationen
+```
+
+`/health` liefert ohne Anmeldung `200 ok`, wenn die Datenbank erreichbar und aktuell ist, sonst `503`.
+
+### Umgebungsvariablen
+
+| Name | Bedeutung | Beispiel |
+| --- | --- | --- |
+| `APP_DATA_DIR` | Datenverzeichnis (Datenbank, Sitzungen); ohne Angabe `var/` im Projekt | `/data` |
+| `APP_URL` | öffentliche Adresse, daraus entsteht die Google-Rückleitung `APP_URL/auth/callback` | `https://pistengaudi.example.de` |
+| `GOOGLE_CLIENT_ID` | OAuth-Client-ID aus der Google Cloud Console | `1234-abc.apps.googleusercontent.com` |
+| `GOOGLE_CLIENT_SECRET` | zugehöriges Client-Secret | `GOCSPX-…` |
+| `ALLOWED_EMAILS` | optional: nur diese Google-Konten dürfen spielen (kommagetrennt) | `anna@gmail.com,ben@gmail.com` |
+| `ALLOWED_DOMAINS` | optional: nur Konten dieser Domains (z. B. Google Workspace) | `verein.example.de` |
+| `SESSION_LIFETIME_DAYS` | wie lange man angemeldet bleibt (Standard 90) | `90` |
+| `APP_ENV` | `production` (Standard) oder `development` | `production` |
+| `APP_DEBUG` | nur zusammen mit `APP_ENV=development`: Fehlertext im Browser | `0` |
+| `DEV_LOGIN_EMAIL` | nur Entwicklung: Anmeldung ohne Google als diese Adresse | *(im Betrieb leer lassen)* |
+
+Sind weder `ALLOWED_EMAILS` noch `ALLOWED_DOMAINS` gesetzt, darf jedes Google-Konto spielen.
+
+### Google-Anmeldung einrichten
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen (oder ein vorhandenes wählen).
+2. **APIs & Dienste → OAuth-Zustimmungsbildschirm** (bzw. „Google Auth Platform → Branding“): App-Name „Pistengaudi“, Support-E-Mail, ggf. Logo und die Domain eintragen. Zielgruppe **Extern**. Bereiche: `openid`, `email`, `profile` (sind Standard, keine Prüfung durch Google nötig). Im Testmodus dürfen sich nur eingetragene Testnutzer anmelden – zum Freischalten für alle auf **Veröffentlichen** stellen.
+3. **APIs & Dienste → Anmeldedaten → Anmeldedaten erstellen → OAuth-Client-ID**: Anwendungstyp **Webanwendung**.
+   - Autorisierte JavaScript-Quellen: `https://pistengaudi.example.de`
+   - Autorisierte Weiterleitungs-URIs: `https://pistengaudi.example.de/auth/callback` (genau so, wie es aus `APP_URL` entsteht)
+4. Client-ID und Client-Secret als `GOOGLE_CLIENT_ID` und `GOOGLE_CLIENT_SECRET` in die env-Datei des Containers eintragen, `APP_URL` setzen, Container neu starten.
+
+### Datenschutz
+
+Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie der Spielstand (mit bis zu 10 älteren Sicherungsständen).
 
 ## Neue Version veröffentlichen
 
 Damit installierte Apps das Update bekommen, die Version an drei Stellen gemeinsam erhöhen:
 
-- `CACHE` in `sw.js`
-- `GAME_VERSION` in `js/main.js`
-- alle `?v=` in `index.html`
+- `CACHE` in `public/sw.js`
+- `GAME_VERSION` in `public/js/main.js`
+- alle `?v=` in `templates/app.html` und `public/manifest.webmanifest`
 
 Laufende Spiele zeigen dann „Neue Version verfügbar – tippen zum Aktualisieren“.
 
 ## Aufbau
 
-Klassische `<script>`-Dateien ohne Module und ohne Build. Die Reihenfolge in `index.html` ist wichtig. three.js liegt als gebündelte Datei unter `js/vendor/three.min.js` (Version 0.187, globales `THREE`).
+**Server (PHP, ohne Fremdpakete):**
+
+| Datei | Inhalt |
+| --- | --- |
+| `public/index.php` | Einstiegspunkt für alle Pfade ohne Datei unter `public/` |
+| `src/bootstrap.php` | Zeitzone Europe/Berlin, Fehlerbehandlung (immer ins Container-Log), Autoloader, Datenverzeichnis anlegen |
+| `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/health`, `/api/…` |
+| `src/Auth.php` | Google-Anmeldung (OpenID Connect) und Sitzung im Datenverzeichnis |
+| `src/Api.php`, `src/Saves.php` | Spielstand-API (`GET/PUT /api/save`, `GET /api/me`) und Speicherung mit Revision und Sicherungen |
+| `src/Db.php`, `src/Migrator.php`, `migrations/` | SQLite im Datenverzeichnis, Migrationen per `bin/console migrate` |
+| `src/Config.php`, `src/Http.php`, `src/Paths.php` | Umgebungsvariablen, Proxy-Header (HTTPS, Client-IP), Pfade |
+| `templates/` | Spielseite (`app.html`) und Anmeldeseite (nicht öffentlich) |
+| `tests/run.php` | Tests: `php tests/run.php` |
+
+**Spiel (Browser):** Klassische `<script>`-Dateien ohne Module und ohne Build unter `public/`. Die Reihenfolge in `templates/app.html` ist wichtig. three.js liegt als gebündelte Datei unter `public/js/vendor/three.min.js` (Version 0.187, globales `THREE`).
 
 | Datei | Inhalt |
 | --- | --- |
@@ -116,6 +174,7 @@ Klassische `<script>`-Dateien ohne Module und ohne Build. Die Reihenfolge in `in
 | `js/photo.js` | Fotomodus |
 | `js/savefile.js` | Spielstand als Datei exportieren und importieren |
 | `js/tutorial.js` | Geführter Einstieg |
+| `js/cloud.js` | Spielstand mit dem Server abgleichen (Anmeldung, Hochladen, Konflikte zwischen Geräten) |
 | `js/main.js` | Start, Spielschleife, PWA |
 | `sw.js` | Service Worker für den Offline-Betrieb |
 | `data/maps/` | Kartendaten der echten Gebiete (erzeugt, nicht von Hand bearbeiten) |
@@ -128,6 +187,6 @@ node tools/maps/build.js            # alle Gebiete
 node tools/maps/build.js ischgl     # nur eines
 ```
 
-Die Gebiete stehen in `tools/maps/regions.js` (Mittelpunkt, Größe, Hauptort). Das Werkzeug lädt Höhenkacheln (AWS Terrain Tiles, Terrarium-Format) und OpenStreetMap-Daten über die Overpass-API, speichert die Rohdaten in `tools/maps/.cache/` und schreibt je Gebiet eine JSON-Datei nach `data/maps/` sowie die Übersicht `data/maps/index.json`. Hinter einem Proxy mit `NODE_USE_ENV_PROXY=1` starten.
+Die Gebiete stehen in `tools/maps/regions.js` (Mittelpunkt, Größe, Hauptort). Das Werkzeug lädt Höhenkacheln (AWS Terrain Tiles, Terrarium-Format) und OpenStreetMap-Daten über die Overpass-API, speichert die Rohdaten in `tools/maps/.cache/` und schreibt je Gebiet eine JSON-Datei nach `public/data/maps/` sowie die Übersicht `public/data/maps/index.json`. Hinter einem Proxy mit `NODE_USE_ENV_PROXY=1` starten.
 
 Quellen: Gelände © AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessungen), Karte © OpenStreetMap-Mitwirkende, Lizenz ODbL.

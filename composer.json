@@ -1,0 +1,22 @@
+{
+    "name": "simson861/pistengaudi",
+    "description": "Pistengaudi – Skigebiet-Aufbauspiel mit Spielständen auf dem Server (Google-Anmeldung)",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.3",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-pdo_sqlite": "*",
+        "ext-session": "*",
+        "ext-zlib": "*"
+    },
+    "autoload": {
+        "psr-4": { "App\\": "src/" }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}

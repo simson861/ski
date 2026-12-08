@@ -1,14 +1,16 @@
 // Service Worker: Offline-Spielen. Bei neuer Version CACHE erhöhen.
-const CACHE = 'pistengaudi-2.15.2';
+const CACHE = 'pistengaudi-2.16.0';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css', './js/vendor/three.min.js',
   './js/util.js', './js/data.js', './js/maps.js', './js/terrain.js', './js/world.js', './js/nav.js', './js/sim.js', './js/models.js',
-  './js/scene.js', './js/sound.js', './js/input.js', './js/icons.js', './js/ui.js', './js/photo.js', './js/savefile.js', './js/tutorial.js', './js/main.js',
+  './js/scene.js', './js/sound.js', './js/input.js', './js/icons.js', './js/ui.js', './js/photo.js', './js/savefile.js', './js/tutorial.js', './js/cloud.js', './js/main.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
+  // einzeln laden: eine Weiterleitung zur Anmeldung (abgelaufene Sitzung) darf nicht als Spielseite im Cache landen
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(FILES.map((f) => fetch(f, { cache: 'reload', credentials: 'same-origin' })
+    .then((r) => (r.ok && !r.redirected ? c.put(f, r) : null)).catch(() => null)))));
 });
 
 self.addEventListener('activate', (e) => {
@@ -21,10 +23,14 @@ self.addEventListener('message', (e) => { if (e.data === 'skipWaiting') self.ski
 // Cache zuerst (Abfragen wie ?v=… werden ignoriert), sonst Netz; Karten echter Gebiete (data/maps) landen beim ersten Laden im Cache
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // Anmeldung, Server-API und Health-Check nie aus dem Cache
+  if (/^\/(api|auth|login|logout|health)(\/|$)/.test(url.pathname)) return;
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      // Weiterleitungen (z. B. zur Anmeldung) nicht als Spielseite merken
+      if (res.ok && !res.redirected) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match('./index.html')))
   );
