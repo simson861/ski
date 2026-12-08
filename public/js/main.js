@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.23.0';
+const GAME_VERSION = '2.24.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -139,7 +139,7 @@ const Game = {
     const u = Cloud.user, el2 = $('#s-user');
     if (!el2) return;
     el2.hidden = !u;
-    if (u) el2.innerHTML = '☁️ ' + escapeHtml(u.name || u.email) + ' · <a href="/logout" id="s-logout">Abmelden</a>';
+    if (u) el2.innerHTML = '☁️ ' + escapeHtml(u.nickname || u.name || u.email) + ' · <a href="/logout" id="s-logout">Abmelden</a>';
     const lo = $('#s-logout'); if (lo) lo.onclick = (e) => { e.preventDefault(); Cloud.logout(); };
   },
   showStart() {

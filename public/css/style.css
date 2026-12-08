@@ -439,3 +439,6 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 @media (max-width: 899px) { #sheet.menu { max-height: 80vh; } }
 /* Handy: Datum mit Jahr ohne Kalender-Symbol, damit die Anzeige nicht in eine eigene Zeile rutscht */
 @media (max-width: 440px) { #h-date .ico { display: none; } #h-date { padding-left: 10px; } }
+/* Nickname */
+.fame-nick { margin: 10px 0 0; } .fame-nick .linkbtn { padding: 0; font-size: inherit; }
+.nick-err { margin: 8px 2px 0; line-height: 1.4; }

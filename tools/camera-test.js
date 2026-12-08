@@ -9,7 +9,7 @@
 // Voraussetzung: Playwright mit Chromium (lokal installiert oder global: NODE_PATH=$(npm root -g)).
 // Endet mit Code 1, wenn ein Kriterium verfehlt wird.
 
-const { loadPlaywright, startServer, BROWSER_ARGS } = require('./testlib');
+const { loadPlaywright, startServer, BROWSER_ARGS, login } = require('./testlib');
 
 (async () => {
   const { chromium } = loadPlaywright();
@@ -23,7 +23,7 @@ const { loadPlaywright, startServer, BROWSER_ARGS } = require('./testlib');
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
-    await page.goto(server.url + '/auth/dev');
+    await login(page, server.url);
     await page.goto(server.url + '/');
     await page.waitForFunction(() => typeof Game !== 'undefined' && typeof S3 !== 'undefined' && S3.renderer, null, { timeout: 120000 });
 

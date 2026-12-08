@@ -1130,7 +1130,12 @@ const UI = {
       s1.appendChild(el('p', 'muted small', Cloud.user
         ? '☁️ Angemeldet als <b>' + escapeHtml(Cloud.user.name || Cloud.user.email) + '</b> – dein Spielstand wird automatisch auf dem Server gespeichert' + (cm.dirty ? ' (wird gerade übertragen …)' : cm.at ? ' (zuletzt ' + escapeHtml(cm.at.slice(11, 16)) + ' Uhr)' : '') + ' und ist auf allen Geräten verfügbar, auf denen du dich anmeldest.'
         : '📴 Offline: Der Spielstand wird auf diesem Gerät gespeichert und beim nächsten Mal mit Verbindung auf den Server übertragen.'));
-      if (Cloud.user) { const lo = el('div', 'btnrow'); lo.appendChild(btn('🚪 Abmelden', () => Cloud.logout())); s1.appendChild(lo); }
+      if (Cloud.user) {
+        const lo = el('div', 'btnrow');
+        lo.appendChild(btn('🏷️ Nickname: ' + escapeHtml(Cloud.user.nickname || '–'), async () => { if (await Cloud.nickDlg(true)) this.refreshSheet(); }));
+        lo.appendChild(btn('🚪 Abmelden', () => Cloud.logout()));
+        s1.appendChild(lo);
+      }
       s1.appendChild(el('p', 'muted small', 'Zusätzlich kannst du mit <b>Exportieren</b> eine Sicherungsdatei erzeugen und sie mit <b>Laden</b> wieder einspielen.'));
       const q = el('div', 'btnrow');
       const on = (k) => (k === 'auto' ? S3.autoQ : !S3.autoQ && S3.quality === k);

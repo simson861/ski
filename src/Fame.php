@@ -1,6 +1,6 @@
 <?php
-// Hall of Fame: je Spieler und Gebiet die Bestwerte aus Karriere-Spielen. Angezeigt wird nur der Vorname mit
-// Anfangsbuchstaben des Nachnamens; wer nicht erscheinen möchte, blendet sich aus (fame_prefs).
+// Hall of Fame: je Spieler und Gebiet die Bestwerte aus Karriere-Spielen. Angezeigt wird der selbst gewählte Nickname
+// (Spieler ohne Nickname: Vorname mit Anfangsbuchstaben des Nachnamens); wer nicht erscheinen möchte, blendet sich aus.
 declare(strict_types=1);
 
 namespace App;
@@ -33,8 +33,8 @@ final class Fame
     /** Ranglisten je Gebiet (nach Pistenkilometern), ausgeblendete Spieler nur für sich selbst sichtbar */
     public static function board(int $uid): array
     {
-        $st = Db::pdo()->prepare('SELECT f.user_id, f.map, f.piste_km, f.lifts, f.guests, f.rating, u.name, COALESCE(p.hidden, 0) AS hidden
-            FROM fame f JOIN users u ON u.id = f.user_id LEFT JOIN fame_prefs p ON p.user_id = f.user_id
+        $st = Db::pdo()->prepare('SELECT f.user_id, f.map, f.piste_km, f.lifts, f.guests, f.rating, u.name, n.nickname, COALESCE(p.hidden, 0) AS hidden
+            FROM fame f JOIN users u ON u.id = f.user_id LEFT JOIN fame_prefs p ON p.user_id = f.user_id LEFT JOIN nicknames n ON n.user_id = f.user_id
             WHERE COALESCE(p.hidden, 0) = 0 OR f.user_id = ? ORDER BY f.map, f.piste_km DESC');
         $st->execute([$uid]);
         $maps = [];
@@ -43,7 +43,7 @@ final class Fame
                 continue;
             }
             $maps[$r['map']][] = [
-                'uid' => (int) $r['user_id'], 'name' => self::shortName((string) $r['name']), 'km' => (float) $r['piste_km'], 'lifts' => (int) $r['lifts'],
+                'uid' => (int) $r['user_id'], 'name' => self::display($r['nickname'], (string) $r['name']), 'km' => (float) $r['piste_km'], 'lifts' => (int) $r['lifts'],
                 'guests' => (int) $r['guests'], 'rating' => (float) $r['rating'], 'me' => (int) $r['user_id'] === $uid, 'hidden' => (bool) $r['hidden'],
             ];
         }
@@ -61,10 +61,10 @@ final class Fame
             return null;
         }
         $pdo = Db::pdo();
-        $st = $pdo->prepare('SELECT u.name FROM fame f JOIN users u ON u.id = f.user_id WHERE f.user_id = ? AND f.map = ?');
+        $st = $pdo->prepare('SELECT u.name, n.nickname FROM fame f JOIN users u ON u.id = f.user_id LEFT JOIN nicknames n ON n.user_id = f.user_id WHERE f.user_id = ? AND f.map = ?');
         $st->execute([$owner, $map]);
-        $name = $st->fetchColumn();
-        if ($name === false) {
+        $who = $st->fetch();
+        if ($who === false) {
             return null;
         }
         $best = null;
@@ -86,7 +86,82 @@ final class Fame
             return null;
         }
         $s = Saves::load($owner, $best);
-        return $s ? ['name' => self::shortName((string) $name), 'data' => $s['data'], 'slot' => $best] : null;
+        return $s ? ['name' => self::display($who['nickname'], (string) $who['name']), 'data' => $s['data'], 'slot' => $best] : null;
+    }
+
+    /** Anzeigename: Nickname, sonst (noch nicht gewählt) der gekürzte Name aus dem Google-Konto */
+    private static function display(mixed $nickname, string $name): string
+    {
+        return is_string($nickname) && $nickname !== '' ? $nickname : self::shortName($name);
+    }
+
+    // ---------- Nickname ----------
+
+    /** Wörter, die in keinem Nickname vorkommen dürfen (auch als Teil, nach Vereinfachung von 4→a, 0→o usw.) */
+    private const BLOCKED = ['admin', 'moderator', 'pistengaudi', 'anonym', 'arsch', 'fick', 'fotze', 'hure', 'nutte', 'wichs', 'schlampe', 'spast',
+        'missgeburt', 'hurensohn', 'nazi', 'hitler', 'fuck', 'shit', 'bitch', 'cunt', 'pussy', 'nigg', 'neger', 'porn', 'penis', 'vagina', 'titte', 'kanake', 'schwuchtel'];
+
+    /** Vergleichsschlüssel: kleingeschrieben, nur Buchstaben und Ziffern */
+    public static function nickKey(string $nick): string
+    {
+        return (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($nick));
+    }
+
+    /** Prüft einen Nickname; liefert den bereinigten Namen oder einen Fehlercode (Präfix „!“) */
+    public static function cleanNickname(mixed $in): string
+    {
+        if (!is_string($in)) {
+            return '!ungueltig';
+        }
+        $nick = trim((string) preg_replace('/\s+/u', ' ', $in));
+        $len = mb_strlen($nick);
+        if ($len < 3 || $len > 20) {
+            return '!laenge';
+        }
+        // Buchstaben, Ziffern, Leerzeichen und . _ - ; Anfang und Ende Buchstabe oder Ziffer
+        if (!preg_match('/^[\p{L}\p{N}](?:[\p{L}\p{N} ._-]*[\p{L}\p{N}])?$/u', $nick) || preg_match('/[ ._-]{2}/', $nick)) {
+            return '!zeichen';
+        }
+        $key = self::nickKey($nick);
+        $plain = strtr($key, ['0' => 'o', '1' => 'i', '3' => 'e', '4' => 'a', '5' => 's', '7' => 't', '8' => 'b', '@' => 'a']);
+        foreach (self::BLOCKED as $w) {
+            if (str_contains($plain, $w) || str_contains($key, $w)) {
+                return '!wort';
+            }
+        }
+        return mb_strlen($key) >= 3 ? $nick : '!zeichen';
+    }
+
+    public static function nickname(int $uid): ?string
+    {
+        $st = Db::pdo()->prepare('SELECT nickname FROM nicknames WHERE user_id = ?');
+        $st->execute([$uid]);
+        $n = $st->fetchColumn();
+        return $n === false ? null : (string) $n;
+    }
+
+    /** Nickname setzen; ok oder Fehlercode (laenge, zeichen, wort, vergeben) */
+    public static function setNickname(int $uid, mixed $in): array
+    {
+        $nick = self::cleanNickname($in);
+        if (str_starts_with($nick, '!')) {
+            return ['ok' => false, 'error' => substr($nick, 1)];
+        }
+        $key = self::nickKey($nick);
+        $st = Db::pdo()->prepare('SELECT user_id FROM nicknames WHERE nick_key = ?');
+        $st->execute([$key]);
+        $owner = $st->fetchColumn();
+        if ($owner !== false && (int) $owner !== $uid) {
+            return ['ok' => false, 'error' => 'vergeben'];
+        }
+        try {
+            Db::pdo()->prepare('INSERT INTO nicknames (user_id, nickname, nick_key, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET nickname = excluded.nickname, nick_key = excluded.nick_key, updated_at = excluded.updated_at')
+                ->execute([$uid, $nick, $key, Db::now()]);
+        } catch (\PDOException $e) {
+            return ['ok' => false, 'error' => 'vergeben']; // gleichzeitig von jemand anderem gewählt
+        }
+        return ['ok' => true, 'nickname' => $nick];
     }
 
     /** „Anna Berger“ → „Anna B.“ */

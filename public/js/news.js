@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.24.0', items: [
+    '🏷️ Nickname für die Hall of Fame: Beim ersten Öffnen wählst du einen Namen – dein echter Name wird dort nicht mehr gezeigt',
+    '✏️ Nickname ändern im Menü unter Spiel oder direkt in der Hall of Fame',
+  ] },
   { v: '2.23.0', items: [
     '📊 Neues Menü: Reiter mit Symbolen, am PC als Leiste links – alles in übersichtlichen Kästen',
     '💶 Finanzen neu: Kontostand, heute/gestern/Saison auf einen Blick, Ticketpreis mit Fair-Markierung, Einnahmen und Ausgaben nebeneinander, Kredit mit Zinsen pro Tag',
@@ -155,7 +159,7 @@ const News = {
     const st = { map: maps.includes(this.lastMap) ? this.lastMap : maps[0], cat: this.lastCat || 'km' };
     const render = () => {
       this.lastMap = st.map; this.lastCat = st.cat;
-      card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Bestwerte aus Karriere-Spielen je Gebiet (Freies Bauen zählt nicht). Angezeigt werden Vorname und Anfangsbuchstabe. Mit 👀 siehst du dir ein Skigebiet an.</p>';
+      card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Bestwerte aus Karriere-Spielen je Gebiet (Freies Bauen zählt nicht). Mit 👀 siehst du dir ein Skigebiet an.</p>';
       if (!maps.length) card.insertAdjacentHTML('beforeend', '<p>Noch keine Einträge. Spiele eine Karriere – deine Bestwerte erscheinen hier, sobald dein Spielstand auf dem Server gespeichert ist.</p>');
       else {
         const mt = el('div', 'tabs fame-maps');
@@ -182,6 +186,11 @@ const News = {
         try { const r = await Cloud.api('PUT', '/fame', { hidden: !ev.target.checked }); if (r.status === 200) data.hidden = r.data.hidden; } catch (e) { /* offline */ }
       };
       card.appendChild(opt);
+      // eigener Nickname: anzeigen und ändern (danach die Hall of Fame neu laden)
+      const nk = el('p', 'muted small fame-nick', 'Du erscheinst als <b>' + escapeHtml(Cloud.user.nickname || '–') + '</b> · ');
+      const ch = el('button', 'linkbtn', 'Nickname ändern');
+      ch.onclick = async () => { await Cloud.nickDlg(true); this.fame(); };
+      nk.appendChild(ch); card.appendChild(nk);
       const row = el('div', 'btnrow'); row.appendChild(btn('Schließen', () => { $('#modal').hidden = true; }, 'primary')); card.appendChild(row);
     };
     render();
