@@ -71,15 +71,25 @@ const S3 = {
     window.addEventListener('resize', () => this.resize());
     const saved = Store.get('gipfelglueck-quality');
     this.autoQ = !saved || saved === 'auto';
-    this.setQuality(QUAL[saved] ? saved : (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mittel' : 'hoch'), true);
+    this.setQuality(QUAL[saved] ? saved : this.defaultQuality(), true);
+  },
+  // Voreinstellung je Gerät (Auto-Grafik geht nie darüber hinaus)
+  defaultQuality() { return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mittel' : 'hoch'; },
+  // Auto-Grafik: Pixeldichte stufenlos zwischen 1,0 und der Grenze der Stufe (bzw. des Geräts)
+  maxDpr() { return Math.min(window.devicePixelRatio || 1, this.Q.dpr); },
+  setDpr(v) {
+    const hi = this.maxDpr();
+    v = clamp(v, Math.min(1, hi), hi);
+    if (Math.abs(v - this.dprCur) < 0.01) return;
+    this.dprCur = v; this.renderer.setPixelRatio(v); this.resize();
   },
   setQuality(q, initial, auto) {
     const prev = this.quality;
     this.quality = q; this.Q = QUAL[q];
     if (!auto && !initial) { Store.set('gipfelglueck-quality', q); this.autoQ = false; }
     const Q = this.Q;
-    const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(Math.min(dpr, Q.dpr));
+    this.dprCur = this.maxDpr();
+    this.renderer.setPixelRatio(this.dprCur);
     this.sun.castShadow = Q.shadow > 0;
     const ms = Q.shadow || 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
