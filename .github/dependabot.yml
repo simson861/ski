@@ -1,0 +1,7 @@
+# Schlägt neue Versionen der GitHub Actions im Deploy-Workflow als Pull Request vor
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
