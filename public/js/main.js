@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.21.0';
+const GAME_VERSION = '2.21.1';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -302,6 +302,13 @@ const Game = {
       const hadController = !!navigator.serviceWorker.controller;
       let reloaded = false;
       const reload = () => { if (reloaded) return; reloaded = true; location.reload(); };
+      // ein einziger Hinweis „Neue Version“ (tippen: fn)
+      const updateToast = (fn) => {
+        let t = document.querySelector('.toast.update');
+        if (!t) { t = el('div', 'toast good link update', ''); $('#toasts').prepend(t); }
+        t.innerHTML = '✨ Neue Version verfügbar – <b>tippen zum Aktualisieren</b>';
+        t.onclick = () => { t.innerHTML = '⏳ Wird aktualisiert …'; fn(); };
+      };
       // neue Version aktivieren und neu laden. Auf iOS (installierte App) kommt „controllerchange“ nicht immer –
       // deshalb auch auf den Zustand des neuen Workers achten und nach kurzer Zeit auf jeden Fall neu laden.
       const activate = (w) => {
@@ -317,10 +324,7 @@ const Game = {
           // auf dem Startbildschirm (kein laufendes Spiel) gleich aktualisieren – außer wir haben es eben erst versucht
           let last = 0; try { last = +window.sessionStorage.getItem('pg-sw-activate') || 0; } catch (e) { /* egal */ }
           if ((!this.G || this.demo) && Date.now() - last > 60000) { activate(w); return; }
-          if (document.querySelector('.toast.update')) return;
-          const t = el('div', 'toast good link update', '✨ Neue Version verfügbar – <b>tippen zum Aktualisieren</b>');
-          t.onclick = () => { t.innerHTML = '⏳ Wird aktualisiert …'; activate(w); };
-          $('#toasts').prepend(t);
+          updateToast(() => activate(w));
         };
         if (reg.waiting) ask(reg.waiting);
         reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed') ask(w); }); });
@@ -330,7 +334,13 @@ const Game = {
         let lastCheck = Date.now();
         document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastCheck > 60000) { lastCheck = Date.now(); check(); } });
       }).catch(() => {});
-      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reload(); });
+      // die neue Version hat übernommen: auf dem Startbildschirm gleich neu laden, im Spiel speichern und anbieten
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController) return;
+        if (!this.G || this.demo) { reload(); return; }
+        this.save();
+        updateToast(reload);
+      });
     }
   },
   async install() {
