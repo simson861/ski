@@ -35,7 +35,9 @@ const Slots = {
   // Kurzinfo aus dem laufenden Spiel bzw. aus dem gespeicherten Text
   infoOf(G) {
     return { mode: G.mode, map: G.map || null, name: this.mapName(G.map), season: G.season, year: G.year, day: G.day + 1, money: isFinite(G.money) ? Math.round(G.money) : null,
-      lifts: G.lifts.length, pistes: G.paths.filter((p) => p.type === 'piste').length };
+      lifts: G.lifts.length, pistes: G.paths.filter((p) => p.type === 'piste').length,
+      // für die Hall of Fame
+      km: Math.round(G.paths.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) / 10) / 100, guests: G.record || 0, rating: Math.round((G.reputation || 0) * 1000) / 1000 };
   },
   parse(str) {
     try {

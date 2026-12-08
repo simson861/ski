@@ -74,6 +74,12 @@ const UI = {
     document.addEventListener('pointerdown', (e) => { if (isRange(e)) this.sliding = true; }, true);
     for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { if (this.sliding) { this.sliding = false; if (this.pendingHint) { this.pendingHint = false; this.hint(); } } }, true);
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.G && !Game.demo) Game.save(); });
+    // Reiterleisten, die seitlich scrollen: auch mit dem Mausrad (senkrecht) bedienbar
+    document.addEventListener('wheel', (e) => {
+      const t = e.target.closest && e.target.closest('.tabs');
+      if (!t || t.scrollWidth <= t.clientWidth + 1 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      t.scrollLeft += e.deltaY; e.preventDefault();
+    }, { passive: false });
   },
   setGame(G) {
     this.G = G;
@@ -1135,6 +1141,8 @@ const UI = {
       r3.appendChild(btn(Sound.ambOn ? '🌲 Umgebung an' : '🌲 Umgebung aus', () => { Sound.toggleAmb(); this.refreshSheet(); }));
       r3.appendChild(btn(Input.inertiaOn ? '🌀 Trägheit an' : '🌀 Trägheit aus', () => { Input.inertiaOn = !Input.inertiaOn; this.refreshSheet(); }));
       r3.appendChild(btn('📷 Fotomodus', () => { this.closeSheet(); Photo.open(); }));
+      r3.appendChild(btn('🏆 Hall of Fame', () => { this.closeSheet(); News.fame(); }));
+      r3.appendChild(btn('✨ Neuigkeiten', () => { this.closeSheet(); News.show(); }));
       if (Game.installEvt) r3.appendChild(btn('📲 Als App installieren', () => Game.install()));
       c.appendChild(r3);
       c.insertAdjacentHTML('beforeend', HELP_HTML + '<p class="muted small">Pistengaudi · Version ' + GAME_VERSION + '</p>');

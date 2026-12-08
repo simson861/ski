@@ -68,7 +68,7 @@ final class App
         try {
             // die benötigten Tabellen prüfen – egal ob die Migrationen per bin/console oder vom Server eingespielt wurden
             $have = Db::pdo()->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(\PDO::FETCH_COLUMN);
-            $missing = array_values(array_diff(['users', 'save_slots', 'save_slot_history'], $have));
+            $missing = array_values(array_diff(['users', 'save_slots', 'save_slot_history', 'fame', 'fame_prefs'], $have));
             if ($missing) {
                 Http::text(503, 'Datenbank nicht eingerichtet (fehlt: ' . implode(', ', $missing) . ') – php bin/console migrate ausführen');
                 return;
