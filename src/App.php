@@ -66,10 +66,11 @@ final class App
     private static function health(): void
     {
         try {
-            Db::pdo()->query('SELECT 1')->fetchColumn();
-            $pending = Migrator::pending();
-            if ($pending) {
-                Http::text(503, 'Datenbank nicht aktuell, offene Migrationen: ' . implode(', ', $pending));
+            // die benötigten Tabellen prüfen – egal ob die Migrationen per bin/console oder vom Server eingespielt wurden
+            $have = Db::pdo()->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(\PDO::FETCH_COLUMN);
+            $missing = array_values(array_diff(['users', 'saves', 'save_history'], $have));
+            if ($missing) {
+                Http::text(503, 'Datenbank nicht eingerichtet (fehlt: ' . implode(', ', $missing) . ') – php bin/console migrate ausführen');
                 return;
             }
             Http::text(200, 'ok');
