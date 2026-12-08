@@ -117,6 +117,9 @@ $m2 = Saves::meta($uid2, 1);
 check('alter Spielstand wird Platz 1 (Revision bleibt)', $m2 !== null && $m2['rev'] === 7 && Saves::load($uid2, 1)['data'] === $save);
 check('Migration erneut ausführbar, ändert nichts', Saves::load($uid, 1)['rev'] === 3 && count(Saves::list($uid)) === 3);
 
+echo "Version\n";
+check('Version aus dem Service Worker', preg_match('/^\d+\.\d+\.\d+$/', App\App::version()) === 1);
+
 echo "Hall of Fame\n";
 check('Kurzname', App\Fame::shortName('Anna Maria Berger') === 'Anna B.' && App\Fame::shortName('Carl') === 'Carl' && App\Fame::shortName('  ') === 'Anonym');
 check('Bestwerte eintragen', App\Fame::record($uid, ['map' => 'donautal', 'km' => 12.5, 'lifts' => 6, 'guests' => 900, 'rating' => 0.7]));
