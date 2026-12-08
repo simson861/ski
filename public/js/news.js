@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.26.0', items: [
+    '🏔️ Neuer Hintergrund im Hauptmenü: ein voll ausgebautes Skigebiet mit Gondeln, Sesselliften, 3S-Bahn, Hütten, Hotels, Schneekanonen, großem Dorf – und vielen Skifahrern',
+  ] },
   { v: '2.25.1', items: [
     '🍇 Im Hauptmenü: Kennst du schon Winzer Brat? Unser zweites Spiel – ein Tipp öffnet es in einem neuen Tab',
   ] },
