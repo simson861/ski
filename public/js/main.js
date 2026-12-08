@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.25.1';
+const GAME_VERSION = '2.26.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -30,7 +30,7 @@ const Game = {
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
       if (G && !this.demo && !this.skipping && !idle) this.autoQuality(raw);
       if (G) {
-        if (this.demo) S3.cam.yaw += dt * 0.03;
+        if (this.demo) { S3.cam.yaw += dt * 0.03; demoTick(G, dt); }
         else if (this.skipping) this.skipTick();
         else if ($('#modal').hidden) simStep(G, dt);
         Input.tick(dt);
@@ -165,16 +165,13 @@ const Game = {
     setWorld(null); // Vorführberg ist immer der fiktive Berg
     if (!this.demoG) {
       const D = newGame('sandbox', 20261207);
-      D.time = 700; D.speed = 0; D.weather = 'sonne';
-      // kleine Vorführung: ein Lift und eine Piste
-      const L = planLift(D, 'gondel', { x: 3160, z: 5020 }, { x: 3050, z: 3300 });
-      if (L.ok) buildLift(D, L);
-      buildNav(D);
+      // voll ausgebautes Vorführ-Skigebiet mit Gästen (demo.js); falls dabei etwas schiefgeht, bleibt der leere Berg
+      try { buildDemo(D); } catch (e) { console.error('Vorführgebiet', e); D.speed = 0; }
       this.demoG = D;
     }
     this.G = this.demoG; this.demo = true;
     S3.setGame(this.demoG);
-    S3.cam.x = 3150; S3.cam.z = 3500; S3.cam.dist = 3900; S3.cam.pitch = 0.2; S3.cam.yaw = -0.25;
+    S3.cam.x = 3100; S3.cam.z = 3800; S3.cam.dist = 3000; S3.cam.pitch = 0.2; S3.cam.yaw = -0.25;
   },
   async start(mode, mapId, feeders, slot) {
     this.loading(true, mapId ? 'Karte wird geladen …' : 'Berg wird erschaffen …');
