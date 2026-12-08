@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.15.2';
+const GAME_VERSION = '2.16.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
@@ -13,6 +13,8 @@ const Game = {
     UI.init();
     this.setupStart();
     this.showStart();
+    // angemeldet? Spielstand mit dem Server abgleichen (ohne Netz geht es lokal weiter)
+    Cloud.init().then((ok) => { if (ok && (!this.G || this.demo) && !$('#start').hidden) this.showStart(); this.showUser(); });
     let last = performance.now();
     const frame = (now) => {
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
@@ -83,6 +85,13 @@ const Game = {
   loading(on, text) {
     $('#loading').hidden = !on;
     if (text) $('#loading .lt').textContent = text;
+  },
+  showUser() {
+    const u = Cloud.user, el2 = $('#s-user');
+    if (!el2) return;
+    el2.hidden = !u;
+    if (u) el2.innerHTML = '☁️ ' + escapeHtml(u.name || u.email) + ' · <a href="/logout" id="s-logout">Abmelden</a>';
+    const lo = $('#s-logout'); if (lo) lo.onclick = (e) => { e.preventDefault(); Cloud.logout(); };
   },
   showStart() {
     const has = !!Store.get(SAVE_KEY);
@@ -163,6 +172,7 @@ const Game = {
     if (!this.G || this.demo) return;
     let ok = false;
     try { ok = Store.set(SAVE_KEY, serialize(this.G)); } catch (e) { ok = false; }
+    if (ok) Cloud.queue();
     if (manual) UI.toast(ok ? '💾 Gespeichert.' : '⚠️ Speichern ist hier nicht möglich.', ok ? 'good' : 'warn');
   },
   load() {

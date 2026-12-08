@@ -74,6 +74,7 @@ const SaveFile = {
         const has = !!Store.get(SAVE_KEY) || (Game.G && !Game.demo);
         if (!(await UI.confirmDlg('Spielstand laden?', info + (has ? '<br><br>Dein aktueller Spielstand auf diesem Gerät wird ersetzt. Exportiere ihn vorher, wenn du ihn behalten willst.' : ''), 'Laden'))) return;
         Store.set(SAVE_KEY, str);
+        Cloud.queue(); // auch auf den Server
         Game.loadString(str);
       } catch (e) {
         Game.loading(false);

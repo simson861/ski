@@ -1,0 +1,9 @@
+# Umgebung und Geheimnisse – nie einchecken
+.env
+.env.*
+# Abhängigkeiten (composer install auf dem Server)
+vendor/
+composer.phar
+# lokale Daten (Datenbank, Sitzungen) – auf dem Server in APP_DATA_DIR
+var/
+.localdata/

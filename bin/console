@@ -1,0 +1,27 @@
+#!/usr/bin/env php
+<?php
+// Kommandozeile: php bin/console migrate | status
+declare(strict_types=1);
+
+require __DIR__ . '/../src/bootstrap.php';
+
+use App\Migrator;
+use App\Paths;
+
+$cmd = $argv[1] ?? 'help';
+switch ($cmd) {
+    case 'migrate':
+        $ran = Migrator::migrate();
+        echo $ran ? 'Ausgeführt: ' . implode(', ', $ran) . PHP_EOL : 'Datenbank ist aktuell.' . PHP_EOL;
+        echo 'Datenbank: ' . Paths::database() . PHP_EOL;
+        exit(0);
+    case 'status':
+        $pending = Migrator::pending();
+        echo 'Datenbank: ' . Paths::database() . PHP_EOL;
+        echo 'Angewendet: ' . (implode(', ', Migrator::applied()) ?: '–') . PHP_EOL;
+        echo 'Offen: ' . (implode(', ', $pending) ?: '–') . PHP_EOL;
+        exit($pending ? 1 : 0);
+    default:
+        echo "Pistengaudi-Konsole\n  php bin/console migrate   Datenbank anlegen/aktualisieren (ohne Rückfragen)\n  php bin/console status    offene Migrationen anzeigen\n";
+        exit($cmd === 'help' ? 0 : 1);
+}

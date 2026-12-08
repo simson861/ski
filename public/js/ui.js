@@ -1085,7 +1085,12 @@ const UI = {
       r.appendChild(btn('🎓 Tutorial', () => { this.closeSheet(); Tutorial.start(G, true); }));
       r.appendChild(btn('🏠 Hauptmenü', () => { Game.save(); this.closeSheet(); Game.showStart(); }));
       c.appendChild(el('div', 'sub', 'Spielstand')); c.appendChild(r);
-      c.appendChild(el('p', 'muted small', 'Zum Umziehen auf ein anderes Gerät: <b>Exportieren</b> erzeugt eine Datei (auf dem Handy über das Teilen-Menü, z. B. AirDrop, Mail oder Dateien). Auf dem anderen Gerät öffnest du sie mit <b>Laden</b> – auch direkt auf dem Startbildschirm über „Spielstand laden“.'));
+      const cm = Cloud.meta();
+      c.appendChild(el('p', 'muted small', Cloud.user
+        ? '☁️ Angemeldet als <b>' + escapeHtml(Cloud.user.name || Cloud.user.email) + '</b> – dein Spielstand wird automatisch auf dem Server gespeichert' + (cm.dirty ? ' (wird gerade übertragen …)' : cm.at ? ' (zuletzt ' + escapeHtml(cm.at.slice(11, 16)) + ' Uhr)' : '') + ' und ist auf allen Geräten verfügbar, auf denen du dich anmeldest.'
+        : '📴 Offline: Der Spielstand wird auf diesem Gerät gespeichert und beim nächsten Mal mit Verbindung auf den Server übertragen.'));
+      if (Cloud.user) { const lo = el('div', 'btnrow'); lo.appendChild(btn('🚪 Abmelden', () => Cloud.logout())); c.appendChild(lo); }
+      c.appendChild(el('p', 'muted small', 'Zusätzlich kannst du mit <b>Exportieren</b> eine Sicherungsdatei erzeugen und sie mit <b>Laden</b> wieder einspielen.'));
       const q = el('div', 'btnrow');
       const on = (k) => (k === 'auto' ? S3.autoQ : !S3.autoQ && S3.quality === k);
       for (const k of ['auto', 'niedrig', 'mittel', 'hoch', 'ultra']) {
@@ -1257,13 +1262,13 @@ const UI = {
       inp.onkeydown = (e) => { if (e.key === 'Enter') done(inp.value.trim()); };
     });
   },
-  confirmDlg(title, text, okLabel) {
+  confirmDlg(title, text, okLabel, cancelLabel) {
     return new Promise((res) => {
       const card = $('#modal .mcard');
       card.innerHTML = '<h2>' + title + '</h2><p>' + text + '</p>';
       const row = el('div', 'btnrow');
       const done = (v) => { $('#modal').hidden = true; res(v); };
-      row.appendChild(btn('Abbrechen', () => done(false)));
+      row.appendChild(btn(cancelLabel || 'Abbrechen', () => done(false)));
       row.appendChild(btn(okLabel || 'OK', () => done(true), 'primary'));
       card.appendChild(row);
       $('#modal').hidden = false;

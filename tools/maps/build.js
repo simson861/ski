@@ -1,11 +1,11 @@
-// Erzeugt die Kartendaten echter Gebiete für Pistengaudi (einmalig ausführen, Ergebnis liegt in data/maps/).
+// Erzeugt die Kartendaten echter Gebiete für Pistengaudi (einmalig ausführen, Ergebnis liegt in public/data/maps/).
 // Quellen: Höhen – AWS Terrain Tiles (Terrarium; u. a. SRTM, Copernicus/EU-DEM, Landesmodelle),
 //          Wald, Gewässer, Straßen, Gebäude, Orte, Lifte – © OpenStreetMap-Mitwirkende (ODbL) über die Overpass-API.
 // Aufruf: node tools/maps/build.js [id ...]
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), https = require('https'), { execFileSync } = require('child_process');
 const REGIONS = require('./regions');
-const OUT = path.join(__dirname, '..', '..', 'data', 'maps');
+const OUT = path.join(__dirname, '..', '..', 'public', 'data', 'maps');
 const CACHE = path.join(__dirname, '.cache');
 const HN = 257;
 fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(CACHE, { recursive: true });
