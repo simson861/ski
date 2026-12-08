@@ -450,3 +450,12 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 .groombar { display: flex; align-items: center; gap: 4px; margin-top: 8px; } .groombar .bar { flex: 1; margin-left: 0; }
 .box > p.pos, .box > p.negt, .box > p.warnt { margin: 0 0 8px; font-size: 13.5px; line-height: 1.4; }
 .box > p.pos { font-weight: 600; }
+/* Startbildschirm: Hinweis auf ein weiteres Spiel */
+.promo { display: flex; align-items: center; gap: 10px; text-align: left; text-decoration: none; color: var(--text); padding: 9px 12px; border-radius: 16px;
+  background: linear-gradient(135deg, rgba(175, 82, 222, 0.12), rgba(255, 159, 10, 0.1)); box-shadow: inset 0 0 0 0.5px rgba(60, 60, 67, 0.12); transition: transform 0.15s; }
+.promo:active { transform: scale(0.98); }
+.promo .pi { font-size: 24px; line-height: 1; }
+.promo .pt { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.promo .pt b { font-size: 14px; } .promo .pt small { font-size: 12px; color: var(--muted); }
+.promo .pa { font-size: 22px; color: var(--muted); line-height: 1; }
+@media (max-width: 480px) { .promo { padding: 8px 12px; } .promo .pt small { display: none; } .promo .pt b { font-size: 13.5px; } .promo .pi { font-size: 20px; } }

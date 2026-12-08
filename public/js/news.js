@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.25.1', items: [
+    '🍇 Im Hauptmenü: Kennst du schon Winzer Brat? Unser zweites Spiel – ein Tipp öffnet es in einem neuen Tab',
+  ] },
   { v: '2.25.0', items: [
     '🚜 Reichen die Pistenraupen? Die Pisten-Übersicht im Menü und jede Pistenraupen-Garage zeigen, ob alle Garagen zusammen jede Nacht alle Pisten schaffen – mit Reserve oder fehlenden Kilometern',
   ] },
