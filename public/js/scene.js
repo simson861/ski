@@ -13,6 +13,7 @@ const CARRIER_S = CARRIER_SCALE;
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
 const TREE_CHUNK = 320;  // Wald-Chunks in Metern
+const CLOUDY = ['wolken', 'schnee', 'nebel', 'sturm', 'regen', 'gewitter'];
 
 function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -120,7 +121,7 @@ const S3 = {
     this.seasonShown = G.season;
   },
   clearGame() {
-    this.casters = null;
+    this.casters = null; this.nightList = null;
     if (this.root) {
       this.scene.remove(this.root);
       this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
@@ -1053,7 +1054,7 @@ const S3 = {
     add(m.body, opts.mat || this.matBody, true); add(m.roof, opts.mat || this.matRoof, true); add(m.win, opts.mat || this.matWin, false);
     grp.position.set(x, y, z); grp.rotation.y = -rot + (opts.extraRot || 0);
     grp.userData.lights = m.lights;
-    if (!opts.ghost) this.addGlows(grp, m.lights);
+    if (!opts.ghost) { this.addGlows(grp, m.lights); this.nightList = null; }
     return grp;
   },
   // ---------- Schattenwerfer ----------
@@ -1207,7 +1208,7 @@ const S3 = {
       if (at) { const site = this.siteProps(0, 0, 14); site.position.set(at.x, th(G, at.x, at.z), at.z); grp.add(site); }
     }
     this.root.add(grp);
-    this.castersDirty = true;
+    this.castersDirty = true; this.nightList = null;
   },
   buildTraffic() {
     const mk = (geo, n) => { const im = new THREE.InstancedMesh(geo, this.matBody, n); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.root.add(im); return im; };
@@ -1310,10 +1311,10 @@ const S3 = {
       a.d += a.sp * move * dt;
       const L = place(a, -2.2);
       if (a.d >= L) a.dead = true;
-      this.carMesh.setMatrixAt(n, m); this.carMesh.setColorAt(n, c.set(a.col)); n++;
+      c.set(a.col); this.carMesh.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
     }
     this.cars = this.cars.filter((a) => !a.dead);
-    this.carMesh.count = n; this.carMesh.visible = n > 0; this.carMesh.instanceMatrix.needsUpdate = true; if (this.carMesh.instanceColor) this.carMesh.instanceColor.needsUpdate = true;
+    this.flushInst(this.carMesh, n);
     n = 0;
     for (const b of this.buses) {
       const L = (RT.roads[b.h] || RT.roads[0]).len;
@@ -1327,7 +1328,7 @@ const S3 = {
       this.busMesh.setMatrixAt(n++, m);
     }
     this.buses = this.buses.filter((b) => !b.dead);
-    this.busMesh.count = n; this.busMesh.visible = n > 0; this.busMesh.instanceMatrix.needsUpdate = true;
+    this.flushInst(this.busMesh, n);
     // Zug: hält morgens und abends im Bahnhof
     if (V.done.includes('rail') && RT.rail) {
       if (!this.trainSt && dm > 0) for (const T0 of [490, 550, 610, 670, 730, 980, 1040, 1100]) if (prev < T0 && t >= T0) this.trainSt = { s: 0, wait: 0, stopped: false };
@@ -1358,7 +1359,7 @@ const S3 = {
     this.buildPoles();
     this.syncVillage();
     this.updateLiftLod(true);
-    this.castersDirty = true;
+    this.castersDirty = true; this.nightList = null;
   },
   syncBuilding(b) {
     const o = this.objs.get(b.id);
@@ -1801,13 +1802,29 @@ const S3 = {
     }
   },
   _m: new THREE.Matrix4(), _q: new THREE.Quaternion(), _e: new THREE.Euler(0, 0, 0, 'YXZ'), _v: new THREE.Vector3(), _s: new THREE.Vector3(), _c: new THREE.Color(),
+  // Instanzfarbe nur schreiben (und später hochladen), wenn sie sich ändert
+  setInstCol(im, i, r, g, b) {
+    const a = im.instanceColor.array, o = i * 3;
+    r = Math.fround(r); g = Math.fround(g); b = Math.fround(b);
+    if (a[o] !== r || a[o + 1] !== g || a[o + 2] !== b) { a[o] = r; a[o + 1] = g; a[o + 2] = b; im.userData.colDirty = true; }
+  },
+  // n Instanzen zeigen; nur den benutzten Bereich der Puffer zur Grafikkarte schicken
+  flushInst(im, n) {
+    im.count = n; im.visible = n > 0; // leere Instanzen kosten sonst einen Draw-Call (auch im Schatten)
+    if (!n) return;
+    this.uploadRange(im.instanceMatrix, n * 16);
+    if (im.userData.colDirty) { this.uploadRange(im.instanceColor, n * 3); im.userData.colDirty = false; }
+  },
+  uploadRange(a, count) { a.clearUpdateRanges(); a.addUpdateRange(0, count); a.needsUpdate = true; },
   putFig(pose, x, y, z, yaw, pitch, roll, ci, scale = MAN, fixed) {
     const f = this.fig[pose];
     if (!fixed) scale *= this.figBoost || 1;
     if (f.n >= 1600) return;
     this._e.set(pitch, yaw, roll); this._q.setFromEuler(this._e);
     this._m.compose(this._v.set(x, y, z), this._q, this._s.set(scale, scale, scale));
-    f.o.setMatrixAt(f.n, this._m); f.j.setMatrixAt(f.n, this._m); f.j.setColorAt(f.n, this._c.setHex(SKIER_COLORS[ci]));
+    f.o.setMatrixAt(f.n, this._m); f.j.setMatrixAt(f.n, this._m);
+    if (!this.skierLin) this.skierLin = SKIER_COLORS.map((h) => new THREE.Color(h));
+    const c = this.skierLin[ci]; this.setInstCol(f.j, f.n, c.r, c.g, c.b);
     f.n++;
   },
   updateDynamic() {
@@ -1866,9 +1883,8 @@ const S3 = {
         }
       }
       for (const k in cars) {
-        const set = cars[k]; set.im.count = cnt[k]; set.im.instanceMatrix.needsUpdate = true; set.lo.count = far[k]; set.lo.instanceMatrix.needsUpdate = true;
-        set.im.visible = cnt[k] > 0; set.lo.visible = far[k] > 0; // leere Instanzen kosten sonst einen Draw-Call (auch im Schatten)
-        if (set.gl) { set.gl.count = cnt[k]; set.gl.instanceMatrix.needsUpdate = true; set.gl.visible = cnt[k] > 0; }
+        const set = cars[k]; this.flushInst(set.im, cnt[k]); this.flushInst(set.lo, far[k]);
+        if (set.gl) this.flushInst(set.gl, cnt[k]);
       }
     }
     // Gäste
@@ -1894,7 +1910,6 @@ const S3 = {
       const sc = s.st === 'fade' ? MAN * Math.max(0.05, s.alpha) : MAN;
       this.putFig(pose, s.x, y + bob - (s.st === 'buried' ? 1.6 : 0), s.z, Math.PI / 2 - (s.head || 0), pitch, roll, s.ci, sc);
     }
-    for (const k in this.fig) { const f = this.fig[k]; f.o.count = f.j.count = f.n; f.o.instanceMatrix.needsUpdate = f.j.instanceMatrix.needsUpdate = true; if (f.j.instanceColor) f.j.instanceColor.needsUpdate = true; }
     // Pistenraupen
     let n = 0;
     G.cats.forEach((c, i) => {
@@ -1904,11 +1919,11 @@ const S3 = {
       this._m.compose(this._v.set(c.x, y, c.z), this._q, this._s.set(1.4, 1.4, 1.4));
       this.catMesh.setMatrixAt(n, this._m);
       const hl = this.headlights[n];
-      hl.position.set(c.x + Math.cos(c.head) * 6, y + 3, c.z + Math.sin(c.head) * 6); hl.material.opacity = this.night * 0.9;
+      hl.position.set(c.x + Math.cos(c.head) * 6, y + 3, c.z + Math.sin(c.head) * 6); hl.material.opacity = this.night * 0.9; hl.visible = this.night > 0;
       n++;
     });
-    this.catMesh.count = n; this.catMesh.instanceMatrix.needsUpdate = true;
-    for (let i = n; i < 12; i++) this.headlights[i].material.opacity = 0;
+    this.flushInst(this.catMesh, n);
+    for (let i = n; i < 12; i++) { this.headlights[i].material.opacity = 0; this.headlights[i].visible = false; }
     // Rodel
     n = 0;
     for (const s of G.sleds) {
@@ -1919,9 +1934,8 @@ const S3 = {
       this.putFig('sit', s.x, s.y + 0.2, s.z, Math.PI / 2 - s.head, 0, 0, s.col, MAN * 0.7);
       n++;
     }
-    this.sledMesh.count = n; this.sledMesh.instanceMatrix.needsUpdate = true;
-    for (const k in this.fig) { const f = this.fig[k]; f.o.count = f.j.count = f.n; f.o.visible = f.j.visible = f.n > 0; }
-    this.catMesh.visible = this.catMesh.count > 0; this.sledMesh.visible = this.sledMesh.count > 0;
+    this.flushInst(this.sledMesh, n);
+    for (const k in this.fig) { const f = this.fig[k]; this.flushInst(f.o, f.n); this.flushInst(f.j, f.n); }
   },
 
   // ---------- Himmel, Licht, Wetter ----------
@@ -2001,6 +2015,7 @@ const S3 = {
       this.emit('glow', { x, y, z, vx: Math.cos(a) * Math.cos(e) * v, vy: Math.sin(e) * v, vz: Math.sin(a) * Math.cos(e) * v, life: 1.6 + Math.random() * 0.6, max: 2.2, size: 6, col, g: -10, drag: 0.98 });
     }
   },
+  _pv2: new THREE.Vector3(), _pd: new THREE.Vector3(),
   updateParticles(dt) {
     const G = this.G;
     // Quellen
@@ -2011,20 +2026,23 @@ const S3 = {
         const L = o.group.userData.lights || [];
         for (const [lx, ly, lz, sz] of L) {
           if (sz) continue;
-          const v = new THREE.Vector3(lx, ly, lz).multiply(o.group.scale).applyEuler(o.group.rotation).add(o.group.position);
+          const v = this._pv2.set(lx, ly, lz).multiply(o.group.scale).applyEuler(o.group.rotation).add(o.group.position);
           if (b.type === 'kanone') {
-            if (G.season === 'winter' && b.snowing !== false && G.temp <= 0 && (G.time > 1080 || G.time < 500)) for (let i = 0; i < 6; i++) { const d = new THREE.Vector3(1, 0.35, 0).applyEuler(o.group.rotation); this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: d.x * 26 + (Math.random() - 0.5) * 6, vy: d.y * 26, vz: d.z * 26 + (Math.random() - 0.5) * 6, life: 1.8, max: 1.8, size: 2.5, grow: 2, col: [1, 1, 1], g: -9 }); }
+            if (G.season === 'winter' && b.snowing !== false && G.temp <= 0 && (G.time > 1080 || G.time < 500)) for (let i = 0; i < 6; i++) { const d = this._pd.set(1, 0.35, 0).applyEuler(o.group.rotation); this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: d.x * 26 + (Math.random() - 0.5) * 6, vy: d.y * 26, vz: d.z * 26 + (Math.random() - 0.5) * 6, life: 1.8, max: 1.8, size: 2.5, grow: 2, col: [1, 1, 1], g: -9 }); }
           } else if (b.type !== 'flutlicht') this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: 1.5, vy: 3, vz: 0.5, life: 4, max: 4, size: 3, grow: 2.5, col: [0.9, 0.9, 0.93], g: 0 });
         }
         if (b.type === 'schirmbar' && b.inside > 0 && Math.random() < 0.5) this.emit('glow', { x: b.x + (Math.random() - 0.5) * 12, y: b.y + 9, z: b.z + (Math.random() - 0.5) * 12, vx: 0, vy: 5, vz: 0, life: 1.5, max: 1.5, size: 2.5, col: pick([[1, 0.4, 0.5], [0.4, 0.7, 1], [1, 0.9, 0.3]]), g: 0 });
       }
     }
-    for (const sys of [this.pSoft, this.pGlow]) {
-      const P = sys.pts.geometry.attributes.position.array, C = sys.pts.geometry.attributes.color.array, S = sys.pts.geometry.attributes.size.array;
+    for (let si = 0; si < 2; si++) {
+      const sys = si ? this.pGlow : this.pSoft, list = sys.list, A = sys.pts.geometry.attributes;
+      const P = A.position.array, C = A.color.array, S = A.size.array;
       let n = 0;
-      for (const p of sys.list) {
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
         p.life -= dt;
         if (p.life <= 0) continue;
+        list[n] = p; // abgelaufene Partikel an Ort und Stelle entfernen
         p.vy += (p.g || 0) * dt;
         if (p.drag) { p.vx *= p.drag; p.vy *= p.drag; p.vz *= p.drag; }
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
@@ -2034,9 +2052,11 @@ const S3 = {
         S[n] = p.size * (1 + (1 - a) * (p.grow || 0));
         n++;
       }
-      sys.list = sys.list.filter((p) => p.life > 0);
+      list.length = n;
       sys.pts.geometry.setDrawRange(0, n);
-      for (const k of ['position', 'color', 'size']) sys.pts.geometry.attributes[k].needsUpdate = true;
+      sys.pts.visible = n > 0;
+      // nur den benutzten Teil der Puffer hochladen
+      if (n) { this.uploadRange(A.position, n * 3); this.uploadRange(A.color, n * 4); this.uploadRange(A.size, n); }
       sys.pts.material.uniforms.scale.value = this.H * 0.9;
     }
   },
@@ -2076,26 +2096,44 @@ const S3 = {
     }
     this.cloudBanks = grp; this.root.add(grp);
   },
+  // Lichtpunkte, Lichtkegel der Flutlichter und Stationsbeleuchtung: Liste nur nach Umbauten neu sammeln,
+  // Deckkraft nur bei Änderung setzen; bei Deckkraft 0 unsichtbar (spart Draw-Calls, Bild unverändert)
+  updateNightLights(n, nightOn) {
+    if (!this.nightList) {
+      this.nightList = [];
+      this.root.traverse((o) => { if (o.userData.glow || o.userData.stationPool || o.userData.pool) this.nightList.push(o); });
+      this.nightKey = null;
+    }
+    const key = n + (nightOn ? 10 : 0);
+    if (key === this.nightKey) return;
+    this.nightKey = key;
+    for (const o of this.nightList) {
+      const op = o.userData.pool ? (nightOn ? n * 0.9 : 0) : n * 0.55;
+      o.material.opacity = op; o.visible = op > 0;
+    }
+  },
   sunset(t) { return Math.max(0, 1 - Math.abs(t - 1020) / 75) + Math.max(0, 1 - Math.abs(t - 470) / 35) * 0.6; },
   updateLighting(dt) {
     const G = this.G, t = this.photoT ?? G.time, W = G.season === 'winter';
     const n = this.dayLight(t), ss = this.sunset(t);
     this.night = n;
-    const cloudy = ['wolken', 'schnee', 'nebel', 'sturm', 'regen', 'gewitter'].includes(G.weather);
+    const cloudy = CLOUDY.includes(G.weather);
     const dim = cloudy ? 0.55 : 1;
     // Sonnenstand
     const dayF = clamp((t - 380) / (1080 - 380), 0, 1);
     // Sonne etwas seitlich und im Winter tief: Licht- und Schattenseiten der Hänge
     const az = lerp(-1.9, 1.9, dayF) + 0.65;
     const el = Math.max(0.08, Math.sin(dayF * Math.PI) * (W ? 0.52 : 0.95));
-    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
-    const mix = (a, b, f) => a.clone().lerp(b, clamp(f, 0, 1));
-    const C = (h) => new THREE.Color(h);
-    let sunCol = mix(C(0xfff0d8), C(0xffa860), ss);
+    const T = this._lt || (this._lt = { dir: new THREE.Vector3(), sun: new THREE.Color(), top: new THREE.Color(), hor: new THREE.Color(), tmp: new THREE.Color(), col: {} });
+    const dir = T.dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+    // Farben einmal anlegen und wiederverwenden (keine neuen Objekte pro Frame)
+    const mix = (out, a, b, f) => out.copy(a).lerp(b, clamp(f, 0, 1));
+    const C = (h) => T.col[h] || (T.col[h] = new THREE.Color(h));
+    const sunCol = mix(T.sun, C(0xfff0d8), C(0xffa860), ss);
     let top = cloudy ? C(0x9aaabd) : C(0x4f8fdc), hor = cloudy ? C(0xd5dde6) : C(0xd8eaf8);
     if (!W && !cloudy) { top = C(0x3f86e0); hor = C(0xcfe6fb); }
-    top = mix(top, C(0x6a6fb0), ss * 0.6); hor = mix(hor, C(0xf5b48c), ss * 0.8);
-    top = mix(top, C(0x070b22), n); hor = mix(hor, C(0x1c2446), n);
+    top = mix(T.top, top, C(0x6a6fb0), ss * 0.6); hor = mix(T.hor, hor, C(0xf5b48c), ss * 0.8);
+    top.lerp(C(0x070b22), clamp(n, 0, 1)); hor.lerp(C(0x1c2446), clamp(n, 0, 1));
     this.skyMat.uniforms.top.value.copy(top); this.skyMat.uniforms.hor.value.copy(hor);
     this.skyMat.uniforms.sunDir.value.copy(dir); this.skyMat.uniforms.sunCol.value.copy(sunCol);
     this.skyMat.uniforms.sunAmt.value = (1 - n) * (cloudy ? 0.25 : 1);
@@ -2106,11 +2144,11 @@ const S3 = {
     if (n > 0.6) { this.sun.color.set(0x8aa2ff); dir.set(-0.3, 0.8, 0.5).normalize(); } else this.sun.color.copy(sunCol);
     // Himmelslicht bläulich: Schatten im Schnee werden blau, die Sonne bleibt warm
     this.hemi.intensity = (lerp(0.62, 0.32, n) + (1 - n) * clamp(1 - el / 0.32, 0, 1) * 0.4) * (cloudy ? 1.7 : 1);
-    this.hemi.color.copy(mix(cloudy ? C(0xdfe7f2) : C(0x9cc4ff), C(0x3a4a8a), n));
-    this.hemi.groundColor.copy(mix(C(W ? 0xd3dceb : 0x7a8a60), C(0x1a1f35), n));
+    mix(this.hemi.color, cloudy ? C(0xdfe7f2) : C(0x9cc4ff), C(0x3a4a8a), n);
+    mix(this.hemi.groundColor, C(W ? 0xd3dceb : 0x7a8a60), C(0x1a1f35), n);
     if (this.sparkleU) { this.sparkleU.uCam.value.copy(this.camera.position); this.sparkleU.uSun.value.copy(dir); this.sparkleU.uAmt.value = (1 - n) * (cloudy ? 0.25 : 1) * (W ? 1 : 0.15); }
     if (this.cloudBanks) {
-      const cc = mix(C(0xffffff), C(0xffc8a0), ss * 0.8).lerp(C(0x2a3350), n * 0.85);
+      const cc = mix(T.tmp, C(0xffffff), C(0xffc8a0), ss * 0.8).lerp(C(0x2a3350), n * 0.85);
       const op = (G.weather === 'nebel' || cloudy ? 0.95 : 0.6) * (1 - n * 0.5);
       for (const sp of this.cloudBanks.children) { sp.material.color.copy(cc); sp.material.opacity = op; sp.position.x += sp.userData.drift * (dt || 0); }
     }
@@ -2130,16 +2168,12 @@ const S3 = {
     // Fenster und Leuchten
     this.matWin.emissiveIntensity = n * 1.25;
     const nightOn = G.time >= LIFT_CLOSE && G.time < NIGHT_CLOSE + 30;
-    this.root.traverse((o) => {
-      if (o.userData.glow) o.material.opacity = n * 0.55;
-      if (o.userData.stationPool) o.material.opacity = n * 0.55;
-      if (o.userData.pool) o.material.opacity = nightOn ? n * 0.9 : 0;
-    });
+    this.updateNightLights(n, nightOn);
     // Wolken
     for (const s of this.clouds) {
       s.position.x += dt * 8; if (s.position.x > WORLD * 1.3) s.position.x = -WORLD * 0.3;
       s.material.opacity = (cloudy ? 0.85 : 0.45) * (1 - n * 0.7);
-      s.material.color.copy(mix(cloudy ? C(0xc8ced8) : C(0xffffff), C(0x2a3050), n));
+      mix(s.material.color, cloudy ? C(0xc8ced8) : C(0xffffff), C(0x2a3050), n);
     }
     // Niederschlag
     const snowing = G.weather === 'schnee' || G.weather === 'sturm' || G.weather === 'regen' || G.weather === 'gewitter';
