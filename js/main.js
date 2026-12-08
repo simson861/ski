@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.14.1';
+const GAME_VERSION = '2.14.2';
 
 const Game = {
   G: null, demo: false, installEvt: null,

@@ -41,7 +41,7 @@ const Maps = {
         }
     };
     for (const r of M.roads) for (let k = 0; k < r.p.length - 1; k++) addSeg(r.p[k][0], r.p[k][1], r.p[k + 1][0], r.p[k + 1][1], r.w / 2);
-    for (const r of M.rails) for (let k = 0; k < r.length - 1; k++) addSeg(r[k][0], r[k][1], r[k + 1][0], r[k + 1][1], 3);
+    for (const r of M.rails) for (let k = 0; k < r.length - 1; k++) addSeg(r[k][0], r[k][1], r[k + 1][0], r[k + 1][1], 4);
     // Talboden: wenig über dem tiefsten Punkt der Umgebung (ca. 1 km) und eher flach
     const cell = M.world / (n - 1), rad = Math.max(2, Math.round(900 / cell)), tmp = new Float32Array(n * n), lo = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let m = Infinity; for (let q = Math.max(0, i - rad); q <= Math.min(n - 1, i + rad); q++) m = Math.min(m, M.H[j * n + q]); tmp[j * n + i] = m; }
@@ -63,11 +63,12 @@ const Maps = {
   // Abfragen auf den Masken (Weltkoordinaten)
   maskAt(M, m, x, z) { const N = M.mask.n, i = Math.floor(x / M.world * N), j = Math.floor(z / M.world * N); return i < 0 || j < 0 || i >= N || j >= N ? 0 : m[j * N + i]; },
   // liegt (x, z) auf einer Straße oder einem Gleis (plus Abstand pad)?
-  onRoad(M, x, z, pad = 0) {
+  // minW: nur Straßen ab dieser Breite (z. B. 8 = Landesstraße), Gleise zählen immer
+  onRoad(M, x, z, pad = 0, minW = 0) {
     const g = M.segGrid, i = Math.floor(x / g.GS), j = Math.floor(z / g.GS);
     if (i < 0 || j < 0 || i >= g.gn || j >= g.gn) return false;
     const c = g.cells.get(j * g.gn + i);
-    if (c) for (const [ax, az, bx, bz, hw] of c) if (distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
+    if (c) for (const [ax, az, bx, bz, hw] of c) if (hw * 2 >= minW && distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
     return false;
   },
   valleyAt(M, x, z) { const n = M.hn, i = Math.round(x / M.world * (n - 1)), j = Math.round(z / M.world * (n - 1)); return i < 0 || j < 0 || i >= n || j >= n ? 0 : M.valley[j * n + i]; },

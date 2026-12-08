@@ -65,6 +65,14 @@ function startParcels(G) {
     own(best); cur = best;
   }
 }
+// echte Stationsgebäude (OSM) an den Liftstationen entfernen – dort steht die Station des Spiels
+function clearDecorAtLifts(G) {
+  if (!CURMAP || !G.decor.length) return;
+  const st = G.lifts.flatMap((l) => liftStations(l));
+  const n = G.decor.length;
+  G.decor = G.decor.filter((d) => !st.some((s) => Math.hypot(s.x - d.x, s.z - d.z) < 120 && obbOverlap(s, d, 16)));
+  if (G.decor.length !== n) G.decorGrid = null;
+}
 // Zubringer: echte Bahnen, die im Ort (Talboden oder bei einer Ortschaft) beginnen
 function feederCandidates(M) {
   const near = (x, z, d) => Math.hypot(x - M.town.x, z - M.town.z) < d || M.towns.some((t) => Math.hypot(t.x - x, t.z - z) < d * 0.25);
@@ -90,6 +98,7 @@ function addFeeders(G) {
     l.cost = 0; // Bestand: beim Abriss gibt es nichts zurück
     l.feeder = true;
   }
+  clearDecorAtLifts(G);
 }
 
 
@@ -460,7 +469,8 @@ function planPath(G, type, ctrl, width, editOf) {
   for (const p of pts) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe das Grundstück unter „Land“.'; return res; }
-    if (inVillage(p.x, p.z)) { res.err = 'Nicht durch das Dorf.'; return res; }
+    // echte Karten: Pisten dürfen Nebenstraßen und Güterwege queren, aber keine Hauptstraße oder Bahn
+    if (CURMAP ? Maps.onRoad(CURMAP, p.x, p.z, 2, 8) : inVillage(p.x, p.z)) { res.err = CURMAP ? 'Nicht über die Hauptstraße oder die Bahn.' : 'Nicht durch das Dorf.'; return res; }
     if (inLake(p.x, p.z)) { res.err = 'Nicht über den See.'; return res; }
   }
   // Hindernisse
@@ -470,7 +480,8 @@ function planPath(G, type, ctrl, width, editOf) {
     if (o.ref.kind === 'lift') continue;
     if (o.ref.kind === 'building' && BUILDINGS[o.ref.type].onPiste) continue;
     for (let k = 0; k < pts.length; k += 2) {
-      if (pointInRect(o, pts[k].x, pts[k].z, width * 0.3)) { res.err = 'Ein Gebäude steht im Weg.'; return res; }
+      // echte Häuser (OSM) nur direkt auf der Linie, eigene Gebäude mit Abstand
+      if (pointInRect(o, pts[k].x, pts[k].z, o.ref.real ? 2 : width * 0.3)) { res.err = (o.ref.real ? 'Ein Haus' : 'Ein Gebäude') + ' steht im Weg.'; return res; }
     }
   }
   // Bäume
@@ -821,6 +832,7 @@ function deserialize(str) {
     G.paths.push(q);
   }
   for (const l of o.lifts) { const type = LIFT_ALIAS[l.type] || l.type; G.lifts.push({ ...l, type, opts: l.opts || { color: LIFTS[type].color, extras: [] }, kind: 'lift', broken: 0, ridesToday: 0 }); }
+  clearDecorAtLifts(G);
   for (const b of o.buildings) G.buildings.push({ ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: th(G, b.x, b.z) });
   Object.assign(G, {
     nextId: o.nextId, money: o.mode === 'sandbox' ? Infinity : o.money, loan: o.loan, price: o.price, prices: o.prices || {},
