@@ -3,15 +3,16 @@
 
 const TEX = 2048;
 const QUAL = {
-  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, sparkle: false, powder: false },
-  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, sparkle: false, powder: true },
-  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, sparkle: false, powder: true },
-  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, sparkle: true, powder: true },
+  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, treePx: 18, sparkle: false, powder: false },
+  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, treePx: 12, sparkle: false, powder: true },
+  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, treePx: 12, sparkle: false, powder: true },
+  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, treePx: 8, sparkle: true, powder: true },
 };
 const CARRIER_S = CARRIER_SCALE;
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
+const TREE_CHUNK = 320;  // Wald-Chunks in Metern
 
 function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -780,14 +781,47 @@ const S3 = {
       if (winter) { x.fillStyle = 'rgba(238,243,250,0.92)'; x.beginPath(); x.moveTo(32 - w * 0.62, y0 - hh * 0.62); x.lineTo(32, y0 - hh); x.lineTo(32 + w * 0.62, y0 - hh * 0.62); x.lineTo(32, y0 - hh * 0.5); x.closePath(); x.fill(); }
     }
     x.fillStyle = '#1d3a2b'; x.beginPath(); x.moveTo(30, 22); x.lineTo(32, 2); x.lineTo(34, 22); x.closePath(); x.fill();
-    // Transparente Pixel bekommen die Laubfarbe, damit die Mipmaps nicht zu schwarzen Punkten verdunkeln
-    const id = x.getImageData(0, 0, 64, 128), d = id.data, bg = winter ? [120, 140, 135] : [30, 58, 43];
-    for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 8) { d[i] = bg[0]; d[i + 1] = bg[1]; d[i + 2] = bg[2]; d[i + 3] = 0; }
-    // Leinwände speichern vormultipliert (transparent = schwarz) – daher als DataTexture, Zeilen gespiegelt
-    const fl = new Uint8Array(d.length), row = 64 * 4;
-    for (let r = 0; r < 128; r++) fl.set(d.subarray(r * row, (r + 1) * row), (127 - r) * row);
-    const tex = new THREE.DataTexture(fl, 64, 128, THREE.RGBAFormat);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    // Mipmaps selbst bauen: Farbe nur aus sichtbaren Pixeln mitteln (sonst wird der Baum in der Ferne
+    // hell und verwaschen) und Alpha je Stufe so skalieren, dass bei alphaTest 0.5 die gleiche Fläche
+    // deckend bleibt wie in voller Auflösung (sonst schrumpfen ferne Bäume zu dünnen Strichen).
+    const d = x.getImageData(0, 0, 64, 128).data, row = 64 * 4;
+    const lv0 = new Uint8Array(d.length);
+    for (let r = 0; r < 128; r++) lv0.set(d.subarray(r * row, (r + 1) * row), (127 - r) * row); // Zeilen gespiegelt
+    const cover = (a, n, sc) => { let c = 0; for (let i = 3; i < a.length; i += 4) if (a[i] * sc >= 127.5) c++; return c / n; };
+    const fill = (a) => { // Farbe transparenter Pixel = mittlere Laubfarbe
+      let r = 0, gg = 0, b = 0, w = 0;
+      for (let i = 0; i < a.length; i += 4) { const al = a[i + 3]; r += a[i] * al; gg += a[i + 1] * al; b += a[i + 2] * al; w += al; }
+      w = w || 1;
+      for (let i = 0; i < a.length; i += 4) if (a[i + 3] < 8) { a[i] = r / w; a[i + 1] = gg / w; a[i + 2] = b / w; }
+    };
+    fill(lv0);
+    const target = cover(lv0, 64 * 128, 1), mips = [{ data: lv0, width: 64, height: 128 }];
+    let sw = 64, shh = 128, acc = Float32Array.from(lv0);
+    while (sw > 1 || shh > 1) {
+      const nw = Math.max(1, sw >> 1), nh = Math.max(1, shh >> 1), fx = sw / nw, fy = shh / nh;
+      const nacc = new Float32Array(nw * nh * 4);
+      for (let j = 0; j < nh; j++) for (let i = 0; i < nw; i++) {
+        let r = 0, gg = 0, b = 0, al = 0;
+        for (let v2 = 0; v2 < fy; v2++) for (let u2 = 0; u2 < fx; u2++) {
+          const o = ((j * fy + v2) * sw + i * fx + u2) * 4, a = acc[o + 3];
+          r += acc[o] * a; gg += acc[o + 1] * a; b += acc[o + 2] * a; al += a;
+        }
+        const o = (j * nw + i) * 4, n = fx * fy;
+        if (al > 0) { nacc[o] = r / al; nacc[o + 1] = gg / al; nacc[o + 2] = b / al; }
+        nacc[o + 3] = al / n;
+      }
+      const out = new Uint8Array(nacc.length);
+      for (let i = 0; i < nacc.length; i++) out[i] = Math.min(255, Math.round(nacc[i]));
+      let lo = 1, hi = 8;
+      for (let it = 0; it < 14; it++) { const mid = (lo + hi) / 2; if (cover(out, nw * nh, mid) < target) lo = mid; else hi = mid; }
+      for (let i = 3; i < out.length; i += 4) out[i] = Math.min(255, Math.round(out[i] * hi));
+      fill(out);
+      mips.push({ data: out, width: nw, height: nh });
+      acc = nacc; sw = nw; shh = nh;
+    }
+    const tex = new THREE.DataTexture(lv0, 64, 128, THREE.RGBAFormat);
+    tex.mipmaps = mips; tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
     const g1 = new THREE.PlaneGeometry(6.5, 15.5); g1.translate(0, 7.75, 0);
     const g2 = g1.clone(); g2.rotateY(Math.PI / 2);
     const pos = [...g1.attributes.position.array, ...g2.attributes.position.array], uv = [...g1.attributes.uv.array, ...g2.attributes.uv.array];
@@ -798,14 +832,17 @@ const S3 = {
     this.modelCache[key] = m;
     return m;
   },
+  // Wald: 3D-Bäume je 320-m-Chunk (nur nah), Fernbäume (Impostor) zusammengefasst je 1.280-m-Region.
+  // Jeder Impostor kennt seinen Chunk; eine kleine Tabelle (Textur) blendet ihn im Vertex-Shader aus,
+  // solange sein Chunk 3D-Bäume zeigt. So bleibt die Zahl der Draw-Calls für den fernen Wald klein.
   buildTrees() {
     const G = this.G, Q = this.Q;
     if (!this.treeGeo) { this.treeGeo = { winter: makeTree(true), summer: makeTree(false) }; this.treeGeo.winter.shared = this.treeGeo.summer.shared = true; }
-    if (this.treeGroup) this.root.remove(this.treeGroup);
+    if (this.treeGroup) { this.root.remove(this.treeGroup); for (const r of this.treeRegions || []) r.geometry.dispose(); }
     this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan;
-    this.treeChunks = [];
+    this.treeChunks = []; this.treeRegions = [];
     this.root.add(this.treeGroup);
-    const CS = 640, cn = Math.ceil(WORLD / CS);
+    const CS = TREE_CHUNK, cn = Math.ceil(WORLD / CS), RS = 4, rn = Math.ceil(cn / RS);
     const buckets = Array.from({ length: cn * cn }, () => []);
     for (let k = 0; k < G.treeCount; k++) {
       if (!G.treeAlive[k]) continue;
@@ -816,44 +853,88 @@ const S3 = {
     const winter = G.season === 'winter';
     const geo = this.treeGeo[winter ? 'winter' : 'summer'];
     const imp = this.treeImpostor(winter);
+    // Tabelle „Chunk zeigt 3D-Bäume“ für den Impostor-Shader
+    // (dieselben Uniform-Objekte behalten: das Impostor-Material hält sie nach dem Kompilieren fest)
+    if (!this.treeU) this.treeU = { uNearTex: { value: null }, uChunkN: { value: 0 } };
+    if (this.treeU.uChunkN.value !== cn) {
+      const t = new THREE.DataTexture(new Uint8Array(cn * cn * 4), cn, cn, THREE.RGBAFormat); t.needsUpdate = true;
+      if (this.treeU.uNearTex.value) this.treeU.uNearTex.value.dispose();
+      this.treeU.uNearTex.value = t; this.treeU.uChunkN.value = cn;
+    }
+    this.treeNear = this.treeU.uNearTex.value.image.data; this.treeNear.fill(0); this.treeU.uNearTex.value.needsUpdate = true;
+    this.patchImpostor(imp.mat);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler(), c = new THREE.Color();
     // Baumarten: Fichte, Zirbe (breit, dunkel, hoch oben), Lärche (schlank, hell)
     const tint = [[1, 1, 1], [0.8, 0.93, 0.84], [1.07, 1.05, 0.88]];
     const shape = [[1, 1], [1.25, 0.82], [0.78, 1.15]];
+    const regions = Array.from({ length: rn * rn }, () => []);
+    const place = (k) => {
+      const x = G.trees[k * 4], z = G.trees[k * 4 + 1], sc = G.trees[k * 4 + 2], vr = G.trees[k * 4 + 3];
+      const y = th(G, x, z);
+      const sp = y > 1750 ? (vr < 2 ? 1 : 0) : y > 1350 && vr === 3 ? 2 : 0;
+      e.set(0, (k * 2.39) % 6.28, 0); q.setFromEuler(e);
+      const sh = shape[sp];
+      v.set(x, y - 0.3, z); s.set(sc * sh[0] * (0.9 + vr * 0.05), sc * sh[1] * (0.85 + vr * 0.1), sc * sh[0] * (0.9 + vr * 0.05));
+      m.compose(v, q, s);
+      const t = tint[sp], jit = 0.92 + ((k * 7919) % 100) / 600;
+      c.setRGB(Math.min(1.2, t[0] * jit), Math.min(1.2, t[1] * jit), Math.min(1.2, t[2] * jit));
+    };
     buckets.forEach((list, bi) => {
       if (!list.length) return;
+      const ci = bi % cn, cj = Math.floor(bi / cn);
       const near = new THREE.InstancedMesh(geo, this.matTree, list.length);
-      const far = new THREE.InstancedMesh(imp.geo, imp.mat, list.length);
-      list.forEach((k, idx) => {
-        const x = G.trees[k * 4], z = G.trees[k * 4 + 1], sc = G.trees[k * 4 + 2], vr = G.trees[k * 4 + 3];
-        const y = th(G, x, z);
-        const sp = y > 1750 ? (vr < 2 ? 1 : 0) : y > 1350 && vr === 3 ? 2 : 0;
-        e.set(0, (k * 2.39) % 6.28, 0); q.setFromEuler(e);
-        const sh = shape[sp];
-        v.set(x, y - 0.3, z); s.set(sc * sh[0] * (0.9 + vr * 0.05), sc * sh[1] * (0.85 + vr * 0.1), sc * sh[0] * (0.9 + vr * 0.05));
-        m.compose(v, q, s); near.setMatrixAt(idx, m); far.setMatrixAt(idx, m);
-        const t = tint[sp], jit = 0.92 + ((k * 7919) % 100) / 600;
-        c.setRGB(Math.min(1.2, t[0] * jit), Math.min(1.2, t[1] * jit), Math.min(1.2, t[2] * jit));
-        near.setColorAt(idx, c);
-      });
-      near.castShadow = Q.treeShadow; far.castShadow = false;
-      near.computeBoundingSphere(); far.computeBoundingSphere();
-      const cx = ((bi % cn) + 0.5) * CS, cz = (Math.floor(bi / cn) + 0.5) * CS;
-      this.treeGroup.add(near, far);
-      this.treeChunks.push({ near, far, x: cx, z: cz });
+      list.forEach((k, idx) => { place(k); near.setMatrixAt(idx, m); near.setColorAt(idx, c); });
+      near.castShadow = Q.treeShadow; near.visible = false;
+      near.computeBoundingSphere();
+      this.treeGroup.add(near);
+      this.treeChunks.push({ near, bi, x: (ci + 0.5) * CS, z: (cj + 0.5) * CS, isNear: false });
+      regions[Math.floor(cj / RS) * rn + Math.floor(ci / RS)].push(...list.map((k) => [k, bi]));
     });
+    for (const list of regions) {
+      if (!list.length) continue;
+      const g = imp.geo.clone();
+      const chunkAttr = new THREE.InstancedBufferAttribute(new Float32Array(list.length), 1);
+      g.setAttribute('aChunk', chunkAttr);
+      const far = new THREE.InstancedMesh(g, imp.mat, list.length);
+      list.forEach(([k, bi], idx) => { place(k); far.setMatrixAt(idx, m); far.setColorAt(idx, c); chunkAttr.array[idx] = bi; });
+      far.castShadow = false;
+      far.computeBoundingSphere();
+      this.treeGroup.add(far); this.treeRegions.push(far);
+    }
     this.updateTreeLod(true);
     G.treesDirty = false;
   },
+  // Impostor-Material: Bäume ausblenden, deren Chunk gerade 3D-Bäume zeigt
+  patchImpostor(mat) {
+    if (mat.userData.patched) return;
+    mat.userData.patched = true;
+    const U = this.treeU;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uNearTex = U.uNearTex; sh.uniforms.uChunkN = U.uChunkN;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aChunk; uniform sampler2D uNearTex; uniform float uChunkN;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+        int tN = int(uChunkN + 0.5), tc = int(aChunk + 0.5);
+        if (texelFetch(uNearTex, ivec2(tc - (tc / tN) * tN, tc / tN), 0).r > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`);
+    };
+    mat.customProgramCacheKey = () => 'impostor';
+    mat.needsUpdate = true;
+  },
+  // 3D-Baum nur, wenn er auf dem Bildschirm größer als ca. Q.treePx Pixel ist (mit Hysterese gegen Flackern);
+  // Baumschatten nur für Chunks innerhalb der Schattenkamera
   updateTreeLod(force) {
     if (!this.treeChunks) return;
     this.lodTick = (this.lodTick || 0) + 1;
     if (!force && this.lodTick % 15) return;
-    const p = this.camera.position, L = this.Q.lod;
+    const p = this.camera.position, k = 15 * this.H / (2 * Math.tan(this.camera.fov * Math.PI / 360)), px = this.Q.treePx;
+    const c = this.cam, R = (this.shadowR || 1400) * 1.42, half = TREE_CHUNK * 0.71;
+    let changed = false;
     for (const ch of this.treeChunks) {
-      const d = Math.hypot(ch.x - p.x, ch.z - p.z) - 320;
-      ch.near.visible = d < L; ch.far.visible = d >= L;
+      const d = Math.max(1, Math.hypot(ch.x - p.x, ch.z - p.z, (th(this.G, ch.x, ch.z) - p.y) * 0.5) - half);
+      const size = k / d, near = ch.isNear ? size > px * 0.85 : size > px * 1.15;
+      if (near !== ch.isNear) { ch.isNear = near; ch.near.visible = near; this.treeNear[ch.bi * 4] = near ? 255 : 0; changed = true; }
+      if (near && this.Q.treeShadow) ch.near.castShadow = Math.hypot(ch.x - c.x, ch.z - c.z) < R + half;
     }
+    if (changed) this.treeU.uNearTex.value.needsUpdate = true;
   },
   // Bergpanorama rund um das Gebiet
   buildPanorama() {
