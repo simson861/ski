@@ -1106,6 +1106,7 @@ const UI = {
       const r3 = el('div', 'btnrow');
       r3.appendChild(btn(Sound.on ? '🔊 Ton an' : '🔇 Ton aus', () => { Sound.toggle(); this.refreshSheet(); }));
       r3.appendChild(btn(Sound.ambOn ? '🌲 Umgebung an' : '🌲 Umgebung aus', () => { Sound.toggleAmb(); this.refreshSheet(); }));
+      r3.appendChild(btn(Input.inertiaOn ? '🌀 Trägheit an' : '🌀 Trägheit aus', () => { Input.inertiaOn = !Input.inertiaOn; this.refreshSheet(); }));
       r3.appendChild(btn('📷 Fotomodus', () => { this.closeSheet(); Photo.open(); }));
       if (Game.installEvt) r3.appendChild(btn('📲 Als App installieren', () => Game.install()));
       c.appendChild(r3);
@@ -1363,7 +1364,8 @@ const Thumbs = {
 const HELP_HTML = `
 <div class="sub">So funktioniert's</div>
 <ul class="help">
-<li>☝️ <b>Ein Finger</b> verschiebt die Karte. <b>Zwei Finger</b>: spreizen = zoomen, drehen = Blickrichtung, gemeinsam hoch/runter = kippen. Maus: Rechtsklick ziehen = drehen, Mausrad = zoomen.</li>
+<li>☝️ <b>Ein Finger</b> verschiebt die Karte. <b>Zwei Finger</b>: spreizen = zoomen, drehen = Blickrichtung, gemeinsam hoch/runter = kippen.</li>
+<li>🖱️ <b>Maus</b>: links ziehen greift das Gelände, rechts oder mit dem Mausrad ziehen (Laptop: <b>Alt</b> + links) dreht und kippt um den Punkt unter dem Mauszeiger, das Mausrad zoomt zum Mauszeiger, Doppelklick fährt hin. ⌨️ <b>Tastatur</b>: <b>WASD</b>/Pfeile verschieben (<b>Shift</b> schneller), <b>Q</b>/<b>E</b> drehen, <b>R</b>/<b>F</b> oder Bild↑/↓ kippen, <b>+</b>/<b>−</b> zoomen, <b>N</b> oder Pos1 = Norden, Leertaste = Pause. Die Trägheit nach dem Loslassen lässt sich unten abschalten.</li>
 <li>🚡 <b>Lifte</b>: Von der Talstation den Hang hinauf ziehen. Neue Gäste kommen nur, wenn ein Lift im <b>Talboden</b> (grün) startet. Die Endpunkte lassen sich verschieben.</li>
 <li>⛷️ <b>Pisten</b>: Punkte nacheinander antippen, von der Bergstation den Hang hinunter. Punkte in der Nähe einer Liftstation (grüne Kreise = Bergstation, blaue = Talstation) oder einer anderen Piste docken automatisch an. Danach kannst du die Punkte verschieben, mit ↶ den letzten Punkt zurücknehmen und die Breite einstellen. Die Steilheit bestimmt die Farbe.</li>
 <li>🔁 Jede Piste sollte bei einer Talstation, einer anderen Piste oder im Tal enden. Sonst zeigt ein ⚠️ eine Sackgasse an.</li>
