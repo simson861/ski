@@ -357,7 +357,7 @@ const UI = {
       if (!t.a) s = d.icon + ' <b>' + d.name + ':</b> Ziehe von der Talstation den Hang hinauf (oder tippe nacheinander Tal- und Bergstation).' + (G.lifts.some((l) => liftValley(G, l)) ? '' : '<br><small>Der erste Lift sollte im <b>grünen Talboden</b> starten.</small>');
       else if (!t.plan) s = d.icon + ' Jetzt die <b>Bergstation</b> antippen.';
       else this.liftPanel(t, ex, ok), s = this.liftHead;
-    } else if (t.kind === 'building') {    } else if (t.kind === 'building') {
+    } else if (t.kind === 'building') {
       const d = BUILDINGS[t.type];
       if (!t.plan) s = '🏗️ <b>' + d.name + ':</b> Tippe auf einen Bauplatz. <small>' + escapeHtml(d.desc) + '</small>';
       else {
