@@ -121,6 +121,7 @@ const PATHS = {
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Punkte bergab antippen (max. 1,2 km).' },
 };
 
+// repeat: kleine Anlagen, die man meist mehrfach hintereinander aufstellt – das Werkzeug bleibt nach dem Bau aktiv
 const BUILDINGS = {
   huette:     { name: 'Skihütte', cat: 'gastro', w: 14, d: 12, cost: 22000, maint: 150, cap: 8, spend: 14, stay: [20, 45], desc: 'Gemütliche Hütte mit Kaiserschmarrn. Gäste essen und wärmen sich auf.' },
   restaurant: { name: 'Bergrestaurant', cat: 'gastro', w: 26, d: 20, cost: 75000, maint: 420, cap: 22, spend: 23, stay: [30, 60], desc: 'Großes Restaurant mit Sonnenterrasse.' },
@@ -132,11 +133,11 @@ const BUILDINGS = {
   skischule:  { name: 'Skischule', cat: 'service', w: 14, d: 12, cost: 24000, maint: 220, valley: true, desc: 'Kurse für 40 €. Anfänger lernen schneller und sind zufriedener.' },
   funpark:    { name: 'Funpark', cat: 'service', w: 30, d: 40, cost: 45000, maint: 160, onPiste: true, season: 'winter', desc: 'Schanzen und Rails auf der Piste. Lockt junge Profis an.' },
   rettung:    { name: 'Pistenrettung', cat: 'technik', w: 14, d: 12, cost: 38000, maint: 260, desc: 'Hilft gestürzten Gästen und sprengt nach Neuschnee Lawinen ab.' },
-  kanone:     { name: 'Schneekanone', cat: 'technik', w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht, 400 m³ Wasser).' },
+  kanone:     { name: 'Schneekanone', cat: 'technik', repeat: true, w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht, 400 m³ Wasser).' },
   teich:      { name: 'Speicherteich', cat: 'technik', w: 46, d: 34, cost: 85000, maint: 160, water: 12000, desc: 'Speichert Wasser für die Schneekanonen. Ohne Teich reicht der Bach nur für wenige Kanonen pro Nacht.' },
-  sprengmast: { name: 'Lawinensprengmast', cat: 'technik', w: 4, d: 4, cost: 32000, maint: 45, desc: 'Löst nach Neuschnee per Fernzündung Lawinen kontrolliert aus. Pisten und Freeride-Hänge bleiben offen.' },
+  sprengmast: { name: 'Lawinensprengmast', cat: 'technik', repeat: true, w: 4, d: 4, cost: 32000, maint: 45, desc: 'Löst nach Neuschnee per Fernzündung Lawinen kontrolliert aus. Pisten und Freeride-Hänge bleiben offen.' },
   pistenraupe:{ name: 'Pistenraupen-Garage', cat: 'technik', w: 18, d: 14, cost: 65000, maint: 320, groom: 6000, desc: 'Zwei Pistenraupen präparieren jede Nacht bis zu 6 km Piste.' },
-  flutlicht:  { name: 'Flutlicht', cat: 'technik', w: 4, d: 4, cost: 6000, maint: 18, radius: 85, onPiste: true, desc: 'Beleuchtet Pisten für Nachtskilauf bis 21 Uhr.' },
+  flutlicht:  { name: 'Flutlicht', cat: 'technik', repeat: true, w: 4, d: 4, cost: 6000, maint: 18, radius: 85, onPiste: true, desc: 'Beleuchtet Pisten für Nachtskilauf bis 21 Uhr.' },
   spielplatz: { name: 'Abenteuerspielplatz', cat: 'sommer', w: 22, d: 18, cost: 26000, maint: 90, season: 'summer', desc: 'Familien bleiben länger und sind zufriedener (nur im Sommer).' },
   aussicht:   { name: 'Aussichtsplattform', cat: 'sommer', w: 10, d: 10, cost: 35000, maint: 60, desc: 'Je höher gelegen, desto mehr Begeisterung. Im Sommer ein Magnet.' },
   bikeshop:   { name: 'Bike-Station', cat: 'sommer', w: 14, d: 12, cost: 30000, maint: 140, valley: true, season: 'summer', desc: 'Bikeverleih und Werkstatt. Mehr Mountainbiker kommen.' },
@@ -194,7 +195,7 @@ const VILLAGE_MAX = 60;     // maximale Zahl neuer Ferienhäuser
 const VILLAGE_BEDS = 8;     // Gästebetten je Ferienhaus
 
 const BCATS = [
-  ['gastro', '🍲 Gastro'], ['service', '🏨 Service'], ['technik', '❄️ Technik'], ['sommer', '☀️ Sommer'],
+  ['gastro', '🍲 Gastro'], ['service', '🏨 Service'], ['technik', '❄️ Technik'], ['sommer', '☀️ Sommer'], ['dorf', '🏘️ Dorf'],
 ];
 
 const TREE_COST = 30, TREE_CUT = 25, TREE_CLEAR = 45;
