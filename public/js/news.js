@@ -1,8 +1,11 @@
 'use strict';
 // Neuigkeiten (Changelog) und Hall of Fame für den Startbildschirm
 
-// Neueste Version zuerst. Kurze Punkte in Spielersprache.
+// Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.21.3', items: [
+    '✨ Neuigkeiten mit allen Versionen seit 1.0',
+  ] },
   { v: '2.21.2', items: [
     '🔄 Updates kommen jetzt auf allen Geräten sofort an (der Server liefert die Update-Datei nie mehr aus einem Zwischenspeicher)',
   ] },
@@ -32,15 +35,61 @@ const CHANGELOG = [
   { v: '2.18.0', items: [
     '🖱️ Maus wie in Karten-Apps: Gelände greifen, um den Mauszeiger drehen und zoomen',
     '⌨️ Tastatur: WASD/Pfeile, Q/E, R/F, +/−, N für Norden – flüssig und mit Shift schneller',
+    '🔭 Auf echten Karten bis 7 km herauszoomen',
   ] },
   { v: '2.17.0', items: [
     '⚡ Läuft deutlich flüssiger auf Handy und PC – ohne sichtbaren Detailverlust',
-    '⚙️ Auto-Grafik passt die Auflösung stufenlos an',
+    '⚙️ Auto-Grafik passt die Auflösung stufenlos an, pausiert wird kaum noch gerechnet',
   ] },
   { v: '2.16.0', items: [
-    '☁️ Anmeldung mit Google und Spielstände auf dem Server',
-    '🚡 Mittelstationen und Lift-Baumenü, neue Höhenlinien',
+    '☁️ Anmeldung mit Google, Spielstand auf dem Server – auf allen Geräten derselbe Stand',
+    '⚠️ Erkennt, wenn auf einem anderen Gerät neuer gespeichert wurde, und fragt nach',
   ] },
+  { v: '2.15.2', items: ['🏠 Baumenü für Gebäude wieder sichtbar'] },
+  { v: '2.15.1', items: ['🚠 Eine Piste zur Bergstation einer Kabinenbahn ist keine Sackgasse mehr – Gäste fahren mit der Bahn ins Tal'] },
+  { v: '2.15.0', items: [
+    '🗺️ Neue Höhenlinien (alle 20 m, kräftig alle 100 m) mit Höhenzahlen wie auf der Wanderkarte',
+    '🚡 Mittelstationen: lange Lifte in bis zu 4 Abschnitten',
+    '📋 Lift-Baumenü mit Kennzahlen und Profil mit Seil und Stützen',
+    '🌲 Planungsansicht ohne Bäume und Felsbrocken',
+  ] },
+  { v: '2.14.2', items: ['🔗 Pisten docken auch in echten Gebieten an die Liftstationen an'] },
+  { v: '2.14.1', items: ['🏔️ Das Bergpanorama echter Gebiete ragt nicht mehr ins Gelände'] },
+  { v: '2.14.0', items: ['🎉 Das Spiel heißt jetzt Pistengaudi (vorher Gipfelglück)'] },
+  { v: '2.13.0', items: [
+    '🗺️ Echte Skigebiete: Ischgl, Arlberg, Sonnenkopf, Silvretta Montafon und Fridingen – mit echtem Gelände, Wald, Orten und Panorama',
+    '🚠 Wahlweise mit den echten Zubringerliften aus dem Ort',
+  ] },
+  { v: '2.12.0', items: ['📤 Spielstand als Datei exportieren und auf einem anderen Gerät laden'] },
+  { v: '2.11.0', items: [
+    '📋 Pisten-Menü mit allen Kennzahlen, Filtern und Aktionen',
+    '📏 Pistenkilometer oben neben der Uhrzeit',
+    '💡 Schönere Lichter bei Nacht, Schieberegler lassen sich gut ziehen',
+  ] },
+  { v: '2.10.2', items: ['❄️ Beim Bau von Schneekanonen und Flutlichtern siehst du die Reichweite der vorhandenen'] },
+  { v: '2.10.1', items: ['🎿 Kurze Übungshänge am Förderband: Mindestgefälle richtet sich nach der Länge'] },
+  { v: '2.10.0', items: ['✏️ Pisten bearbeiten: Punkte einfügen, auswählen und entfernen', '📐 Kompakterer Bauhinweis'] },
+  { v: '2.9.0', items: ['🔗 Pisten docken an Punkte anderer Pisten an, saubere Abzweigungen', '🎨 Steilheit direkt auf der Piste und im Höhenprofil sichtbar'] },
+  { v: '2.8.0', items: ['📍 Pisten werden Punkt für Punkt gebaut und docken an Liftstationen an'] },
+  { v: '2.7.1', items: ['📱 Neues App-Icon wie das Logo'] },
+  { v: '2.7.0', items: ['🚡 Lifte überarbeitet: Stationen, Stützen und Fahrzeuge, die ums Umlenkrad fahren'] },
+  { v: '2.6.0', items: ['🏠 Realistische Gebäude mit Holz, Stein und Schneedächern; Fenster leuchten nachts', '🚉 Detailreiche Liftstationen'] },
+  { v: '2.5.0', items: ['⛰️ Alpiner Look: schroffes Gelände mit Fels, Alpenglühen und Bergpanorama', '🗺️ Planungsansicht mit Höhenlinien und Höhenprofil'] },
+  { v: '2.4.0', items: [
+    '💧 Speicherteich für die Beschneiung, wachsendes Dorf und Anreise',
+    '🏂 Freeride im Tiefschnee und Skitouren',
+    '📷 Fotomodus und Umgebungsgeräusche',
+  ] },
+  { v: '2.3.0', items: ['🎨 Realistischere Grafik mit Wald, Bergsee und Bergpanorama', '⚙️ Vier Grafikstufen plus Auto'] },
+  { v: '2.2.0', items: ['🏗️ Gebäude mit drei Ausbaustufen, Lifte modernisieren', '🚧 Bauzeit mit sichtbaren Baustellen, Expressbau gegen Aufpreis'] },
+  { v: '2.1.0', items: ['⏱️ Realistische Fahrzeiten der Lifte'] },
+  { v: '2.0.0', items: [
+    '🏔️ Gipfelglück 2: 3D-Grafik mit Licht, Schatten, Wetter und Tag/Nacht',
+    '🗺️ Große Karte (6,4 km) mit Grundstücken zum Dazukaufen',
+    '✏️ Pisten, Lifte und Gebäude frei bauen – ohne Raster',
+    '☀️ Sommersaison, Events und Gäste mit Gedanken',
+  ] },
+  { v: '1.0.0', items: ['🎿 Gipfelglück: das erste Skigebiet-Aufbauspiel als App – Pisten, Lifte, Hütten, Gäste, Wetter, Karriere und freies Bauen'] },
 ];
 
 const News = {
@@ -52,8 +101,12 @@ const News = {
   show() {
     Store.set(this.SEEN_KEY, GAME_VERSION);
     const card = $('#modal .mcard');
-    card.innerHTML = '<h2>Neuigkeiten</h2>' + CHANGELOG.map((e, i) => '<div class="news' + (i ? '' : ' cur') + '"><b>Version ' + e.v + (e.v === GAME_VERSION ? ' <span class="slot-tag">aktuell</span>' : '') + '</b><ul>' +
-      e.items.map((t) => '<li>' + escapeHtml(t) + '</li>').join('') + '</ul></div>').join('');
+    const entry = (e, i) => '<div class="news' + (i ? '' : ' cur') + '"><b>Version ' + e.v + (e.v === GAME_VERSION ? ' <span class="slot-tag">aktuell</span>' : '') + '</b><ul>' +
+      e.items.map((t) => '<li>' + escapeHtml(t) + '</li>').join('') + '</ul></div>';
+    // die neuesten Versionen offen, alle älteren aufklappbar
+    const SHOW = 6;
+    card.innerHTML = '<h2>Neuigkeiten</h2>' + CHANGELOG.slice(0, SHOW).map(entry).join('') +
+      '<details class="news-old"><summary>Ältere Versionen (' + (CHANGELOG.length - SHOW) + ')</summary>' + CHANGELOG.slice(SHOW).map((e) => entry(e, 1)).join('') + '</details>';
     const row = el('div', 'btnrow'); row.appendChild(btn('Schließen', () => { $('#modal').hidden = true; this.badge(); }, 'primary')); card.appendChild(row);
     $('#modal').hidden = false;
   },
