@@ -558,6 +558,9 @@ const S3 = {
     if (this.plan === on) return;
     this.plan = on;
     if (this.contourU) this.contourU.uContour.value = on ? 1 : 0;
+    // Planungsansicht: Bäume und Felsbrocken ausblenden, damit die Höhenlinien frei liegen
+    if (this.treeGroup) this.treeGroup.visible = !on;
+    if (this.rocksMesh) this.rocksMesh.visible = !on;
     if (on && !this.contourLabels) this.buildContourLabels();
     if (this.contourLabels) { this.contourLabels.visible = on; this.cSet = -1; this.sizeContourLabels(); }
     if (this.G) this.renderSplat();
@@ -718,7 +721,7 @@ const S3 = {
     const G = this.G, Q = this.Q;
     if (!this.treeGeo) { this.treeGeo = { winter: makeTree(true), summer: makeTree(false) }; this.treeGeo.winter.shared = this.treeGeo.summer.shared = true; }
     if (this.treeGroup) this.root.remove(this.treeGroup);
-    this.treeGroup = new THREE.Group();
+    this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan;
     this.treeChunks = [];
     this.root.add(this.treeGroup);
     const CS = 640, cn = Math.ceil(WORLD / CS);
@@ -875,6 +878,7 @@ const S3 = {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     pts.forEach(([x, z, s, a], i) => { e.set(a * 0.3, a, a * 0.2); q.setFromEuler(e); m.compose(new THREE.Vector3(x, th(G, x, z) - s * 0.3, z), q, new THREE.Vector3(s, s * 0.7, s)); im.setMatrixAt(i, m); });
     im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
+    im.visible = !this.plan; this.rocksMesh = im;
     this.root.add(im);
   },
 
