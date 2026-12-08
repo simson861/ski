@@ -2395,6 +2395,11 @@ const S3 = {
     if (x < 200 || z < 200 || x > WORLD - 200 || z > WORLD - 100) return; // außerhalb: lieber nichts ändern
     c.x = x; c.y = py - uy * t; c.z = z; c.dist = t;
   },
+  // Meter pro CSS-Pixel an einem Weltpunkt (für Trefferflächen in Pixeln)
+  metersPerPx(x, y, z) {
+    const p = this.camera.position, d = Math.hypot(x - p.x, y - p.y, z - p.z);
+    return d * 2 * Math.tan(this.camera.fov * Math.PI / 360) / Math.max(1, this.H);
+  },
   // Sichtstrahl durch eine Bildschirmstelle (Ursprung und Richtung, Weltkoordinaten)
   rayAt(px, py) {
     this._ndc.set(px / this.W * 2 - 1, -(py / this.H) * 2 + 1);

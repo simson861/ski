@@ -52,7 +52,15 @@ const UI = {
     $('#b-skip').onclick = () => Game.skipDay();
     $('#skip .btn').onclick = () => Game.stopSkip();
     $('#b-menu').onclick = () => this.openMenu('overview');
-    $('#b-compass').onclick = () => { S3.cam.yaw = 0; S3.cam.pitch = 0.62; };
+    // Kompass: Tippen richtet nach Norden aus, langes Drücken setzt zusätzlich die Standardneigung
+    const cb = $('#b-compass');
+    let lp = null, long = false;
+    cb.addEventListener('pointerdown', () => { long = false; clearTimeout(lp); lp = setTimeout(() => { long = true; Input.north(0.62); if (navigator.vibrate) navigator.vibrate(10); }, 500); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) cb.addEventListener(ev, () => clearTimeout(lp));
+    cb.onclick = () => { if (!long) Input.north(); long = false; };
+    cb.oncontextmenu = (e) => e.preventDefault();
+    // 2D/3D: Draufsicht oder schräger Blick (für alle, die die Kippgeste nicht finden)
+    $('#b-tilt').onclick = () => { Input.tiltTo(S3.cam.pitch > 1.2 ? 0.62 : S3.pitchMax()); };
     $('#h-money').onclick = () => this.openMenu('finance');
     $('#h-date').onclick = () => this.openMenu('overview');
     $('#h-km').onclick = () => this.openMenu('pisten');
@@ -81,6 +89,9 @@ const UI = {
     const now = performance.now();
     if (!force && now - this.lastHud < 200) return;
     this.lastHud = now;
+    // 2D/3D-Knopf zeigt, wohin er umschaltet
+    const tl = S3.cam.pitch > 1.2 ? '3D' : '2D';
+    if (this._tiltLab !== tl) { this._tiltLab = tl; $('#b-tilt').textContent = tl; }
     $('#h-money b').textContent = isSandbox(G) ? '∞' : fmtMoney(G.money);
     $('#h-money').classList.toggle('neg', !isSandbox(G) && G.money < 0);
     $('#h-date b').textContent = fmtDate(seasonDate(G)) + ' · ' + fmtTime(G.time);
@@ -354,7 +365,7 @@ const UI = {
       }
     } else if (t.kind === 'lift') {
       const d = LIFTS[t.type];
-      if (!t.a) s = d.icon + ' <b>' + d.name + ':</b> Ziehe von der Talstation den Hang hinauf (oder tippe nacheinander Tal- und Bergstation).' + (G.lifts.some((l) => liftValley(G, l)) ? '' : '<br><small>Der erste Lift sollte im <b>grünen Talboden</b> starten.</small>');
+      if (!t.a) s = d.icon + ' <b>' + d.name + ':</b> ' + (this.isTouch() ? 'Tippe die <b>Talstation</b>, dann weiter oben die <b>Bergstation</b>. Ziehen verschiebt die Karte.' : 'Ziehe von der Talstation den Hang hinauf (oder tippe nacheinander Tal- und Bergstation).') + (G.lifts.some((l) => liftValley(G, l)) ? '' : '<br><small>Der erste Lift sollte im <b>grünen Talboden</b> starten.</small>');
       else if (!t.plan) s = d.icon + ' Jetzt die <b>Bergstation</b> antippen.';
       else this.liftPanel(t, ex, ok), s = this.liftHead;
     } else if (t.kind === 'building') {
@@ -376,7 +387,11 @@ const UI = {
         s = '🧨 <b>' + escapeHtml(this.objName(o)) + '</b> abreißen?' + (refund && !isSandbox(G) ? ' Erstattung ' + fmtMoney(refund) : '');
         ok('✓ Abreißen', () => this.confirm(), 'ok danger');
       } else s = '🧨 <b>Abriss:</b> Tippe auf eine Piste, einen Lift oder ein Gebäude.';
-    } else if (t.kind === 'trees') s = (t.mode === 'plant' ? '🌲 <b>Pflanzen:</b>' : '🪓 <b>Fällen:</b>') + ' Tippe oder wische über das Gelände.';
+    } else if (t.kind === 'trees') {
+      const tch = this.isTouch();
+      s = (t.mode === 'plant' ? '🌲 <b>Pflanzen:</b>' : '🪓 <b>Fällen:</b>') + (!tch ? ' Tippe oder wische über das Gelände.' : t.brush ? ' Wische über das Gelände. <small>Pinsel aus: Ziehen verschiebt wieder die Karte.</small>' : ' Tippe aufs Gelände. <small>Zum Wischen den 🖌 Pinsel einschalten.</small>');
+      if (tch) { const b = ok('🖌', () => { t.brush = !t.brush; this.hint(); }, t.brush ? 'ok' : 'sec'); b.title = 'Pinsel: mit dem Finger malen'; b.setAttribute('aria-pressed', t.brush ? 'true' : 'false'); }
+    }
     else if (t.kind === 'land') s = '🗺️ <b>Land:</b> Tippe auf ein Grundstück mit 🛒, um es zu kaufen. Kaufen kannst du nur Flächen, die an dein Gebiet grenzen.';
     txt.innerHTML = s;
     ok('✕', () => this.cancelTool(), 'no');
@@ -474,12 +489,16 @@ const UI = {
   },
 
   // ---------- Werkzeug-Eingaben ----------
+  // Touch-Bedienung? (zuletzt mit dem Finger getippt, sonst grobes Zeigegerät)
+  isTouch() { return Input.lastType ? Input.lastType === 'touch' : !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); },
+  // Griff unter dem Zeiger: Trefferfläche 68 px (Radius 34 px), auf Touch mindestens 44 px
   handleHit(px, py, pts) {
     let best = -1, bd = 34;
     pts.forEach(([x, z], i) => { const s = S3.toScreen(x, th(this.G, x, z), z); const d = Math.hypot(s.x - px, s.y - py); if (d < bd) { bd = d; best = i; } });
     return best;
   },
-  onPointerDown(px, py) {
+  // touch: Finger – dann verschiebt Ziehen die Karte, außer es startet auf einem Griff oder dem Gebäude
+  onPointerDown(px, py, touch) {
     const t = this.tool; if (!t) return null;
     if (t.kind === 'path') {
       if (t.ctrl && t.ctrl.length) { const i = this.handleHit(px, py, t.ctrl); if (i >= 0) { this.drag = { handle: i }; return 'handle'; } }
@@ -494,19 +513,23 @@ const UI = {
         if (i > 0) { this.drag = { mid: i - 1 }; return 'handle'; }
         return null;
       }
-      if (!t.a) { const g = S3.pickGround(px, py); if (g) { t.a = { x: g.x, z: g.z }; this.drag = { end: 'b', fresh: true }; S3.showGhost({ kind: 'lift', a: t.a }); return 'tool'; } }
+      // Maus: von der Talstation den Hang hinaufziehen; Touch: Tal- und Bergstation nacheinander antippen (onTap)
+      if (!t.a && !touch) { const g = S3.pickGround(px, py); if (g) { t.a = { x: g.x, z: g.z }; this.drag = { end: 'b', fresh: true }; S3.showGhost({ kind: 'lift', a: t.a }); return 'tool'; } }
       return null;
     }
     if (t.kind === 'building' && t.plan) {
       const g = S3.pickGround(px, py);
       const d = BUILDINGS[t.type];
-      if (g && pointInRect({ x: t.plan.x, z: t.plan.z, w: d.w, d: d.d, rot: t.rot }, g.x, g.z, Math.max(8, S3.cam.dist * 0.02))) { this.drag = { move: true, ox: t.plan.x - g.x, oz: t.plan.z - g.z }; return 'handle'; }
+      // Rand um das Gebäude: auf Touch mindestens 22 px (44 px Trefferfläche)
+      const pad = Math.max(8, S3.cam.dist * 0.02, touch && g ? 22 * S3.metersPerPx(g.x, g.y, g.z) : 0);
+      if (g && pointInRect({ x: t.plan.x, z: t.plan.z, w: d.w, d: d.d, rot: t.rot }, g.x, g.z, pad)) { this.drag = { move: true, ox: t.plan.x - g.x, oz: t.plan.z - g.z }; return 'handle'; }
     }
     return null;
   },
-  onDragStart(px, py) {
+  onDragStart(px, py, touch) {
     const t = this.tool; if (!t) return false;
-    if (t.kind === 'trees') { this.drag = { trees: true }; this.paintTrees(px, py); return true; }
+    // Bäume: mit der Maus wischen; mit dem Finger nur im Pinsel-Modus (sonst verschiebt Ziehen die Karte)
+    if (t.kind === 'trees' && (!touch || t.brush)) { this.drag = { trees: true }; this.paintTrees(px, py); return true; }
     return false;
   },
   onDragMove(px, py) {
@@ -1364,7 +1387,8 @@ const Thumbs = {
 const HELP_HTML = `
 <div class="sub">So funktioniert's</div>
 <ul class="help">
-<li>☝️ <b>Ein Finger</b> verschiebt die Karte. <b>Zwei Finger</b>: spreizen = zoomen, drehen = Blickrichtung, gemeinsam hoch/runter = kippen.</li>
+<li>☝️ <b>Ein Finger</b> greift die Karte (sie gleitet nach dem Loslassen kurz nach). <b>Doppeltippen</b> zoomt hinein, <b>Doppeltippen und halten</b>, dann hoch/runter ziehen = Zoomen mit einer Hand. <b>Zwei Finger</b>: spreizen = zoomen, drehen = Blickrichtung, verschieben = Karte; beide Finger <b>parallel hoch/runter</b> = kippen. <b>Zwei-Finger-Tipp</b> zoomt heraus. Kompass antippen = Norden, lange drücken = auch die Neigung zurück; <b>2D/3D</b> wechselt zur Draufsicht.</li>
+<li>🏗️ <b>Bauen mit dem Finger</b>: Ziehen verschiebt immer die Karte – außer du startest auf einem runden Punkt oder dem Gebäude. Lifte: Talstation antippen, dann Bergstation. Bäume wischen nur mit eingeschaltetem 🖌 Pinsel.</li>
 <li>🖱️ <b>Maus</b>: links ziehen greift das Gelände, rechts oder mit dem Mausrad ziehen (Laptop: <b>Alt</b> + links) dreht und kippt um den Punkt unter dem Mauszeiger, das Mausrad zoomt zum Mauszeiger, Doppelklick fährt hin. ⌨️ <b>Tastatur</b>: <b>WASD</b>/Pfeile verschieben (<b>Shift</b> schneller), <b>Q</b>/<b>E</b> drehen, <b>R</b>/<b>F</b> oder Bild↑/↓ kippen, <b>+</b>/<b>−</b> zoomen, <b>N</b> oder Pos1 = Norden, Leertaste = Pause. Die Trägheit nach dem Loslassen lässt sich unten abschalten.</li>
 <li>🚡 <b>Lifte</b>: Von der Talstation den Hang hinauf ziehen. Neue Gäste kommen nur, wenn ein Lift im <b>Talboden</b> (grün) startet. Die Endpunkte lassen sich verschieben.</li>
 <li>⛷️ <b>Pisten</b>: Punkte nacheinander antippen, von der Bergstation den Hang hinunter. Punkte in der Nähe einer Liftstation (grüne Kreise = Bergstation, blaue = Talstation) oder einer anderen Piste docken automatisch an. Danach kannst du die Punkte verschieben, mit ↶ den letzten Punkt zurücknehmen und die Breite einstellen. Die Steilheit bestimmt die Farbe.</li>
