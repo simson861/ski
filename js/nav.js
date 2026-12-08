@@ -194,7 +194,8 @@ function buildNav(G) {
   for (const p of navPaths) {
     const b = pathBase.get(p.id), last = b + p.pts.length - 1;
     if (p.type === 'tour') p.deadEnd = !nodes[last].valley || (!out[b].some((e) => e.k === 1 && G.byId.get(e.id) && G.byId.get(e.id).type === 'piste') && !free.has(b));
-    else p.deadEnd = !out[last].length && !nodes[last].valley;
+    // keine Sackgasse: der Weg geht weiter, endet im Tal oder an einer Bergstation, deren Bahn Gäste talwärts mitnimmt
+    else p.deadEnd = !out[last].length && !nodes[last].valley && !downAt.has(last);
   }
   REAL.nightLifts = nightLifts;
   REAL.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts, free, downAt };
