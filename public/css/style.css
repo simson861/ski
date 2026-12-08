@@ -49,12 +49,16 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #b-play.pulse { color: var(--accent); }
 
 /* Meldungen */
-#toasts { position: fixed; top: calc(var(--hudh, 52px) + 8px + var(--sat)); left: 50%; transform: translateX(-50%); width: min(94vw, 440px); display: flex; flex-direction: column; gap: 6px; z-index: 6; pointer-events: none; }
+#toasts { position: fixed; top: calc(var(--hudh, 52px) + 8px + var(--sat)); left: 50%; transform: translateX(-50%); width: min(94vw, 440px); display: flex; flex-direction: column; gap: 6px; z-index: 30; pointer-events: none; } /* Meldungen immer ganz oben – auch über Dialogen und dem Ladebildschirm */
 .toast { pointer-events: auto; border-radius: 18px; padding: 10px 14px 10px 30px; font-size: 13.5px; line-height: 1.38; animation: tin 0.35s cubic-bezier(.2, .9, .3, 1.2); transition: opacity 0.4s, transform 0.4s; position: relative; }
 .toast::before { content: ""; position: absolute; left: 13px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .toast.good::before { background: var(--green); } .toast.warn::before { background: var(--orange); } .toast.bad::before { background: var(--red); } .toast.day::before { background: var(--purple); }
 .toast small { color: var(--muted); }
 .toast.link { cursor: pointer; }
+/* über einem Dialog: Meldungen nur zeigen, Klicks gehen an den Dialog darunter */
+body:has(#modal:not([hidden])) .toast { pointer-events: none; }
+/* bei offenem Dialog ganz an den oberen Rand (die HUD-Leiste ist dann ohnehin verdeckt) */
+body:has(#modal:not([hidden])) #toasts { top: calc(8px + var(--sat)); }
 .toast.out { opacity: 0; transform: translateY(-8px) scale(0.98); }
 @keyframes tin { from { opacity: 0; transform: translateY(-12px) scale(0.96); } }
 .pos { color: #248a3d; font-weight: 650; } .negt { color: #d70015; font-weight: 650; } .warnt { color: #b25000; }
