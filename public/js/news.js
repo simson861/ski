@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.24.1', items: [
+    '💬 Meldungen wie „Nicht genug Geld“ erscheinen immer ganz oben – auch über geöffneten Fenstern',
+  ] },
   { v: '2.24.0', items: [
     '🏷️ Nickname für die Hall of Fame: Beim ersten Öffnen wählst du einen Namen – dein echter Name wird dort nicht mehr gezeigt',
     '✏️ Nickname ändern im Menü unter Spiel oder direkt in der Hall of Fame',
