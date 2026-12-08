@@ -18,6 +18,8 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+// Benchmark (?bench=1): fester Zufall, damit jeder Lauf gleich aussieht
+if (typeof location !== 'undefined' && /[?&]bench=1/.test(location.search)) Math.random = mulberry32(20261208);
 
 // Deterministischer Hash -> 0..1
 function hash01(a, b, c) {

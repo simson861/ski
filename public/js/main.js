@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.16.0';
+const GAME_VERSION = '2.17.0';
 
 const Game = {
   G: null, demo: false, installEvt: null,
@@ -14,12 +14,21 @@ const Game = {
     this.setupStart();
     this.showStart();
     // angemeldet? Spielstand mit dem Server abgleichen (ohne Netz geht es lokal weiter)
-    Cloud.init().then((ok) => { if (ok && (!this.G || this.demo) && !$('#start').hidden) this.showStart(); this.showUser(); });
+    if (!Bench.on) Cloud.init().then((ok) => { if (ok && (!this.G || this.demo) && !$('#start').hidden) this.showStart(); this.showUser(); });
     let last = performance.now();
+    // jede Eingabe (auch in Menüs) weckt die Darstellung aus dem Leerlauf
+    this.lastInput = last;
+    const wake = () => { this.lastInput = performance.now(); };
+    for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'touchstart', 'resize']) window.addEventListener(ev, wake, { passive: true, capture: true });
     const frame = (now) => {
-      const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
       const G = this.G;
-      if (G && !this.demo && !this.skipping) this.autoQuality(raw);
+      // Leerlauf (pausiert, Kamera steht, nichts bewegt sich): nur zweimal pro Sekunde zeichnen
+      const idle = !!G && this.isIdle(G, now);
+      if (idle && now - (this.lastDraw || 0) < 500) { requestAnimationFrame(frame); return; }
+      if (this.wasIdle && !idle && this.aq) this.aq.warm = 1; // Messfenster nach dem Leerlauf neu beginnen
+      this.wasIdle = idle; this.lastDraw = now;
+      const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
+      if (G && !this.demo && !this.skipping && !idle) this.autoQuality(raw);
       if (G) {
         if (this.demo) S3.cam.yaw += dt * 0.03;
         else if (this.skipping) this.skipTick();
@@ -34,19 +43,53 @@ const Game = {
     this.setupPwa();
   },
 
-  // Automatische Grafikstufe: bei dauerhaft wenig Bildern pro Sekunde eine Stufe herunter
+  // Leerlauf: Spiel pausiert (oder Fenster offen), keine Eingabe seit gut einer Sekunde, Kamera steht,
+  // keine Partikel, kein Niederschlag – dann ändert sich das Bild nicht und muss nicht jedes Mal neu gezeichnet werden
+  isIdle(G, now) {
+    if (this.demo || this.skipping || Bench.on || Photo.active || document.hidden) return false;
+    if (G.speed > 0 && $('#modal').hidden) return false;
+    if (now - this.lastInput < 1200) return false;
+    const c = S3.cam, snap = [c.x, c.z, c.y, c.dist, c.pitch, c.yaw], prev = this.camSnap;
+    this.camSnap = snap;
+    if (!prev || c.follow || snap.some((v, i) => Math.abs(v - prev[i]) > 1e-3)) return false;
+    if (S3.pSoft.list.length || S3.pGlow.list.length || S3.flakes.visible) return false;
+    return true;
+  },
+
+  // Auto-Grafik: erst die Pixeldichte stufenlos (1,0 … Grenze der Stufe) an die Bildrate anpassen,
+  // reicht das nicht, eine Stufe herunter; bei dauerhaft flüssigem Lauf mit Hysterese wieder hinauf
+  // (nie über die Voreinstellung des Geräts). Gemessen wird in Fenstern von einer Sekunde.
   autoQuality(raw) {
     if (!S3.autoQ || raw > 0.25 || document.hidden) return;
-    const A = this.aq || (this.aq = { t: 0, n: 0, warm: 6 });
-    if (A.warm > 0) { A.warm -= raw; return; }
+    const A = this.aq || (this.aq = { t: 0, n: 0, warm: 4, peak: 60, good: 0, bad: 0, ceil: 9, ceilT: 0, upWait: 20, top: S3.defaultQuality() });
+    if (A.warm > 0) { A.warm -= raw; A.t = A.n = 0; return; }
     A.t += raw; A.n++;
-    if (A.t < 4) return;
-    const fps = A.n / A.t; A.t = 0; A.n = 0;
-    const order = ['niedrig', 'mittel', 'hoch', 'ultra'], i = order.indexOf(S3.quality);
-    if (fps < 27 && i > 0) {
-      S3.setQuality(order[i - 1], false, true); A.warm = 5;
-      UI.toast('Grafik automatisch auf „' + QUAL[order[i - 1]].name + '“ gestellt, damit es flüssig läuft.', 'info');
-    }
+    if (A.t < 1) return;
+    const fps = A.n / A.t, win = A.t; A.t = 0; A.n = 0;
+    // Bezugsrate: höchstens 60, bei gedrosselten Bildschirmen (z. B. 30 Hz) entsprechend weniger
+    A.peak = Math.max(A.peak * 0.99, Math.min(fps, 60));
+    const ref = Math.max(24, A.peak);
+    if (A.ceilT > 0) A.ceilT -= win; else A.ceil = 9;
+    const order = ['niedrig', 'mittel', 'hoch', 'ultra'], i = order.indexOf(S3.quality), dpr = S3.dprCur;
+    if (fps < ref * 0.85) {
+      A.good = 0;
+      if (dpr > 1.01) {
+        // Pixelzahl wächst mit dpr² – grob so weit senken, dass die Bildrate wieder passt
+        S3.setDpr(dpr * clamp(Math.sqrt(fps / ref), 0.8, 0.94));
+        A.ceil = dpr - 0.06; A.ceilT = 30; A.warm = 0.5; A.bad = 0;
+      } else if (++A.bad >= 3 && i > 0) {
+        S3.setQuality(order[i - 1], false, true); S3.setDpr(1);
+        A.bad = 0; A.warm = 3; A.upWait = Math.min(A.upWait * 2, 120);
+        UI.toast('Grafik automatisch auf „' + QUAL[order[i - 1]].name + '“ gestellt, damit es flüssig läuft.', 'info');
+      }
+    } else if (fps > ref * 0.95) {
+      A.bad = 0; A.good += win;
+      if (dpr < S3.maxDpr() - 0.01 && dpr < A.ceil && A.good >= 3) { S3.setDpr(Math.min(dpr + 0.125, A.ceil)); A.good = 0; A.warm = 0.5; }
+      else if (dpr >= S3.maxDpr() - 0.01 && i < order.indexOf(A.top) && A.good >= A.upWait) {
+        S3.setQuality(order[i + 1], false, true); S3.setDpr(1);
+        A.good = 0; A.warm = 3;
+      }
+    } else { A.good = 0; A.bad = 0; } // dazwischen: nichts ändern (Hysterese)
   },
 
   setupStart() {
@@ -169,7 +212,7 @@ const Game = {
     c.yaw = Math.atan2(dx, -dz); c.dist = S3.W < 600 ? 2600 : 2200; c.pitch = 0.42;
   },
   save(manual) {
-    if (!this.G || this.demo) return;
+    if (!this.G || this.demo || Bench.on) return; // der Benchmark überschreibt keinen Spielstand
     let ok = false;
     try { ok = Store.set(SAVE_KEY, serialize(this.G)); } catch (e) { ok = false; }
     if (ok) Cloud.queue();
@@ -263,4 +306,5 @@ window.addEventListener('DOMContentLoaded', () => {
   if (!(test.getContext('webgl2') || test.getContext('webgl'))) { $('#start .start-card').insertAdjacentHTML('beforeend', '<p class="warnt">⚠️ Dein Gerät unterstützt kein WebGL – das Spiel kann hier nicht laufen.</p>'); $('#start').hidden = false; return; }
   Game.init();
   window.SKI = { Game, S3, UI, get G() { return Game.G; } };
+  if (Bench.on) Bench.run();
 });
