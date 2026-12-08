@@ -1,5 +1,5 @@
 // Service Worker: Offline-Spielen. Bei neuer Version CACHE erhöhen.
-const CACHE = 'pistengaudi-2.21.0';
+const CACHE = 'pistengaudi-2.21.1';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css', './js/vendor/three.min.js',
   './js/util.js', './js/data.js', './js/maps.js', './js/terrain.js', './js/world.js', './js/nav.js', './js/sim.js', './js/models.js',
@@ -9,8 +9,11 @@ const FILES = [
 
 self.addEventListener('install', (e) => {
   // einzeln laden: eine Weiterleitung zur Anmeldung (abgelaufene Sitzung) darf nicht als Spielseite im Cache landen
+  // Neue Version sofort aktivieren, ohne auf die alte Seite zu warten: ältere App-Versionen (bis 2.20) haben
+  // eine wartende Version auf iOS nie zuverlässig aktiviert. Die Seite lädt danach selbst neu (Startbildschirm)
+  // bzw. bietet das Neuladen an (laufendes Spiel, vorher gespeichert).
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all(FILES.map((f) => fetch(f, { cache: 'reload', credentials: 'same-origin' })
-    .then((r) => (r.ok && !r.redirected ? c.put(f, r) : null)).catch(() => null)))));
+    .then((r) => (r.ok && !r.redirected ? c.put(f, r) : null)).catch(() => null)))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

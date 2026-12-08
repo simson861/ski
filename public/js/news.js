@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache.
 const CHANGELOG = [
+  { v: '2.21.1', items: [
+    '📲 Installierte App auf iPhone/iPad holt sich neue Versionen jetzt von selbst – auch aus älteren Versionen heraus',
+  ] },
   { v: '2.21.0', items: [
     '🏆 Hall of Fame: Wer hat in welchem Gebiet die meisten Pistenkilometer, Lifte, Gäste und die beste Bewertung? (Karriere-Spiele)',
     '✨ Dieser Changelog auf dem Startbildschirm',
