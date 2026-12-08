@@ -290,11 +290,13 @@ const GOALS = [
 ];
 
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+// Kalenderjahr des ersten Winters: heute, oder was die Karte vorgibt (Skiarena Donautal: Winter 2040)
+function baseYear() { return (typeof CURMAP !== 'undefined' && CURMAP && CURMAP.climate && CURMAP.climate.year) || 2026; }
 function seasonDate(G, day = G.day) {
-  if (G.season === 'summer') return new Date(2026 + G.year, 5, 1 + day * 6);
-  return new Date(2026 + G.year - 1, 11, 1 + day * 4);
+  if (G.season === 'summer') return new Date(baseYear() + G.year, 5, 1 + day * 6);
+  return new Date(baseYear() + G.year - 1, 11, 1 + day * 4);
 }
-function fmtDate(d) { return d.getDate() + '. ' + MONTHS[d.getMonth()]; }
+function fmtDate(d, year) { return d.getDate() + '. ' + MONTHS[d.getMonth()] + (year ? ' ' + d.getFullYear() : ''); }
 function holidayFactor(d) {
   const m = d.getMonth(), t = d.getDate();
   if ((m === 11 && t >= 22) || (m === 0 && t <= 6)) return 1.6;

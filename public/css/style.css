@@ -437,3 +437,5 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 @media (min-width: 900px) { .kpis.fin .kpi:not(.main) b { font-size: 17px; } }
 /* Handy: Menü darf höher werden */
 @media (max-width: 899px) { #sheet.menu { max-height: 80vh; } }
+/* Handy: Datum mit Jahr ohne Kalender-Symbol, damit die Anzeige nicht in eine eigene Zeile rutscht */
+@media (max-width: 440px) { #h-date .ico { display: none; } #h-date { padding-left: 10px; } }

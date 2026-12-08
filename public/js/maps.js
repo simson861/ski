@@ -11,7 +11,7 @@ const Maps = {
   get(id) { return this.cache[id] || null; },
   async load(id) {
     if (this.cache[id]) return this.cache[id];
-    const r = await fetch('data/maps/' + id + '.json');
+    const r = await fetch('data/maps/' + id + '.json?v=' + GAME_VERSION); // Version: nach Updates keine alte Karte aus Zwischenspeichern
     if (!r.ok) throw new Error('Karte „' + id + '“ konnte nicht geladen werden.');
     return (this.cache[id] = this.prepare(await r.json()));
   },

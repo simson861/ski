@@ -9,5 +9,5 @@ module.exports = [
   // Skiarena Donautal: Fridingen, Mühlheim an der Donau und Neuhausen ob Eck. Im Jahr 2040 bringt eine kleine Eiszeit
   // wieder Schnee auf die Schwäbische Alb – kälter als heute, aber weniger Schnee als in den Alpen (siehe climate()).
   { id: 'donautal', name: 'Skiarena Donautal', sub: 'Fridingen · Mühlheim · Neuhausen ob Eck · Winter 2040', lat: 48.015, lon: 8.930, world: 12800, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 },
-    climate: { dt: -4, snow: 0.85, note: '❄️ Winter 2040: Eine kleine Eiszeit bringt wieder Schnee ins Donautal – kälter als früher, aber deutlich weniger Schnee als in den Alpen. Schneekanonen helfen.' } },
+    climate: { dt: -4, snow: 0.85, year: 2040, note: '❄️ Winter 2040: Eine kleine Eiszeit bringt wieder Schnee ins Donautal – kälter als früher, aber deutlich weniger Schnee als in den Alpen. Schneekanonen helfen.' } },
 ];

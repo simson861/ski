@@ -105,7 +105,7 @@ const UI = {
     if (this._tiltLab !== tl) { this._tiltLab = tl; $('#b-tilt').textContent = tl; }
     $('#h-money b').textContent = isSandbox(G) ? '∞' : fmtMoney(G.money);
     $('#h-money').classList.toggle('neg', !isSandbox(G) && G.money < 0);
-    $('#h-date b').textContent = fmtDate(seasonDate(G)) + ' · ' + fmtTime(G.time);
+    $('#h-date b').textContent = fmtDate(seasonDate(G), true) + ' · ' + fmtTime(G.time);
     const km = G.paths.reduce((s, p) => s + (p.type === (G.season === 'winter' ? 'piste' : 'trail') ? p.len : 0), 0) / 1000;
     $('#h-km b').textContent = km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km';
     $('#h-km').title = G.season === 'winter' ? 'Pistenkilometer' : 'Bike-Trail-Kilometer';
@@ -1237,7 +1237,7 @@ const UI = {
     const row = (icon, name, v, hint) => '<div class="fac"><span>' + icon + ' ' + name + '</span>' + bar(v / 1.6, v >= 1 ? '#34c759' : v >= 0.7 ? '#ff9f0a' : '#ff3b30') + '<small>' + hint + '</small></div>';
     const kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
     const winter = G.season === 'winter';
-    let h = '<p class="ovhead">' + (winter ? '❄️ Wintersaison ' : '☀️ Sommersaison ') + G.year + ' · Tag ' + (G.day + 1) + ' von ' + seasonDays(G) + ' · ' + fmtDate(d) + (hol ? ' · 🎉 ' + hol : '') + '</p>';
+    let h = '<p class="ovhead">' + (winter ? '❄️ Wintersaison ' : '☀️ Sommersaison ') + G.year + ' · Tag ' + (G.day + 1) + ' von ' + seasonDays(G) + ' · ' + fmtDate(d, true) + (hol ? ' · 🎉 ' + hol : '') + '</p>';
     // Heute: die wichtigsten Zahlen
     h += '<div class="kpis">' +
       '<div class="kpi"><span>Gäste heute</span><b>' + fmtNum(G.today.guests) + '<small> / ' + fmtNum(f.total || 0) + ' erwartet</small></b></div>' +

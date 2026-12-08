@@ -10,6 +10,7 @@ const CHANGELOG = [
     '❄️ Schneekanonen, Flutlichter und Sprengmasten mehrfach hintereinander aufstellen – das Werkzeug bleibt aktiv',
     '🏘️ Dorfausbau direkt in der Bauleiste: Gebäude → Dorf',
     '👀 Im Ansehen-Modus läuft die Zeit ganz normal weiter – ohne Pause, Zeitraffer und Vorspulen',
+    '📅 Datum oben links mit Jahr (Skiarena Donautal: ab Winter 2040)',
   ] },
   { v: '2.22.1', items: [
     '👀 Ansehen-Modus ist jetzt wirklich nur zum Ansehen: in Fenstern lässt sich nichts mehr kaufen, bauen oder ändern',
