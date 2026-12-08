@@ -642,7 +642,12 @@ function decide(G, s) {
     if (all.some((e) => e.k === 2 && G.byId.get(e.id) && G.byId.get(e.id).broken > 0)) { s.st = 'idle'; s.timer = 15; think(s, 'Der Lift steht still … ⏳'); return; }
     // oben ohne passende Abfahrt: mit der Bahn wieder hinunter (enttäuscht)
     const dn2 = nav.downAt && nav.downAt.get(n);
-    if (dn2 && !dn2.l.broken) { s.mood -= 8; G.today.cmp.boring += s.k; think(s, s.mode === 'ski' ? 'Hier oben gibt es keine Piste für mich … wieder runter 😕' : 'Schöne Aussicht! Und wieder runter 🚠'); rideDown(G, s, dn2.l); return; }
+    if (dn2 && !dn2.l.broken) {
+      // mit dem Lift hochgefahren und oben nichts Passendes: enttäuscht; am Ende einer Piste dagegen ganz normal
+      if (node.lift) { s.mood -= 8; G.today.cmp.boring += s.k; think(s, s.mode === 'ski' ? 'Hier oben gibt es keine Piste für mich … wieder runter 😕' : 'Schöne Aussicht! Und wieder runter 🚠'); }
+      else if (rnd() < 0.3) think(s, 'Mit der ' + dn2.l.name + ' zurück ins Tal 🚠');
+      rideDown(G, s, dn2.l); return;
+    }
     rescue(G, s); return;
   }
   const continues = opts.some((e) => e.k === 0 && e.id === s.pid);
@@ -906,7 +911,8 @@ function updateSkier(G, s, dt, dm) {
         if (l) { s.x = l.a.x - l.g.dx * 14; s.z = l.a.z - l.g.dz * 14; }
         // an einer Mittelstation weiter talwärts (umsteigen), sonst nach Hause
         if (l && !liftValley(G, l)) { s.st = 'idle'; s.timer = 0.01; s.node = nearestNode(G, s.x, s.z); s.afterIdle = null; if (s.node < 0) goExit(G, s); }
-        else goExit(G, s);
+        else if (s.wantsHome || G.time >= s.leaveAt) goExit(G, s);
+        else goToValleyLift(G, s); // unten angekommen: weiter Ski fahren
       }
       break;
     }

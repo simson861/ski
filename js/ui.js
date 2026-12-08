@@ -880,7 +880,7 @@ const UI = {
       html = '<div class="sub">' + head + ' · ' + status + (o.night ? ' · 💡' : '') + '</div><div class="stats">' +
         stat('Länge', fmtNum(o.len) + ' m') + stat('Gefälle', fmtNum(o.drop) + ' Hm') + stat('Breite', o.width + ' m') + stat('Fahrten heute', fmtNum(o.runsToday)) +
         (o.type === 'piste' && G.season === 'winter' ? stat('Schneehöhe', Math.round(sd) + ' cm') + stat('Präparierung', Math.round(gr * 100) + ' %') : '') + '</div>' +
-        (o.deadEnd ? '<p class="warnt">' + (o.type === 'tour' ? '⚠️ Die Route muss im Tal beginnen und oben an einer Piste (oder einem Freeride-Hang) enden.' : '⚠️ Sackgasse: Das Ende führt weder zu einem Lift noch ins Tal.') + '</p>' : '') +
+        (o.deadEnd ? '<p class="warnt">' + (o.type === 'tour' ? '⚠️ Die Route muss im Tal beginnen und oben an einer Piste (oder einem Freeride-Hang) enden.' : '⚠️ Sackgasse: Das Ende führt weder zu einem Lift noch ins Tal. Talwärts nehmen nur Kabinen- und Pendelbahnen Gäste mit.') + '</p>' : '') +
         (o.type === 'tour' ? '<p class="muted">Tourengeher steigen mit Fellen auf (12 € Tourenticket) und fahren über Pisten oder im Tiefschnee ab. Im Sommer ist die Route zu.</p>' : '') +
         (o.type === 'piste' && G.season === 'winter' && gr < 0.5 ? '<p class="muted">Buckelpiste! Eine Pistenraupen-Garage präpariert nachts.</p>' : '') +
         (o.type === 'piste' && G.season === 'winter' && sd < 25 ? '<p class="muted">Wenig Schnee – Schneekanonen helfen bei Frost.</p>' : '');
@@ -1188,7 +1188,7 @@ const UI = {
         (p.type === 'piste' && W ? '<span>Schnee<b>' + Math.round(sd) + ' cm</b></span><span>Präpariert<b>' + Math.round(gr * 100) + ' %</b></span>' : '') +
         '<span>Fahrten heute<b>' + fmtNum(p.runsToday) + '</b></span>' +
         '<span class="wide">Von<b>' + escapeHtml(from) + '</b></span><span class="wide">Nach<b>' + escapeHtml(to) + '</b></span>' +
-        '</div>' + (p.deadEnd ? '<p class="warnt small">⚠️ Sackgasse – das Ende führt weder zu einem Lift noch ins Tal.</p>' : '');
+        '</div>' + (p.deadEnd ? '<p class="warnt small">⚠️ Sackgasse – das Ende führt weder zu einem Lift noch ins Tal (talwärts fahren nur Kabinen- und Pendelbahnen).</p>' : '');
       const row = el('div', 'btnrow');
       row.appendChild(btn('📍 Zeigen', () => { S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); this.selectObj(p); }));
       row.appendChild(btn('✥ Bearbeiten', () => { this.closeSheet(); this.setTool({ kind: 'path', type: p.type, width: p.width, ctrl: p.ctrl.map((q) => [...q]), snaps: p.ctrl.map(() => ''), editOf: p }); this.replan(); S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); }));
