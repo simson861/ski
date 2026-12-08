@@ -700,26 +700,34 @@ const S3 = {
       void ca;
       return Math.max(BASE_ALT - 3, h);
     };
-    // echte Karte: Höhenringe aus den Kartendaten (bis 42 km), innen ein Ring unter dem Geländerand
-    let ring = null;
+    // echte Karte: Höhenringe aus den Kartendaten (bis 42 km). Der innerste Ring liegt genau auf dem Rand des
+    // quadratischen Geländes, weitere Ringe nie innerhalb davon – sonst ragt das Panorama in Tälern über das Gelände.
+    let ring = null, radAt = (ri) => radii[ri];
     if (CURMAP && CURMAP.pano) {
-      const P = CURMAP.pano;
+      const P = CURMAP.pano, half = WORLD / 2;
       if (!P.H) P.H = new Int16Array(Uint8Array.from(atob(P.h), (ch) => ch.charCodeAt(0)).buffer);
-      NA = P.NA; radii = [WORLD * 0.45, ...P.radii];
+      NA = P.NA; radii = [0, ...P.radii];
+      const wrap = (ai) => ((ai % NA) + NA) % NA;
+      const edge = (ai) => { const a = wrap(ai) / NA * Math.PI * 2; return half / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); };
+      const edgeH = (ai) => { const a = wrap(ai) / NA * Math.PI * 2, e = edge(ai) - 1; return th(G, clamp(cx + Math.cos(a) * e, 0, WORLD), clamp(cz + Math.sin(a) * e, 0, WORLD)); };
+      radAt = (ri, ai) => (ri === 0 ? edge(ai) - 2 : Math.max(P.radii[ri - 1], edge(ai) + 40 * ri));
       ring = (ri, ai) => {
-        const a = ai / NA * Math.PI * 2, r = radii[ri], x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-        if (ri === 0) return th(G, clamp(x, 0, WORLD), clamp(z, 0, WORLD)) - 40;
-        const inside = x > 0 && z > 0 && x < WORLD && z < WORLD;
-        return P.H[(ri - 1) * NA + ((ai % NA) + NA) % NA] - (inside ? 40 : 0);
+        const e = edge(ai), eh = edgeH(ai) - 1.5;
+        if (ri === 0) return eh;
+        if (P.radii[ri - 1] >= e + 40 * ri) return P.H[(ri - 1) * NA + wrap(ai)];
+        // Ring liegt innerhalb des Geländes: an den Rand schieben, Höhe zwischen Rand und erstem Ring außerhalb
+        let j = ri - 1; while (j < P.radii.length - 1 && P.radii[j] < e + 40 * ri) j++;
+        const R = Math.max(P.radii[j], e + 1), f = clamp((radAt(ri, ai) - e) / (R - e), 0, 1);
+        return lerp(eh, P.H[j * NA + wrap(ai)], f);
       };
     }
     for (let ri = 0; ri < radii.length; ri++) for (let ai = 0; ai < NA; ai++) {
-      const a = ai / NA * Math.PI * 2, r = radii[ri];
+      const a = ai / NA * Math.PI * 2, r = ring ? radAt(ri, ai) : radii[ri];
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       const h = ring ? ring(ri, ai) : hAt(a, r) - (ri === 0 ? 40 : 0);
       pos.push(x, h, z);
       const snowLine = 1950 + (nz2.n2(a * 9, r / 1000) - 0.5) * 300;
-      const steep = ring ? Math.max(Math.abs(ring(ri, ai + 1) - h) / (r * 2 * Math.PI / NA), ri + 1 < radii.length ? Math.abs(ring(ri + 1, ai) - h) / (radii[ri + 1] - r) : 0) : Math.abs(hAt(a, r + 400) - h) / 400;
+      const steep = ring ? Math.max(Math.abs(ring(ri, ai + 1) - h) / (r * 2 * Math.PI / NA), ri + 1 < radii.length ? Math.abs(ring(ri + 1, ai) - h) / Math.max(1, radAt(ri + 1, ai) - r) : 0) : Math.abs(hAt(a, r + 400) - h) / 400;
       const forest = clamp((nz2.n2(a * 30, r / 700) - 0.35) * 2.2, 0, 1);
       if (G.season === 'winter') {
         // verschneit, Wald unterhalb der Baumgrenze (Fels kommt aus dem Shader)
@@ -1801,6 +1809,19 @@ const S3 = {
   },
 
   // ---------- Kamera ----------
+  // Bodenhöhe für die Kamera: im Gebiet das Gelände, außerhalb (echte Karten) das Panorama
+  groundAt(x, z) {
+    const G = this.G, P = CURMAP && CURMAP.pano;
+    if (!P || !P.H || (x >= 0 && z >= 0 && x <= WORLD && z <= WORLD)) return th(G, clamp(x, 0, WORLD), clamp(z, 0, WORLD));
+    const cx = WORLD / 2, cz = WORLD / 2, r = Math.hypot(x - cx, z - cz), NA = P.NA, R = P.radii;
+    let fa = (Math.atan2(z - cz, x - cx) / (Math.PI * 2) + 1) % 1 * NA;
+    const a0 = Math.floor(fa) % NA, a1 = (a0 + 1) % NA, ta = fa - Math.floor(fa);
+    const ringH = (j) => lerp(P.H[j * NA + a0], P.H[j * NA + a1], ta);
+    const edgeH = th(G, clamp(x, 0, WORLD), clamp(z, 0, WORLD));
+    if (r <= R[0]) return Math.max(edgeH, ringH(0));
+    let j = 0; while (j < R.length - 2 && R[j + 1] < r) j++;
+    return lerp(ringH(j), ringH(j + 1), clamp((r - R[j]) / (R[j + 1] - R[j]), 0, 1));
+  },
   updateCamera() {
     const c = this.cam;
     if (c.follow) {
@@ -1816,7 +1837,7 @@ const S3 = {
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const px = c.x - Math.sin(c.yaw) * cp * c.dist, pz = c.z + Math.cos(c.yaw) * cp * c.dist;
     let py = c.y + sp * c.dist;
-    const ground = th(this.G, px, pz) + (this.photo ? 3 : 25);
+    const ground = this.groundAt(px, pz) + (this.photo ? 3 : 25);
     if (py < ground) py = ground;
     this.camera.position.set(px, py, pz);
     this.camera.lookAt(c.x, c.y + (this.photo ? Math.min(12, c.dist * 0.08) : 0), c.z);
