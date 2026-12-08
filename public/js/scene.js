@@ -11,6 +11,7 @@ const QUAL = {
 const CARRIER_S = CARRIER_SCALE;
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
+const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
 
 function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -166,39 +167,106 @@ const S3 = {
     if (this.detailN) h += (this.detailN.fbm(x / 22, z / 22, 2) - 0.5) * 1.2;
     return h;
   },
+  // Gelände in 8×8 Kacheln (gemeinsame Randpunkte, Normalen aus dem ganzen Netz → gleiche Optik wie ein Stück),
+  // damit nur sichtbare Kacheln gezeichnet werden. terrainGeo hält das ganze Netz für Höhenabfragen (surfH).
   buildTerrainMesh() {
     const f = this.Q.mesh, n = (HN - 1) * f + 1, step = CELL / f;
     this.detailN = f > 1 ? makeNoise(this.G.seed + 404) : null;
-    const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), uv1 = new Float32Array(n * n * 2);
+    const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const k = j * n + i, x = i * step, z = j * step;
       pos[k * 3] = x; pos[k * 3 + 1] = f > 1 ? this.meshHeight(x, z) : this.G.H[(j * HN) + i]; pos[k * 3 + 2] = z;
-      uv[k * 2] = i / (n - 1); uv[k * 2 + 1] = j / (n - 1);
-      uv1[k * 2] = x / 9; uv1[k * 2 + 1] = z / 9;
-    }
-    const idx = new Uint32Array((n - 1) * (n - 1) * 6);
-    let q = 0;
-    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-      const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-      idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-    g.computeVertexNormals();
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     if (this.terrainGeo) this.terrainGeo.dispose();
     this.terrainGeo = g; this.meshN = n;
+    this.gridNormals(0, n - 1, 0, n - 1);
     if (this.terrainMat) this.terrainMat.dispose();
     this.terrainMat = this.Q.std
       ? new THREE.MeshStandardMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.9, roughness: 0.88, metalness: 0 })
       : new THREE.MeshLambertMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.8 });
     this.patchTerrain(this.terrainMat, { sparkle: this.Q.sparkle, forest: true });
-    const m = new THREE.Mesh(g, this.terrainMat);
-    m.receiveShadow = true;
-    this.terrain = m;
-    this.root.add(m);
+    // Kacheln
+    if (this.terrain) for (const t of this.terrainTiles || []) t.geometry.dispose();
+    const T = TERRAIN_TILES, tq = (n - 1) / T, tv = tq + 1;
+    const idx = [];
+    for (let j = 0; j < tq; j++) for (let i = 0; i < tq; i++) {
+      const a = j * tv + i, b = a + 1, c = a + tv, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const index = new THREE.BufferAttribute(tv * tv > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1);
+    const grp = new THREE.Group();
+    this.terrainTiles = [];
+    for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
+      const P = new Float32Array(tv * tv * 3), N = new Float32Array(tv * tv * 3), U = new Float32Array(tv * tv * 2), U1 = new Float32Array(tv * tv * 2);
+      for (let j = 0; j < tv; j++) for (let i = 0; i < tv; i++) {
+        const gi = tx * tq + i, gj = ty * tq + j, k = j * tv + i, gk = gj * n + gi;
+        U[k * 2] = gi / (n - 1); U[k * 2 + 1] = gj / (n - 1);
+        U1[k * 2] = gi * step / 9; U1[k * 2 + 1] = gj * step / 9;
+        P[k * 3] = pos[gk * 3]; P[k * 3 + 1] = pos[gk * 3 + 1]; P[k * 3 + 2] = pos[gk * 3 + 2];
+        N[k * 3] = nor[gk * 3]; N[k * 3 + 1] = nor[gk * 3 + 1]; N[k * 3 + 2] = nor[gk * 3 + 2];
+      }
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      tg.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      tg.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+      tg.setAttribute('uv1', new THREE.BufferAttribute(U1, 2));
+      tg.setIndex(index);
+      tg.computeBoundingSphere();
+      const m = new THREE.Mesh(tg, this.terrainMat);
+      m.receiveShadow = true;
+      m.userData.tile = { tx, ty, i0: tx * tq, j0: ty * tq, tv };
+      grp.add(m); this.terrainTiles.push(m);
+    }
+    this.terrain = grp;
+    this.root.add(grp);
+    this.levelsSeen = this.G.levels.length;
+  },
+  // Normalen wie BufferGeometry.computeVertexNormals (Flächennormalen gewichtet, gleiche Reihenfolge), nur im Bereich
+  gridNormals(i0, i1, j0, j1) {
+    const n = this.meshN, P = this.terrainGeo.attributes.position.array, N = this.terrainGeo.attributes.normal.array;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = (j * n + i) * 3; N[k] = N[k + 1] = N[k + 2] = 0; }
+    const inR = (i, j) => i >= i0 && i <= i1 && j >= j0 && j <= j1;
+    const addN = (i, j, x, y, z) => { if (!inR(i, j)) return; const k = (j * n + i) * 3; N[k] += x; N[k + 1] += y; N[k + 2] += z; };
+    const tri = (ia, ja, ib, jb, ic, jc) => {
+      // Ecken A, B, C wie in three.js: (C − B) × (A − B)
+      const a = (ja * n + ia) * 3, b = (jb * n + ib) * 3, c = (jc * n + ic) * 3;
+      const cbx = P[c] - P[b], cby = P[c + 1] - P[b + 1], cbz = P[c + 2] - P[b + 2];
+      const abx = P[a] - P[b], aby = P[a + 1] - P[b + 1], abz = P[a + 2] - P[b + 2];
+      const x = cby * abz - cbz * aby, y = cbz * abx - cbx * abz, z = cbx * aby - cby * abx;
+      addN(ia, ja, x, y, z); addN(ib, jb, x, y, z); addN(ic, jc, x, y, z);
+    };
+    for (let j = Math.max(0, j0 - 1); j <= Math.min(n - 2, j1); j++) for (let i = Math.max(0, i0 - 1); i <= Math.min(n - 2, i1); i++) {
+      tri(i, j, i, j + 1, i + 1, j);         // a, c, b
+      tri(i + 1, j, i, j + 1, i + 1, j + 1); // b, c, d
+    }
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = (j * n + i) * 3, l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
+      N[k] /= l; N[k + 1] /= l; N[k + 2] /= l;
+    }
+  },
+  // Höhen (und Normalen) in einem Gitterbereich neu berechnen und nur die betroffenen Kacheln hochladen
+  updateTerrainRegion(i0, i1, j0, j1) {
+    const G = this.G, n = this.meshN, f = this.Q.mesh, step = CELL / f, pos = this.terrainGeo.attributes.position.array;
+    i0 = clamp(i0, 0, n - 1); i1 = clamp(i1, 0, n - 1); j0 = clamp(j0, 0, n - 1); j1 = clamp(j1, 0, n - 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) pos[(j * n + i) * 3 + 1] = f > 1 ? this.meshHeight(i * step, j * step) : G.H[j * HN + i];
+    // Normalen hängen von den Nachbarn ab: Bereich um einen Punkt erweitern
+    const a0 = Math.max(0, i0 - 1), a1 = Math.min(n - 1, i1 + 1), b0 = Math.max(0, j0 - 1), b1 = Math.min(n - 1, j1 + 1);
+    this.gridNormals(a0, a1, b0, b1);
+    const N = this.terrainGeo.attributes.normal.array;
+    for (const m of this.terrainTiles) {
+      const t = m.userData.tile;
+      if (t.i0 > a1 || t.i0 + t.tv - 1 < a0 || t.j0 > b1 || t.j0 + t.tv - 1 < b0) continue;
+      const P = m.geometry.attributes.position.array, NN = m.geometry.attributes.normal.array;
+      for (let j = Math.max(b0, t.j0); j <= Math.min(b1, t.j0 + t.tv - 1); j++) for (let i = Math.max(a0, t.i0); i <= Math.min(a1, t.i0 + t.tv - 1); i++) {
+        const k = ((j - t.j0) * t.tv + (i - t.i0)) * 3, gk = (j * n + i) * 3;
+        P[k + 1] = pos[gk + 1]; NN[k] = N[gk]; NN[k + 1] = N[gk + 1]; NN[k + 2] = N[gk + 2];
+      }
+      m.geometry.attributes.position.needsUpdate = true; m.geometry.attributes.normal.needsUpdate = true;
+      m.geometry.computeBoundingSphere();
+    }
   },
   // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
   patchBuildings(mat) {
@@ -360,13 +428,18 @@ const S3 = {
     mat.needsUpdate = true;
   },
   updateTerrain() {
-    const G = this.G, pos = this.terrainGeo.attributes.position.array;
-    const n = this.meshN, f = this.Q.mesh, step = CELL / f;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; pos[k * 3 + 1] = f > 1 ? this.meshHeight(i * step, j * step) : G.H[j * HN + i]; }
-    this.terrainGeo.attributes.position.needsUpdate = true;
-    this.terrainGeo.computeVertexNormals();
-    this.terrainGeo.computeBoundingSphere();
+    const G = this.G, n = this.meshN, f = this.Q.mesh, step = CELL / f;
+    // nur die Bereiche der seit dem letzten Mal hinzugekommenen Einebnungen (applyLevel) neu berechnen
+    const fresh = G.levels.slice(this.levelsSeen ?? 0);
+    if ((this.levelsSeen ?? 0) > G.levels.length || fresh.length > 40) { this.updateTerrainRegion(0, n - 1, 0, n - 1); this.levelsSeen = G.levels.length; return; }
+    for (const op of fresh) {
+      // Wirkbereich von applyLevel: Rechteck plus Rand und Glättung; die bikubische Darstellung braucht zwei Zellen mehr
+      const r = Math.hypot(op.w, op.d) / 2 + (op.pad ?? 10) + CELL * 3;
+      this.updateTerrainRegion(Math.floor((op.x - r) / step), Math.ceil((op.x + r) / step), Math.floor((op.z - r) / step), Math.ceil((op.z + r) / step));
+    }
+    this.levelsSeen = G.levels.length;
   },
+
 
   // Grundfarben (Winter/Sommer) in 1024er-Leinwand
   buildBaseColors() {
