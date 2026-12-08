@@ -230,7 +230,9 @@ async function build(R) {
   const rock = rasterize(els.filter((e) => e.tags && /^(bare_rock|scree|glacier)$/.test(e.tags.natural || '')).map(geomRings), N, R.world);
   // Flüsse und Bäche als Linien mit Breite
   const lines = (e, eps) => clipLine(e.geometry.map((g) => P.xz(g.lat, g.lon)), -150, R.world + 150).map((l) => simplifyLine(l, eps).map(([x, z]) => [Math.round(x), Math.round(z)]));
-  const rivers = els.filter((e) => e.type === 'way' && e.tags && e.tags.waterway && e.geometry && e.tags.tunnel !== 'culvert').flatMap((e) => lines(e, 4).map((p) => ({ w: e.tags.waterway === 'river' ? (+e.tags.width || 22) : e.tags.waterway === 'canal' ? 8 : 3, p })));
+  // unterirdische Läufe (tunnel=yes/culvert, z. B. die Donauversickerung zum Aachtopf) gibt es an der Oberfläche nicht
+  const rivers = els.filter((e) => e.type === 'way' && e.tags && e.tags.waterway && e.geometry && (!e.tags.tunnel || e.tags.tunnel === 'no') && e.tags.location !== 'underground')
+    .flatMap((e) => lines(e, 4).map((p) => ({ w: e.tags.waterway === 'river' ? (+e.tags.width || 10) : e.tags.waterway === 'canal' ? 8 : 3, p })));
   const ROADW = { motorway: 14, trunk: 11, primary: 9, secondary: 8, tertiary: 7, unclassified: 5, residential: 5 };
   const roads = els.filter((e) => e.type === 'way' && e.tags && e.tags.highway && e.geometry && e.tags.tunnel !== 'yes').flatMap((e) => lines(e, 3).map((p) => ({ k: e.tags.highway, w: ROADW[e.tags.highway] || 5, p })));
   const rails = els.filter((e) => e.type === 'way' && e.tags && e.tags.railway === 'rail' && e.geometry && e.tags.tunnel !== 'yes').flatMap((e) => lines(e, 4));
@@ -272,6 +274,7 @@ async function build(R) {
     heights: Buffer.from(Hq.buffer).toString('base64'),
     mask: { n: N, forest: bits(forest), water: bits(waterPoly), rock: bits(rock) },
     rivers, roads, rails, buildings, lifts, places, pano,
+    climate: R.climate || undefined,
     attribution: 'Gelände: AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessung) · Karte: © OpenStreetMap-Mitwirkende (ODbL)',
     built: new Date().toISOString().slice(0, 10),
   };
@@ -286,7 +289,7 @@ if (require.main === module) {
     const ids = process.argv.slice(2);
     for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await build(R);
     // Übersicht für das Spiel
-    const idx = REGIONS.filter((R) => fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
+    const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
       const M = JSON.parse(fs.readFileSync(path.join(OUT, R.id + '.json')));
       return { id: R.id, name: R.name, sub: R.sub, world: R.world, town: M.town.name, hmin: M.hmin, hmax: M.hmax, lifts: M.lifts.length, size: fs.statSync(path.join(OUT, R.id + '.json')).size };
     });

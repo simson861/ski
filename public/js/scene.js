@@ -573,6 +573,8 @@ const S3 = {
         if (!winter) line(p.width * 0.5, 'rgba(160,125,85,0.9)');
       } else if (p.type === 'rodel') {
         line(5, winter ? 'rgba(200,205,215,0.8)' : 'rgba(120,110,95,0.7)');
+      } else if (p.type === 'loipe') {
+        line(p.width, winter ? 'rgba(244,247,252,0.95)' : 'rgba(150,170,120,0.35)');
       } else if (p.type === 'tour') {
         x.save(); x.setLineDash([4 * k, 3 * k]);
         line(3, winter ? 'rgba(120,140,180,0.85)' : 'rgba(140,120,90,0.5)');
@@ -1719,11 +1721,11 @@ const S3 = {
       const s0 = tour ? p.pts[L - 1] : p.pts[0], s1 = tour ? p.pts[Math.max(0, L - 4)] : p.pts[Math.min(3, L - 1)];
       const ang = Math.atan2(s1.z - s0.z, s1.x - s0.x);
       const ox = -Math.sin(ang) * (p.width / 2 + 3), oz = Math.cos(ang) * (p.width / 2 + 3);
-      const col = p.type === 'piste' ? DIFF[p.diff].hex : tour ? 0xf07c28 : 0x8a5a33;
+      const col = p.type === 'piste' ? DIFF[p.diff].hex : tour ? 0xf07c28 : p.type === 'loipe' ? 0x2f74e0 : 0x8a5a33;
       B.cyl(0.15, 0.15, 4.5, 5, s0.x + ox, s0.y, s0.z + oz, 0x5a3a22); B.box(3.2, 2.2, 0.2, s0.x + ox, s0.y + 3.6, s0.z + oz, col, -ang + Math.PI / 2);
       grp.add(new THREE.Mesh(B.build(), this.matBody));
       const winter = this.G.season === 'winter';
-      if ((winter && (p.type === 'piste' || p.type === 'tour')) || (!winter && p.type === 'trail')) {
+      if ((winter && (p.type === 'piste' || p.type === 'tour' || p.type === 'loipe')) || (!winter && p.type === 'trail')) {
         const rb = this.buildRibbon(p);
         grp.add(rb); grp.userData.ribbon = rb;
       }
@@ -1836,7 +1838,8 @@ const S3 = {
     const { ins, lower } = m.userData.inside, bY = m.userData.baseY;
     for (let i = 0; i < bY.length; i++) pos[i * 3 + 1] = bY[i] - (lower[i] ? 0.09 : 0);
     m.geometry.attributes.position.needsUpdate = true;
-    const edgeCol = p.type === 'piste' ? [[0, 0, 0], [0.3, 0.52, 0.95], [0.9, 0.3, 0.27], [0.3, 0.3, 0.35]][p.diff] : p.type === 'tour' ? [0.95, 0.55, 0.2] : [0.42, 0.31, 0.21];
+    // Loipe: weiße Spur mit blauem Rand (Loipen-Markierung)
+    const edgeCol = p.type === 'piste' ? [[0, 0, 0], [0.3, 0.52, 0.95], [0.9, 0.3, 0.27], [0.3, 0.3, 0.35]][p.diff] : p.type === 'tour' ? [0.95, 0.55, 0.2] : p.type === 'loipe' ? [0.2, 0.5, 0.95] : [0.42, 0.31, 0.21];
     for (let r = 0; r < rowK.length; r++) {
       const k = Math.min(rowK[r], p.pts.length - 1); // Band kann nach Bearbeiten kurz veraltet sein
       let base;
@@ -1849,6 +1852,7 @@ const S3 = {
         else { if (sd < 15) mix([0.66, 0.58, 0.48], (15 - sd) / 15 * 0.65); if (gr < 0.45) mix([0.8, 0.84, 0.92], (0.45 - gr) * 1.6); }
         if (!p.open || p.closed) mix([0.85, 0.85, 0.88], 0.35);
       } else if (p.type === 'tour') base = [0.86, 0.89, 0.95];
+      else if (p.type === 'loipe') base = !p.open || p.closed ? [0.8, 0.8, 0.84] : [0.7, 0.81, 0.98]; // gespurte Loipe: hellblau
       else base = [0.56, 0.43, 0.3];
       for (let c = 0; c < C; c++) {
         const edge = C > 3 && (c < 2 || c > C - 3) && !ins[r * C + c];
@@ -2022,9 +2026,9 @@ const S3 = {
       if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel' || s.st === 'down') continue;
       let pose = 'stand', pitch = 0, roll = 0;
       const y = th(G, s.x, s.z);
-      if (s.st === 'move' || s.st === 'free') {
+      if (s.st === 'move' || s.st === 'free' || s.st === 'xc') {
         const fr = s.st === 'free';
-        if (s.mode === 'ski') pose = 'ski'; else if (s.mode === 'bike') pose = 'bike'; else if (s.mode === 'tour') pose = 'tour'; else pose = 'walk';
+        if (s.mode === 'ski') pose = 'ski'; else if (s.mode === 'bike') pose = 'bike'; else if (s.mode === 'tour' || s.mode === 'xc') pose = 'tour'; else pose = 'walk';
         if (this.Q.powder && winter && s.mode === 'ski' && G.speed > 0 && Math.random() < (fr ? 0.6 : 0.18) && Math.abs(s.x - this.cam.x) < 500 && Math.abs(s.z - this.cam.z) < 500) {
           const back = -2;
           this.emit('soft', { x: s.x + Math.cos(s.head) * back, y: y + 0.6, z: s.z + Math.sin(s.head) * back, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * (fr ? 6 : 3), vz: (Math.random() - 0.5) * 6, life: fr ? 1.3 : 0.8, max: fr ? 1.3 : 0.8, size: 2 + (G.newSnow > 10 || fr ? 2.5 : 0), grow: 1.5, col: [1, 1, 1], g: -3 });

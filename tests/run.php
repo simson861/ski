@@ -82,19 +82,40 @@ $uid2 = Auth::login('sub-2', 'c@d.de', 'Carl', '');
 check('Benutzer angelegt', $uid > 0 && $uid2 > $uid && Auth::login('sub-1', 'a@b.de', 'Anna B.', '') === $uid);
 $save = json_encode(['format' => 'gipfelglueck', 'v' => 2, 'money' => 100]);
 check('gültiger Spielstand', Saves::valid($save) && !Saves::valid('{"format":"anders"}') && !Saves::valid('kein json'));
-$r1 = Saves::store($uid, $save, null, '2.16.0');
+$r1 = Saves::store($uid, 1, $save, null, '2.16.0');
 check('erstes Speichern rev 1', $r1['ok'] && $r1['rev'] === 1);
-$r2 = Saves::store($uid, $save, 1, '2.16.0');
+$r2 = Saves::store($uid, 1, $save, 1, '2.16.0');
 check('Speichern auf rev 1 ergibt rev 2', $r2['ok'] && $r2['rev'] === 2);
-$r3 = Saves::store($uid, $save, 1, '2.16.0');
+$r3 = Saves::store($uid, 1, $save, 1, '2.16.0');
 check('veralteter Stand wird abgelehnt (Konflikt)', !$r3['ok'] && $r3['rev'] === 2);
-$r4 = Saves::store($uid, str_replace('100', '200', $save), 'force', '2.16.0');
+$r4 = Saves::store($uid, 1, str_replace('100', '200', $save), 'force', '2.16.0');
 check('erzwungen überschreiben', $r4['ok'] && $r4['rev'] === 3);
-$l = Saves::load($uid);
+$l = Saves::load($uid, 1);
 check('Laden liefert den neuesten Stand', $l !== null && $l['rev'] === 3 && str_contains($l['data'], '200'));
-check('Spielstände sind je Benutzer getrennt', Saves::load($uid2) === null && Saves::meta($uid2) === null);
-$hist = (int) App\Db::pdo()->query('SELECT COUNT(*) FROM save_history WHERE user_id = ' . $uid)->fetchColumn();
+check('Spielstände sind je Benutzer getrennt', Saves::load($uid2, 1) === null && Saves::meta($uid2, 1) === null && Saves::list($uid2) === []);
+$hist = (int) App\Db::pdo()->query('SELECT COUNT(*) FROM save_slot_history WHERE user_id = ' . $uid)->fetchColumn();
 check('Sicherung eines älteren Stands', $hist >= 1);
+
+echo "Spielstand-Plätze\n";
+$s3 = Saves::store($uid, 3, str_replace('100', '333', $save), null, '2.20.0', '{"map":"Skiarena Donautal"}');
+check('eigener Platz beginnt mit rev 1', $s3['ok'] && $s3['rev'] === 1);
+check('Plätze sind getrennt', str_contains(Saves::load($uid, 3)['data'], '333') && str_contains(Saves::load($uid, 1)['data'], '200'));
+$list = Saves::list($uid);
+check('Liste der Plätze mit Beschreibung', count($list) === 2 && $list[0]['slot'] === 1 && $list[1]['slot'] === 3 && $list[1]['info'] === '{"map":"Skiarena Donautal"}' && !isset($list[0]['data']));
+check('nur Plätze 1–5', Saves::validSlot(1) && Saves::validSlot(5) && !Saves::validSlot(0) && !Saves::validSlot(6) && !Saves::validSlot('2'));
+check('Löschen mit veralteter Revision scheitert', !Saves::delete($uid, 3, 7) && Saves::load($uid, 3) !== null);
+check('Platz löschen', Saves::delete($uid, 3, 1) && Saves::load($uid, 3) === null && count(Saves::list($uid)) === 1);
+$s3b = Saves::store($uid, 3, $save, 1, '2.20.0');
+check('gelöschter Platz startet neu mit rev 1', $s3b['ok'] && $s3b['rev'] === 1);
+check('lange Beschreibung wird gekürzt', Saves::store($uid, 4, $save, null, '2.20.0', str_repeat('x', 5000))['ok'] && mb_strlen(Saves::meta($uid, 4)['info']) === Saves::MAX_INFO);
+
+echo "Übernahme alter Spielstände (Migration 002)\n";
+$pdo = App\Db::pdo();
+$pdo->prepare('INSERT INTO saves (user_id, rev, data, size, game_version, updated_at) VALUES (?, 7, ?, 10, ?, ?)')->execute([$uid2, gzencode($save), '2.16.0', '2026-01-01 10:00:00']);
+$pdo->exec(file_get_contents(__DIR__ . '/../migrations/002_save_slots.sql'));
+$m2 = Saves::meta($uid2, 1);
+check('alter Spielstand wird Platz 1 (Revision bleibt)', $m2 !== null && $m2['rev'] === 7 && Saves::load($uid2, 1)['data'] === $save);
+check('Migration erneut ausführbar, ändert nichts', Saves::load($uid, 1)['rev'] === 3 && count(Saves::list($uid)) === 3);
 
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);

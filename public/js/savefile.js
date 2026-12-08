@@ -1,6 +1,74 @@
 'use strict';
 // Spielstand als Datei exportieren und importieren (zum Umziehen auf ein anderes Gerät)
 
+// ---------- Spielstand-Plätze ----------
+// Bis zu fünf Spielstände im Browser. Platz 1 nutzt den bisherigen Schlüssel (ältere Versionen kannten nur ihn).
+// Zu jedem Platz gibt es eine Kurzinfo (Gebiet, Modus, Saison, Geld …) für die Auswahlliste.
+const Slots = {
+  MAX: 5, CUR_KEY: 'pistengaudi-slot', IDX_KEY: 'pistengaudi-slots',
+  all() { return [1, 2, 3, 4, 5]; },
+  key(n) { return n === 1 ? SAVE_KEY : SAVE_KEY + '-' + n; },
+  get cur() { const n = +Store.get(this.CUR_KEY); return n >= 1 && n <= this.MAX ? n : 1; },
+  set cur(n) { Store.set(this.CUR_KEY, String(n)); },
+  data(n) { return Store.get(this.key(n)); },
+  has(n) { return !!this.data(n); },
+  used() { return this.all().filter((n) => this.has(n)); },
+  firstFree() { return this.all().find((n) => !this.has(n)) || 0; },
+  // zuletzt gespielter Platz (für „Weiterspielen“)
+  latest() { const u = this.used(); if (u.includes(this.cur)) return this.cur; return u.sort((a, b) => this.at(b) - this.at(a))[0] || 0; },
+  idx() { try { return JSON.parse(Store.get(this.IDX_KEY) || '{}'); } catch (e) { return {}; } },
+  setIdx(i) { Store.set(this.IDX_KEY, JSON.stringify(i)); },
+  at(n) { const e = this.idx()[n]; return (e && e.at) || 0; },
+  write(n, str, info) {
+    const ok = Store.set(this.key(n), str);
+    if (ok) { const i = this.idx(); i[n] = { info: info || this.parse(str), at: Date.now() }; this.setIdx(i); }
+    return ok;
+  },
+  remove(n) { Store.del(this.key(n)); const i = this.idx(); delete i[n]; this.setIdx(i); },
+  info(n) {
+    const i = this.idx();
+    if (i[n] && i[n].info) return i[n].info;
+    const s = this.data(n); if (!s) return null;
+    const inf = this.parse(s); i[n] = { info: inf, at: (i[n] && i[n].at) || 0 }; this.setIdx(i);
+    return inf;
+  },
+  // Kurzinfo aus dem laufenden Spiel bzw. aus dem gespeicherten Text
+  infoOf(G) {
+    return { mode: G.mode, map: G.map || null, name: this.mapName(G.map), season: G.season, year: G.year, day: G.day + 1, money: isFinite(G.money) ? Math.round(G.money) : null,
+      lifts: G.lifts.length, pistes: G.paths.filter((p) => p.type === 'piste').length };
+  },
+  parse(str) {
+    try {
+      const o = JSON.parse(str);
+      return { mode: o.mode, map: o.map || null, name: this.mapName(o.map), season: o.season, year: o.year, day: (o.day || 0) + 1, money: o.money,
+        lifts: (o.lifts || []).length, pistes: (o.paths || []).filter((p) => p.type === 'piste').length };
+    } catch (e) { return null; }
+  },
+  mapName(id) {
+    if (!id) return 'Fantasieberg';
+    const m = Maps.get(id) || (Maps.index || []).find((q) => q.id === id);
+    return m ? m.name : id === 'fridingen' ? 'Fridingen an der Donau' : id;
+  },
+  // eine Zeile für Listen und Dialoge
+  label(n, info) {
+    info = info || this.info(n);
+    if (!info) return '<b>Platz ' + n + '</b> · <span class="muted">frei</span>';
+    const sandbox = info.mode === 'sandbox';
+    return '<b>' + escapeHtml(info.name || 'Spielstand') + '</b> · ' + (sandbox ? 'Freies Bauen' : 'Karriere') +
+      '<br><small class="muted">Platz ' + n + ' · ' + (info.season === 'summer' ? 'Sommer' : 'Winter') + ' ' + (info.year || 1) + ', Tag ' + (info.day || 1) +
+      ' · ' + (info.lifts || 0) + ' ' + (info.lifts === 1 ? 'Lift' : 'Lifte') + ', ' + (info.pistes || 0) + ' ' + (info.pistes === 1 ? 'Piste' : 'Pisten') +
+      (!sandbox && info.money !== null && info.money !== undefined ? ' · ' + fmtMoney(info.money) : '') + '</small>';
+  },
+  // Platz für einen neuen Spielstand: der erste freie, sonst fragen, welcher überschrieben wird
+  async forNew(title) {
+    const f = this.firstFree();
+    if (f) return f;
+    return UI.slotDlg({ title: title || 'Alle Plätze belegt', text: 'Du hast schon ' + this.MAX + ' Spielstände. Welchen möchtest du überschreiben?', pick: 'overwrite' });
+  },
+};
+
+// Spielstand als Datei exportieren und importieren (zum Umziehen auf ein anderes Gerät)
+
 const SaveFile = {
   EXT: '.pistengaudi', // ältere Dateien (.gipfel) lassen sich weiter laden
   // Datei erzeugen: Spielstand (JSON) gzip-komprimiert, falls der Browser das kann
@@ -71,11 +139,14 @@ const SaveFile = {
         const pl = (n, a, b) => n + ' ' + (n === 1 ? a : b);
         const info = '<b>' + (isSandbox(G) ? 'Freies Bauen' : 'Karriere') + '</b> · ' + (G.map ? escapeHtml(Maps.get(G.map).name) + ' · ' : '') + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '<br>' +
           pl(G.paths.filter((p) => p.type === 'piste').length, 'Piste', 'Pisten') + ', ' + pl(G.lifts.length, 'Lift', 'Lifte') + ', ' + pl(G.buildings.length, 'Gebäude', 'Gebäude') + (isSandbox(G) ? '' : ' · ' + fmtMoney(G.money));
-        const has = !!Store.get(SAVE_KEY) || (Game.G && !Game.demo);
-        if (!(await UI.confirmDlg('Spielstand laden?', info + (has ? '<br><br>Dein aktueller Spielstand auf diesem Gerät wird ersetzt. Exportiere ihn vorher, wenn du ihn behalten willst.' : ''), 'Laden'))) return;
-        Store.set(SAVE_KEY, str);
-        Cloud.queue(); // auch auf den Server
-        Game.loadString(str);
+        // in einen freien Platz laden, sonst fragen, welcher Spielstand ersetzt wird
+        if (!(await UI.confirmDlg('Spielstand laden?', info, 'Laden'))) return;
+        const n = await Slots.forNew('Wohin laden?');
+        if (!n) return;
+        if (Game.G && !Game.demo) Game.save();
+        Slots.write(n, str);
+        Cloud.queue(n, true); // auch auf den Server (ersetzt dort ggf. den alten Stand dieses Platzes)
+        Game.load(n);
       } catch (e) {
         Game.loading(false);
         console.error(e);

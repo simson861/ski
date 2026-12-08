@@ -12,7 +12,7 @@ Lokal testen (Code schreibgeschützt wie auf dem Server):
 docker run --rm -p 8080:8080 -e SERVER_NAME=:8080 -e APP_DATA_DIR=/data \
   -e APP_ENV=development -e DEV_LOGIN_EMAIL=ich@example.de \
   -v "$PWD":/app:ro -v "$PWD/.localdata":/data dunglas/frankenphp:1-php8.4
-docker exec <container> php /app/bin/console migrate   # einmalig: Datenbank anlegen
+docker exec <container> php /app/bin/console migrate   # Datenbank anlegen bzw. nach Updates neue Migrationen einspielen
 ```
 
 Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrate`, dann `APP_ENV=development DEV_LOGIN_EMAIL=ich@example.de php -S localhost:8080 -t public tests/dev-router.php`. Mit `APP_ENV=development` und `DEV_LOGIN_EMAIL` zeigt die Anmeldeseite einen Knopf „ohne Google anmelden“ – **nur für die Entwicklung**, im Betrieb nie setzen.
@@ -35,10 +35,10 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Grafikstufen Niedrig, Mittel, Hoch und Ultra, dazu „Auto“: passt bei Ruckeln zuerst stufenlos die Pixeldichte an, dann die Stufe, und schaltet bei flüssigem Lauf wieder hoch (nie über die Voreinstellung: Handy Mittel, PC Hoch)
   - Sparsame Darstellung ohne sichtbaren Unterschied: Detailstufen für Liftfahrzeuge, Stützen, Stationen und Wald (nach Bildschirmgröße), Schatten nur für Objekte, deren Schatten ins Bild fallen kann, zusammengeführte Gebäude und Liftteile, Gelände in Kacheln; pausiert und ohne Bewegung wird nur zweimal pro Sekunde gezeichnet
 - **Echte Skigebiete:** Beim Start wählst du zwischen dem erfundenen **Fantasieberg** und echten Gebieten:
-  - **Ischgl** (Silvretta Arena, Paznaun), **Arlberg** (St. Anton, St. Christoph, Stuben), **Sonnenkopf** (Klösterle), **Silvretta Montafon** (Schruns bis Gaschurn) und **Fridingen an der Donau** (Oberes Donautal bis Beuron)
+  - **Ischgl** (Silvretta Arena, Paznaun), **Arlberg** (St. Anton, St. Christoph, Stuben), **Sonnenkopf** (Klösterle), **Silvretta Montafon** (Schruns bis Gaschurn) und die **Skiarena Donautal** (Fridingen, Mühlheim an der Donau und Neuhausen ob Eck auf 12,8 × 12,8 km)
   - echtes Gelände (Höhenmodell), Wald, Fels, Gletscher, Seen, Flüsse, Straßen, Gleise und alle Häuser der Orte aus OpenStreetMap, ringsum das echte Bergpanorama bis 42 km
   - wahlweise **mit Zubringerliften aus dem Ort**: Die echten Talbahnen (z. B. Silvrettabahn, Galzigbahn, Hochjochbahn) stehen schon, du baust das Skigebiet darüber. Kabinen- und Pendelbahnen bringen Gäste am Abend auch wieder ins Tal.
-  - Klima nach Höhenlage: Im Donautal ist es milder und es gibt weniger Schnee als am Arlberg.
+  - Klima nach Höhenlage. Die Skiarena Donautal spielt im **Winter 2040**: Eine kleine Eiszeit macht es rund 4 °C kälter als heute, sodass es wieder verlässlich schneit – aber deutlich weniger als in den Alpen (etwa ein Drittel des Naturschnees auf den Pisten von Ischgl). Schneekanonen helfen.
   - Orte mit Bahnhof (St. Anton, Schruns) haben den Bahnanschluss von Anfang an.
 - **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln (echte Gebiete 9,6 bzw. 12,8 km).
   - Bebaubar sind 5 × 5 km, aufgeteilt in 25 Grundstücke.
@@ -50,6 +50,8 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - **Pisten, Bike-Trails, Rodelbahn und Tourenrouten** baust du, indem du Punkte nacheinander antippst. Grüne Kreise markieren Bergstationen (Start), blaue Talstationen (Ziel); Punkte in der Nähe docken dort oder an anderen Pisten an; die gesetzten Punkte bestehender Pisten werden dabei grau angezeigt und haben Vorrang. Die Vorschau zeigt den Steilheitsverlauf direkt auf der Piste, das Höhenprofil die gesetzten Punkte. Die Gesamtfarbe richtet sich nach der überwiegenden Steilheit (blau bis 32 %, rot bis 50 %), kurze steile Stellen zählen nicht. Danach verschiebst du Punkte, nimmst mit ↶ den letzten zurück und stellst die Breite ein. Bestehende Pisten bearbeitest du über „Punkte bearbeiten“: Tippen auf die Strecke fügt dort einen Punkt ein, Tippen auf einen Punkt wählt ihn aus, 🗑 entfernt ihn. Die Steilheit bestimmt die Farbe (blau, rot, schwarz).
   - **Lifte**: 13 Bahntypen von drei erfundenen Herstellern, vom Förderband über fixe und kuppelbare Sesselbahnen, Kabinen-, Kombi- und Funitelbahnen bis zur 3S-, Pendel- und Standseilbahn. Optional mit Wetterschutzhaube und Sitzheizung. Du ziehst sie von der Tal- zur Bergstation und kannst sie später modernisieren.
   - **Skitourenrouten** zeichnest du vom Tal bergauf.
+  - **Loipen** brauchen kein Gefälle (höchstens 20 % Steigung). Setzt du den letzten Punkt neben den ersten, wird die Loipe eine Runde, sonst laufen die Langläufer hin und zurück. Langläufer kommen auch ohne Lifte, zahlen 8 € Loipengebühr, parken am Start (blaues Schild) und kehren danach gern in eine nahe Hütte ein. Ab etwa 10 cm Schnee ist eine Loipe offen.
+  - Nach einem erfolgreichen Bau ist das Werkzeug wieder abgewählt (Abriss bleibt für mehrere Objekte aktiv).
   - **Gebäude** setzt du frei, drehst sie und versetzt sie später. Das Gelände wird dabei automatisch eingeebnet. Jedes Gebäude hat drei Ausbaustufen.
   - **Bauzeit:** Bauen dauert Tage, mit sichtbarer Baustelle. Expressbau gibt es gegen Aufpreis.
 - **Gäste mit Persönlichkeit:**
@@ -73,7 +75,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Statistik pro Lift und Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
 - **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
-- **Speichern:** Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.pistengaudi`, ältere `.gipfel`-Dateien gehen auch) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Spielstand laden“.
+- **Speichern:** Bis zu **5 Spielstände**. Ein neues Spiel kommt auf den ersten freien Platz; sind alle belegt, wählst du, welcher überschrieben wird. Laden und Löschen unter „Spielstände“ auf dem Startbildschirm oder unter Menü → Spiel. Angemeldet werden alle Plätze mit dem Server abgeglichen. Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.pistengaudi`, ältere `.gipfel`-Dateien gehen auch) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Aus Datei laden“ (sie kommt auf einen freien Platz).
 
 ## Steuerung
 
@@ -132,7 +134,7 @@ Sind weder `ALLOWED_EMAILS` noch `ALLOWED_DOMAINS` gesetzt, darf jedes Google-Ko
 
 ### Datenschutz
 
-Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie der Spielstand (mit bis zu 10 älteren Sicherungsständen).
+Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie bis zu 5 Spielstände (je Platz mit bis zu 10 älteren Sicherungsständen).
 
 ## Neue Version veröffentlichen
 
@@ -154,7 +156,7 @@ Laufende Spiele zeigen dann „Neue Version verfügbar – tippen zum Aktualisie
 | `src/bootstrap.php` | Zeitzone Europe/Berlin, Fehlerbehandlung (immer ins Container-Log), Autoloader, Datenverzeichnis anlegen |
 | `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/health`, `/api/…` |
 | `src/Auth.php` | Google-Anmeldung (OpenID Connect) und Sitzung im Datenverzeichnis |
-| `src/Api.php`, `src/Saves.php` | Spielstand-API (`GET/PUT /api/save`, `GET /api/me`) und Speicherung mit Revision und Sicherungen |
+| `src/Api.php`, `src/Saves.php` | Spielstand-API (`GET /api/saves`, `GET/PUT/DELETE /api/save?slot=1…5`, `GET /api/me`) und Speicherung mit Revision und Sicherungen je Platz |
 | `src/Db.php`, `src/Migrator.php`, `migrations/` | SQLite im Datenverzeichnis, Migrationen per `bin/console migrate` |
 | `src/Config.php`, `src/Http.php`, `src/Paths.php` | Umgebungsvariablen, Proxy-Header (HTTPS, Client-IP), Pfade |
 | `templates/` | Spielseite (`app.html`) und Anmeldeseite (nicht öffentlich) |
@@ -178,9 +180,9 @@ Laufende Spiele zeigen dann „Neue Version verfügbar – tippen zum Aktualisie
 | `js/icons.js` | Liniensymbole für Leiste, HUD und Knöpfe |
 | `js/ui.js` | HUD, Bauleiste, Werkzeuge und Editoren, Infofenster, Menü, Dorf, Beschriftungen |
 | `js/photo.js` | Fotomodus |
-| `js/savefile.js` | Spielstand als Datei exportieren und importieren |
+| `js/savefile.js` | Spielstand-Plätze (`Slots`) sowie Spielstand als Datei exportieren und importieren |
 | `js/tutorial.js` | Geführter Einstieg |
-| `js/cloud.js` | Spielstand mit dem Server abgleichen (Anmeldung, Hochladen, Konflikte zwischen Geräten) |
+| `js/cloud.js` | Spielstände mit dem Server abgleichen (je Platz: Hochladen, Löschen, Konflikte zwischen Geräten) |
 | `js/bench.js` | Benchmark-Modus (`?bench=1`) |
 | `js/main.js` | Start, Spielschleife, Auto-Grafik, Leerlauf, PWA |
 | `sw.js` | Service Worker für den Offline-Betrieb |

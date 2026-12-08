@@ -1,12 +1,21 @@
 'use strict';
-// Spielstand auf dem Server (angemeldet mit Google). Der Browser-Speicher bleibt die Grundlage (offline spielbar),
-// der Server bekommt jede Speicherung kurz danach. Über die Revision erkennt der Server, wenn ein anderes Gerät
-// inzwischen neuer gespeichert hat.
+// Spielstände auf dem Server (angemeldet mit Google), bis zu fünf Plätze. Der Browser-Speicher bleibt die Grundlage
+// (offline spielbar), der Server bekommt jede Speicherung kurz danach. Über die Revision je Platz erkennt der Server,
+// wenn ein anderes Gerät inzwischen neuer gespeichert hat. Gelöschte Plätze werden vorgemerkt und beim nächsten
+// Kontakt auch auf dem Server gelöscht.
 
 const Cloud = {
   META_KEY: 'pistengaudi-cloud', user: null, online: false, timer: null, busy: false, again: false, conflictOpen: false,
-  meta() { try { return JSON.parse(Store.get(this.META_KEY) || '{}'); } catch (e) { return {}; } },
+  // Merkzettel je Platz: { rev, dirty, at, del }; ältere Versionen hatten nur { rev, dirty, at } für einen Spielstand
+  meta() {
+    let m; try { m = JSON.parse(Store.get(this.META_KEY) || '{}'); } catch (e) { m = {}; }
+    if (!m.slots) { m.slots = {}; if (m.rev !== undefined || m.dirty) m.slots[1] = { rev: m.rev ?? null, dirty: !!m.dirty, at: m.at || null }; delete m.rev; delete m.dirty; delete m.at; }
+    return m;
+  },
   setMeta(m) { Store.set(this.META_KEY, JSON.stringify(m)); },
+  slotMeta(n) { return this.meta().slots[n] || {}; },
+  setSlot(n, v) { const m = this.meta(); if (v) m.slots[n] = { ...(m.slots[n] || {}), ...v }; else delete m.slots[n]; this.setMeta(m); },
+  dirtyAny() { const s = this.meta().slots; return Object.keys(s).some((k) => s[k].dirty || s[k].del); },
   async api(method, path, body) {
     const r = await fetch('/api' + path, {
       method, credentials: 'same-origin', cache: 'no-store',
@@ -26,76 +35,113 @@ const Cloud = {
       if (r.status !== 200 || !r.data) return false;
       this.user = r.data.user; this.online = true;
     } catch (e) { this.online = false; return false; }
-    // Gehört der lokale Spielstand einem anderen Konto? Dann zur Sicherheit beiseitelegen.
+    // Gehören die lokalen Spielstände einem anderen Konto? Dann zur Sicherheit beiseitelegen.
     const m = this.meta();
     if (m.uid && m.uid !== this.user.id) {
-      const old = Store.get(SAVE_KEY);
-      if (old) Store.set(SAVE_KEY + '-konto-' + m.uid, old);
-      Store.del(SAVE_KEY); this.setMeta({ uid: this.user.id });
+      for (const n of Slots.all()) { const old = Slots.data(n); if (old) Store.set(Slots.key(n) + '-konto-' + m.uid, old); Slots.remove(n); }
+      this.setMeta({ uid: this.user.id, slots: {} });
     } else if (!m.uid) this.setMeta({ ...m, uid: this.user.id });
     await this.pull();
+    this.ready = true; // erster Abgleich fertig
     window.addEventListener('online', () => this.flush());
     return true;
   },
-  // Server-Stand holen, wenn er neuer ist; ungespeicherte lokale Änderungen hochladen
+  // Server-Stände holen, wenn sie neuer sind; ungespeicherte lokale Änderungen hochladen, vorgemerkte Löschungen ausführen
   async pull() {
-    const m = this.meta(), local = Store.get(SAVE_KEY);
     let srv;
-    try { srv = await this.api('GET', '/save?meta=1'); } catch (e) { return; }
-    const s = srv.status === 200 && srv.data && srv.data.save;
-    if (!s) { if (local) await this.upload(local); return; }
-    if (s.rev === m.rev) { if (m.dirty && local) await this.upload(local); return; }
-    if (!local || !m.dirty) { await this.download(); return; }
-    await this.conflict(s);
+    try { srv = await this.api('GET', '/saves'); } catch (e) { return; }
+    if (srv.status !== 200 || !srv.data) return;
+    const bySlot = {}; for (const s of srv.data.slots || []) bySlot[s.slot] = s;
+    for (const n of Slots.all()) {
+      const lm = this.slotMeta(n), s = bySlot[n], local = Slots.data(n);
+      if (lm.del) { await this.deleteRemote(n, s); continue; }
+      if (!s) {
+        // auf dem Server nicht (mehr) vorhanden: lokal Neues hochladen; was dort gelöscht wurde, auch hier löschen
+        if (local && (lm.dirty || !lm.rev)) await this.upload(n, local);
+        else if (local && lm.rev && !lm.dirty && !(Game.G && !Game.demo && Game.slot === n)) { Slots.remove(n); this.setSlot(n, null); }
+        continue;
+      }
+      if (s.rev === lm.rev) { if (lm.dirty && local) await this.upload(n, local); continue; }
+      // auf diesem Gerät bewusst neu angelegt (neues Spiel, Datei geladen): ersetzt den Stand auf dem Server
+      if (lm.fresh && local) { await this.upload(n, local); continue; }
+      if (!local || !lm.dirty) { await this.download(n); continue; }
+      await this.conflict(n, s);
+    }
   },
-  async download() {
-    const r = await this.api('GET', '/save');
+  async download(n) {
+    const r = await this.api('GET', '/save?slot=' + n);
     if (r.status !== 200 || !r.data || !r.data.save) return false;
-    Store.set(SAVE_KEY, r.data.save.data);
-    this.setMeta({ uid: this.user.id, rev: r.data.save.rev, dirty: false, at: r.data.save.updated_at });
+    const s = r.data.save;
+    let info = null; try { info = s.info ? JSON.parse(s.info) : null; } catch (e) { info = null; }
+    Slots.write(n, s.data, info || undefined);
+    this.setSlot(n, { rev: s.rev, dirty: false, at: s.updated_at, del: false });
     return true;
   },
-  // nach jedem lokalen Speichern: kurz warten, dann hochladen
-  queue() {
+  // nach jedem lokalen Speichern: kurz warten, dann hochladen. fresh: neuer Spielstand auf dem Platz (ersetzt den alten)
+  queue(n, fresh) {
+    n = n || Game.slot || 1;
+    this.setSlot(n, { dirty: true, del: false, ...(fresh ? { fresh: true } : {}) });
     if (!this.user) return;
-    const m = this.meta(); m.dirty = true; this.setMeta(m);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), 2500);
   },
+  // Platz löschen: lokal sofort, auf dem Server beim nächsten Kontakt
+  removeSlot(n) {
+    const lm = this.slotMeta(n);
+    Slots.remove(n);
+    if (lm.rev) this.setSlot(n, { del: true, dirty: false }); else this.setSlot(n, null);
+    if (Slots.cur === n) Slots.cur = Slots.latest() || 1;
+    this.flush();
+  },
   async flush() {
     if (!this.user) return;
-    const m = this.meta(), local = Store.get(SAVE_KEY);
-    if (!m.dirty || !local) return;
-    await this.upload(local);
-  },
-  async upload(data, force) {
     if (this.busy) { this.again = true; return; }
     this.busy = true;
     try {
-      const m = this.meta();
-      const r = await this.api('PUT', '/save', { data, base: force ? 'force' : (m.rev ?? null), version: GAME_VERSION });
-      if (r.status === 200) this.setMeta({ uid: this.user.id, rev: r.data.rev, dirty: Store.get(SAVE_KEY) !== data, at: r.data.updated_at });
-      else if (r.status === 409) await this.conflict(r.data);
-      else console.warn('Spielstand nicht hochgeladen', r.status, r.data);
-    } catch (e) { /* offline: bleibt markiert und wird später hochgeladen */ }
+      for (const n of Slots.all()) {
+        const lm = this.slotMeta(n);
+        if (lm.del) await this.deleteRemote(n);
+        else if (lm.dirty && Slots.data(n)) await this.upload(n, Slots.data(n));
+      }
+    } catch (e) { /* offline: bleibt vorgemerkt */ }
     this.busy = false;
     if (this.again) { this.again = false; this.flush(); }
   },
-  // Ein anderes Gerät hat inzwischen neuer gespeichert
-  async conflict(s) {
+  async deleteRemote(n, s) {
+    const lm = this.slotMeta(n);
+    try {
+      const r = await this.api('DELETE', '/save?slot=' + n + (lm.rev ? '&base=' + lm.rev : ''), {});
+      if (r.status !== 200) return;
+      // nicht gelöscht, weil ein anderes Gerät inzwischen neuer gespeichert hat: diesen Stand behalten
+      if (!r.data.deleted && s && s.rev !== lm.rev) { this.setSlot(n, { del: false, rev: null }); await this.download(n); return; }
+      this.setSlot(n, null);
+    } catch (e) { /* offline: bleibt vorgemerkt */ }
+  },
+  async upload(n, data, force) {
+    try {
+      const lm = this.slotMeta(n);
+      const info = Slots.info(n);
+      const r = await this.api('PUT', '/save', { slot: n, data, base: force || lm.fresh ? 'force' : (lm.rev ?? null), version: GAME_VERSION, info: info ? JSON.stringify(info) : '' });
+      if (r.status === 200) this.setSlot(n, { rev: r.data.rev, dirty: Slots.data(n) !== data, at: r.data.updated_at, fresh: false });
+      else if (r.status === 409) await this.conflict(n, r.data);
+      else console.warn('Spielstand nicht hochgeladen', r.status, r.data);
+    } catch (e) { /* offline: bleibt markiert und wird später hochgeladen */ }
+  },
+  // Ein anderes Gerät hat diesen Platz inzwischen neuer gespeichert
+  async conflict(n, s) {
     if (this.conflictOpen) return;
     this.conflictOpen = true;
     const when = s.updated_at ? new Date(s.updated_at.replace(' ', 'T')).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'kürzlich';
-    const takeServer = await UI.confirmDlg('Zwei Spielstände', 'Auf einem anderen Gerät wurde dein Spiel neuer gespeichert (' + escapeHtml(when) + '). Auf diesem Gerät gibt es aber auch Änderungen, die noch nicht auf dem Server sind.<br><br>Welchen Spielstand möchtest du behalten?', 'Stand vom Server', 'Dieses Gerät');
+    const takeServer = await UI.confirmDlg('Zwei Spielstände', 'Spielstand ' + n + ' (' + escapeHtml((Slots.info(n) || {}).name || '') + ') wurde auf einem anderen Gerät neuer gespeichert (' + escapeHtml(when) + '). Auf diesem Gerät gibt es aber auch Änderungen, die noch nicht auf dem Server sind.<br><br>Welchen Stand möchtest du behalten?', 'Stand vom Server', 'Dieses Gerät');
     this.conflictOpen = false;
     if (takeServer) {
-      const had = Game.G && !Game.demo;
-      if (await this.download()) { if (had) Game.load(); else Game.showStart(); }
-    } else await this.upload(Store.get(SAVE_KEY), true);
+      const open = Game.G && !Game.demo && Game.slot === n;
+      if (await this.download(n)) { if (open) Game.load(n); else if (!(Game.G && !Game.demo)) Game.showStart(); }
+    } else await this.upload(n, Slots.data(n), true);
   },
   logout() {
     Game.save();
     const go = () => { location.href = '/logout'; };
-    if (this.meta().dirty) this.flush().finally(go); else go();
+    if (this.dirtyAny()) this.flush().finally(go); else go();
   },
 };
