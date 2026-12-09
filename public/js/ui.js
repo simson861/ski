@@ -4,7 +4,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 // Menü-Reiter: id, Symbol, Name
-const MENU_TABS = [['overview', '📊', 'Übersicht'], ['finance', '💶', 'Finanzen'], ['pisten', '⛷️', 'Pisten'], ['village', '🏘️', 'Dorf'], ['events', '🎪', 'Events'], ['stats', '📈', 'Statistik'], ['goals', '🏆', 'Ziele'], ['log', '🔔', 'Meldungen'], ['game', '⚙️', 'Spiel']];
+const MENU_TABS = [['overview', '📊', 'Übersicht'], ['finance', '💶', 'Finanzen'], ['pisten', '⛷️', 'Pisten'], ['lifte', '🚡', 'Lifte'], ['village', '🏘️', 'Dorf'], ['events', '🎪', 'Events'], ['stats', '📈', 'Statistik'], ['goals', '🏆', 'Ziele'], ['log', '🔔', 'Meldungen'], ['game', '⚙️', 'Spiel']];
 // Kasten mit Überschrift für die Menü-Reiter
 function box(title, html, cls) { return '<section class="box' + (cls ? ' ' + cls : '') + '">' + (title ? '<h3>' + title + '</h3>' : '') + html + '</section>'; }
 function signed(v) { return '<span class="' + (v >= 0 ? 'pos' : 'negt') + '">' + (v > 0 ? '+' : v < 0 ? '−' : '') + fmtMoney(Math.abs(v)) + '</span>'; }
@@ -842,6 +842,7 @@ const UI = {
       if (s.kind === 'obj' && !s.obj.removed) html = this.objLive(s.obj);
       else if (s.kind === 'guest' && s.s.st !== 'gone') html = this.guestLive(s.s);
       else if (s.kind === 'menu' && s.tab === 'overview') html = this.overviewHtml();
+      else if (s.kind === 'menu' && s.tab === 'lifte') html = this.liftsHtml();
       if (live && html !== null) { if (html !== s.lastLive) { s.lastLive = html; live.innerHTML = html; } return; }
     }
     s.built = true; s.lastLive = null;
@@ -976,6 +977,7 @@ const UI = {
       if (dd.beds) h += stat('Betten', dd.beds); if (dd.guests) h += stat('Gäste/Tag', '+' + dd.guests); if (dd.groom) h += stat('Präpariert', fmtNum(dd.groom / 1000) + ' km/Nacht'); if (dd.radius) h += stat('Reichweite', dd.radius + ' m');
       h += stat('Unterhalt', fmtMoney(dd.maint * wearFactor(o)) + '/Tag') + this.wearStat(o) + '</div>';
       if (o.type === 'pistenraupe') h += this.groomHtml('🚜 Alle Pistenraupen im Gebiet'); // reichen alle Pistenraupen zusammen für das Gebiet?
+      if (d.cat === 'gastro' && !d.apres) h += this.gastroHtml('🍲 Alle Hütten und Restaurants im Gebiet', o);
       html = h;
     }
     return html;
@@ -1075,7 +1077,7 @@ const UI = {
   async rename(o) { const n = await this.ask('Neuer Name', this.objName(o)); if (n) { o.name = n.slice(0, 30); this.refreshSheet(); } },
 
   // ---------- Menü ----------
-  openMenu(tab) { this.openSheet({ kind: 'menu', tab, live: tab === 'overview' }); },
+  openMenu(tab) { this.openSheet({ kind: 'menu', tab, live: tab === 'overview' || tab === 'lifte' }); },
   menu(tab) {
     const G = this.G, w = el('div');
     w.className = 'menuwrap';
@@ -1085,7 +1087,7 @@ const UI = {
       if (id === 'goals' && isSandbox(G)) continue;
       if (id === 'game' && Game.viewing) continue; // fremdes Skigebiet: kein Speichern, Laden, Exportieren
       const b = el('button', tab === id ? 'on' : '', '<span class="mi">' + ic + '</span><span class="mn">' + name + '</span>');
-      b.onclick = () => { this.sheet.tab = id; this.sheet.live = id === 'overview'; this.refreshSheet(); $('#sheet .sheet-body').scrollTop = 0; };
+      b.onclick = () => { this.sheet.tab = id; this.sheet.live = id === 'overview' || id === 'lifte'; this.refreshSheet(); $('#sheet .sheet-body').scrollTop = 0; };
       tabs.appendChild(b);
     }
     w.appendChild(tabs);
@@ -1094,6 +1096,7 @@ const UI = {
     if (tab === 'overview') { c.classList.add('live'); c.innerHTML = this.overviewHtml(); return w; }
     if (tab === 'village') { this.villageTab(c); return w; }
     if (tab === 'pisten') { this.pistenTab(c); return w; }
+    if (tab === 'lifte') { c.classList.add('live'); c.innerHTML = this.liftsHtml(); this.liftsBind(c); return w; }
     if (tab === 'finance') this.financeTab(c);
     else if (tab === 'events') {
       c.innerHTML = '<p class="muted">Ein Event findet am nächsten Tag statt und lockt zusätzliche Gäste an.</p>';
@@ -1116,8 +1119,6 @@ const UI = {
       add('Gäste pro Tag', h.map((e) => e.guests), '#2f74e0');
       if (!isSandbox(G)) add('Betriebsergebnis pro Tag', h.map((e) => e.income - e.costs), '#34c759', true);
       add('Zufriedenheit (%)', h.map((e) => e.sat || 0), '#ff9f0a', false, 100);
-      const lifts = G.lifts.map((l) => '<tr><td>' + escapeHtml(l.name) + '</td><td>' + fmtNum(l.ridesToday) + '</td><td>' + (l.waitN ? Math.round(l.waitSum / l.waitN) + ' min' : '–') + '</td></tr>').join('');
-      if (lifts) c.insertAdjacentHTML('beforeend', box('🚡 Lifte heute', '<table class="tbl"><tr><th>Lift</th><th>Fahrten</th><th>Ø Warten</th></tr>' + lifts + '</table>'));
       const paths = G.paths.filter((p) => p.type !== 'rodel').map((p) => '<tr><td>' + (p.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span>' : PATHS[p.type].icon + ' ') + escapeHtml(p.name) + '</td><td>' + fmtNum(p.len) + ' m</td><td>' + fmtNum(p.runsToday) + '</td></tr>').join('');
       if (paths) c.insertAdjacentHTML('beforeend', box('⛷️ Wege heute', '<table class="tbl"><tr><th>Name</th><th>Länge</th><th>Fahrten</th></tr>' + paths + '</table>'));
       if (G.seasonLog.length) {
@@ -1203,11 +1204,13 @@ const UI = {
         '<div class="kpi"><span>Saison bisher</span><b>' + signed(seas) + '</b></div></div>');
     }
     // Ticketpreis
-    const fair = G.forecast ? G.forecast.fair : null;
+    const fair = G.forecast && isFinite(G.forecast.fair) ? G.forecast.fair : null;
+    // Obergrenze: mindestens 95 €, sonst gut das Anderthalbfache des fairen Preises (große Gebiete sind mehr wert)
+    const pmax = Math.max(95, Math.ceil(((fair || 0) * 1.5) / 5) * 5, Math.ceil(G.price / 5) * 5);
     const pbox = el('section', 'box');
     pbox.innerHTML = '<h3>🎟️ ' + (W ? 'Tageskarte' : 'Bergbahn-Ticket') + '</h3><div class="price"><b id="pv"></b><span id="pstate"></span></div>' +
-      '<div class="prange"><input type="range" min="10" max="95" step="1" value="' + G.price + '" id="price" aria-label="Ticketpreis">' + (fair ? '<i class="fairmark" style="left:' + ((clamp(fair, 10, 95) - 10) / 85 * 100) + '%" title="fairer Preis"></i>' : '') + '</div>' +
-      '<div class="pscale"><span>10 €</span>' + (fair ? '<span>fair: ca. ' + fair + ' €</span>' : '') + '<span>95 €</span></div>' +
+      '<div class="prange"><input type="range" min="10" max="' + pmax + '" step="1" value="' + G.price + '" id="price" aria-label="Ticketpreis">' + (fair ? '<i class="fairmark" style="left:' + ((clamp(fair, 10, pmax) - 10) / (pmax - 10) * 100) + '%" title="fairer Preis"></i>' : '') + '</div>' +
+      '<div class="pscale"><span>10 €</span>' + (fair ? '<span>fair: ca. ' + fair + ' €</span>' : '') + '<span>' + pmax + ' €</span></div>' +
       '<p class="muted small">Teurer als fair: weniger Gäste, die unzufriedener sind. Günstiger: mehr Gäste, aber weniger Geld pro Gast.</p>';
     c.appendChild(pbox);
     const r = pbox.querySelector('#price');
@@ -1285,6 +1288,7 @@ const UI = {
     if (fc) h += box('🌤️ Wettervorhersage', fc);
     // Was die Gäste stört
     const cm = topComplaints(G.today, 3), lh = G.history[G.history.length - 1], list = cm.length ? cm : (lh && lh.cmp) || [];
+    h += this.gastroHtml();
     if (list.length) h += box('😕 Was die Gäste stört', '<ul class="help">' + list.map((k) => '<li>' + COMPLAINTS[k].icon + ' <b>' + COMPLAINTS[k].text + '</b> – ' + COMPLAINTS[k].tip + '</li>').join('') + '</ul>', 'warnbox');
     // Wie viele Gäste können kommen? Der kleinste Wert begrenzt – er wird hervorgehoben.
     const lim = [['📣', 'Nachfrage', L.demand || 0], ['🚗', 'Anreise / Parken', L.arrive || 0], ['🚡', 'Liftkapazität', L.lifts || 0]];
@@ -1303,6 +1307,67 @@ const UI = {
       row(wd.icon, 'Wetter', fac.weather || 0, wd.name) +
       (fac.holiday > 1 ? row('🎉', 'Ferien', fac.holiday, hol) : '') + (fac.event > 1 ? row('🎪', 'Event', fac.event, EVENTS[G.activeEvent.id].name) : ''));
     return h;
+  },
+  // Reicht die Gastronomie? Plätze, geschätzter Bedarf mittags und was gemessen wurde (welche Hütten voll waren)
+  gastroHtml(title = '🍲 Gastronomie', self) {
+    const G = this.G, g = gastroInfo(G), pct = (v) => Math.round(v * 100) + ' %';
+    const kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
+    if (!g.list.length) return box(title, '<p class="negt">❌ Keine Hütte und kein Restaurant: Hungrige Gäste finden nichts zu essen und werden unzufrieden.</p><p class="muted small">Baue Hütten direkt an den Pisten (Gebäude → Gastro).</p>', 'warnbox');
+    const when = g.today ? 'heute' : 'gestern';
+    let st, bad = false;
+    if (g.measured && g.share >= 0.05) { bad = true; st = '<p class="warnt"><b>⚠️ Zu wenig Plätze:</b> ' + when + ' war mittags ' + fmtNum(g.full) + '-mal kein Platz frei, als Gäste essen wollten.</p>'; }
+    else if ((g.measured && g.share >= 0.01) || g.seats < g.need) { bad = true; st = '<p class="warnt"><b>⚠️ Knapp:</b> ' + (g.measured && g.full ? when + ' war ' + fmtNum(g.full) + '-mal kein Platz frei.' : 'Für die erwarteten Gäste sind es eher zu wenige Plätze.') + '</p>'; }
+    else st = '<p class="pos">✅ Die Gastronomie reicht' + (g.measured && g.peak !== null ? ' – mittags höchstens ' + pct(g.peak) + ' belegt.' : '.') + '</p>';
+    const fullList = g.per.filter((x) => x.full > 0 || x.peak >= 0.95).slice(0, 3);
+    const tip = bad ? '<p class="muted small">' + (fullList.length ? 'Voll war vor allem: ' + fullList.map((x) => '<b>' + escapeHtml(x.b.name || bName(x.b)) + '</b>').join(', ') + '. ' : '') + 'Baue in der Nähe weitere Hütten oder baue diese aus (mehr Plätze).</p>' : '';
+    const ratio = g.seats ? g.need / g.seats : 1;
+    const rows = g.per.slice(0, 6).map((x) => '<tr' + (self && x.b === self ? ' class="me"' : '') + '><td>' + escapeHtml(x.b.name || bName(x.b)) + '</td><td>' + x.cap + '</td><td>' + (g.measured ? pct(x.peak) : '–') + '</td><td>' + (g.measured ? fmtNum(x.full) : '–') + '</td></tr>').join('');
+    return box(title, st + tip +
+      '<div class="kv">' + kv('Plätze', fmtNum(g.seats) + ' <small class="muted">(' + g.list.length + ' Betriebe)</small>') + kv('Bedarf mittags', 'ca. ' + fmtNum(g.need) + ' Plätze') +
+      kv('Belegt ' + when, g.measured && g.avg !== null ? 'Ø ' + pct(g.avg) + ' · Spitze ' + pct(g.peak) : '–') + '</div>' +
+      '<div class="groombar">' + bar(Math.min(1, ratio), ratio > 1 ? '#ff3b30' : ratio > 0.85 ? '#ff9f0a' : '#34c759') + '<small class="muted">' + (ratio > 1 ? 'Bedarf: ' + Math.round(ratio * 100) + ' % der Plätze' : Math.round(ratio * 100) + ' % der Plätze gebraucht') + '</small></div>' +
+      (g.list.length > 1 ? '<table class="tbl gtbl"><tr><th>Betrieb</th><th>Plätze</th><th>Spitze</th><th>abgewiesen</th></tr>' + rows + '</table>' : '') +
+      '<p class="muted small">Plätze zählen wie bei den Hütten (eine Gästegruppe je Platz). Gemessen wird mittags von 11:30 bis 14 Uhr.</p>', bad ? 'warnbox' : '');
+  },
+  // Lifte: Auslastung heute (Fahrten gegen Förderleistung seit Betriebsbeginn), Wartezeit, Schlange
+  liftsHtml() {
+    const G = this.G;
+    if (!G.lifts.length) return box('', '<p class="muted">Noch keine Lifte. Öffne unten <b>Lifte</b> und baue den ersten im grünen Talboden.</p>');
+    const t = clamp(G.time, LIFT_OPEN, isWinter(G) ? LIFT_CLOSE : LIFT_CLOSE + 60), hours = Math.max(0, (t - LIFT_OPEN) / 60);
+    const rows = G.lifts.map((l) => {
+      const def = LIFTS[l.type], q = l.queue ? l.queue.reduce((s, k) => s + k.k, 0) : 0, wait = l.waitN ? l.waitSum / l.waitN : null;
+      const util = hours > 0.25 && !l.build ? l.ridesToday / (def.cap * hours) : null;
+      return { l, def, q, wait, util };
+    }).sort((a, b) => (b.util ?? -1) - (a.util ?? -1));
+    const capSum = G.lifts.filter((l) => !l.build).reduce((s, l) => s + LIFTS[l.type].cap, 0);
+    const rides = G.lifts.reduce((s, l) => s + (l.ridesToday || 0), 0);
+    const w = G.today.waitN ? G.today.waitSum / G.today.waitN : null;
+    const worst = rows.filter((r) => r.wait !== null).sort((a, b) => b.wait - a.wait)[0];
+    const kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
+    let h = box('🚡 Alle Lifte', '<div class="kv">' + kv('Förderleistung', fmtNum(capSum) + ' P/h') + kv('Fahrten heute', fmtNum(rides)) + kv('Ø Wartezeit heute', w !== null ? Math.round(w) + ' min' : '–') +
+      kv('Gäste heute', fmtNum(G.today.guests) + ' <small class="muted">/ ' + fmtNum(G.forecast ? G.forecast.total || 0 : 0) + ' erwartet</small>') + kv('Grenze Liftkapazität', fmtNum((G.forecast && G.forecast.limits.lifts) || 0) + ' Gäste') + '</div>' +
+      (worst && worst.wait >= 12 ? '<p class="warnt small">⚠️ Längste Wartezeit: <b>' + escapeHtml(worst.l.name) + '</b> (Ø ' + Math.round(worst.wait) + ' min) – dort hilft eine Bahn mit mehr Förderleistung oder ein zweiter Lift daneben.</p>' : '') +
+      '<p class="muted small">Auslastung = Fahrten heute im Verhältnis zur Förderleistung seit Betriebsbeginn (8:30 Uhr).</p>');
+    for (const r of rows) {
+      const { l, def, q, wait, util } = r;
+      const status = l.build ? '<span class="tag warn">🏗️ im Bau</span>' : !l.open ? '<span class="tag off">geschlossen</span>' : l.broken > 0 ? '<span class="tag bad">Störung</span>' : liftRunning(G, l) ? '<span class="tag ok">fährt</span>' : '<span class="tag">steht</span>';
+      const col = util === null ? '#c7c7cc' : util > 0.85 ? '#ff3b30' : util > 0.6 ? '#ff9f0a' : '#34c759';
+      h += '<div class="pcard lcard" data-lid="' + l.id + '"><div class="ph">' + def.icon + ' <b>' + escapeHtml(l.name) + '</b> <small class="muted">' + escapeHtml(def.name) + '</small>' + status + '</div>' +
+        '<div class="groombar">' + bar(util === null ? 0 : Math.min(1, util), col) + '<small class="muted">' + (util === null ? 'noch keine Daten' : Math.round(util * 100) + ' % ausgelastet') + '</small></div>' +
+        '<div class="pgrid"><span>Fahrten heute<b>' + fmtNum(l.ridesToday || 0) + '</b></span><span>Ø Warten<b>' + (wait !== null ? Math.round(wait) + ' min' : '–') + '</b></span><span>Schlange jetzt<b>' + fmtNum(q) + '</b></span>' +
+        '<span>Förderleistung<b>' + fmtNum(def.cap) + ' P/h</b></span><span>Kosten<b>' + fmtMoney(liftOpCost(l) + (LIFT_STAFF[l.type] || 0)) + '/Tag</b></span><span>Zustand<b>' + (l.build ? '–' : wearState(l)[0]) + '</b></span></div>' +
+        '<div class="btnrow"><button class="btn view-ok" data-act="show">📍 Zeigen</button><button class="btn' + (Game.viewing ? ' view-locked" disabled' : '"') + ' data-act="open">' + (l.open ? '⏸ Schließen' : '▶ Öffnen') + '</button></div></div>';
+    }
+    return h;
+  },
+  // Knöpfe im Lifte-Reiter (das HTML wird live neu gezeichnet, daher über Ereignis-Weitergabe)
+  liftsBind(c) {
+    c.onclick = (e) => {
+      const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
+      const card = b.closest('[data-lid]'), l = card && this.G.lifts.find((q) => q.id === +card.dataset.lid); if (!l) return;
+      if (b.dataset.act === 'show') { S3.focus((l.a.x + l.b.x) / 2, (l.a.z + l.b.z) / 2, clamp(l.g.len * 1.2, 300, 2000)); this.selectObj(l); }
+      else if (!Game.viewing) { l.open = !l.open; this.sheet.lastLive = null; this.refreshSheet(false); } // fremdes Skigebiet: nur ansehen
+    };
   },
   // Reichen die Pistenraupen für alle Pisten? (Pisten-Übersicht und Pistenraupen-Garage)
   groomHtml(title = '🚜 Pistenraupen') {

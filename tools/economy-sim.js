@@ -142,7 +142,7 @@ const harness = `
   // Saisons simulieren
   const rows = [];
   let seasonsDone = 0;
-  const priceUp = () => { if (G.forecast && isFinite(G.forecast.fair) && G.forecast.fair > 0) G.price = Math.max(15, Math.min(95, Math.round(G.forecast.fair * 0.95))); };
+  const priceUp = () => { if (G.forecast && isFinite(G.forecast.fair) && G.forecast.fair > 0) G.price = Math.max(15, Math.min(400, Math.round(G.forecast.fair * 0.95))); };
   tryBuild(); computePlan(G); priceUp();
   Bus.on((type, d) => {
     if (type === 'seasonEnd') {
