@@ -183,6 +183,12 @@ Auth::login('sub-2', 'c@d.de', 'Carl', '');
 check('nach dem Entsperren wieder angemeldet, kein Admin', (Auth::user()['id'] ?? 0) === $uid2 && (Auth::user()['admin'] ?? true) === false);
 putenv('ADMIN_EMAILS');
 
+echo "Impressum und Datenschutz\n";
+$legal = static function (string $page): string { ob_start(); require __DIR__ . '/../templates/legal.php'; return (string) ob_get_clean(); };
+$imp = $legal('impressum'); $ds = $legal('datenschutz');
+check('Impressum mit Anschrift und E-Mail', str_contains($imp, 'Moritz Epple') && str_contains($imp, '78567 Fridingen') && str_contains($imp, 'mailto:mo@epple-online.de') && str_contains($imp, '§ 5 DDG'));
+check('Datenschutz nennt Google, Cloudflare und Rechte', str_contains($ds, 'Google Ireland') && str_contains($ds, 'Cloudflare') && str_contains($ds, 'Art. 15 DSGVO') && str_contains($ds, 'Baden-Württemberg'));
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');

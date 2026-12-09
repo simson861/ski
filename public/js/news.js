@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.29.0', items: [
+    '📄 Impressum und Datenschutzerklärung – ganz unten im Hauptmenü und auf der Anmeldeseite',
+  ] },
   { v: '2.28.0', items: [
     '🛡️ Admin-Bereich für die Betreiber: Benutzer und Spielstände im Überblick, Konten sperren',
   ] },
