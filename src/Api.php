@@ -10,7 +10,7 @@ final class Api
     {
         $user = Auth::user();
         if ($user === null) {
-            Http::json(401, ['error' => 'login', 'login' => '/login']);
+            Http::json(401, Auth::$blocked ? ['error' => 'blocked', 'login' => '/login?gesperrt=1'] : ['error' => 'login', 'login' => '/login']);
             return;
         }
         // Schreibende Aufrufe nur vom Spiel selbst (eigener Header + JSON, dazu SameSite-Cookie) – Schutz vor CSRF
@@ -20,6 +20,10 @@ final class Api
         }
         if ($path === '/me' && $method === 'GET') {
             Http::json(200, ['user' => $user]);
+            return;
+        }
+        if (str_starts_with($path, '/admin/')) {
+            self::admin($user, $method, substr($path, 6));
             return;
         }
         if ($path === '/nickname' && $method === 'PUT') {
@@ -72,6 +76,35 @@ final class Api
                 self::putSave($user['id']);
                 return;
             }
+        }
+        Http::json(404, ['error' => 'not_found']);
+    }
+
+    /** Admin-Bereich: nur für Konten aus ADMIN_EMAILS */
+    private static function admin(array $user, string $method, string $path): void
+    {
+        if (empty($user['admin'])) {
+            Http::json(403, ['error' => 'kein_admin']);
+            return;
+        }
+        if ($path === '/users' && $method === 'GET') {
+            Http::json(200, ['users' => Admin::users()]);
+            return;
+        }
+        if ($path === '/block' && $method === 'PUT') {
+            $in = json_decode((string) Http::body(4096), true);
+            $uid = is_array($in) && is_int($in['user'] ?? null) ? $in['user'] : 0;
+            $err = Admin::setBlocked($user['id'], $uid, is_array($in) && !empty($in['blocked']), is_array($in) && is_string($in['reason'] ?? null) ? $in['reason'] : '');
+            Http::json($err === null ? 200 : 422, $err === null ? ['ok' => true, 'blocked' => Admin::blocked($uid)] : ['error' => $err]);
+            return;
+        }
+        if ($path === '/save' && $method === 'GET') {
+            // Spielstand eines Benutzers zum Ansehen (nur lesen)
+            $uid = ctype_digit((string) ($_GET['user'] ?? '')) ? (int) $_GET['user'] : 0;
+            $slot = ctype_digit((string) ($_GET['slot'] ?? '')) ? (int) $_GET['slot'] : 0;
+            $s = Saves::validSlot($slot) ? Saves::load($uid, $slot) : null;
+            Http::json($s ? 200 : 404, $s ? ['save' => ['data' => $s['data'], 'info' => $s['info']]] : ['error' => 'nicht_gefunden']);
+            return;
         }
         Http::json(404, ['error' => 'not_found']);
     }

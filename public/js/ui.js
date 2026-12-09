@@ -1172,6 +1172,7 @@ const UI = {
       r3.appendChild(btn(Input.inertiaOn ? '🌀 Trägheit an' : '🌀 Trägheit aus', () => { Input.inertiaOn = !Input.inertiaOn; this.refreshSheet(); }));
       r3.appendChild(btn('📷 Fotomodus', () => { this.closeSheet(); Photo.open(); }));
       r3.appendChild(btn('🏆 Hall of Fame', () => { this.closeSheet(); News.fame(); }));
+      if (Cloud.user && Cloud.user.admin) r3.appendChild(btn('🛡️ Admin', () => { this.closeSheet(); Admin.open(); }));
       r3.appendChild(btn('✨ Neuigkeiten', () => { this.closeSheet(); News.show(); }));
       if (Game.installEvt) r3.appendChild(btn('📲 Als App installieren', () => Game.install()));
       sec('🔊 Ton, Steuerung & mehr').appendChild(r3);

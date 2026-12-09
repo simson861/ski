@@ -35,7 +35,7 @@ final class Fame
     {
         $st = Db::pdo()->prepare('SELECT f.user_id, f.map, f.piste_km, f.lifts, f.guests, f.rating, u.name, n.nickname, COALESCE(p.hidden, 0) AS hidden
             FROM fame f JOIN users u ON u.id = f.user_id LEFT JOIN fame_prefs p ON p.user_id = f.user_id LEFT JOIN nicknames n ON n.user_id = f.user_id
-            WHERE COALESCE(p.hidden, 0) = 0 OR f.user_id = ? ORDER BY f.map, f.piste_km DESC');
+            WHERE (COALESCE(p.hidden, 0) = 0 AND f.user_id NOT IN (SELECT user_id FROM user_blocks)) OR f.user_id = ? ORDER BY f.map, f.piste_km DESC');
         $st->execute([$uid]);
         $maps = [];
         foreach ($st->fetchAll() as $r) {
@@ -57,7 +57,7 @@ final class Fame
      */
     public static function viewSave(int $viewer, int $owner, string $map): ?array
     {
-        if (!preg_match('/^[a-z0-9_-]{1,32}$/', $map) || ($owner !== $viewer && self::hidden($owner))) {
+        if (!preg_match('/^[a-z0-9_-]{1,32}$/', $map) || ($owner !== $viewer && (self::hidden($owner) || Admin::blocked($owner) !== null))) {
             return null;
         }
         $pdo = Db::pdo();

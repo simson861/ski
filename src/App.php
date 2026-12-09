@@ -34,7 +34,7 @@ final class App
             return;
         }
         if ($p === '/login') {
-            self::loginPage(null);
+            self::loginPage(isset($_GET['gesperrt']) ? Auth::BLOCKED_MSG : null);
             return;
         }
         if ($p === '/auth/google') {
@@ -76,7 +76,7 @@ final class App
         try {
             // die benötigten Tabellen prüfen – egal ob die Migrationen per bin/console oder vom Server eingespielt wurden
             $have = Db::pdo()->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(\PDO::FETCH_COLUMN);
-            $missing = array_values(array_diff(['users', 'save_slots', 'save_slot_history', 'fame', 'fame_prefs', 'nicknames'], $have));
+            $missing = array_values(array_diff(['users', 'save_slots', 'save_slot_history', 'fame', 'fame_prefs', 'nicknames', 'user_blocks'], $have));
             if ($missing) {
                 Http::text(503, 'Datenbank nicht eingerichtet (fehlt: ' . implode(', ', $missing) . ') – php bin/console migrate ausführen');
                 return;
@@ -113,7 +113,7 @@ final class App
     private static function page(): void
     {
         if (Auth::user() === null) {
-            Http::redirect('/login');
+            Http::redirect(Auth::$blocked ? '/login?gesperrt=1' : '/login');
             return;
         }
         header('Content-Type: text/html; charset=utf-8');

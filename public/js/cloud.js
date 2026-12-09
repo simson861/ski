@@ -22,11 +22,11 @@ const Cloud = {
       headers: body !== undefined ? { 'Content-Type': 'application/json', 'X-Pistengaudi': '1' } : { 'X-Pistengaudi': '1' },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    if (r.status === 401) { this.toLogin(); throw new Error('login'); }
     let data = null; try { data = await r.json(); } catch (e) { /* leer */ }
+    if (r.status === 401) { this.toLogin(data && data.error === 'blocked'); throw new Error('login'); }
     return { status: r.status, data };
   },
-  toLogin() { if (navigator.onLine !== false) location.href = '/login'; },
+  toLogin(blocked) { if (navigator.onLine !== false) location.href = blocked ? '/login?gesperrt=1' : '/login'; }, // gesperrtes Konto: Hinweis auf der Anmeldeseite
 
   // Beim Start: angemeldet? Danach Spielstände abgleichen. Ohne Netz läuft alles lokal weiter.
   async init() {

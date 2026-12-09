@@ -163,6 +163,26 @@ check('eigenen Nickname anders schreiben', App\Fame::setNickname($uid2, 'SchneeK
 check('ändern gibt den alten frei', App\Fame::setNickname($uid2, 'Talfahrer')['ok'] && App\Fame::setNickname($uid, 'Schneekönig')['ok']);
 check('Fehler beim Setzen ändert nichts', App\Fame::setNickname($uid, 'x')['error'] === 'laenge' && App\Fame::nickname($uid) === 'Schneekönig');
 
+echo "Admin\n";
+putenv('ADMIN_EMAILS=Boss@Example.de, a@b.de');
+check('Admin aus ADMIN_EMAILS (Groß/klein egal)', App\Admin::isAdmin('boss@example.de') && App\Admin::isAdmin('a@b.de') && !App\Admin::isAdmin('c@d.de') && !App\Admin::isAdmin(''));
+Auth::login('sub-1', 'a@b.de', 'Anna B.', '');
+check('/me meldet Admin', (Auth::user()['admin'] ?? false) === true);
+$list = App\Admin::users();
+$carl = array_values(array_filter($list, static fn ($u) => $u['id'] === $uid2))[0] ?? null;
+check('Benutzerliste mit vollem Namen, E-Mail, Nickname und Spielständen', $carl !== null && $carl['name'] === 'Carl' && $carl['email'] === 'c@d.de' && $carl['nickname'] === 'Talfahrer' && count($carl['slots']) >= 2 && in_array('donautal', array_map(static fn ($x) => $x['info']['map'] ?? null, $carl['slots']), true) && $carl['blocked'] === null);
+check('Admins lassen sich nicht sperren', App\Admin::setBlocked($uid, $uid, true) === 'admin' && App\Admin::setBlocked($uid, 99999, true) === 'unbekannt');
+check('Benutzer sperren', App\Admin::setBlocked($uid, $uid2, true, 'Test') === null && App\Admin::blocked($uid2)['reason'] === 'Test');
+check('gesperrt: nicht in der Hall of Fame, nicht ansehbar', count(App\Fame::board($uid)['donautal']) === 1 && App\Fame::viewSave($uid, $uid2, 'donautal') === null);
+Auth::login('sub-2', 'c@d.de', 'Carl', '');
+Auth::$blocked = false;
+check('gesperrte Sitzung wird beendet', Auth::user() === null && Auth::$blocked);
+Auth::$blocked = false;
+check('Benutzer entsperren', App\Admin::setBlocked($uid, $uid2, false) === null && App\Admin::blocked($uid2) === null && count(App\Fame::board($uid)['donautal']) === 2);
+Auth::login('sub-2', 'c@d.de', 'Carl', '');
+check('nach dem Entsperren wieder angemeldet, kein Admin', (Auth::user()['id'] ?? 0) === $uid2 && (Auth::user()['admin'] ?? true) === false);
+putenv('ADMIN_EMAILS');
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');
