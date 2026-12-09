@@ -77,7 +77,7 @@ function buildDemo(D) {
     runs.push(via([top(up), P(2050, 1500), P(2250, 1900), P(2450, 2400), bot(up)], 38));
     if (g1) runs.push(via([top(up), P(1950, 1450), P(2150, 2000), P(2500, 2600), P(2900, 3100), top(g1)], 32));
   }
-  const valleyRun = g1 && piste(top(g1), P(3350, 4700), 44, 140);
+  const valleyRun = g1 && piste(top(g1), P(3380, 4900), 44, 140); // endet im Talboden
   if (g1 && w1) runs.push(piste(top(g1), bot(w1), 30, 120));
   if (g1 && e1) runs.push(piste(top(g1), bot(e1), 30, 120));
   if (w2 && w1) runs.push(piste(top(w2), bot(w1), 30, 150));

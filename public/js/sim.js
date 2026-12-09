@@ -202,6 +202,14 @@ const pathUsable = (p) => p && p.open && !p.closed;
 
 function liftSeasonOk(G, l) { return isWinter(G) || LIFTS[l.type].summer; }
 function liftWindOk(G, l) { const d = LIFTS[l.type]; return G.wind <= d.wind && !(G.weather === 'gewitter' && (d.group === 'sessel' || d.carrier === 'kombi')); }
+// Heimfahrt nach Liftschluss: noch 45 Minuten fahren die Lifte, aber nur für Gäste auf dem Heimweg
+// (wer zum Tal einen Lift und dann die Kabinenbahn braucht, soll nicht oben festsitzen)
+const HOME_RIDE = 45;
+function liftHomeRun(G, l) {
+  if (l.build || !l.open || l.broken > 0 || !liftSeasonOk(G, l) || !liftWindOk(G, l)) return false;
+  const c = isWinter(G) ? LIFT_CLOSE : LIFT_CLOSE + 60;
+  return G.time >= c && G.time < c + HOME_RIDE;
+}
 function liftRunning(G, l) {
   if (l.build) return false;
   if (!l.open || l.broken > 0 || !liftSeasonOk(G, l) || !liftWindOk(G, l)) return false;
@@ -726,7 +734,7 @@ function typeOkFor(s, p) {
   return p.type === 'piste' || p.type === 'trail';
 }
 function edgeUsable(G, s, e) {
-  if (e.k === 2) { const l = G.byId.get(e.id); return l && liftRunning(G, l) && (!s.night || l.night); }
+  if (e.k === 2) { const l = G.byId.get(e.id); return l && (liftRunning(G, l) || (s.wantsHome && liftHomeRun(G, l))) && (!s.night || l.night); }
   const p = G.byId.get(e.id);
   if (!typeOkFor(s, p)) return false;
   if (p.id === s.pid && p.open) return true;
@@ -763,7 +771,8 @@ function decide(G, s) {
     if (dn && !node.valley && dD[n] >= dn.cost - 1 && G.byId.get(dn.l.id) && !dn.l.broken) { rideDown(G, s, dn.l); return; }
     let best = null, bd = Infinity;
     for (const e of opts) { if (e.k === 2) continue; const d = dD[e.to] + e.len; if (d < bd) { bd = d; best = e; } }
-    if (!best) for (const e of opts) { if (e.k !== 2) continue; const d = dA[e.to] + e.len; if (d < bd) { bd = d; best = e; } }
+    // ohne Abfahrt bis ins Tal: kürzester Weg mit Liften – auch erst eine Piste hinunter zu einem Lift (z. B. zur Kabinenbahn)
+    if (!best) for (const e of opts) { const d = dA[e.to] + e.len; if (d < bd) { bd = d; best = e; } }
     if (best && isFinite(bd)) { takeEdge(G, s, best); return; }
     if (node.valley) { goExit(G, s); return; }
     if (dn && !dn.l.broken) { rideDown(G, s, dn.l); return; }
@@ -1156,7 +1165,10 @@ function unloadTop(G, l, c) {
 }
 function updateLift(G, l, dt, dm) {
   const def = LIFTS[l.type];
-  const running = liftRunning(G, l);
+  // nach Liftschluss: Heimfahrt für alle, die noch anstehen (sie wollen dann heim)
+  const homeRun = !liftRunning(G, l) && l.queue.length > 0 && liftHomeRun(G, l);
+  if (homeRun) for (const q of l.queue) q.wantsHome = true;
+  const running = liftRunning(G, l) || homeRun;
   if (l.broken > 0) { l.broken -= dm; if (l.broken <= 0) { l.broken = 0; msg(G, '✅ ' + l.name + ' läuft wieder.', 'good'); } }
   if (!running && l.queue.length && l.broken <= 0) {
     const q = l.queue; l.queue = [];

@@ -7,6 +7,7 @@ const CHANGELOG = [
     '🎟️ Ticketpreis über 95 €: Die Obergrenze wächst mit dem fairen Preis großer Gebiete',
     '🚡 Neuer Menü-Reiter „Lifte“: Auslastung, Fahrten, Wartezeit und Schlange jedes Lifts – live',
     '🍲 Reicht die Gastronomie? Übersicht und jede Hütte zeigen Plätze, Bedarf mittags und welche Hütten voll waren',
+    '🐞 Behoben: Gäste steckten fest, wenn ihr Heimweg erst über eine Piste zu einem Lift und dann mit der Kabinenbahn ins Tal führte – nach Liftschluss gibt es außerdem 45 Minuten Heimfahrt',
   ] },
   { v: '2.29.0', items: [
     '📄 Impressum und Datenschutzerklärung – ganz unten im Hauptmenü und auf der Anmeldeseite',
