@@ -268,8 +268,8 @@ const UI = {
       if (this.bcat === 'dorf') {
         const V = G.village;
         for (const vid of this.villageIds()) {
-          const P = VILLAGE_PROJECTS[vid], st = this.villageState(vid);
-          items.push({ name: P.name, icon: P.icon, price: st.done ? '✅ fertig' : st.busy ? '🏗️ noch ' + V.proj.days + ' T.' : st.locked ? '🔒 ab ' + P.minStars + ' ★' : fmtMoney(P.cost), off: st.done || st.busy || st.locked || !!V.proj, action: () => this.villageBuildDlg(vid) });
+          const st = this.villageState(vid), P = st.P;
+          items.push({ name: P.name + (st.max > 1 && !st.done ? ' (Stufe ' + P.lv + ')' : ''), icon: P.icon, price: st.done ? '✅ fertig' : st.busy ? '🏗️ noch ' + V.proj.days + ' T.' : st.locked ? '🔒 ab ' + P.minStars + ' ★' : fmtMoney(P.cost), off: st.done || st.busy || st.locked || !!V.proj, action: () => this.villageBuildDlg(vid) });
         }
         items.push({ name: 'Dorf & Anreise', price: fmtNum(V.houses) + ' Häuser', icon: '🏘️', action: () => { this.closeTray(); this.markCat(null); this.openMenu('village'); } });
       }
@@ -969,7 +969,7 @@ const UI = {
       const dd = bDef(o), lv = o.level || 1;
       let h = '<div class="sub">' + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
         (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#ff9f0a') + '</p>' : '') +
-        '<p class="muted">' + escapeHtml(d.desc) + '</p><div class="stats">';
+        '<p class="muted">' + escapeHtml(o.type === 'parkplatz' ? 'Platz für ' + fmtNum(dd.guests) + ' weitere Tagesgäste. Nur im Tal.' : d.desc) + '</p><div class="stats">';
       if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + dd.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'hotel') h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
@@ -1378,9 +1378,11 @@ const UI = {
     const V = this.G.village;
     return Object.keys(VILLAGE_PROJECTS).filter((id) => !(id === 'rail' && CURMAP && !railInfo().ok && !V.done.includes(id))); // Bahn nur mit Gleis in der Nähe
   },
+  // nächster Schritt eines Dorfprojekts (Projekt oder weitere Stufe) und sein Zustand
   villageState(id) {
-    const G = this.G, V = G.village, P = VILLAGE_PROJECTS[id];
-    return { done: V.done.includes(id), busy: !!(V.proj && V.proj.id === id), locked: !!(P.minStars && !isSandbox(G) && G.reputation * 5 < P.minStars - 0.05) };
+    const G = this.G, V = G.village, next = villageNext(G, id), lv = villageLevel(G, id);
+    const P = next || villageCur(G, id), max = 1 + ((VILLAGE_UPGRADES[id] || []).length);
+    return { P, lv, max, cur: lv ? villageCur(G, id) : null, done: !next, busy: !!(V.proj && V.proj.id === id), locked: !!(next && next.minStars && !isSandbox(G) && G.reputation * 5 < next.minStars - 0.05) };
   },
   buildVillage(id) {
     const G = this.G, V = G.village;
@@ -1390,13 +1392,13 @@ const UI = {
   },
   // Dorfprojekt aus der Bauleiste: kurz erklären, dann bauen und zum Dorf schwenken
   async villageBuildDlg(id) {
-    const G = this.G, V = G.village, P = VILLAGE_PROJECTS[id], st = this.villageState(id);
+    const G = this.G, V = G.village, st = this.villageState(id), P = st.P;
     this.closeTray(); this.markCat(null);
     if (st.done) { this.toast(P.icon + ' ' + P.name + ' ist schon fertig.', 'info'); return; }
     if (st.busy) { this.toast('🏗️ ' + P.name + ' wird gerade gebaut – noch ' + V.proj.days + ' ' + (V.proj.days === 1 ? 'Tag' : 'Tage') + '.', 'info'); return; }
     if (st.locked) { this.toast('🔒 ' + P.name + ' gibt es ab ' + P.minStars + ' ★ Bewertung.', 'warn'); return; }
     if (V.proj) { this.toast('Im Dorf läuft schon ein Bauprojekt (' + escapeHtml(VILLAGE_PROJECTS[V.proj.id].name) + ').', 'warn'); return; }
-    const ok = await this.confirmDlg(P.icon + ' ' + P.name, escapeHtml(P.desc) + '<br><br><b>' + fmtMoney(P.cost) + '</b> · ' + P.days + ' Tage Bauzeit' + (P.arrive ? ' · +' + fmtNum(P.arrive) + ' Gäste/Tag' : '') + (canAfford(G, P.cost) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🏗️ Bauen');
+    const ok = await this.confirmDlg(P.icon + ' ' + P.name + (st.max > 1 ? ' <small class="muted">Stufe ' + P.lv + ' von ' + st.max + '</small>' : ''), (st.cur ? 'Bisher: <b>' + escapeHtml(st.cur.name) + '</b>.<br>' : '') + escapeHtml(P.desc) + '<br><br><b>' + fmtMoney(P.cost) + '</b> · ' + P.days + ' Tage Bauzeit' + (P.arrive ? ' · +' + fmtNum(P.arrive) + ' Gäste/Tag' : '') + (canAfford(G, P.cost) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🏗️ Bauen');
     if (!ok || !this.buildVillage(id)) return;
     this.toast('🏗️ ' + P.name + ' wird gebaut' + (isSandbox(G) ? '.' : ' – fertig in ' + P.days + ' Tagen.'), 'good');
     this.flyToVillage();
@@ -1410,11 +1412,13 @@ const UI = {
       '<div class="sub">Infrastruktur</div>';
     const list = el('div', 'modlist');
     for (const id of this.villageIds()) {
-      const P = VILLAGE_PROJECTS[id], { done, busy, locked } = this.villageState(id);
+      const { P, done, busy, locked, lv, max, cur } = this.villageState(id);
       const item = el('div', 'moditem');
-      item.innerHTML = '<b>' + P.icon + ' ' + P.name + '</b> <small>' + (P.arrive ? '+' + fmtNum(P.arrive) + ' Gäste/Tag · ' : '') + (done ? '✅ fertig' : busy ? '🏗️ noch ' + V.proj.days + ' Tage' : fmtMoney(P.cost) + ' · ' + P.days + ' Tage') + '</small><br><span class="muted small">' + P.desc + '</span>';
+      const stage = max > 1 ? ' <span class="tag' + (lv ? ' ok' : '') + '">Stufe ' + lv + '/' + max + '</span>' : '';
+      item.innerHTML = '<b>' + P.icon + ' ' + escapeHtml(done || busy ? (busy ? P.name : cur.name) : P.name) + '</b>' + stage + ' <small>' + (P.arrive ? '+' + fmtNum(P.arrive) + ' Gäste/Tag · ' : '') + (done ? '✅ fertig' : busy ? '🏗️ noch ' + V.proj.days + ' Tage' : fmtMoney(P.cost) + ' · ' + P.days + ' Tage') + '</small>' +
+        (cur && !done && !busy ? '<br><span class="muted small">Bisher: ' + escapeHtml(cur.name) + '. Nächste Stufe:</span>' : '') + '<br><span class="muted small">' + P.desc + '</span>';
       if (!done && !busy) {
-        const b = btn(locked ? '🔒 ab ' + P.minStars + ' ★' : 'Bauen', () => { if (this.buildVillage(id)) this.refreshSheet(); }, 'primary');
+        const b = btn(locked ? '🔒 ab ' + P.minStars + ' ★' : lv ? '⬆ Ausbauen' : 'Bauen', () => { if (this.buildVillage(id)) this.refreshSheet(); }, 'primary');
         if (locked || V.proj) b.disabled = true;
         item.appendChild(b);
       }

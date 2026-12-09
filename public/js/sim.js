@@ -137,8 +137,10 @@ function progressBuild(G, days) {
   if (V && V.proj) {
     V.proj.days -= days;
     if (V.proj.days <= 0) {
-      const P = VILLAGE_PROJECTS[V.proj.id];
-      V.done.push(V.proj.id); V.proj = null;
+      const id = V.proj.id, lv = V.proj.lv || 1;
+      const P = lv > 1 ? VILLAGE_UPGRADES[id][lv - 2] : VILLAGE_PROJECTS[id];
+      if (lv > 1) { V.lv = V.lv || {}; V.lv[id] = lv - 1; } else if (!V.done.includes(id)) V.done.push(id);
+      V.proj = null;
       msg(G, P.icon + ' Fertig: ' + P.name + '! Mehr Gäste können anreisen.', 'good', { x: VILLAGE.x, z: VILLAGE.z });
       clearVillageTrees(G);
       Bus.emit('built', { kind: 'village' });
@@ -151,14 +153,28 @@ const waterCap = (G) => sumB(G, 'teich', 'water');
 function arriveCap(G) {
   let a = 280 + sumB(G, 'parkplatz', 'guests');
   for (const id of (G.village ? G.village.done : [])) a += VILLAGE_PROJECTS[id].arrive || 0;
+  if (G.village) for (const id in VILLAGE_UPGRADES) for (let i = 0; i < villageLevel(G, id) - 1; i++) a += VILLAGE_UPGRADES[id][i].arrive || 0;
   return a;
 }
+// Ausbaustufe eines Dorfprojekts: 0 = nicht gebaut, 1 = Projekt fertig, 2+ = weitere Stufen (VILLAGE_UPGRADES)
+function villageLevel(G, id) { const V = G.village; return V.done.includes(id) ? 1 + ((V.lv && V.lv[id]) || 0) : 0; }
+// was als Nächstes gebaut werden kann (mit Stufe lv), oder null, wenn alles fertig ist
+function villageNext(G, id) {
+  const n = villageLevel(G, id);
+  if (!n) return { ...VILLAGE_PROJECTS[id], lv: 1 };
+  const up = (VILLAGE_UPGRADES[id] || [])[n - 1];
+  return up ? { ...up, lv: n + 1 } : null;
+}
+// Name der höchsten gebauten Stufe
+function villageCur(G, id) { const n = villageLevel(G, id); return n <= 1 ? VILLAGE_PROJECTS[id] : VILLAGE_UPGRADES[id][n - 2]; }
+// tägliche Kosten des Skibusses (alle Stufen)
+function busDaily(G) { const n = villageLevel(G, 'bus'); let d = n ? VILLAGE_PROJECTS.bus.daily : 0; for (let i = 0; i < n - 1; i++) d += VILLAGE_UPGRADES.bus[i].daily || 0; return d; }
 function startVillageProject(G, id) {
-  const P = VILLAGE_PROJECTS[id], V = G.village;
-  if (!P || V.proj || V.done.includes(id)) return false;
+  const P = VILLAGE_PROJECTS[id] && villageNext(G, id), V = G.village;
+  if (!P || V.proj) return false;
   if (!canAfford(G, P.cost)) return false;
   pay(G, P.cost, 'build');
-  V.proj = { id, days: isSandbox(G) ? 0 : P.days, total: P.days };
+  V.proj = { id, lv: P.lv, days: isSandbox(G) ? 0 : P.days, total: P.days };
   if (isSandbox(G)) progressBuild(G, 0);
   else msg(G, '🏗️ ' + P.name + ' wird gebaut (' + P.days + ' Tage).', 'info', { x: VILLAGE.x, z: VILLAGE.z });
   return true;
@@ -350,7 +366,7 @@ function endDay(G) {
   if (T.guests > 0) pay(G, 400 + T.guests * 9, 'costStaff');
   if (G.nightLifts && T.night > 0) pay(G, countB(G, 'flutlicht') * 40, 'costLight');
   if (G.loan > 0) pay(G, G.loan * 0.0012, 'costInterest');
-  if (G.village && G.village.done.includes('bus')) pay(G, VILLAGE_PROJECTS.bus.daily, 'costVillage');
+  if (G.village && G.village.done.includes('bus')) pay(G, busDaily(G), 'costVillage');
   const hotels = G.buildings.filter((b) => b.type === 'hotel' && !b.build);
   const beds = hotels.reduce((s, h) => s + bDef(h).beds, 0);
   if (hotels.length && G.plan) {

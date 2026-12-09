@@ -151,7 +151,7 @@ const BLEVELS = {
   restaurant: [{ name: 'Panoramarestaurant', up: 90000, cap: 32, spend: 26, maint: 560 }, { name: 'Gipfelrestaurant mit Sonnendeck', up: 160000, cap: 46, spend: 31, maint: 820 }],
   kiosk:      [{ name: 'Imbiss mit Sitzplätzen', up: 9000, cap: 6, spend: 8, maint: 70 }, { name: 'Schneebar', up: 18000, cap: 9, spend: 11, maint: 110 }],
   schirmbar:  [{ name: 'Après-Ski-Alm', up: 45000, cap: 26, spend: 22, maint: 320 }, { name: 'Partystadl', up: 90000, cap: 40, spend: 26, maint: 500 }],
-  parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }],
+  parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }, { name: 'Großparkhaus', up: 480000, guests: 2000, maint: 900 }],
   hotel:      [{ name: '4-Sterne-Hotel', up: 160000, beds: 130, night: 125, maint: 1400 }, { name: '5-Sterne-Wellnesshotel', up: 300000, beds: 170, night: 190, maint: 2200, rep: 0.01 }],
   verleih:    [{ name: 'Sportshop', up: 30000, rent: 0.42, maint: 220 }, { name: 'Testcenter', up: 60000, rent: 0.55, maint: 320 }],
   skischule:  [{ name: 'Kinderland', up: 25000, lesson: 0.65, maint: 300 }, { name: 'Skiakademie', up: 55000, lesson: 0.8, maint: 420 }],
@@ -206,6 +206,17 @@ const VILLAGE_PROJECTS = {
   road: { name: 'Straßenausbau', icon: '🛣️', cost: 150000, days: 10, arrive: 320, desc: 'Breitere Zufahrt mit Kreisverkehr: weniger Stau, mehr Tagesgäste.' },
   mkt:  { name: 'Tourismusverband', icon: '📣', cost: 60000, days: 2, growth: 1.6, desc: 'Werbung für den Ort: Das Dorf wächst schneller, es entstehen mehr Ferienwohnungen.' },
   rail: { name: 'Bahnanschluss', icon: '🚆', cost: 450000, days: 20, arrive: 650, minStars: 3, desc: 'Ein Bahnhof im Dorf. Viele Gäste reisen klimafreundlich mit dem Zug an (+ Ruf).' },
+};
+// weitere Ausbaustufen für Skibus und Straße (teuer); Stufe 1 ist das Projekt oben
+const VILLAGE_UPGRADES = {
+  bus: [
+    { name: 'Skibus im Viertelstundentakt', icon: '🚌', cost: 250000, days: 5, arrive: 400, daily: 600, desc: 'Mehr Busse auf mehr Linien bringen noch mehr Tagesgäste aus dem Umland. Kostet zusätzlich 600 € pro Tag.' },
+    { name: 'Regionales Skibus-Netz', icon: '🚌', cost: 700000, days: 10, arrive: 800, daily: 1500, desc: 'Busse aus der ganzen Region im Takt – viele Gäste kommen ganz ohne Auto. Kostet zusätzlich 1.500 € pro Tag.' },
+  ],
+  road: [
+    { name: 'Umfahrung mit Parkleitsystem', icon: '🛣️', cost: 900000, days: 15, arrive: 700, desc: 'Der Verkehr fließt am Ort vorbei, ein Leitsystem lotst die Autos zu freien Plätzen.' },
+    { name: 'Schnellstraße mit Tunnel', icon: '🛣️', cost: 2500000, days: 30, arrive: 1500, desc: 'Eine schnelle Anbindung mit Tunnel – auch an Spitzentagen kaum Stau.' },
+  ],
 };
 const VILLAGE_MAX = 60;     // maximale Zahl neuer Ferienhäuser
 const VILLAGE_BEDS = 8;     // Gästebetten je Ferienhaus

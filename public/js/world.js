@@ -138,7 +138,7 @@ function genVillage(G) {
 }
 
 // Wachsendes Dorf: neue Ferienhäuser entstehen unterhalb des Skigebiets (außerhalb der Grundstücke)
-function newVillage() { return { houses: 0, xp: 0, done: [], proj: null }; }
+function newVillage() { return { houses: 0, xp: 0, done: [], proj: null, lv: {} }; } // lv: weitere Ausbaustufen (Skibus, Straße)
 const RAIL_Z = 6150, STATION = { x: VILLAGE.x + 130, z: RAIL_Z - 26 };
 // Bahnhof: fiktiv am Gleis südlich des Dorfs, auf echten Karten am nächsten Gleis beim Ort (falls vorhanden)
 function railInfo() {

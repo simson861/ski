@@ -438,13 +438,15 @@ function levelExtras(type, lv, B, R, W, lights) {
     case 'parkplatz':
       for (const [x, z] of [[-18, 0], [18, 0]]) { B.cyl(0.08, 0.08, 6, 4, x, 0, z, PAL.metal); W.box(0.8, 0.3, 0.4, x, 6, z, 0xfff6cc); lights.push([x, 6, z, 10]); }
       if (lv >= 3) {
-        for (let f = 0; f < 3; f++) { B.box(30, 0.6, 24, 0, 3 + f * 3.2, 0, 0x9a9894); for (const [x, z] of [[-14, -11], [14, -11], [-14, 11], [14, 11]]) B.box(0.8, 3.2, 0.8, x, f * 3.2, z, 0x7a7874); }
-        B.box(30.4, 1, 24.4, 0, 9.4, 0, 0xc8c6c2); R.box(30, 0.2, 24, 0, 10.4, 0, PAL.snow);
+        const fl = lv >= 4 ? 5 : 3, top = 3 + (fl - 1) * 3.2; // Großparkhaus: fünf Decks
+        for (let f = 0; f < fl; f++) { B.box(30, 0.6, 24, 0, 3 + f * 3.2, 0, 0x9a9894); for (const [x, z] of [[-14, -11], [14, -11], [-14, 11], [14, 11]]) B.box(0.8, 3.2, 0.8, x, f * 3.2, z, 0x7a7874); }
+        B.box(30.4, 1, 24.4, 0, top, 0, 0xc8c6c2); R.box(30, 0.2, 24, 0, top + 1, 0, PAL.snow);
         B.box(3, 0.4, 14, 16.5, 1.5, 0, 0x8a8884, 0, 0.2);
+        if (lv >= 4) { B.box(1.2, top + 4, 1.2, -16.5, 0, -12.5, 0x5a5854); W.box(1.6, 2.2, 0.3, -16.5, top + 1.5, -13.2, 0x2f74e0); } // Turm mit „P“-Leuchttafel
         const cc = [PAL.red, 0x2f74e0, PAL.yellow, 0xe8e8e8, PAL.dark, 0x2f9d6a];
-        for (let f = 1; f < 3; f++) for (let k = 0; k < 6; k++) B.box(1.9, 1.1, 4.2, -12 + k * 4.5, 3.6 + (f - 1) * 3.2, -6 + (k % 2) * 12, cc[(k + f) % 6]);
+        for (let f = 1; f < fl; f++) for (let k = 0; k < 6; k++) B.box(1.9, 1.1, 4.2, -12 + k * 4.5, 3.6 + (f - 1) * 3.2, -6 + (k % 2) * 12, cc[(k + f) % 6]);
       } else for (let k = 0; k < 5; k++) B.box(1.9, 1.1, 4.2, -14 + k * 4, 0.3, 0, [0xf07c28, 0x18a0b8, 0xe8e8e8, PAL.red, 0x2f74e0][k]);
-      h = lv >= 3 ? 12 : 7; break;
+      h = lv >= 4 ? 19 : lv >= 3 ? 12 : 7; break;
     case 'hotel':
       // zusätzliche Geschosse sind im Grundmodell (je Stufe); Stufe 3: Wellnessbereich mit Außenpool
       if (lv >= 3) {
