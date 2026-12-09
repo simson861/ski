@@ -26,6 +26,8 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
   .dev { margin-top: 10px; background: rgba(118, 118, 128, 0.12); color: var(--text); }
   .err { margin: 0 0 16px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 59, 48, 0.1); color: #b3261e; font-size: 14px; }
   .note { margin: 18px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .note a, .legal a { color: var(--muted); }
+  .legal { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -43,7 +45,8 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
   <p class="err">Die Anmeldung ist auf dem Server noch nicht eingerichtet.</p>
   <?php endif; ?>
   <?php if ($dev): ?><a class="btn dev" href="/auth/dev">Entwicklung: ohne Google anmelden</a><?php endif; ?>
-  <p class="note">Deine Spielstände werden mit deinem Google-Konto auf dem Server gespeichert und sind auf allen Geräten verfügbar. Wir speichern nur Name, E-Mail-Adresse und Profilbild.</p>
+  <p class="note">Deine Spielstände werden mit deinem Google-Konto auf dem Server gespeichert und sind auf allen Geräten verfügbar. Gespeichert werden dazu Name, E-Mail-Adresse und Profilbild – mehr in der <a href="/datenschutz">Datenschutzerklärung</a>.</p>
+  <p class="legal"><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></p>
 </main>
 </body>
 </html>

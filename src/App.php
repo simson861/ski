@@ -33,6 +33,14 @@ final class App
             self::page();
             return;
         }
+        if ($p === '/impressum' || $p === '/datenschutz') {
+            // ohne Anmeldung erreichbar
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: no-cache');
+            $page = substr($p, 1);
+            require ROOT . '/templates/legal.php';
+            return;
+        }
         if ($p === '/login') {
             self::loginPage(isset($_GET['gesperrt']) ? Auth::BLOCKED_MSG : null);
             return;
