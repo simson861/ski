@@ -137,8 +137,10 @@ function progressBuild(G, days) {
   if (V && V.proj) {
     V.proj.days -= days;
     if (V.proj.days <= 0) {
-      const P = VILLAGE_PROJECTS[V.proj.id];
-      V.done.push(V.proj.id); V.proj = null;
+      const id = V.proj.id, lv = V.proj.lv || 1;
+      const P = lv > 1 ? VILLAGE_UPGRADES[id][lv - 2] : VILLAGE_PROJECTS[id];
+      if (lv > 1) { V.lv = V.lv || {}; V.lv[id] = lv - 1; } else if (!V.done.includes(id)) V.done.push(id);
+      V.proj = null;
       msg(G, P.icon + ' Fertig: ' + P.name + '! Mehr Gäste können anreisen.', 'good', { x: VILLAGE.x, z: VILLAGE.z });
       clearVillageTrees(G);
       Bus.emit('built', { kind: 'village' });
@@ -151,14 +153,28 @@ const waterCap = (G) => sumB(G, 'teich', 'water');
 function arriveCap(G) {
   let a = 280 + sumB(G, 'parkplatz', 'guests');
   for (const id of (G.village ? G.village.done : [])) a += VILLAGE_PROJECTS[id].arrive || 0;
+  if (G.village) for (const id in VILLAGE_UPGRADES) for (let i = 0; i < villageLevel(G, id) - 1; i++) a += VILLAGE_UPGRADES[id][i].arrive || 0;
   return a;
 }
+// Ausbaustufe eines Dorfprojekts: 0 = nicht gebaut, 1 = Projekt fertig, 2+ = weitere Stufen (VILLAGE_UPGRADES)
+function villageLevel(G, id) { const V = G.village; return V.done.includes(id) ? 1 + ((V.lv && V.lv[id]) || 0) : 0; }
+// was als Nächstes gebaut werden kann (mit Stufe lv), oder null, wenn alles fertig ist
+function villageNext(G, id) {
+  const n = villageLevel(G, id);
+  if (!n) return { ...VILLAGE_PROJECTS[id], lv: 1 };
+  const up = (VILLAGE_UPGRADES[id] || [])[n - 1];
+  return up ? { ...up, lv: n + 1 } : null;
+}
+// Name der höchsten gebauten Stufe
+function villageCur(G, id) { const n = villageLevel(G, id); return n <= 1 ? VILLAGE_PROJECTS[id] : VILLAGE_UPGRADES[id][n - 2]; }
+// tägliche Kosten des Skibusses (alle Stufen)
+function busDaily(G) { const n = villageLevel(G, 'bus'); let d = n ? VILLAGE_PROJECTS.bus.daily : 0; for (let i = 0; i < n - 1; i++) d += VILLAGE_UPGRADES.bus[i].daily || 0; return d; }
 function startVillageProject(G, id) {
-  const P = VILLAGE_PROJECTS[id], V = G.village;
-  if (!P || V.proj || V.done.includes(id)) return false;
+  const P = VILLAGE_PROJECTS[id] && villageNext(G, id), V = G.village;
+  if (!P || V.proj) return false;
   if (!canAfford(G, P.cost)) return false;
   pay(G, P.cost, 'build');
-  V.proj = { id, days: isSandbox(G) ? 0 : P.days, total: P.days };
+  V.proj = { id, lv: P.lv, days: isSandbox(G) ? 0 : P.days, total: P.days };
   if (isSandbox(G)) progressBuild(G, 0);
   else msg(G, '🏗️ ' + P.name + ' wird gebaut (' + P.days + ' Tage).', 'info', { x: VILLAGE.x, z: VILLAGE.z });
   return true;
@@ -292,8 +308,11 @@ function morningEvents(G) {
       G.events.push({ t: 600 + rnd() * 240, fn: () => triggerAvalanche(G) });
     }
   }
-  if (G.lifts.length && rnd() < 0.04 + G.lifts.length * 0.01) {
-    const l = pick(G.lifts);
+  const worn = G.lifts.reduce((s2, l) => s2 + wearAge(l), 0);
+  if (G.lifts.length && rnd() < 0.04 + G.lifts.length * 0.01 + worn * 0.01) {
+    // alte Lifte fallen häufiger aus
+    let w = rnd() * G.lifts.reduce((s2, l) => s2 + 1 + wearAge(l), 0), l = G.lifts[0];
+    for (const q of G.lifts) { w -= 1 + wearAge(q); if (w <= 0) { l = q; break; } }
     G.events.push({ t: 560 + rnd() * 300, fn: () => {
       if (l.removed || !liftRunning(G, l)) return;
       l.broken = 50 + rnd() * 100; pay(G, 2500, 'costEvents');
@@ -341,21 +360,26 @@ function endDay(G) {
   for (const s of G.skiers) finishSkier(G, s, true);
   G.skiers = [];
   const T = G.today, W = isWinter(G);
-  for (const l of G.lifts) if (l.open && liftSeasonOk(G, l)) pay(G, Math.round(LIFTS[l.type].op + LIFTS[l.type].opM * l.g.len), 'costLift');
-  for (const b of G.buildings) pay(G, bDef(b).maint, 'costMaint');
+  // Lifte: Strom und Technik (mit Verschleiß teurer) plus Liftpersonal
+  for (const l of G.lifts) if (l.open && liftSeasonOk(G, l) && !l.build) { pay(G, Math.round(liftOpCost(l)), 'costLift'); pay(G, LIFT_STAFF[l.type] || 0, 'costStaff'); }
+  for (const b of G.buildings) pay(G, Math.round(bDef(b).maint * wearFactor(b)), 'costMaint');
   if (T.guests > 0) pay(G, 400 + T.guests * 9, 'costStaff');
   if (G.nightLifts && T.night > 0) pay(G, countB(G, 'flutlicht') * 40, 'costLight');
   if (G.loan > 0) pay(G, G.loan * 0.0012, 'costInterest');
-  if (G.village && G.village.done.includes('bus')) pay(G, VILLAGE_PROJECTS.bus.daily, 'costVillage');
+  if (G.village && G.village.done.includes('bus')) pay(G, busDaily(G), 'costVillage');
   const hotels = G.buildings.filter((b) => b.type === 'hotel' && !b.build);
   const beds = hotels.reduce((s, h) => s + bDef(h).beds, 0);
   if (hotels.length && G.plan) {
     for (const h of hotels) { const per = G.plan.hotel * bDef(h).beds / beds; const r = per * bDef(h).night; if (bDef(h).rep) G.reputation = Math.min(1, G.reputation + bDef(h).rep * 0.1); earn(G, r, 'hotel'); h.revenueToday += r; h.revenueTotal += r; h.visitsToday = Math.round(per); }
   }
+  // Wareneinsatz: Essen, Zimmer, Leihgeräte und das Personal dort gehen vom Umsatz ab
+  const goods = T.gastro * GOODS.gastro + T.hotel * GOODS.hotel + T.service * GOODS.service;
+  if (goods > 0) pay(G, Math.round(goods), 'costGoods');
   const income = T.tickets + T.gastro + T.hotel + T.service + T.night + T.parking + T.rodel + (T.tour || 0) + (T.loipe || 0);
-  const costs = T.costLift + T.costMaint + T.costStaff + T.costSnow + T.costGroom + T.costInterest + T.costLight + T.costEvents + (T.costVillage || 0);
+  const costs = T.costLift + T.costMaint + T.costStaff + T.costSnow + T.costGroom + T.costInterest + T.costLight + T.costEvents + (T.costVillage || 0) + (T.costGoods || 0);
   const sat = T.satN ? T.satSum / T.satN : null;
   if (sat !== null) G.reputation = clamp(G.reputation * 0.8 + (sat / 100) * 0.2 + (G.activeEvent ? EVENTS[G.activeEvent.id].rep : 0), 0, 1);
+  if (!isFinite(G.reputation)) G.reputation = 0.5; // Schutz: eine ungültige Bewertung würde keine Gäste mehr bringen
   G.record = Math.max(G.record, T.guests);
   const entry = { s: G.season, y: G.year, d: G.day, guests: T.guests, income, costs, build: T.build + T.land, sat, weather: G.weather, money: G.money, cmp: topComplaints(T), T: { ...T, cmp: undefined } };
   G.history.push(entry);
@@ -423,14 +447,23 @@ function endDay(G) {
 }
 function avg(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; return a.length ? s / a.length : 0; }
 
+// Tageskosten eines Lifts für Strom und Technik (ohne Personal), mit Verschleiß
+function liftOpCost(l) { const d = LIFTS[l.type]; return (d.op + d.opM * l.g.len) * wearFactor(l); }
+
 function endSeason(G) {
   const h = G.history.filter((e) => e.s === G.season && e.y === G.year);
   const sum = (f) => h.reduce((s, e) => s + (e[f] || 0), 0);
   const rep = { season: G.season, year: G.year, guests: sum('guests'), income: sum('income'), costs: sum('costs'), build: sum('build'),
     best: h.reduce((m, e) => Math.max(m, e.guests), 0), rating: G.reputation };
-  const pause = G.buildings.reduce((s, b) => s + bDef(b).maint * 8, 0) + G.lifts.reduce((s, l) => s + LIFTS[l.type].op * 4, 0);
+  const pause = G.buildings.reduce((s, b) => s + bDef(b).maint * wearFactor(b) * 8, 0) + G.lifts.reduce((s, l) => s + LIFTS[l.type].op * wearFactor(l) * 4, 0);
   pay(G, pause, 'costMaint');
   rep.pause = pause;
+  // Gewinnsteuer auf den Saisongewinn; Investitionen (Bau, Land) dieser Saison mindern ihn
+  rep.taxBase = Math.max(0, rep.income - rep.costs - pause - rep.build);
+  rep.tax = isSandbox(G) ? 0 : seasonTax(rep.taxBase);
+  if (rep.tax) G.money -= rep.tax;
+  // Verschleiß: alles Fertige wird eine Saison älter
+  for (const o of [...G.lifts, ...G.buildings]) if (!o.build) o.age = (o.age || 0) + 1;
   G.seasonLog.push(rep);
   // Preis je Saison merken
   G.prices = G.prices || {};
@@ -548,7 +581,7 @@ function spawnGuest(G, night) {
   const price = type === 'family' ? G.price * 0.7 : night ? G.price * 0.6 : G.price;
   earn(G, price * k, night ? 'night' : 'tickets');
   G.today.guests += k;
-  const pm = clamp(((G.forecast ? G.forecast.fair : 40) - G.price) * 0.5, -12, 8);
+  const pm = clamp(((G.forecast && isFinite(G.forecast.fair) ? G.forecast.fair : 40) - G.price) * 0.5, -12, 8); // ohne Piste (z. B. nur Langläufer) gibt es keinen fairen Preis
   s.mood += pm;
   if (pm < -2) { G.today.cmp.price += -pm * 0.3 * k; think(s, 'Ganz schön teuer hier … 💸'); }
   else if (pm > 4) think(s, 'Super Preis für so ein Gebiet! 👍');
@@ -648,7 +681,7 @@ function finishSkier(G, s, forced) {
   if (s.st === 'gone') return;
   if (s.st === 'inside') { const b = G.byId.get(s.building); if (b) b.inside = Math.max(0, b.inside - 1); }
   if (forced && s.st !== 'walk') s.mood -= 5;
-  G.today.satSum += clamp(s.mood, 0, 100) * s.k;
+  G.today.satSum += clamp(isFinite(s.mood) ? s.mood : 50, 0, 100) * s.k;
   G.today.satN += s.k;
   s.st = 'gone';
 }

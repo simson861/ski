@@ -160,7 +160,7 @@ const UI = {
       for (let p = 0; p < PARCELS * PARCELS; p++) {
         if (G.owned[p]) continue;
         const r = parcelRect(p), x = (r.x0 + r.x1) / 2, z = (r.z0 + r.z1) / 2;
-        want.set('c' + p, { x, y: th(G, x, z) + 40, z, txt: (parcelBuyable(G, p) ? '🛒 ' : '🔒 ') + fmtMoney(parcelPrice(p)), cls: 'lbl land' + (parcelBuyable(G, p) ? '' : ' off'), parcel: p });
+        want.set('c' + p, { x, y: th(G, x, z) + 40, z, txt: (parcelBuyable(G, p) ? '🛒 ' : '🔒 ') + fmtMoney(parcelPrice(p, G)), cls: 'lbl land' + (parcelBuyable(G, p) ? '' : ' off'), parcel: p });
       }
     }
     for (const [k, l] of this.labels) if (!want.has(k)) { l.remove(); this.labels.delete(k); }
@@ -268,8 +268,8 @@ const UI = {
       if (this.bcat === 'dorf') {
         const V = G.village;
         for (const vid of this.villageIds()) {
-          const P = VILLAGE_PROJECTS[vid], st = this.villageState(vid);
-          items.push({ name: P.name, icon: P.icon, price: st.done ? '✅ fertig' : st.busy ? '🏗️ noch ' + V.proj.days + ' T.' : st.locked ? '🔒 ab ' + P.minStars + ' ★' : fmtMoney(P.cost), off: st.done || st.busy || st.locked || !!V.proj, action: () => this.villageBuildDlg(vid) });
+          const st = this.villageState(vid), P = st.P;
+          items.push({ name: P.name + (st.max > 1 && !st.done ? ' (Stufe ' + P.lv + ')' : ''), icon: P.icon, price: st.done ? '✅ fertig' : st.busy ? '🏗️ noch ' + V.proj.days + ' T.' : st.locked ? '🔒 ab ' + P.minStars + ' ★' : fmtMoney(P.cost), off: st.done || st.busy || st.locked || !!V.proj, action: () => this.villageBuildDlg(vid) });
         }
         items.push({ name: 'Dorf & Anreise', price: fmtNum(V.houses) + ' Häuser', icon: '🏘️', action: () => { this.closeTray(); this.markCat(null); this.openMenu('village'); } });
       }
@@ -413,7 +413,7 @@ const UI = {
       s = (t.mode === 'plant' ? '🌲 <b>Pflanzen:</b>' : '🪓 <b>Fällen:</b>') + (!tch ? ' Tippe oder wische über das Gelände.' : t.brush ? ' Wische über das Gelände. <small>Pinsel aus: Ziehen verschiebt wieder die Karte.</small>' : ' Tippe aufs Gelände. <small>Zum Wischen den 🖌 Pinsel einschalten.</small>');
       if (tch) { const b = ok('🖌', () => { t.brush = !t.brush; this.hint(); }, t.brush ? 'ok' : 'sec'); b.title = 'Pinsel: mit dem Finger malen'; b.setAttribute('aria-pressed', t.brush ? 'true' : 'false'); }
     }
-    else if (t.kind === 'land') s = '🗺️ <b>Land:</b> Tippe auf ein Grundstück mit 🛒, um es zu kaufen. Kaufen kannst du nur Flächen, die an dein Gebiet grenzen.';
+    else if (t.kind === 'land') s = '🗺️ <b>Land:</b> Tippe auf ein Grundstück mit 🛒, um es zu kaufen. Kaufen kannst du nur Flächen, die an dein Gebiet grenzen – und jedes weitere wird teurer.';
     txt.innerHTML = s;
     ok('✕', () => this.cancelTool(), 'no');
     h.hidden = false;
@@ -441,7 +441,7 @@ const UI = {
     marks.push([base, th(G, t.b.x, t.b.z) + (STATION_H[d.station] || 5), 'last st', 'B']);
     ex.insertAdjacentHTML('beforeend', profileSvg(pr, cable.length > 1 ? cable : null, marks));
     if (p.ok) {
-      const ride = Math.max(1, Math.round(p.len / (d.speed / 7) / 60)), op = (p.sections || [p]).reduce((a, r) => a + d.op + d.opM * r.len, 0);
+      const ride = Math.max(1, Math.round(p.len / (d.speed / 7) / 60)), op = (p.sections || [p]).reduce((a, r) => a + d.op + d.opM * r.len + (LIFT_STAFF[t.type] || 0), 0);
       ex.insertAdjacentHTML('beforeend', '<div class="pgrid lgrid">' +
         '<span>Länge<b>' + fmtNum(p.len) + ' m</b></span><span>Höhenunterschied<b>' + fmtNum(p.rise) + ' Hm</b></span>' +
         '<span>Fahrzeit<b>' + ride + ' min</b></span><span>Förderleistung<b>' + fmtNum(d.cap) + ' P/h</b></span>' +
@@ -859,10 +859,11 @@ const UI = {
       title.textContent = k.name;
       body.appendChild(this.guestInfo(k));
     } else if (s.kind === 'parcel') {
-      const p = s.p, owned = G.owned[p], price = parcelPrice(p), r = parcelRect(p);
+      const p = s.p, owned = G.owned[p], price = parcelPrice(p, G), r = parcelRect(p);
       let hi = 0, lo = 1e9; for (let x = r.x0; x <= r.x1; x += 100) for (let z = r.z0; z <= r.z1; z += 100) { const h = th(G, x, z); hi = Math.max(hi, h); lo = Math.min(lo, h); }
       title.textContent = 'Grundstück ' + String.fromCharCode(65 + (p % PARCELS)) + (Math.floor(p / PARCELS) + 1);
-      body.innerHTML = '<div class="stats">' + stat('Status', owned ? '✅ Gehört dir' : parcelBuyable(G, p) ? '🛒 Zu verkaufen' : '🔒 Nicht angrenzend') + stat('Fläche', '1 km²') + stat('Höhe', fmtNum(lo) + '–' + fmtNum(hi) + ' m') + stat('Preis', fmtMoney(price)) + '</div>';
+      body.innerHTML = '<div class="stats">' + stat('Status', owned ? '✅ Gehört dir' : parcelBuyable(G, p) ? '🛒 Zu verkaufen' : '🔒 Nicht angrenzend') + stat('Fläche', '1 km²') + stat('Höhe', fmtNum(lo) + '–' + fmtNum(hi) + ' m') + stat('Preis', fmtMoney(price)) + '</div>' +
+        (!owned && !isSandbox(G) ? '<p class="muted small">📈 Jedes weitere Grundstück wird ' + Math.round((LAND_GROWTH - 1) * 100) + ' % teurer' + (G.owned.filter(Boolean).length > (G.startOwned || 0) ? ' – du hast schon ' + (G.owned.filter(Boolean).length - (G.startOwned || 0)) + ' dazugekauft.' : '.') + '</p>' : '');
       if (!owned) {
         const row = el('div', 'btnrow');
         const b = btn('🛒 Für ' + fmtMoney(price) + ' kaufen', () => {
@@ -912,10 +913,25 @@ const UI = {
       }
       row.appendChild(btn('✥ Versetzen', () => { this.cancelTool(); this.setTool({ kind: 'building', type: o.type, moveOf: o }); this.tool.rot = o.rot; this.tool.plan = planBuildingX(G, o.type, o.x, o.z, o.rot, o); S3.showGhost({ kind: 'building', plan: this.tool.plan }); this.hint(); }));
     }
+    if (o.kind !== 'path' && !o.build && (o.age || 0) >= 3) row.appendChild(btn('🔧 Generalrevision · ' + fmtMoney(revisionCost(o)), () => this.revisionDlg(o)));
     if (o.kind !== 'building' || BUILDINGS[o.type].cat === 'gastro') row.appendChild(btn('✏️ Name', () => this.rename(o)));
     row.appendChild(btn('🧨 Abreißen', () => { this.closeSheet(); this.setTool({ kind: 'bulldoze' }); this.tool.target = o; S3.showGhost({ kind: 'sel', obj: o }); this.hint(); }, 'danger'));
     w.appendChild(row);
     return w;
+  },
+  // Zustand (Verschleiß) als Kennzahl
+  wearStat(o) {
+    if (o.build || o.kind === 'path') return '';
+    const [lbl, cls] = wearState(o), a = o.age || 0;
+    return stat('Zustand', '<span class="tag ' + cls + '">' + lbl + '</span> <small class="muted">' + a + ' ' + (a === 1 ? 'Saison' : 'Saisons') + (wearAge(o) ? ' · +' + Math.round((wearFactor(o) - 1) * 100) + ' % Kosten' : '') + '</small>');
+  },
+  async revisionDlg(o) {
+    const G = this.G, c = revisionCost(o), name = this.objName(o);
+    const ok = await this.confirmDlg('🔧 Generalrevision', '<b>' + escapeHtml(name) + '</b> wird komplett überholt und ist danach wieder wie neu: ' + (o.kind === 'lift' ? 'normale Betriebskosten und seltener Störungen.' : 'normaler Unterhalt.') + '<br><br>Kosten: <b>' + fmtMoney(c) + '</b> (' + Math.round(REVISION * 100) + ' % des Neuwerts)' + (canAfford(G, c) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🔧 Überholen');
+    if (!ok) return;
+    if (!doRevision(G, o)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+    this.toast('🔧 ' + escapeHtml(name) + ' ist wieder wie neu.', 'good'); Sound.play('build');
+    this.refreshSheet(); this.updateHud(true); Game.save();
   },
   objLive(o) {
     const G = this.G;
@@ -930,7 +946,7 @@ const UI = {
         stat('Länge', fmtNum(o.g.len) + ' m') + stat('Höhenunterschied', fmtNum(o.g.by - o.g.ay) + ' m') +
         stat('Förderleistung', fmtNum(def.cap) + ' P/h') + stat('Warteschlange', fmtNum(q)) +
         stat('Fahrten heute', fmtNum(o.ridesToday)) + stat('Ø Wartezeit', o.waitN ? Math.round(o.waitSum / o.waitN) + ' min' : '–') +
-        stat('Betriebskosten', fmtMoney(def.op + def.opM * o.g.len) + '/Tag') + '</div>' +
+        stat('Betriebskosten', fmtMoney(liftOpCost(o) + (LIFT_STAFF[o.type] || 0)) + '/Tag') + this.wearStat(o) + '</div>' +
         (o.deadEnd ? '<p class="warnt">⚠️ Oben beginnt keine Piste – zeichne eine Piste ab der Bergstation.</p>' : o.noReturn ? '<p class="warnt">⚠️ Von oben führt kein Weg zurück ins Tal.</p>' : '') +
         (G.nav && G.nav.free && G.nav.free.has(G.nav.liftTop.get(o.id)) && G.season === 'winter' ? '<p class="muted">🏔️ Ab der Bergstation gibt es ' + G.nav.free.get(G.nav.liftTop.get(o.id)).length + ' Freeride-Variante(n) im Tiefschnee – Profis lieben das.</p>' : '') +
         (liftValley(G, o) ? '<p class="muted">🏘️ Talstation im Tal – hier steigen neue Gäste ein.</p>' : '');
@@ -953,12 +969,12 @@ const UI = {
       const dd = bDef(o), lv = o.level || 1;
       let h = '<div class="sub">' + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
         (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#ff9f0a') + '</p>' : '') +
-        '<p class="muted">' + escapeHtml(d.desc) + '</p><div class="stats">';
+        '<p class="muted">' + escapeHtml(o.type === 'parkplatz' ? 'Platz für ' + fmtNum(dd.guests) + ' weitere Tagesgäste. Nur im Tal.' : d.desc) + '</p><div class="stats">';
       if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + dd.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'hotel') h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
       if (dd.beds) h += stat('Betten', dd.beds); if (dd.guests) h += stat('Gäste/Tag', '+' + dd.guests); if (dd.groom) h += stat('Präpariert', fmtNum(dd.groom / 1000) + ' km/Nacht'); if (dd.radius) h += stat('Reichweite', dd.radius + ' m');
-      h += stat('Unterhalt', fmtMoney(dd.maint) + '/Tag') + '</div>';
+      h += stat('Unterhalt', fmtMoney(dd.maint * wearFactor(o)) + '/Tag') + this.wearStat(o) + '</div>';
       if (o.type === 'pistenraupe') h += this.groomHtml('🚜 Alle Pistenraupen im Gebiet'); // reichen alle Pistenraupen zusammen für das Gebiet?
       html = h;
     }
@@ -1106,7 +1122,7 @@ const UI = {
       if (paths) c.insertAdjacentHTML('beforeend', box('⛷️ Wege heute', '<table class="tbl"><tr><th>Name</th><th>Länge</th><th>Fahrten</th></tr>' + paths + '</table>'));
       if (G.seasonLog.length) {
         let t = '<table class="tbl"><tr><th>Saison</th><th>Gäste</th><th>Ergebnis</th><th>Sterne</th></tr>';
-        for (const s of G.seasonLog) t += '<tr><td>' + (s.season === 'winter' ? '❄️ ' : '☀️ ') + s.year + '</td><td>' + fmtNum(s.guests) + '</td><td>' + fmtMoney(s.income - s.costs - s.pause) + '</td><td>' + (s.rating * 5).toFixed(1) + '</td></tr>';
+        for (const s of G.seasonLog) t += '<tr><td>' + (s.season === 'winter' ? '❄️ ' : '☀️ ') + s.year + '</td><td>' + fmtNum(s.guests) + '</td><td>' + fmtMoney(s.income - s.costs - s.pause - (s.tax || 0)) + '</td><td>' + (s.rating * 5).toFixed(1) + '</td></tr>';
         c.insertAdjacentHTML('beforeend', box('📅 Vergangene Saisons', t + '</table>'));
       }
     } else if (tab === 'goals') {
@@ -1173,7 +1189,7 @@ const UI = {
     const INC = [['🎟️', 'Tickets', (T) => T.tickets + T.night], ['🍲', 'Gastronomie', (T) => T.gastro], ['🏨', 'Hotel', (T) => T.hotel], ['🎿', 'Verleih & Schule', (T) => T.service], ['🅿️', 'Parken', (T) => T.parking],
       ['🛷', 'Rodelbahn', (T) => T.rodel || 0], ['🥾', 'Tourengeher', (T) => T.tour || 0], ['🎿', 'Loipen', (T) => T.loipe || 0], ['🏆', 'Zielprämien', (T) => T.reward || 0]];
     const OUT = [['🚡', 'Liftbetrieb', (T) => T.costLift], ['👷', 'Personal', (T) => T.costStaff], ['🔧', 'Unterhalt', (T) => T.costMaint], ['❄️', 'Beschneiung', (T) => T.costSnow], ['🚜', 'Präparierung', (T) => T.costGroom],
-      ['💡', 'Flutlicht', (T) => T.costLight], ['🏦', 'Zinsen', (T) => T.costInterest], ['🎪', 'Events & Reparaturen', (T) => T.costEvents], ['🚌', 'Skibus', (T) => T.costVillage || 0]];
+      ['💡', 'Flutlicht', (T) => T.costLight], ['🏦', 'Zinsen', (T) => T.costInterest], ['🎪', 'Events & Reparaturen', (T) => T.costEvents], ['🚌', 'Skibus', (T) => T.costVillage || 0], ['🧾', 'Wareneinsatz (Gastro, Hotel, Verleih)', (T) => T.costGoods || 0]];
     const sumOf = (L, T) => (T ? L.reduce((s, r) => s + r[2](T), 0) : 0);
     const result = (T) => sumOf(INC, T) - sumOf(OUT, T);
     if (!isSandbox(G)) {
@@ -1214,6 +1230,12 @@ const UI = {
     const inv = (T) => (T ? (T.build || 0) + (T.land || 0) : 0);
     if (inv(G.today) || inv(lastT)) h += '<tr class="inv"><td>🏗️ Investitionen (Bau, Land)</td><td>' + (inv(G.today) ? fmtMoney(inv(G.today)) : '–') + '</td><td>' + (inv(lastT) ? fmtMoney(inv(lastT)) : '–') + '</td></tr>';
     c.insertAdjacentHTML('beforeend', box('📒 Einnahmen & Ausgaben', h + '</table>'));
+    // Gewinnsteuer: Stand dieser Saison (ohne die Wartung in der Pause) und letzte Saison
+    const sh = G.history.filter((e) => e.s === G.season && e.y === G.year);
+    const sBase = Math.max(0, sh.reduce((t, e) => t + e.income - e.costs - (e.build || 0), 0) + result(G.today) - (G.today.build || 0) - (G.today.land || 0));
+    const lastS = G.seasonLog[G.seasonLog.length - 1];
+    c.insertAdjacentHTML('beforeend', box('🧾 Gewinnsteuer', '<div class="loan"><div><span class="muted small">Gewinn diese Saison</span><b>' + fmtMoney(sBase) + '</b></div><div><span class="muted small">Steuer bisher</span><b>' + fmtMoney(seasonTax(sBase)) + '</b></div><div><span class="muted small">Letzte Saison</span><b>' + (lastS ? fmtMoney(lastS.tax || 0) : '–') + '</b></div></div>' +
+      '<p class="muted small">Am Saisonende: bis ' + fmtMoney(TAX[0][0]) + ' Gewinn steuerfrei, darüber ' + Math.round(TAX[1][1] * 100) + ' %, ab ' + fmtMoney(TAX[1][0]) + ' ' + Math.round(TAX[2][1] * 100) + ' %. Investitionen (Bauen, Land, Revisionen) mindern den Gewinn.</p>'));
     // Kredit
     const MAXL = 600000, kb = el('section', 'box');
     kb.innerHTML = '<h3>🏦 Kredit</h3><div class="loan"><div><span class="muted small">Offen</span><b>' + fmtMoney(G.loan) + '</b></div><div><span class="muted small">Zinsen pro Tag</span><b>' + fmtMoney(Math.round(G.loan * 0.0012)) + '</b></div><div><span class="muted small">Noch möglich</span><b>' + fmtMoney(MAXL - G.loan) + '</b></div></div>' +
@@ -1356,9 +1378,11 @@ const UI = {
     const V = this.G.village;
     return Object.keys(VILLAGE_PROJECTS).filter((id) => !(id === 'rail' && CURMAP && !railInfo().ok && !V.done.includes(id))); // Bahn nur mit Gleis in der Nähe
   },
+  // nächster Schritt eines Dorfprojekts (Projekt oder weitere Stufe) und sein Zustand
   villageState(id) {
-    const G = this.G, V = G.village, P = VILLAGE_PROJECTS[id];
-    return { done: V.done.includes(id), busy: !!(V.proj && V.proj.id === id), locked: !!(P.minStars && !isSandbox(G) && G.reputation * 5 < P.minStars - 0.05) };
+    const G = this.G, V = G.village, next = villageNext(G, id), lv = villageLevel(G, id);
+    const P = next || villageCur(G, id), max = 1 + ((VILLAGE_UPGRADES[id] || []).length);
+    return { P, lv, max, cur: lv ? villageCur(G, id) : null, done: !next, busy: !!(V.proj && V.proj.id === id), locked: !!(next && next.minStars && !isSandbox(G) && G.reputation * 5 < next.minStars - 0.05) };
   },
   buildVillage(id) {
     const G = this.G, V = G.village;
@@ -1368,13 +1392,13 @@ const UI = {
   },
   // Dorfprojekt aus der Bauleiste: kurz erklären, dann bauen und zum Dorf schwenken
   async villageBuildDlg(id) {
-    const G = this.G, V = G.village, P = VILLAGE_PROJECTS[id], st = this.villageState(id);
+    const G = this.G, V = G.village, st = this.villageState(id), P = st.P;
     this.closeTray(); this.markCat(null);
     if (st.done) { this.toast(P.icon + ' ' + P.name + ' ist schon fertig.', 'info'); return; }
     if (st.busy) { this.toast('🏗️ ' + P.name + ' wird gerade gebaut – noch ' + V.proj.days + ' ' + (V.proj.days === 1 ? 'Tag' : 'Tage') + '.', 'info'); return; }
     if (st.locked) { this.toast('🔒 ' + P.name + ' gibt es ab ' + P.minStars + ' ★ Bewertung.', 'warn'); return; }
     if (V.proj) { this.toast('Im Dorf läuft schon ein Bauprojekt (' + escapeHtml(VILLAGE_PROJECTS[V.proj.id].name) + ').', 'warn'); return; }
-    const ok = await this.confirmDlg(P.icon + ' ' + P.name, escapeHtml(P.desc) + '<br><br><b>' + fmtMoney(P.cost) + '</b> · ' + P.days + ' Tage Bauzeit' + (P.arrive ? ' · +' + fmtNum(P.arrive) + ' Gäste/Tag' : '') + (canAfford(G, P.cost) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🏗️ Bauen');
+    const ok = await this.confirmDlg(P.icon + ' ' + P.name + (st.max > 1 ? ' <small class="muted">Stufe ' + P.lv + ' von ' + st.max + '</small>' : ''), (st.cur ? 'Bisher: <b>' + escapeHtml(st.cur.name) + '</b>.<br>' : '') + escapeHtml(P.desc) + '<br><br><b>' + fmtMoney(P.cost) + '</b> · ' + P.days + ' Tage Bauzeit' + (P.arrive ? ' · +' + fmtNum(P.arrive) + ' Gäste/Tag' : '') + (canAfford(G, P.cost) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🏗️ Bauen');
     if (!ok || !this.buildVillage(id)) return;
     this.toast('🏗️ ' + P.name + ' wird gebaut' + (isSandbox(G) ? '.' : ' – fertig in ' + P.days + ' Tagen.'), 'good');
     this.flyToVillage();
@@ -1388,11 +1412,13 @@ const UI = {
       '<div class="sub">Infrastruktur</div>';
     const list = el('div', 'modlist');
     for (const id of this.villageIds()) {
-      const P = VILLAGE_PROJECTS[id], { done, busy, locked } = this.villageState(id);
+      const { P, done, busy, locked, lv, max, cur } = this.villageState(id);
       const item = el('div', 'moditem');
-      item.innerHTML = '<b>' + P.icon + ' ' + P.name + '</b> <small>' + (P.arrive ? '+' + fmtNum(P.arrive) + ' Gäste/Tag · ' : '') + (done ? '✅ fertig' : busy ? '🏗️ noch ' + V.proj.days + ' Tage' : fmtMoney(P.cost) + ' · ' + P.days + ' Tage') + '</small><br><span class="muted small">' + P.desc + '</span>';
+      const stage = max > 1 ? ' <span class="tag' + (lv ? ' ok' : '') + '">Stufe ' + lv + '/' + max + '</span>' : '';
+      item.innerHTML = '<b>' + P.icon + ' ' + escapeHtml(done || busy ? (busy ? P.name : cur.name) : P.name) + '</b>' + stage + ' <small>' + (P.arrive ? '+' + fmtNum(P.arrive) + ' Gäste/Tag · ' : '') + (done ? '✅ fertig' : busy ? '🏗️ noch ' + V.proj.days + ' Tage' : fmtMoney(P.cost) + ' · ' + P.days + ' Tage') + '</small>' +
+        (cur && !done && !busy ? '<br><span class="muted small">Bisher: ' + escapeHtml(cur.name) + '. Nächste Stufe:</span>' : '') + '<br><span class="muted small">' + P.desc + '</span>';
       if (!done && !busy) {
-        const b = btn(locked ? '🔒 ab ' + P.minStars + ' ★' : 'Bauen', () => { if (this.buildVillage(id)) this.refreshSheet(); }, 'primary');
+        const b = btn(locked ? '🔒 ab ' + P.minStars + ' ★' : lv ? '⬆ Ausbauen' : 'Bauen', () => { if (this.buildVillage(id)) this.refreshSheet(); }, 'primary');
         if (locked || V.proj) b.disabled = true;
         item.appendChild(b);
       }
@@ -1406,12 +1432,13 @@ const UI = {
   },
   seasonReport(r) {
     const G = this.G;
-    const profit = r.income - r.costs - r.pause;
+    const profit = r.income - r.costs - r.pause - (r.tax || 0);
     const card = $('#modal .mcard');
     const next = G.season === 'summer' ? '☀️ Jetzt beginnt der <b>Bergsommer</b>! Der Schnee ist geschmolzen: Sessel- und Gondelbahnen bringen Wanderer und Mountainbiker auf den Berg. Baue Bike-Trails, eine Sommerrodelbahn, Spielplätze und Aussichtsplattformen.' : '❄️ Der Winter kommt zurück! Schneekanonen und Pistenraupen machen die Pisten bereit.';
     card.innerHTML = '<h2>' + (r.season === 'winter' ? '🏔️ Wintersaison ' : '☀️ Sommersaison ') + r.year + ' beendet!</h2><div class="stars">' + starsHtml(r.rating) + '</div>' +
       '<div class="stats">' + stat('Gäste', fmtNum(r.guests)) + stat('Bester Tag', fmtNum(r.best)) +
-      (isSandbox(G) ? '' : stat('Einnahmen', fmtMoney(r.income)) + stat('Betriebskosten', fmtMoney(r.costs)) + stat('Wartung (Pause)', fmtMoney(r.pause)) + stat('Ergebnis', fmtMoney(profit))) + '</div>' +
+      (isSandbox(G) ? '' : stat('Einnahmen', fmtMoney(r.income)) + stat('Betriebskosten', fmtMoney(r.costs)) + stat('Wartung (Pause)', fmtMoney(r.pause)) + (r.tax ? stat('Gewinnsteuer', fmtMoney(r.tax)) : '') + stat('Ergebnis', fmtMoney(profit))) + '</div>' +
+      (r.tax ? '<p class="muted small">🧾 Steuer auf ' + fmtMoney(r.taxBase) + ' Gewinn nach Investitionen. Was du in der Saison baust oder kaufst, mindert die Steuer.</p>' : '') +
       (r.village ? '<p>🏘️ Das Dorf ist gewachsen: <b>' + r.village + ' neue Ferienhäuser</b> (' + r.village * VILLAGE_BEDS + ' Betten).</p>' : '') + '<p>' + next + '</p>';
     const b = btn(G.season === 'summer' ? '☀️ In den Sommer starten' : '❄️ Wintersaison starten', () => { $('#modal').hidden = true; G.speed = this.prevSpeed || 1; }, 'primary');
     card.appendChild(b);
@@ -1579,7 +1606,8 @@ const HELP_HTML = `
 <li>⛷️ <b>Pisten</b>: Punkte nacheinander antippen, von der Bergstation den Hang hinunter. Punkte in der Nähe einer Liftstation (grüne Kreise = Bergstation, blaue = Talstation) oder einer anderen Piste docken automatisch an. Danach kannst du die Punkte verschieben, mit ↶ den letzten Punkt zurücknehmen und die Breite einstellen. Die Steilheit bestimmt die Farbe.</li>
 <li>🔁 Jede Piste sollte bei einer Talstation, einer anderen Piste oder im Tal enden. Sonst zeigt ein ⚠️ eine Sackgasse an.</li>
 <li>🍲 <b>Hütten</b> direkt neben den Pisten machen hungrige Gäste glücklich. Gebäude kannst du frei drehen und später versetzen.</li>
-<li>🗺️ <b>Land</b>: Kaufe angrenzende Grundstücke, um dein Gebiet zu vergrößern.</li>
+<li>🗺️ <b>Land</b>: Kaufe angrenzende Grundstücke, um dein Gebiet zu vergrößern. Jedes weitere Grundstück wird teurer.</li>
+<li>💶 <b>Großes Gebiet, große Kosten</b>: Jeder Lift braucht Personal, Gastro, Hotels und Verleih haben Wareneinsatz, und am Saisonende fällt auf hohe Gewinne <b>Gewinnsteuer</b> an (Investitionen mindern sie). Ältere Anlagen verschleißen – eine <b>Generalrevision</b> macht sie wieder wie neu.</li>
 <li>❄️ <b>Technik</b>: Schneekanonen beschneien bei Frost, Pistenraupen glätten Buckel, und mit Flutlicht gibt es Nachtskilauf.</li>
 <li>☀️ Nach der Wintersaison folgt der <b>Bergsommer</b> mit Wanderern, Mountainbikern und Familien.</li>
 <li>👆 Tippe Gäste an und lies ihre Gedanken. Unter ☰ → Übersicht siehst du, was Gäste anlockt und was sie stört.</li>

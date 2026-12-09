@@ -3,6 +3,15 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.27.0', items: [
+    '💶 Große Skigebiete kosten mehr: Jeder Lift braucht Personal, Gastro, Hotels und Verleih haben Wareneinsatz',
+    '🗺️ Jedes weitere Grundstück wird 35 % teurer – Land wird zur großen Investition',
+    '🧾 Gewinnsteuer am Saisonende: bis 250.000 € steuerfrei, darüber 25 %, ab 1 Mio. € 40 % – Investitionen mindern sie',
+    '🔧 Verschleiß: Ältere Lifte und Gebäude kosten mehr und fallen öfter aus. Eine Generalrevision macht sie wieder wie neu',
+    '🅿️ Neue 4. Stufe beim Parkplatz: das Großparkhaus mit 2.000 Plätzen',
+    '🚌 Skibus und 🛣️ Straße lassen sich je zweimal weiter ausbauen – teuer, aber mit viel mehr Tagesgästen',
+    '🐞 Behoben: An Tagen ohne offene Piste (z. B. nur Langläufer oder Gewitter) konnte die Bewertung kaputtgehen – danach kamen keine Gäste mehr',
+  ] },
   { v: '2.26.0', items: [
     '🏔️ Neuer Hintergrund im Hauptmenü: ein voll ausgebautes Skigebiet mit Gondeln, Sesselliften, 3S-Bahn, Hütten, Hotels, Schneekanonen, großem Dorf – und vielen Skifahrern',
   ] },

@@ -91,7 +91,7 @@ function buildDemo(D) {
   house('huette', at(w1), 2); house('huette', at(e1), 3); house('huette', at(e2), 2); house('huette', at(w2), 1); house('kiosk', at(e3), 1);
   // Tal: Après-Ski, Verleih, Skischule, Parkplätze, Hotels
   house('schirmbar', P(3350, 4900), 3); house('verleih', P(2950, 4950), 3); house('skischule', P(2800, 4850), 2);
-  house('parkplatz', P(3650, 5050), 2); house('parkplatz', P(2550, 5100), 1);
+  house('parkplatz', P(3650, 5050), 4); house('parkplatz', P(2550, 5100), 1);
   house('hotel', P(3900, 5300), 3); house('hotel', P(2450, 5350), 2); house('hotel', P(4300, 5150), 1); house('hotel', P(1900, 5150), 2);
   // Technik am Berg
   house('pistenraupe', P(2750, 3450), 3); house('rettung', P(3250, 3450), 3); house('teich', P(2450, 3350), 3);
@@ -101,6 +101,7 @@ function buildDemo(D) {
   // Dorf voll ausgebaut (Skibus, Straße, Tourismus, Bahnhof, alle Ferienhäuser)
   const V = D.village;
   V.done = Object.keys(VILLAGE_PROJECTS);
+  V.lv = { bus: VILLAGE_UPGRADES.bus.length, road: VILLAGE_UPGRADES.road.length };
   V.houses = villageSites(D).length;
   clearVillageTrees(D);
   // Gäste: guter Ruf, Vormittag vorspulen, damit Lifte und Pisten schon voll sind

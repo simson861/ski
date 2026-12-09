@@ -151,7 +151,7 @@ const BLEVELS = {
   restaurant: [{ name: 'Panoramarestaurant', up: 90000, cap: 32, spend: 26, maint: 560 }, { name: 'Gipfelrestaurant mit Sonnendeck', up: 160000, cap: 46, spend: 31, maint: 820 }],
   kiosk:      [{ name: 'Imbiss mit Sitzplätzen', up: 9000, cap: 6, spend: 8, maint: 70 }, { name: 'Schneebar', up: 18000, cap: 9, spend: 11, maint: 110 }],
   schirmbar:  [{ name: 'Après-Ski-Alm', up: 45000, cap: 26, spend: 22, maint: 320 }, { name: 'Partystadl', up: 90000, cap: 40, spend: 26, maint: 500 }],
-  parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }],
+  parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }, { name: 'Großparkhaus', up: 480000, guests: 2000, maint: 900 }],
   hotel:      [{ name: '4-Sterne-Hotel', up: 160000, beds: 130, night: 125, maint: 1400 }, { name: '5-Sterne-Wellnesshotel', up: 300000, beds: 170, night: 190, maint: 2200, rep: 0.01 }],
   verleih:    [{ name: 'Sportshop', up: 30000, rent: 0.42, maint: 220 }, { name: 'Testcenter', up: 60000, rent: 0.55, maint: 320 }],
   skischule:  [{ name: 'Kinderland', up: 25000, lesson: 0.65, maint: 300 }, { name: 'Skiakademie', up: 55000, lesson: 0.8, maint: 420 }],
@@ -166,6 +166,22 @@ const BLEVELS = {
   aussicht:   [{ name: 'Skywalk', up: 50000, maint: 90, attract: 1.5 }, { name: 'Hängebrücke & Gipfelplattform', up: 110000, maint: 140, attract: 2.2 }],
   bikeshop:   [{ name: 'Bike-Center', up: 30000, maint: 200 }, { name: 'E-Bike-Station', up: 55000, maint: 280 }],
 };
+// ---------- Wirtschaft im späten Spiel (Werte per tools/economy-sim.js eingestellt) ----------
+// Liftpersonal pro Betriebstag (Kasse, Ein- und Ausstieg, Technik) – große Bahnen brauchen viel mehr Leute
+const LIFT_STAFF = { teppich: 50, teller: 100, schlepp: 150, sessel2: 400, sessel4: 600, sessel6: 1300, sessel8: 1600, gondel: 2400, kombi: 2600, funitel: 3200, dreis: 3800, pendel: 2800, standseil: 2800 };
+// Wareneinsatz: Anteil vom Umsatz für Essen und Getränke, Zimmer, Leihgeräte und das Personal dort
+const GOODS = { gastro: 0.45, hotel: 0.5, service: 0.35 };
+// Gewinnsteuer am Saisonende auf den Gewinn nach Investitionen: [bis Betrag, Satz]
+const TAX = [[250000, 0], [1000000, 0.25], [Infinity, 0.4]];
+function seasonTax(base) { let t = 0, lo = 0; for (const [hi, r] of TAX) { if (base > lo) t += (Math.min(base, hi) - lo) * r; lo = hi; } return Math.round(t); }
+// Grundstücke: jeder weitere Kauf macht das nächste teurer (Faktor je Kauf, höchstens LAND_MAX-fach)
+const LAND_GROWTH = 1.35, LAND_MAX = 15;
+// Verschleiß: nach WEAR_FREE Saisons steigen Betriebskosten und Störungen, bis eine Generalrevision gemacht wird
+const WEAR_FREE = 6, WEAR_STEP = 0.1, WEAR_MAX = 0.8, REVISION = 0.25;
+const wearAge = (o) => Math.max(0, (o.age || 0) - WEAR_FREE);
+const wearFactor = (o) => 1 + Math.min(WEAR_MAX, wearAge(o) * WEAR_STEP);
+function wearState(o) { const a = o.age || 0; return a < 3 ? ['neuwertig', 'ok'] : a <= WEAR_FREE ? ['gut', 'ok'] : a <= WEAR_FREE + 4 ? ['abgenutzt', 'warn'] : ['marode', 'bad']; }
+
 // Bauzeit in Spieltagen
 const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, verleih: 2, skischule: 2, funpark: 2, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
@@ -190,6 +206,17 @@ const VILLAGE_PROJECTS = {
   road: { name: 'Straßenausbau', icon: '🛣️', cost: 150000, days: 10, arrive: 320, desc: 'Breitere Zufahrt mit Kreisverkehr: weniger Stau, mehr Tagesgäste.' },
   mkt:  { name: 'Tourismusverband', icon: '📣', cost: 60000, days: 2, growth: 1.6, desc: 'Werbung für den Ort: Das Dorf wächst schneller, es entstehen mehr Ferienwohnungen.' },
   rail: { name: 'Bahnanschluss', icon: '🚆', cost: 450000, days: 20, arrive: 650, minStars: 3, desc: 'Ein Bahnhof im Dorf. Viele Gäste reisen klimafreundlich mit dem Zug an (+ Ruf).' },
+};
+// weitere Ausbaustufen für Skibus und Straße (teuer); Stufe 1 ist das Projekt oben
+const VILLAGE_UPGRADES = {
+  bus: [
+    { name: 'Skibus im Viertelstundentakt', icon: '🚌', cost: 250000, days: 5, arrive: 400, daily: 600, desc: 'Mehr Busse auf mehr Linien bringen noch mehr Tagesgäste aus dem Umland. Kostet zusätzlich 600 € pro Tag.' },
+    { name: 'Regionales Skibus-Netz', icon: '🚌', cost: 700000, days: 10, arrive: 800, daily: 1500, desc: 'Busse aus der ganzen Region im Takt – viele Gäste kommen ganz ohne Auto. Kostet zusätzlich 1.500 € pro Tag.' },
+  ],
+  road: [
+    { name: 'Umfahrung mit Parkleitsystem', icon: '🛣️', cost: 900000, days: 15, arrive: 700, desc: 'Der Verkehr fließt am Ort vorbei, ein Leitsystem lotst die Autos zu freien Plätzen.' },
+    { name: 'Schnellstraße mit Tunnel', icon: '🛣️', cost: 2500000, days: 30, arrive: 1500, desc: 'Eine schnelle Anbindung mit Tunnel – auch an Spitzentagen kaum Stau.' },
+  ],
 };
 const VILLAGE_MAX = 60;     // maximale Zahl neuer Ferienhäuser
 const VILLAGE_BEDS = 8;     // Gästebetten je Ferienhaus

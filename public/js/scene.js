@@ -1280,7 +1280,7 @@ const S3 = {
   syncVillage() {
     const G = this.G, V = G.village;
     if (!V) return;
-    const sig = V.houses + '|' + V.done.join(',') + '|' + (V.proj ? V.proj.id + V.proj.days : '');
+    const sig = V.houses + '|' + V.done.join(',') + '|' + JSON.stringify(V.lv || {}) + '|' + (V.proj ? V.proj.id + V.proj.days : '');
     if (sig === this.villageSig) return;
     this.villageSig = sig;
     if (this.villageGrp) { this.root.remove(this.villageGrp); for (const me of this.villageGrp.userData.merged || []) me.geometry.dispose(); }
@@ -1401,14 +1401,15 @@ const S3 = {
     const RT = this.trafficRoutes();
     // Autos: morgens Anreise, abends Abreise
     const guests = G.plan ? G.plan.total : 0;
-    const rate = clamp(guests / 500, 0.15, 2.2) * (V.done.includes('road') ? 1.3 : 1);
+    const rate = clamp(guests / 500, 0.15, 2.2) * (V.done.includes('road') ? 1.1 + 0.2 * villageLevel(G, 'road') : 1);
     const inb = t > 470 && t < 780, outb = t > 900 && t < 1110;
     if (RT.roads.length && (inb || outb) && G.season && dm > 0 && Math.random() < dm * rate * 0.5 && this.cars.length < 60) {
       this.cars.push({ d: 0, h: Math.floor(Math.random() * RT.roads.length), dir: inb ? 1 : -1, sp: 13 + Math.random() * 4, col: pick([0xc8443a, 0x2f74e0, 0xeeeeee, 0x3b3b4a, 0x7a8a99, 0x2f9d6a, 0xf2c230, 0x18202a]) });
     }
     // Skibus im Takt
     if (RT.roads.length && V.done.includes('bus') && dm > 0) {
-      for (const T0 of [500, 540, 580, 620, 660, 960, 1000, 1040, 1080]) if (prev < T0 && t >= T0 && this.buses.length < 8) this.buses.push({ d: 0, h: Math.floor(Math.random() * RT.roads.length), dir: 1, sp: 11, wait: 0, back: T0 > 900 });
+      const bl = villageLevel(G, 'bus'), tak = bl >= 3 ? [500, 520, 540, 560, 580, 600, 620, 640, 660, 960, 980, 1000, 1020, 1040, 1060, 1080] : bl >= 2 ? [500, 520, 540, 560, 580, 620, 660, 960, 980, 1000, 1040, 1080] : [500, 540, 580, 620, 660, 960, 1000, 1040, 1080];
+      for (const T0 of tak) if (prev < T0 && t >= T0 && this.buses.length < 8 + 4 * (bl - 1)) this.buses.push({ d: 0, h: Math.floor(Math.random() * RT.roads.length), dir: 1, sp: 11, wait: 0, back: T0 > 900 });
     }
     const c = this._c, m = this._m, q = this._q, e = this._e, v = this._v, sc = this._s.set(1, 1, 1);
     // Position auf einer Straßenhälfte: Anreise von außen zum Ort, Abreise vom Ort nach außen (Rechtsverkehr)
