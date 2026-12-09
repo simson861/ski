@@ -166,6 +166,22 @@ const BLEVELS = {
   aussicht:   [{ name: 'Skywalk', up: 50000, maint: 90, attract: 1.5 }, { name: 'Hängebrücke & Gipfelplattform', up: 110000, maint: 140, attract: 2.2 }],
   bikeshop:   [{ name: 'Bike-Center', up: 30000, maint: 200 }, { name: 'E-Bike-Station', up: 55000, maint: 280 }],
 };
+// ---------- Wirtschaft im späten Spiel (Werte per tools/economy-sim.js eingestellt) ----------
+// Liftpersonal pro Betriebstag (Kasse, Ein- und Ausstieg, Technik) – große Bahnen brauchen viel mehr Leute
+const LIFT_STAFF = { teppich: 50, teller: 100, schlepp: 150, sessel2: 400, sessel4: 600, sessel6: 1300, sessel8: 1600, gondel: 2400, kombi: 2600, funitel: 3200, dreis: 3800, pendel: 2800, standseil: 2800 };
+// Wareneinsatz: Anteil vom Umsatz für Essen und Getränke, Zimmer, Leihgeräte und das Personal dort
+const GOODS = { gastro: 0.45, hotel: 0.5, service: 0.35 };
+// Gewinnsteuer am Saisonende auf den Gewinn nach Investitionen: [bis Betrag, Satz]
+const TAX = [[250000, 0], [1000000, 0.25], [Infinity, 0.4]];
+function seasonTax(base) { let t = 0, lo = 0; for (const [hi, r] of TAX) { if (base > lo) t += (Math.min(base, hi) - lo) * r; lo = hi; } return Math.round(t); }
+// Grundstücke: jeder weitere Kauf macht das nächste teurer (Faktor je Kauf, höchstens LAND_MAX-fach)
+const LAND_GROWTH = 1.35, LAND_MAX = 15;
+// Verschleiß: nach WEAR_FREE Saisons steigen Betriebskosten und Störungen, bis eine Generalrevision gemacht wird
+const WEAR_FREE = 6, WEAR_STEP = 0.1, WEAR_MAX = 0.8, REVISION = 0.25;
+const wearAge = (o) => Math.max(0, (o.age || 0) - WEAR_FREE);
+const wearFactor = (o) => 1 + Math.min(WEAR_MAX, wearAge(o) * WEAR_STEP);
+function wearState(o) { const a = o.age || 0; return a < 3 ? ['neuwertig', 'ok'] : a <= WEAR_FREE ? ['gut', 'ok'] : a <= WEAR_FREE + 4 ? ['abgenutzt', 'warn'] : ['marode', 'bad']; }
+
 // Bauzeit in Spieltagen
 const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, verleih: 2, skischule: 2, funpark: 2, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };

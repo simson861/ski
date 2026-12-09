@@ -201,6 +201,8 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 
 `node tools/touch-test.js` prüft die Touch-Gesten (Fenster 390×844, Finger über das Chrome DevTools Protocol `Input.dispatchTouchEvent`): Pinch am Fingermittelpunkt, keine Nebenbei-Drehung oder -Kippung, Kippen nur mit parallelen senkrechten Fingern, Schwung, Doppeltipp, Zwei-Finger-Tipp, Einhand-Zoom, Lift per Tippen–Tippen, Griffe, Bäume-Pinsel, Kompass und 2D/3D.
 
+`node tools/economy-sim.js [Saisons] [Seed]` spielt ohne Grafik eine Karriere auf dem Fantasieberg durch: Ein Bot baut nach einer festen Liste aus, sobald das Geld reicht, kauft die nötigen Grundstücke, setzt den Ticketpreis knapp unter „fair“ und macht Generalrevisionen. Ausgegeben werden je Saison Kontostand, Gewinn, Gewinnsteuer, Gäste und Ausbau – zum Einstellen der Wirtschaft (Werte in `public/js/data.js`: `LIFT_STAFF`, `GOODS`, `TAX`, `LAND_GROWTH`/`LAND_MAX`, `WEAR_*`).
+
 `node tools/camera-test.js` prüft die Maus- und Tastatursteuerung im echten Spiel (Playwright mit Chromium als Entwicklungswerkzeug, lokal oder global installiert; startet selbst einen PHP-Testserver mit Dev-Anmeldung, oder `PG_URL=…` für einen laufenden). Geprüft werden u. a.: Zoom zum Mauszeiger und Greifen mit links (Punkt bleibt unter dem Mauszeiger, < 5 px), Drehen um den Punkt unter dem Mauszeiger, gleichmäßiges Fahren mit `W`, `Shift` schneller, `Strg`+`D` ohne Wirkung, Herauszoomen auf echten Karten bis 7.000 m.
 
 ## Kartendaten echter Gebiete erzeugen

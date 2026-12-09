@@ -4,7 +4,7 @@
 function newToday() {
   return {
     tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, land: 0, reward: 0,
-    costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0,
+    costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0, costGoods: 0,
     build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0,
     cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0 },
   };
@@ -621,6 +621,7 @@ function buildLift(G, plan, editOf) {
   l.build = plan.days ? { days: plan.days, total: plan.days, upgrade: !!editOf } : null;
   l.a = { ...plan.a }; l.b = { ...plan.b };
   l.cost = (editOf ? editOf.cost : 0) + plan.cost;
+  if (editOf && editOf.type !== plan.type) l.age = 0; // neue Bahn (Modernisierung): kein Verschleiß
   const def = LIFTS[l.type];
   for (const s of liftStations(l)) {
     const op = { x: s.x, z: s.z, w: s.w, d: s.d, rot: s.rot, pad: 6 };
@@ -782,7 +783,20 @@ function startUpgrade(G, b, plan) {
   pay(G, plan.cost, 'build');
   b.cost += plan.cost;
   b.level = (b.level || 1) + 1;
+  b.age = 0; // Ausbau erneuert das Gebäude
   if (plan.days) b.build = { days: plan.days, total: plan.days, upgrade: true };
+}
+
+// Generalrevision: Lift oder Gebäude wieder wie neu (kein Verschleiß mehr), kostet einen Teil des Neuwerts
+function revisionCost(o) {
+  const v = o.kind === 'lift' ? (o.cost || liftCost(LIFTS[o.type], o.g ? o.g.len : 500, (o.opts && o.opts.extras) || [])) : (o.cost || BUILDINGS[o.type].cost);
+  return Math.round(v * REVISION / 500) * 500;
+}
+function doRevision(G, o) {
+  const c = revisionCost(o);
+  if (!canAfford(G, c)) return false;
+  pay(G, c, 'build'); o.age = 0; o.revisions = (o.revisions || 0) + 1;
+  return true;
 }
 
 function bDoor(b) {
@@ -815,7 +829,7 @@ function plantTree(G, x, z) {
 // ---------- Grundstücke ----------
 function buyParcel(G, p) {
   if (G.owned[p]) return false;
-  const price = parcelPrice(p);
+  const price = parcelPrice(p, G);
   if (!canAfford(G, price)) return false;
   pay(G, price, 'land');
   G.owned[p] = true;
@@ -857,8 +871,8 @@ function serialize(G) {
     cut, planted: G.treePlanted, owned: G.owned.map((v) => (v ? 1 : 0)), startOwned: G.startOwned,
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
-    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined, prev: l.prev || undefined, next: l.next || undefined })),
-    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null })),
+    lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined, prev: l.prev || undefined, next: l.next || undefined, age: l.age || undefined })),
+    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null, age: b.age || undefined })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {},
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
@@ -895,7 +909,8 @@ function deserialize(str) {
   Object.assign(G, {
     nextId: o.nextId, money: o.mode === 'sandbox' ? Infinity : o.money, loan: o.loan, price: o.price, prices: o.prices || {},
     year: o.year, season: o.season, day: o.day, weather: o.weather, temp: o.temp, wind: o.wind, snowBase: o.snowBase, newSnow: o.newSnow,
-    avalancheRisk: o.avalancheRisk, wq: o.wq || [], reputation: o.reputation, record: o.record, history: o.history || [], seasonLog: o.seasonLog || [],
+    avalancheRisk: o.avalancheRisk, wq: o.wq || [], reputation: isFinite(o.reputation) && o.reputation !== null ? o.reputation : 0.5, // ältere Stände: kaputte Bewertung reparieren
+    record: o.record, history: o.history || [], seasonLog: o.seasonLog || [],
     goalsDone: o.goalsDone || [], log: o.log || [], eventsHeld: o.eventsHeld || 0, eventCool: o.eventCool || {}, nextEvent: o.nextEvent || null,
     tutorial: o.tutorial ?? -1, speed: 1, time: DAY_START, activeEvent: null,
     water: o.water ?? 0, village: { ...newVillage(), ...(o.village || {}) },

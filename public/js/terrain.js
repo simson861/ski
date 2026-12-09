@@ -68,7 +68,14 @@ function parcelOf(x, z) {
   return Math.floor((z - PLAY_MIN) / PARCEL) * PARCELS + Math.floor((x - PLAY_MIN) / PARCEL);
 }
 function isOwned(G, x, z) { const p = parcelOf(x, z); return p >= 0 && !!G.owned[p]; }
-function parcelPrice(p) {
+// Preis eines Grundstücks; mit G steigt er mit jedem schon gekauften Grundstück (extra: weitere geplante Käufe)
+function parcelPrice(p, G, extra = 0) {
+  const base = parcelBase(p);
+  if (!G || isSandbox(G)) return base;
+  const bought = Math.max(0, G.owned.filter(Boolean).length - (G.startOwned || 0)) + extra;
+  return Math.round(base * Math.min(LAND_MAX, Math.pow(LAND_GROWTH, bought)) / 1000) * 1000;
+}
+function parcelBase(p) {
   const px = p % PARCELS, pz = Math.floor(p / PARCELS);
   if (CURMAP) {
     // echte Karte: Preis nach Fläche und Höhe über dem Ort (Berggelände ist begehrter)
