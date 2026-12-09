@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.30.0', items: [
+    '🎟️ Ticketpreis über 95 €: Die Obergrenze wächst mit dem fairen Preis großer Gebiete',
+    '🚡 Neuer Menü-Reiter „Lifte“: Auslastung, Fahrten, Wartezeit und Schlange jedes Lifts – live',
+    '🍲 Reicht die Gastronomie? Übersicht und jede Hütte zeigen Plätze, Bedarf mittags und welche Hütten voll waren',
+  ] },
   { v: '2.29.0', items: [
     '📄 Impressum und Datenschutzerklärung – ganz unten im Hauptmenü und auf der Anmeldeseite',
   ] },

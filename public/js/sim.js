@@ -90,7 +90,8 @@ function startDay(G, first, loaded) {
   G.today = newToday();
   G.events = [];
   for (const l of G.lifts) { l.ridesToday = 0; l.broken = 0; l.waitSum = 0; l.waitN = 0; if (l.cars) { l.queue = []; for (const c of l.cars) c.riders = []; } }
-  for (const b of G.buildings) { b.inside = 0; b.visitsToday = 0; b.revenueToday = 0; }
+  // Gastronomie: Werte von gestern merken (Auslastungsanzeige), dann neu zählen
+  for (const b of G.buildings) { b.peakY = b.peakT || 0; b.fullY = b.fullT || 0; b.peakT = 0; b.fullT = 0; b.inside = 0; b.visitsToday = 0; b.revenueToday = 0; }
   for (const p of G.paths) p.runsToday = 0;
   // Event des Tages
   G.activeEvent = null;
@@ -449,6 +450,24 @@ function avg(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; retur
 
 // Tageskosten eines Lifts für Strom und Technik (ohne Personal), mit Verschleiß
 function liftOpCost(l) { const d = LIFTS[l.type]; return (d.op + d.opM * l.g.len) * wearFactor(l); }
+
+// Gastronomie: Plätze, Bedarf und was gestern (oder heute nach Mittag) gemessen wurde.
+// Bedarf: zur Spitzenzeit sitzen etwa 6 % der Gästegruppen eines Tages gleichzeitig beim Essen (mit tools-Messung eingestellt)
+const GASTRO_PEAK = 0.06;
+function gastroInfo(G) {
+  const list = G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres);
+  const seats = list.reduce((s, b) => s + bDef(b).cap, 0);
+  const groups = G.plan ? G.plan.objs : 0;
+  const need = Math.ceil(groups * GASTRO_PEAK);
+  // gemessene Werte: nach 14 Uhr von heute, sonst vom letzten Tag
+  const today = G.time >= 840, T = G.today, last = G.history[G.history.length - 1];
+  const src = today ? T : last && last.T && last.s === G.season ? last.T : null;
+  const guests = today ? T.guests : last ? last.guests : 0;
+  const full = src ? Math.round(src.gastroFull || 0) : null;
+  const avg = src && src.gOccT ? src.gOccSum / src.gOccT : null, peak = src ? src.gOccPeak || 0 : null;
+  const per = list.map((b) => ({ b, cap: bDef(b).cap, peak: today ? b.peakT || 0 : b.peakY || 0, full: Math.round(today ? b.fullT || 0 : b.fullY || 0) })).sort((a, b) => b.full - a.full || b.peak - a.peak);
+  return { list, seats, need, groups, full, share: full !== null && guests ? full / guests : 0, avg, peak, per, measured: !!src, today };
+}
 
 function endSeason(G) {
   const h = G.history.filter((e) => e.s === G.season && e.y === G.year);
@@ -859,7 +878,7 @@ function tryVisit(G, s) {
     if (s.visited === bid && G.time - s.visitT < 90) want = 0;
     if (s.wantsHome && !def.apres) want *= 0.3;
     if (want && rnd() < want) {
-      if (def.cap && b.inside >= def.cap) { s.mood -= 2; think(s, b.name + ' ist voll … 😕'); continue; }
+      if (def.cap && b.inside >= def.cap) { s.mood -= 2; if (!def.apres) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } think(s, b.name + ' ist voll … 😕'); continue; }
       const door = bDoor(b);
       s.retNode = s.node;
       walkTo(s, door.x, door.z, { type: 'enter', b: bid });
@@ -870,7 +889,7 @@ function tryVisit(G, s) {
 }
 function enterBuilding(G, s, b) {
   const def = bDef(b);
-  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; resumeFrom(G, s); return; }
+  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; if (!def.apres && !b.removed) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } resumeFrom(G, s); return; }
   if (b.type === 'aussicht' || b.type === 'spielplatz') {
     s.visitedAussicht = true;
     const alt = (b.y - BASE_ALT) / 100;
@@ -1282,6 +1301,12 @@ function step(G, dt) {
     while (G.plan.nightSpawned < target) { G.plan.nightSpawned++; spawnGuest(G, true); }
   }
   if (before < LIFT_CLOSE && G.time >= LIFT_CLOSE) Bus.emit('liftsClose', {});
+  // Gastronomie zur Mittagszeit (11:30–14:00): wie voll sind Hütten und Restaurants? (für die Auslastungsanzeige)
+  if (G.time >= 690 && G.time < 840 && dm > 0) {
+    let ins = 0, cap = 0;
+    for (const b of G.buildings) if (!b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres) { const c = bDef(b).cap; ins += b.inside; cap += c; b.peakT = Math.max(b.peakT || 0, b.inside / c); }
+    if (cap) { const T = G.today, o = ins / cap; T.gOccSum = (T.gOccSum || 0) + o * dm; T.gOccT = (T.gOccT || 0) + dm; T.gOccPeak = Math.max(T.gOccPeak || 0, o); }
+  }
   for (const l of G.lifts) updateLift(G, l, dt, dm);
   for (const s of G.skiers) updateSkier(G, s, dt, dm);
   if (G.skiers.some((s) => s.st === 'gone')) G.skiers = G.skiers.filter((s) => s.st !== 'gone');
