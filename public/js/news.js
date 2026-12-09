@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.28.0', items: [
+    '🛡️ Admin-Bereich für die Betreiber: Benutzer und Spielstände im Überblick, Konten sperren',
+  ] },
   { v: '2.27.0', items: [
     '💶 Große Skigebiete kosten mehr: Jeder Lift braucht Personal, Gastro, Hotels und Verleih haben Wareneinsatz',
     '🗺️ Jedes weitere Grundstück wird 35 % teurer – Land wird zur großen Investition',

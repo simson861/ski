@@ -118,12 +118,15 @@ php bin/console migrate      # ohne Rückfragen; "php bin/console status" zeigt 
 | `GOOGLE_CLIENT_SECRET` | zugehöriges Client-Secret | `GOCSPX-…` |
 | `ALLOWED_EMAILS` | optional: nur diese Google-Konten dürfen spielen (kommagetrennt) | `anna@gmail.com,ben@gmail.com` |
 | `ALLOWED_DOMAINS` | optional: nur Konten dieser Domains (z. B. Google Workspace) | `verein.example.de` |
+| `ADMIN_EMAILS` | Google-Konten mit Admin-Bereich (Benutzerliste, Spielstände ansehen, sperren), kommagetrennt | `anna@gmail.com` |
 | `SESSION_LIFETIME_DAYS` | wie lange man angemeldet bleibt (Standard 90) | `90` |
 | `APP_ENV` | `production` (Standard) oder `development` | `production` |
 | `APP_DEBUG` | nur zusammen mit `APP_ENV=development`: Fehlertext im Browser | `0` |
 | `DEV_LOGIN_EMAIL` | nur Entwicklung: Anmeldung ohne Google als diese Adresse | *(im Betrieb leer lassen)* |
 
 Sind weder `ALLOWED_EMAILS` noch `ALLOWED_DOMAINS` gesetzt, darf jedes Google-Konto spielen.
+
+**Admin-Bereich:** Für Konten aus `ADMIN_EMAILS` gibt es auf dem Startbildschirm und im Menü unter *Spiel* den Knopf 🛡️ Admin. Er zeigt alle Benutzer (voller Name, E-Mail, Nickname, Anmeldung, letzte Speicherung) mit ihren Spielständen; jeden Spielstand kann man im Ansehen-Modus öffnen (nur lesen). Gesperrte Benutzer werden sofort abgemeldet, können sich nicht mehr anmelden und erscheinen nicht in der Hall of Fame; ihre Spielstände bleiben erhalten. Admins selbst lassen sich nicht sperren.
 
 ### Google-Anmeldung einrichten
 

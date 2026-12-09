@@ -33,6 +33,11 @@ final class Auth
         session_start();
     }
 
+    public const BLOCKED_MSG = 'Dieses Konto wurde gesperrt. Bei Fragen wende dich an den Betreiber von Pistengaudi.';
+
+    /** wurde bei dieser Anfrage eine gesperrte Sitzung beendet? */
+    public static bool $blocked = false;
+
     public static function userId(): ?int
     {
         // ohne Sitzungs-Cookie keine Sitzung anlegen (keine leeren Sitzungsdateien für Besucher)
@@ -56,7 +61,13 @@ final class Auth
             self::logout();
             return null;
         }
-        return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'picture' => $u['picture'], 'nickname' => Fame::nickname((int) $u['id'])];
+        // gesperrt (Admin-Bereich): Sitzung sofort beenden
+        if (!Admin::isAdmin((string) $u['email']) && Admin::blocked((int) $u['id']) !== null) {
+            self::$blocked = true;
+            self::logout();
+            return null;
+        }
+        return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'picture' => $u['picture'], 'nickname' => Fame::nickname((int) $u['id']), 'admin' => Admin::isAdmin((string) $u['email'])];
     }
 
     public static function configured(): bool
@@ -124,6 +135,12 @@ final class Auth
         if (!self::allowed($email, (string) ($claims['hd'] ?? ''))) {
             error_log('Anmeldung abgelehnt (nicht freigegeben): ' . $email . ' von ' . Http::clientIp());
             return 'Dieses Google-Konto (' . $email . ') ist für Pistengaudi nicht freigeschaltet.';
+        }
+        $st = Db::pdo()->prepare('SELECT b.user_id FROM users u JOIN user_blocks b ON b.user_id = u.id WHERE u.google_sub = ?');
+        $st->execute([(string) $claims['sub']]);
+        if ($st->fetchColumn() !== false && !Admin::isAdmin($email)) {
+            error_log('Anmeldung abgelehnt (gesperrt): ' . $email . ' von ' . Http::clientIp());
+            return self::BLOCKED_MSG;
         }
         self::login((string) $claims['sub'], $email, (string) ($claims['name'] ?? ''), (string) ($claims['picture'] ?? ''));
         return null;
