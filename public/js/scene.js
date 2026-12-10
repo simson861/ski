@@ -16,6 +16,32 @@ const TREE_CHUNK = 320;  // Wald-Chunks in Metern
 const BCELL = 320;       // Zellgröße für zusammengeführte Gebäude in Metern
 const CLOUDY = ['wolken', 'schnee', 'nebel', 'sturm', 'regen', 'gewitter'];
 
+// Bergschatten: Schattenmasken im Abstand von SUN_STEP Spielminuten, dazwischen wird überblendet.
+// Die nächste Maske entsteht im Hintergrund, SUN_LINES Rasterzeilen pro Bild (kein spürbarer Aussetzer).
+const SUN_STEP = 6, SUN_LINES = 12;
+// Horizont außerhalb des Geländes: grobes Höhenraster bis SUN_OUT_M Meter um das Gelände. Die erfundenen Berge rund
+// um den Fantasieberg stehen sehr nah und hoch – sie zählen nur zu SUN_OUT_FANTASY, sonst läge das Gebiet schon am
+// Nachmittag ganz im Schatten.
+const SUN_OUT_M = 11000, SUN_OUT_N = 64, SUN_OUT_FANTASY = 0.4;
+const CLOUD_TILE = 8192; // Kachelgröße der Wolkenschatten in Metern
+// Sonnenlicht am Ort xz: Bergschatten (zwei Zeitpunkte gemischt) und ziehende Wolkenschatten
+const SUN_FRAG = `
+  uniform sampler2D uSunMask; uniform vec4 uSunW; uniform float uSunB; uniform vec2 uSunUV; uniform sampler2D uCloudTex; uniform vec4 uCloud;
+  float gSunL = 1.0;
+  float sunLit(vec2 xz) {
+    float s = uSunB + dot(texture2D(uSunMask, xz * uSunUV.x + uSunUV.y), uSunW);
+    if (uCloud.w > 0.0) s *= 1.0 - uCloud.w * smoothstep(uCloud.z, uCloud.z + 0.2, texture2D(uCloudTex, vec2(xz.x * 0.92 + xz.y * 0.39, xz.y * 0.92 - xz.x * 0.39) * ${(1 / CLOUD_TILE).toFixed(8)} + uCloud.xy).r);
+    return s;
+  }`;
+// Rauschen des Gelände-Shaders (Fels, Schneereste, Helligkeit). Dieselben Funktionen füllen auch die Rauschtextur.
+const TERR_NOISE = `
+  float tHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+  float tFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * tNoise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }`;
+const SUN_LIGHT = (xz) => `#include <lights_fragment_begin>
+  gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;`;
+
 function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const x = c.getContext('2d');
@@ -52,7 +78,8 @@ const S3 = {
     this.matRoof = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: 0xffffff });
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
+    this.initSunMask();
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
     // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
     this.matBodyM = this.matBody.clone(); this.matRoofM = this.matRoof.clone();
@@ -61,6 +88,7 @@ const S3 = {
     this.matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
     this.matFig = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.matFigJ = new THREE.MeshLambertMaterial({ vertexColors: true });
+    for (const m of [this.matBody, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matFig, this.matFigJ]) this.patchSun(m);
     this.glowTex = radialTexture([[0, 'rgba(255,240,200,1)'], [0.25, 'rgba(255,200,120,0.6)'], [1, 'rgba(255,180,100,0)']]);
     this.lightPoolTex = radialTexture([[0, 'rgba(255,245,215,0.9)'], [0.5, 'rgba(255,235,190,0.35)'], [1, 'rgba(255,230,180,0)']]);
     this.puffTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']], 64);
@@ -120,6 +148,8 @@ const S3 = {
     this.contourLabels = null;
     this.root = new THREE.Group(); this.scene.add(this.root);
     if (this.terrU) this.terrU.uWorld.value = WORLD;
+    this.resetSunMask();
+    this.buildNoiseTex();
     this.buildTerrain();
     this.buildBaseColors();
     this.renderSplat();
@@ -367,16 +397,42 @@ const S3 = {
     mat.customProgramCacheKey = () => (merged ? 'bldM' : 'bld');
     mat.needsUpdate = true;
   },
+  // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
+  // Shader bisher für jeden Bildpunkt neu gerechnet. Die Grafikkarte rechnet beides einmal je Spiel mit denselben
+  // Funktionen in eine Textur über das ganze Gelände (rund 6 m je Texel); im Bild ist es dann ein Texturzugriff.
+  buildNoiseTex() {
+    const size = WORLD > 8000 ? 2048 : 1024, R = this.renderer;
+    if (!this.tnRT || this.tnRT.width !== size) {
+      if (this.tnRT) this.tnRT.dispose();
+      this.tnRT = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    }
+    if (!this.tnPass) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uWorld: { value: WORLD } }, depthTest: false, depthWrite: false, toneMapped: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'varying vec2 vUv; uniform float uWorld;' + TERR_NOISE + ' void main(){ vec2 tp = vUv * uWorld; gl_FragColor = vec4(tFbm(tp * 0.009), tNoise(tp * 0.05), 0.0, 1.0); }',
+      });
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
+      const scene = new THREE.Scene(); scene.add(quad);
+      this.tnPass = { scene, mat, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+      // nach einem Verlust des WebGL-Kontexts ist der Inhalt weg: beim nächsten Bild neu füllen
+      this.canvas.addEventListener('webglcontextrestored', () => { this.tnLost = true; });
+    }
+    this.tnPass.mat.uniforms.uWorld.value = WORLD;
+    const prev = R.getRenderTarget();
+    R.setRenderTarget(this.tnRT); R.render(this.tnPass.scene, this.tnPass.cam); R.setRenderTarget(prev);
+    this.terrU.uTnTex.value = this.tnRT.texture; this.tnLost = false;
+  },
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
   patchTerrain(mat, o = {}) {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
     const forest = !!o.forest;
     if (!this.contourU) {
       const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
       this.contourU = { uContour: { value: 0 }, uCMask: { value: t }, uCSet: { value: new THREE.Vector3(1, 0, 0) } };
     }
-    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? this.sunU : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle;
     mat.onBeforeCompile = (sh) => {
@@ -385,18 +441,19 @@ const S3 = {
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp; varying vec3 vWn;
+        ${forest ? SUN_FRAG : ''}
         uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
-        float tHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
-        float tFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * tNoise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+        ${TERR_NOISE}
+        ${forest ? 'uniform sampler2D uTnTex;' : ''}
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
         float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
           return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
         float tSlope = 1.0 - clamp(vWn.y, 0.0, 1.0);
         vec2 tp = vWp.xz;
-        float tn = tFbm(tp * 0.009);
+        ${forest ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = tNoise(tp * 0.05)
+        vec2 tnv = texture2D(uTnTex, tp / uWorld).rg;
+        float tn = tnv.r, tn5 = tnv.g;` : `float tn = tFbm(tp * 0.009), tn5 = tNoise(tp * 0.05);`}
         float tFar = smoothstep(500.0, 2200.0, length(uCam - vWp));
         float tLo = uRockLo - (1.0 - uWinter) * 0.1 - smoothstep(2400.0, 3200.0, vWp.y) * 0.05;
         // Früh aussteigen: die Rauschanteile heben die Steilheit um höchstens 0,141 (tFbm ≤ 0,9375) – liegt
@@ -412,7 +469,7 @@ const S3 = {
           rockCol = mix(rockCol, vec3(0.88, 0.91, 0.97), ledge * 0.7);
           diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockAmt);
         }
-        diffuseColor.rgb *= 1.0 + (tNoise(tp * 0.05) - 0.5) * 0.06 * (1.0 - rockAmt);
+        diffuseColor.rgb *= 1.0 + (tn5 - 0.5) * 0.06 * (1.0 - rockAmt);
         ${forest ? `
         float fDen = texture2D(uForest, vWp.xz / uWorld).r;
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
@@ -437,13 +494,14 @@ const S3 = {
         #ifdef USE_BUMPMAP
           normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(tBump), dFdy(tBump)) * uRelief, faceDirection);
         #endif`);
+      if (forest) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', SUN_LIGHT('vWp.xz'));
       if (sparkle) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
           float bright = dot(diffuseColor.rgb, vec3(0.333));
           vec3 cell = floor(vWp * 1.7 + floor(uCam * 0.05));
           float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
           vec3 vd = normalize(uCam - vWp);
           float glint = pow(max(dot(reflect(-uSun, normalize(vNormal)), vd), 0.0), 6.0);
-          float sp = step(0.985, h) * smoothstep(0.82, 0.95, bright) * uAmt * (1.0 - rockAmt);
+          float sp = step(0.985, h) * smoothstep(0.82, 0.95, bright) * uAmt * (1.0 - rockAmt) * gSunL;
           gl_FragColor.rgb += vec3(sp * (0.6 + glint * 2.5));
           #include <dithering_fragment>`);
     };
@@ -953,6 +1011,7 @@ const S3 = {
         if (texelFetch(uNearTex, ivec2(tc - (tc / tN) * tN, tc / tN), 0).r > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`);
     };
     mat.customProgramCacheKey = () => 'impostor';
+    this.patchSun(mat);
     mat.needsUpdate = true;
   },
   // 3D-Baum nur, wenn er auf dem Bildschirm größer als ca. Q.treePx Pixel ist (mit Hysterese gegen Flackern);
@@ -993,6 +1052,7 @@ const S3 = {
       void ca;
       return Math.max(BASE_ALT - 3, h);
     };
+    this.panoHAt = CURMAP ? null : hAt; // für den Horizont der Bergschatten außerhalb des Geländes
     // echte Karte: Höhenringe aus den Kartendaten (bis 42 km). Der innerste Ring liegt genau auf dem Rand des
     // quadratischen Geländes, weitere Ringe nie innerhalb davon – sonst ragt das Panorama in Tälern über das Gelände.
     let ring = null, radAt = (ri) => radii[ri];
@@ -1056,7 +1116,7 @@ const S3 = {
     const g = new THREE.CircleGeometry(LAKE.r + 12, 64); g.rotateX(-Math.PI / 2); g.scale(1, 1, 1 / 1.25);
     const mat = winter ? new THREE.MeshStandardMaterial({ color: 0xdce9f4, roughness: 0.35, metalness: 0 })
       : new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.92 });
-    this.waterMat = mat;
+    this.waterMat = this.patchSun(mat);
     if (CURMAP) { this.lake = null; return; } // echte Karten: Gewässer sind in die Geländetextur gemalt
     this.lake = new THREE.Mesh(g, mat);
     this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
@@ -1673,7 +1733,7 @@ const S3 = {
         for (let k = 0; k < n; k++) { const q = base + k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
       }
       const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setIndex(idx); bg.computeVertexNormals();
-      const belt = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ color: def.rail ? 0x6a5a4a : 0x3e4452, side: THREE.DoubleSide })); belt.receiveShadow = true;
+      const belt = new THREE.Mesh(bg, this.patchSun(new THREE.MeshLambertMaterial({ color: def.rail ? 0x6a5a4a : 0x3e4452, side: THREE.DoubleSide }))); belt.receiveShadow = true;
       grp.add(belt);
       if (def.rail) {
         const rp = [];
@@ -1724,7 +1784,7 @@ const S3 = {
     const grp = new THREE.Group(); grp.userData.ref = p;
     if (p.type === 'rodel') {
       const curve = new THREE.CatmullRomCurve3(p.pts.map((q) => new THREE.Vector3(q.x, q.y + 1.3, q.z)));
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, p.pts.length * 2, 0.7, 6, false), new THREE.MeshLambertMaterial({ color: 0xb8c0c8 }));
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, p.pts.length * 2, 0.7, 6, false), this.patchSun(new THREE.MeshLambertMaterial({ color: 0xb8c0c8 })));
       tube.castShadow = true; grp.add(tube);
       const B = new GB();
       for (let k = 0; k < p.pts.length; k += 2) B.box(0.25, 1.2, 0.25, p.pts[k].x, p.pts[k].y, p.pts[k].z, 0x6b4229);
@@ -1780,6 +1840,7 @@ const S3 = {
     const o = { map: this.cordTex, bumpMap: this.cordTex, bumpScale: this.Q.std ? 3 : 1.5, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 };
     this.ribbonMat = this.Q.std ? new THREE.MeshStandardMaterial({ ...o, roughness: 0.8, metalness: 0 }) : new THREE.MeshLambertMaterial(o);
     this.ribbonMat.userData.q = this.quality;
+    this.patchSun(this.ribbonMat);
     return this.ribbonMat;
   },
   buildRibbon(p) {
@@ -1898,7 +1959,7 @@ const S3 = {
     if (!list.length) return;
     const P = new GB(); P.cyl(0.05, 0.06, 2.2, 5, 0, 0, 0, 0x2a2a30);
     const D = new GB(); D.cyl(0.32, 0.32, 0.05, 14, 0, 1.9, 0, 0xffffff, Math.PI / 2); D.cyl(0.12, 0.12, 0.06, 10, 0, 1.9, 0, 0xffffff, Math.PI / 2);
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = this.patchSun(new THREE.MeshLambertMaterial({ vertexColors: true }));
     const poles = new THREE.InstancedMesh(P.build(), mat, list.length), discs = new THREE.InstancedMesh(D.build(), mat, list.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1.2, 1.2, 1.2), c = new THREE.Color();
     list.forEach(([x, y, z, col, yaw], i) => {
@@ -2088,6 +2149,146 @@ const S3 = {
     }
     this.flushInst(this.sledMesh, n);
     for (const k in this.fig) { const f = this.fig[k]; this.flushInst(f.o, f.n); this.flushInst(f.j, f.n); }
+  },
+
+  // ---------- Bergschatten und Wolkenschatten ----------
+  // Berge werfen Schatten über das ganze Gebiet (auch ohne Schattenkarte, also auf jeder Grafikstufe): Je Sonnenstand
+  // entsteht aus dem Höhenfeld eine Schattenmaske (HN × HN, ein Kanal der Textur uSunMask). Alle beleuchteten
+  // Materialien lesen sie mit einem Texturzugriff und dämpfen damit nur das direkte Sonnenlicht – Gelände, Pisten,
+  // Bäume, Gebäude und Figuren liegen so gemeinsam im Schatten; die Schattenkarte der Objekte wirkt zusätzlich.
+  // Sonnenstand zur Spielminute t: etwas seitlich und im Winter tief (Licht- und Schattenseiten der Hänge)
+  sunAt(t) {
+    const dayF = clamp((t - 380) / (1080 - 380), 0, 1);
+    return { az: lerp(-1.9, 1.9, dayF) + 0.65, el: Math.max(0.08, Math.sin(dayF * Math.PI) * (this.G.season === 'winter' ? 0.52 : 0.95)) };
+  },
+  initSunMask() {
+    const N = HN, data = new Uint8Array(N * N * 4).fill(255);
+    const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+    tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    // Wolkenschatten: kachelbares, weiches Rauschen (Torus-Koordinaten wie bei der Schneestruktur)
+    const C = 128, cd = new Uint8Array(C * C * 4), nz = makeNoise(31);
+    for (let y = 0; y < C; y++) for (let x = 0; x < C; x++) {
+      const a = x / C * Math.PI * 2, b = y / C * Math.PI * 2;
+      const v = nz.fbm(Math.cos(a) * 1.1 + Math.cos(b) * 1.1 + 30, Math.sin(a) * 1.1 + Math.sin(b) * 1.1 + 50, 3);
+      const o = (y * C + x) * 4; cd[o] = cd[o + 1] = cd[o + 2] = clamp(v * 255, 0, 255); cd[o + 3] = 255;
+    }
+    const ct = new THREE.DataTexture(cd, C, C, THREE.RGBAFormat);
+    ct.magFilter = ct.minFilter = THREE.LinearFilter; ct.wrapS = ct.wrapT = THREE.RepeatWrapping; ct.needsUpdate = true;
+    this.sunU = {
+      uSunMask: { value: tex }, uSunW: { value: new THREE.Vector4() }, uSunB: { value: 1 }, uSunUV: { value: new THREE.Vector2(1, 0) },
+      uCloudTex: { value: ct }, uCloud: { value: new THREE.Vector4(0, 0, 0.6, 0) },
+    };
+    this.sm = { data, tex, slot: [null, null, null, null], job: null, S: new Float32Array(N * N), cloudT: 0 };
+  },
+  resetSunMask() { const M = this.sm; M.slot.fill(null); M.job = null; M.out = null; this.sunU.uSunUV.value.set((HN - 1) / (HN * WORLD), 0.5 / HN); },
+  // Material um Berg- und Wolkenschatten ergänzen (nach anderen Shader-Anpassungen aufrufen)
+  patchSun(mat) {
+    const prev = mat.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey() : '';
+    mat.onBeforeCompile = (sh, r) => {
+      prev.call(mat, sh, r);
+      Object.assign(sh.uniforms, this.sunU);
+      // Weltposition aus der Kameraposition (gilt auch für Instanzen und zusammengeführte Teile)
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSunXZ;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvSunXZ = (transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition).xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSunXZ;' + SUN_FRAG)
+        .replace('#include <lights_fragment_begin>', SUN_LIGHT('vSunXZ'));
+    };
+    mat.customProgramCacheKey = () => key + '|sun';
+    mat.needsUpdate = true;
+    return mat;
+  },
+  // Höhen rund um das Spielgelände (Panorama) als grobes Raster, einmal je Spiel
+  sunOutside() {
+    const M = this.sm;
+    if (M.out) return M.out;
+    const n = SUN_OUT_N, x0 = -SUN_OUT_M, cell = (WORLD + 2 * SUN_OUT_M) / (n - 1), h = new Float32Array(n * n), G = this.G, P = this.panoHAt;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = x0 + i * cell, z = x0 + j * cell;
+      if (x >= 0 && z >= 0 && x <= WORLD && z <= WORLD) h[j * n + i] = th(G, x, z);
+      else if (P) { const dx = x - WORLD / 2, dz = z - WORLD / 2; h[j * n + i] = BASE_ALT + (P(Math.atan2(dz, dx), Math.hypot(dx, dz)) - BASE_ALT) * SUN_OUT_FANTASY; }
+      else h[j * n + i] = this.groundAt(x, z);
+    }
+    return (M.out = { n, x0, cell, h });
+  },
+  // Schattenmaske für den Zeitschritt k in Kanal ch beginnen. Das Raster wird von der Sonnenseite her Zeile für Zeile
+  // durchlaufen: Die Schattenhöhe S eines Punkts ist die seines Vorgängers in Sonnenrichtung (zwischen zwei
+  // Nachbarn gemittelt), abgesenkt um den Sonnenwinkel – liegt sie über dem Gelände, ist der Punkt im Schatten.
+  sunJobStart(k, ch, key) {
+    const N = HN, { az, el } = this.sunAt(k * SUN_STEP), sx = Math.sin(az), sz = Math.cos(az), tan = Math.tan(el);
+    const mx = Math.abs(sx) >= Math.abs(sz), sa = mx ? sx : sz, sb = mx ? sz : sx; // Hauptachse x oder z
+    const dir = sa > 0 ? 1 : -1, slope = sb / Math.abs(sa), drop = tan * CELL * Math.sqrt(1 + slope * slope);
+    // Schattenhöhe am Rand: vom Randpunkt zur Sonne hin durch das grobe Außenraster laufen
+    const O = this.sunOutside(), on = O.n, oh = O.h, step = O.cell * 0.75, steps = Math.ceil(SUN_OUT_M / step);
+    const edgeS = (ia, ib) => {
+      const x = (mx ? ia : ib) * CELL, z = (mx ? ib : ia) * CELL;
+      let m = -1e9;
+      for (let q = 1; q <= steps; q++) {
+        const d = q * step, fx = (x + sx * d - O.x0) / O.cell, fz = (z + sz * d - O.x0) / O.cell;
+        if (fx < 0 || fz < 0 || fx > on - 1.001 || fz > on - 1.001) break;
+        const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, o = j * on + i;
+        const h = (oh[o] * (1 - tx) + oh[o + 1] * tx) * (1 - tz) + (oh[o + on] * (1 - tx) + oh[o + on + 1] * tx) * tz - tan * d;
+        if (h > m) m = h;
+      }
+      return m;
+    };
+    const a0 = dir > 0 ? N - 1 : 0, first = new Float32Array(N), side = new Float32Array(N), bs = slope > 0 ? N - 1 : 0;
+    for (let q = 0; q < N; q++) { first[q] = edgeS(a0, q); side[q] = edgeS(q, bs); }
+    return { k, ch, key, mx, dir, slope, drop, pen: drop * 1.5 + 2, a: a0, a0, left: N, first, side };
+  },
+  // bis zu `lines` Rasterzeilen rechnen; true, wenn die Maske fertig ist
+  sunJobRun(J, lines) {
+    const N = HN, H = this.G.H, S = this.sm.S, D = this.sm.data, { mx, dir, slope, drop, pen, ch } = J;
+    const st = mx ? N : 1, sl = mx ? 1 : N; // Schritt entlang der Zeile (b) und zwischen den Zeilen (a) im Feld
+    for (; lines > 0 && J.left > 0; lines--, J.left--, J.a -= dir) {
+      const a = J.a, base = a * sl, up = (a + dir) * sl, firstLine = a === J.a0, side = J.side[a];
+      for (let b = 0; b < N; b++) {
+        const idx = base + b * st, h = H[idx];
+        let sin;
+        if (firstLine) sin = J.first[b];
+        else {
+          const bb = b + slope;
+          if (bb < 0 || bb > N - 1) sin = side - drop;
+          else { const b0 = Math.min(N - 2, Math.floor(bb)), f = bb - b0, s0 = S[up + b0 * st]; sin = s0 + (S[up + (b0 + 1) * st] - s0) * f - drop; }
+        }
+        S[idx] = sin > h ? sin : h;
+        const sh = (sin - h - pen * 0.15) / pen;
+        D[idx * 4 + ch] = sh <= 0 ? 255 : sh >= 1 ? 0 : 255 - sh * 255;
+      }
+    }
+    if (J.left > 0) return false;
+    this.sm.slot[ch] = J.key; this.sm.tex.needsUpdate = true;
+    return true;
+  },
+  // pro Bild: die zwei Masken um die Uhrzeit t bereitstellen, Gewichte setzen, die nächste Maske vorbereiten
+  updateSunMask(t, night, dt) {
+    const G = this.G, M = this.sm, U = this.sunU;
+    const amt = (1 - smoothstep(0.45, 0.6, night)) * 0.88; // etwas Sonnenlicht bleibt auch im Schatten; zur Nacht (Mondlicht) ausblenden
+    // Wolkenschatten ziehen wie die Wolken nach Osten; nur bei aufgelockertem Himmel
+    M.cloudT += dt * 8;
+    const cs = G.weather === 'sonne' ? [0.5, 0.45] : G.weather === 'foehn' ? [0.53, 0.4] : G.weather === 'wolken' ? [0.42, 0.4] : [0, 0];
+    U.uCloud.value.set(-M.cloudT * 0.92 / CLOUD_TILE, M.cloudT * 0.39 / CLOUD_TILE, cs[0], cs[1] * (1 - smoothstep(0.45, 0.6, night)));
+    if (amt <= 0) { U.uSunW.value.set(0, 0, 0, 0); U.uSunB.value = 1; return; }
+    const k = Math.floor(t / SUN_STEP), f = t / SUN_STEP - k, ver = '|' + G.season + '|' + G.levels.length;
+    const need = (kk, keep) => {
+      const key = kk + ver;
+      let ch = M.slot.indexOf(key);
+      if (ch >= 0) return ch;
+      if (M.job && M.job.key === key) { ch = M.job.ch; this.sunJobRun(M.job, HN); M.job = null; return ch; }
+      if (M.job) { M.slot[M.job.ch] = null; M.job = null; } // angefangene Maske verwerfen
+      ch = [0, 1, 2, 3].find((c) => c !== keep && M.slot[c] !== k + ver && M.slot[c] !== (k + 1) + ver);
+      M.slot[ch] = null;
+      this.sunJobRun(this.sunJobStart(kk, ch, key), HN);
+      return ch;
+    };
+    const cA = need(k, -1), cB = need(k + 1, cA);
+    const w = [0, 0, 0, 0]; w[cA] += (1 - f) * amt; w[cB] += f * amt;
+    U.uSunW.value.set(w[0], w[1], w[2], w[3]); U.uSunB.value = 1 - amt;
+    // nächste Maske im Hintergrund vorbereiten, solange die Zeit läuft
+    if (!M.job && G.speed > 0 && !M.slot.includes((k + 2) + ver)) {
+      const ch = [0, 1, 2, 3].find((c) => c !== cA && c !== cB);
+      M.slot[ch] = null; M.job = this.sunJobStart(k + 2, ch, (k + 2) + ver);
+    }
+    if (M.job && this.sunJobRun(M.job, SUN_LINES)) M.job = null;
   },
 
   // ---------- Himmel, Licht, Wetter ----------
@@ -2285,10 +2486,7 @@ const S3 = {
     const cloudy = CLOUDY.includes(G.weather);
     const dim = cloudy ? 0.55 : 1;
     // Sonnenstand
-    const dayF = clamp((t - 380) / (1080 - 380), 0, 1);
-    // Sonne etwas seitlich und im Winter tief: Licht- und Schattenseiten der Hänge
-    const az = lerp(-1.9, 1.9, dayF) + 0.65;
-    const el = Math.max(0.08, Math.sin(dayF * Math.PI) * (W ? 0.52 : 0.95));
+    const { az, el } = this.sunAt(t);
     const T = this._lt || (this._lt = { dir: new THREE.Vector3(), sun: new THREE.Color(), top: new THREE.Color(), hor: new THREE.Color(), tmp: new THREE.Color(), col: {} });
     const dir = T.dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
     // Farben einmal anlegen und wiederverwenden (keine neuen Objekte pro Frame)
@@ -2311,6 +2509,7 @@ const S3 = {
     this.hemi.intensity = (lerp(0.62, 0.32, n) + (1 - n) * clamp(1 - el / 0.32, 0, 1) * 0.4) * (cloudy ? 1.7 : 1);
     mix(this.hemi.color, cloudy ? C(0xdfe7f2) : C(0x9cc4ff), C(0x3a4a8a), n);
     mix(this.hemi.groundColor, C(W ? 0xd3dceb : 0x7a8a60), C(0x1a1f35), n);
+    this.updateSunMask(t, n, dt || 0);
     if (this.sparkleU) { this.sparkleU.uCam.value.copy(this.camera.position); this.sparkleU.uSun.value.copy(dir); this.sparkleU.uAmt.value = (1 - n) * (cloudy ? 0.25 : 1) * (W ? 1 : 0.15); }
     if (this.cloudBanks) {
       const cc = mix(T.tmp, C(0xffffff), C(0xffc8a0), ss * 0.8).lerp(C(0x2a3350), n * 0.85);
@@ -2617,6 +2816,7 @@ const S3 = {
   // ---------- Bild ----------
   frame(dt) {
     if (!this.G) return;
+    if (this.tnLost) this.buildNoiseTex();
     this.onSeason();
     this.updateCamera();
     this.updateTreeLod();

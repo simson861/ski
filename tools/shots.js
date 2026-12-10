@@ -49,7 +49,7 @@ const REAL = [
     const shoot = async (file, cam, t) => {
       await page.evaluate(([c, tt]) => {
         Game.G.speed = 0; S3.photoT = tt;
-        if (window.__summer && Game.G.season !== 'summer') { Game.G.season = 'summer'; S3.onSeason(); }
+        if (window.__summer && Game.G.season !== 'summer') { Game.G.season = 'summer'; S3.onSeason(); for (const o of S3.objs.values()) o.sig = ''; S3.syncAll(); }
         Object.assign(S3.cam, c, { follow: null });
         delete S3.cam.sun;
         if (c.sun) { S3.updateLighting(0); const d = S3.sunDir; S3.cam.yaw = Math.atan2(d.x, -d.z); } // Kamera blickt zur Sonne
@@ -58,7 +58,7 @@ const REAL = [
         if (Bench.cloudStart) S3.clouds.forEach((s, i) => { s.position.x = Bench.cloudStart[i]; });
       }, [cam, t]);
       await page.waitForTimeout(700); // Schatten, Detailstufen und Bäume nachziehen lassen
-      await page.evaluate(() => { if (Bench.cloudStart) S3.clouds.forEach((s, i) => { s.position.x = Bench.cloudStart[i]; }); S3.frame(0); });
+      await page.evaluate(() => { if (Bench.cloudStart) S3.clouds.forEach((s, i) => { s.position.x = Bench.cloudStart[i]; }); if (S3.sm) S3.sm.cloudT = 0; S3.frame(0); });
       await page.locator('#game').screenshot({ path: path.join(out, file) });
     };
     await page.evaluate((s) => { window.__summer = s; Bench.cloudStart = S3.clouds.map((c) => c.position.x); }, summer);

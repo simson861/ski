@@ -22,6 +22,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
 - **Echtes 3D** mit three.js:
   - alpines Gelände mit Graten, Rinnen und Felszacken; Fels und Schnee werden pixelgenau nach Hangneigung gezeichnet (mit Relief und Schneeresten in Rinnen)
   - bläuliche Schatten und warmes, tiefes Wintersonnenlicht, Alpenglühen am Abend, Dunst und Wolkenbänke an den umliegenden Bergen; Dunst über dem Horizont und warmes Leuchten um die tief stehende Sonne
+  - Bergschatten über das ganze Gebiet auf jeder Grafikstufe (aus dem Höhenfeld samt Panorama, je Sonnenstand eine Schattenmaske, weich überblendet) und ziehende Wolkenschatten bei aufgelockertem Himmel; Gelände, Pisten, Bäume, Gebäude und Figuren liegen gemeinsam im Schatten
   - Relief aus dem Höhenfeld: Mulden, Rinnen und Talböden etwas dunkler, Grate heller (einmal beim Aufbau berechnet, kostet beim Zeichnen nichts)
   - Bergpanorama und Bergsee
   - Bergwald aus dichten Beständen mit Lichtungen; aus der Ferne wirkt er als geschlossene dunkle Fläche

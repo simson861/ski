@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.32.0', items: [
+    '🏔️ Berge werfen Schatten: Am Morgen und am Nachmittag wandern lange Bergschatten über Hänge, Pisten und Wald – auf jeder Grafikstufe. In echten Gebieten liegt abends das Tal im Schatten, während die Gipfel noch glühen',
+    '⛅ Wolkenschatten ziehen bei sonnigem und leicht bewölktem Wetter über das Gelände',
+    '⚡ Trotzdem flüssiger: Das Gelände wird jetzt schneller gezeichnet als vorher',
+  ] },
   { v: '2.31.0', items: [
     '⛰️ Plastischeres Gelände: Rinnen, Mulden und Talböden liegen etwas im Schatten, Grate heben sich hell ab – besonders gut aus der Vogelperspektive zu sehen',
     '🌅 Schönerer Himmel: Dunst über dem Horizont und ein warmes Leuchten rund um die tief stehende Sonne',
