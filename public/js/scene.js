@@ -485,19 +485,8 @@ const S3 = {
     else this.forestTex.image.data.set(fdt);
     this.forestTex.needsUpdate = true;
     if (this.terrU) this.terrU.uForest.value = this.forestTex;
-    // Umgebungsverdeckung aus dem Höhenfeld (Horizont-Methode, 8 Richtungen)
-    const AN = 129, AS = WORLD / (AN - 1), ao = new Float32Array(AN * AN);
-    const dirs = []; for (let d = 0; d < 8; d++) dirs.push([Math.cos(d * Math.PI / 4), Math.sin(d * Math.PI / 4)]);
-    for (let j = 0; j < AN; j++) for (let i = 0; i < AN; i++) {
-      const x0 = i * AS, z0 = j * AS, h0 = th(G, x0, z0);
-      let occ = 0;
-      for (const [dx, dz] of dirs) {
-        let mx = 0;
-        for (const r of [40, 90, 180, 360]) { const a = (th(G, x0 + dx * r, z0 + dz * r) - h0) / r; if (a > mx) mx = a; }
-        occ += Math.atan(mx);
-      }
-      ao[j * AN + i] = 1 - clamp(occ / 8 / 0.55, 0, 1) * 0.42;
-    }
+    // Relief aus dem Höhenfeld (Mulden, Talböden, Grate) – einmal beim Aufbau, kostet im Bild nichts
+    const AN = HN, AS = CELL, ao = this.reliefShade(G);
     const aoAt = (x, z) => {
       const fx = clamp(x / AS, 0, AN - 1.001), fz = clamp(z / AS, 0, AN - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
       return lerp(lerp(ao[j * AN + i], ao[j * AN + i + 1], tx), lerp(ao[(j + 1) * AN + i], ao[(j + 1) * AN + i + 1], tx), tz);
@@ -528,7 +517,7 @@ const S3 = {
         if (snow > 0) { r = lerp(r, 240, snow); g = lerp(g, 244, snow); b = lerp(b, 250, snow); }
       }
       // Verschattung, Seeufer
-      r *= occl; g *= occl; b *= lerp(occl, 1, 0.35);
+      r *= occl; g *= occl; b *= lerp(occl, 1, 0.2);
       if (inLake(wx, wz, 25)) { const e = clamp((Math.hypot(wx - LAKE.x, (wz - LAKE.z) * 1.25) - LAKE.r) / 40, 0, 1); if (!winter) { r = lerp(110, r, e); g = lerp(100, g, e); b = lerp(80, b, e); } }
       const o = (j * R + i) * 4;
       D[o] = r; D[o + 1] = g; D[o + 2] = b; D[o + 3] = 255;
@@ -536,6 +525,34 @@ const S3 = {
     x.putImageData(img, 0, 0);
     this.baseCanvas = c;
     function z2valley(G2, a, b2) { return CURMAP ? !!Maps.valleyAt(CURMAP, a, b2) : b2 > VALLEY_Z && th(G2, a, b2) < BASE_ALT + 30; }
+  },
+
+  // Helligkeit je Höhenpunkt (HN × HN) aus zwei Anteilen:
+  // - Horizont-Verdeckung: In 8 Richtungen den höchsten Horizontwinkel bis 32 Zellen (Fantasieberg 800 m,
+  //   echte Karten bis 1,6 km) – Mulden, Rinnen und enge Talböden bekommen weniger Himmelslicht
+  // - Krümmung: Grate etwas heller, Gräben etwas dunkler (macht das Gelände auch von oben lesbar)
+  // Direkt auf dem Raster (ganzzahlige Schritte, auch diagonal), daher schnell genug für Handys.
+  reliefShade(G) {
+    const N = HN, H = G.H, out = new Float32Array(N * N);
+    const D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], R = [1, 2, 3, 5, 8, 13, 21, 32];
+    const at = (i, j) => H[(j < 0 ? 0 : j >= N ? N - 1 : j) * N + (i < 0 ? 0 : i >= N ? N - 1 : i)];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const h0 = H[j * N + i];
+      let occ = 0;
+      for (const [dx, dz] of D) {
+        const len = (dx && dz ? Math.SQRT2 : 1) * CELL;
+        let mx = 0;
+        for (const r of R) { const a = (at(i + dx * r, j + dz * r) - h0) / (r * len); if (a > mx) mx = a; }
+        occ += mx / Math.sqrt(1 + mx * mx); // Sinus des Horizontwinkels
+      }
+      occ /= 8;
+      // Krümmung über 1 und 3 Zellen (positiv = Mulde), bezogen auf die Zellgröße
+      const c1 = (at(i + 1, j) + at(i - 1, j) + at(i, j + 1) + at(i, j - 1)) / 4 - h0;
+      const c3 = (at(i + 3, j) + at(i - 3, j) + at(i, j + 3) + at(i, j - 3)) / 4 - h0;
+      const curv = clamp((c1 * 0.6 + c3 * 0.4) / CELL * 4, -1, 1);
+      out[j * N + i] = 1 - smoothstep(0.05, 0.5, occ) * 0.3 - Math.max(0, curv) * 0.08 + Math.max(0, -curv) * 0.05;
+    }
+    return out;
   },
 
   // Textur zusammensetzen
@@ -2080,7 +2097,20 @@ const S3 = {
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: new THREE.Color(0x5d9be0) }, hor: { value: new THREE.Color(0xdcecfa) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xfff3d0) }, sunAmt: { value: 1 } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vDir; void main(){ float h = clamp(vDir.y, 0.0, 1.0); vec3 c = mix(hor, top, pow(h, 0.55)); if (vDir.y < 0.0) c = hor; float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0); c += sunCol * (pow(s, 600.0) * 2.0 + pow(s, 12.0) * 0.25) * sunAmt; gl_FragColor = vec4(c, 1.0); }',
+      // Verlauf Horizont → Zenit, Sonnenscheibe und Hof; dazu Dunst zur Sonne hin (am Horizont am stärksten, bei tiefer
+      // Sonne das Abendglühen), ein heller Dunststreifen knapp über dem Horizont und feines Rauschen gegen Farbstufen
+      fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vDir;
+        void main(){
+          vec3 d = normalize(vDir);
+          float h = clamp(d.y, 0.0, 1.0);
+          vec3 c = mix(hor, top, pow(h, 0.55));
+          if (d.y < 0.0) c = hor;
+          float s = max(dot(d, normalize(sunDir)), 0.0), low = (1.0 - h) * (1.0 - h);
+          c += sunCol * (pow(s, 600.0) * 2.0 + pow(s, 12.0) * 0.25 + s * s * s * low * 0.32) * sunAmt;
+          c = mix(c, hor * 1.05 + 0.015, exp(-h * 24.0) * 0.35 * step(0.0, d.y));
+          c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
     });
     this.sky = new THREE.Mesh(geo, this.skyMat);
     this.sky.scale.setScalar(20000); this.sky.renderOrder = -10; this.sky.frustumCulled = false;

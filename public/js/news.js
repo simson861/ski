@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.31.0', items: [
+    '⛰️ Plastischeres Gelände: Rinnen, Mulden und Talböden liegen etwas im Schatten, Grate heben sich hell ab – besonders gut aus der Vogelperspektive zu sehen',
+    '🌅 Schönerer Himmel: Dunst über dem Horizont und ein warmes Leuchten rund um die tief stehende Sonne',
+  ] },
   { v: '2.30.3', items: [
     '📱 Gibt das Handy den Grafikspeicher frei (z. B. nach langer Zeit im Hintergrund), bleibt das Bild nicht mehr schwarz: Die Grafik kommt zurück – oder das Spiel lädt kurz neu und macht an derselben Stelle weiter, gespeichert wird vorher',
   ] },

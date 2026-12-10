@@ -34,6 +34,7 @@ node tools/economy-sim.js [Saisons] [Seed]   # headless career bot, prints money
 /?bench=1                               # in-browser rendering benchmark (results in window.BENCH)
 node tools/bench-run.js --gpu --out tools/bench/vorher.json   # benchmark all four quality levels (visible Chromium, real GPU)
 node tools/bench-run.js --compare vorher.json nachher.json    # exit 1 if anything got slower; run before/after every graphics change
+node tools/shots.js --gpu --out /tmp/vorher [--t 660,1010] [--sommer]   # PNGs of fixed views (incl. towards the sun) for before/after visual comparison
 
 # Map data of real resorts (generated, never edit public/data/maps/ by hand)
 node tools/maps/build.js [region]       # behind a proxy: NODE_USE_ENV_PROXY=1
@@ -121,7 +122,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
 
   Rerun `buildNav` (and usually `updatePathStatus`) after any change to lifts, paths or buildings. Guest decisions live in `decide()` in `sim.js`.
 - **Economy:** All balancing constants sit together in `data.js` (`LIFT_STAFF`, `GOODS`, `TAX`/`seasonTax`, `LAND_GROWTH`/`LAND_MAX`, `WEAR_*`, `VILLAGE_UPGRADES`, `BLEVELS`, `GASTRO_PEAK` in sim). Tune them with `tools/economy-sim.js`, not by guessing.
-- **Rendering:** `scene.js` (`S3`) is the three.js scene; `syncAll()` rebuilds objects after changes. `models.js` builds procedural low-poly meshes; there are no image or audio assets apart from icons.
+- **Rendering:** `scene.js` (`S3`) is the three.js scene; `syncAll()` rebuilds objects after changes. Terrain relief (horizon occlusion and curvature, `reliefShade`) is baked into the base colour texture in `buildBaseColors()`, so it costs nothing per frame. For performance comparisons always re-measure the old version right before (ideally alternating old/new): baselines from earlier in the day are unreliable, visible from `sim` changing too. `models.js` builds procedural low-poly meshes; there are no image or audio assets apart from icons.
 - **UI (`ui.js`):**
   - HUD, build tray (`openCat`), tools and hint bar.
   - Info/menu sheet: `openSheet` → `refreshSheet`. Sheets with `live: true` re-render their `.live` part about every 700 ms.
