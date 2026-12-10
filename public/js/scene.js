@@ -74,13 +74,16 @@ const WATER_GLSL = `
     return mix(base, sky, f * gloss) + uSunCol * g * gloss;
   }`;
 // Baum-Wind: Wipfel schwanken (quadratisch mit der Höhe), Phase je Baum aus der Instanzposition
-const TREE_VERT_HEAD = 'uniform float uWindT; uniform float uWindA; uniform float uTreeSnow; uniform float uTreeSnowD;';
+// Schneehöhe nach Höhe aus der Tabelle der Simulation (G.snowTab, SNOW_STEP m je Stufe, linear dazwischen)
+const SNOW_TAB_GLSL = (u, fn) => `uniform float ${u}[${SNOW_N}];
+  float ${fn}(float y) { float f = clamp(y / ${SNOW_STEP}.0, 0.0, ${SNOW_N - 1}.0 - 0.001); int i = int(f); return mix(${u}[i], ${u}[i + 1], f - float(i)); }`;
+const TREE_VERT_HEAD = 'uniform float uWindT; uniform float uWindA; uniform float uTreeSnow;' + SNOW_TAB_GLSL('uTreeTab', 'treeDepthAt');
 // Schnee auf einem Baum: Wetter (uTreeSnow) mal Schneelage in seiner Höhe (wie die Schneedecke, ohne Hangrichtung)
 const TREE_SNOW = `float tsY = 0.0;
   #ifdef USE_INSTANCING
     tsY = instanceMatrix[3].y;
   #endif
-  float treeSnowF = uTreeSnow * smoothstep(4.0, 26.0, uTreeSnowD * max(0.0, 1.0 + (tsY - 1000.0) / 1000.0 * 0.7));`;
+  float treeSnowF = uTreeSnow * smoothstep(4.0, 26.0, treeDepthAt(tsY));`;
 const TREE_WIND = `{
     #ifdef USE_INSTANCING
       vec2 tw = instanceMatrix[3].xz;
@@ -94,6 +97,7 @@ const TREE_WIND = `{
 // Boden, wo der Schnee fehlt (Winter): welkes Gras, unter Wald dunkler Waldboden
 const SNOW_GLSL = `
   uniform float uSnowD; uniform float uSnowLine; uniform float uSnowAge; uniform float uSnowWet; uniform vec2 uSunXZ;
+  ${SNOW_TAB_GLSL('uSnowTab', 'snowDepthAt')}
   vec3 snowGround(vec2 p, float n1, float n2, float fd) {
     vec3 g = mix(vec3(0.13, 0.12, 0.055), vec3(0.2, 0.18, 0.085), n2) * (0.85 + 0.3 * n1);
     g = mix(g, vec3(0.1, 0.13, 0.07), smoothstep(0.55, 0.8, n1) * 0.6); // grünere Flecken
@@ -139,7 +143,7 @@ const S3 = {
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true }); // Felsen
     // Bäume: Schnee je Eckpunkt (aSnow × uTreeSnow) und Wind (Wipfel schwanken, je Baum versetzt)
-    this.treeSnowU = { uTreeSnow: { value: 1 }, uWindT: { value: 0 }, uWindA: { value: 0.1 }, uTreeSnowD: { value: 60 } };
+    this.treeSnowU = { uTreeSnow: { value: 1 }, uWindT: { value: 0 }, uWindA: { value: 0.1 }, uTreeTab: { value: new Float32Array(SNOW_N) } };
     this.matTreeV = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.matTreeV.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.treeSnowU);
@@ -154,7 +158,7 @@ const S3 = {
     this.initSunMask();
     this.makeSky();
     // Schneedecke nach der Simulation (siehe updateSnowState)
-    this.snowU = { uSnowD: { value: 60 }, uSnowLine: { value: 1e5 }, uSnowAge: { value: 0 }, uSnowWet: { value: 0 }, uSunXZ: { value: new THREE.Vector2(0.562, 0.827) } };
+    this.snowU = { uSnowD: { value: 60 }, uSnowLine: { value: 1e5 }, uSnowAge: { value: 0 }, uSnowWet: { value: 0 }, uSunXZ: { value: new THREE.Vector2(0.562, 0.827) }, uSnowTab: { value: new Float32Array(SNOW_N) } };
     this.waterU = { uTime: { value: 0 }, uSkyTop: this.skyMat.uniforms.top, uSkyHor: this.skyMat.uniforms.hor, uSunCol: { value: new THREE.Color() } };
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
     // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
@@ -393,13 +397,16 @@ const S3 = {
   // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
   // merged: zusammengeführte Teile – Modellkoordinaten kommen aus aLp/aLn statt position/normal
   patchBuildings(mat, merged) {
-    const U = { uWinter: this.terrU.uWinter };
+    const U = { uWinter: this.terrU.uWinter, uSnowTab: this.snowU.uSnowTab };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying float vMat; varying vec3 vLp; varying vec3 vLn;' + (merged ? ' attribute vec3 aLp; attribute vec3 aLn;' : ''))
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; ' + (merged ? 'vLp = aLp; vLn = aLn;' : 'vLp = position; vLn = normal;'));
+      // Dachschnee nach der Schneelage in der Höhe des Gebäudes (Weltposition: zusammengeführte Teile liegen schon in Welt)
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying float vMat; varying vec3 vLp; varying vec3 vLn; varying float vWy;' + (merged ? ' attribute vec3 aLp; attribute vec3 aLn;' : ''))
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; ' + (merged ? 'vLp = aLp; vLn = aLn;' : 'vLp = position; vLn = normal;'))
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWy = (modelMatrix * vec4(transformed, 1.0)).y;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter;
+        varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; varying float vWy;
+        ${SNOW_TAB_GLSL('uSnowTab', 'bSnowAt')}
         float bHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
         float bNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y); }`)
@@ -436,9 +443,11 @@ const S3 = {
           } else if (bm == 4) { // Putz
             float n = bNoise(uv * 2.5) * 0.5 + bNoise(uv * 13.0) * 0.5;
             k = 0.93 + 0.1 * n; bH = n * 0.12;
-          } else if (bm == 5) { // Dach: Winter Schnee, Sommer Schindeln
-            if (uWinter > 0.5) { float n = bNoise(uv * 0.45) * 0.7 + bNoise(uv * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; }
+          } else if (bm == 5) { // Dach: Schnee, wenn in dieser Höhe genug liegt; sonst Schindeln
+            float roofSnow = uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy));
+            if (roofSnow > 0.5) { float n = bNoise(uv * 0.45) * 0.7 + bNoise(uv * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; }
             else {
+              if (uWinter > 0.5) diffuseColor.rgb *= vec3(0.254, 0.069, 0.044); // Dachfarbe (im Winter ist das Material weiß)
               vec2 q = uv / vec2(0.32, 0.2); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
               vec2 f = fract(q); float e = min(min(f.x, 1.0 - f.x) * 0.32, f.y * 0.2);
               k = (0.72 + 0.35 * bHash(floor(q))) * mix(0.55, 1.0, smoothstep(0.0, 0.025, e)); bH = f.y * 0.6;
@@ -469,7 +478,7 @@ const S3 = {
           normal = normalize(abs(bdet) * normal - bgrad);
         }`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM' : 'bld');
+    mat.customProgramCacheKey = () => (merged ? 'bldM2' : 'bld2');
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
@@ -596,13 +605,13 @@ const S3 = {
         float fDen = texture2D(uForest, vWp.xz / uWorld).r;
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
         float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), uWinter) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);` : ''}
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), ${sunOn ? 'uWinter * smoothstep(4.0, 26.0, snowDepthAt(vWp.y))' : 'uWinter'}) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);` : ''}
         ${sunOn ? `
         // Schneedecke: Winter – wo die Simulation wenig Schnee hat, schaut der Boden durch (Südhänge, Kuppen, tiefe Lagen
         // zuerst); Sommer – Restschnee oberhalb der Schneegrenze, an Nordhängen länger
         float sAsp = dot(normalize(vWn.xz + vec2(1e-4)), uSunXZ) * clamp(tSlope * 3.5, 0.0, 1.0); // > 0: der Sonne zugewandt
         if (uWinter > 0.5) {
-          float sDepth = uSnowD * max(0.0, 1.0 + (vWp.y - 1000.0) / 1000.0 * 0.7);
+          float sDepth = snowDepthAt(vWp.y);
           // tief verschneit (sicher deckend, auch an Südhängen): nichts zu rechnen
           float sCov = 1.0;
           if (sDepth < 100.0) {
@@ -611,7 +620,7 @@ const S3 = {
           }
           // nur echte Schneeflächen der Textur (hell, bläulich) – Straßen, Wasser, Fels und Wald bleiben
           vec3 sd = diffuseColor.rgb;
-          float sIs = smoothstep(0.32, 0.55, dot(sd, vec3(0.3, 0.5, 0.2))) * smoothstep(-0.004, 0.012, sd.b - sd.r);
+          float sIs = smoothstep(0.18, 0.36, dot(sd, vec3(0.3, 0.5, 0.2))) * smoothstep(-0.004, 0.012, sd.b - sd.r);
           if (sCov < 0.999 && sIs > 0.0) diffuseColor.rgb = mix(sd, snowGround(tp, tn, tn5, fDen), (1.0 - sCov) * sIs);
           // Alt- und Nassschnee: grauer, nass mit leichtem Schmutz
           float sDirt = smoothstep(0.62, 0.8, tn5) * uSnowWet;
@@ -2541,7 +2550,7 @@ const S3 = {
   // letzten Schneefall), Nässe (Wärme), im Sommer die steigende Schneegrenze. Nur bei Änderungen neu berechnet.
   updateSnowState() {
     const G = this.G, U = this.snowU, T = this.treeSnowU, W = G.season === 'winter';
-    const key = G.season + G.year + '|' + G.day + '|' + G.weather + '|' + Math.round(G.snowBase) + '|' + G.temp;
+    const key = G.season + G.year + '|' + G.day + '|' + G.weather + '|' + Math.round(G.snowBase) + '|' + G.temp + '|' + (G.snowTab ? G.snowTab.join(',') : '');
     if (key === this.snowKey) return;
     this.snowKey = key;
     const snowing = G.weather === 'schnee' || G.weather === 'sturm';
@@ -2551,7 +2560,8 @@ const S3 = {
     U.uSnowD.value = W ? Math.max(0, G.snowBase) : 0;
     U.uSnowLine.value = W ? 1e5 : 2150 + 800 * clamp(G.day / DAYS_SUMMER, 0, 1);
     U.uSnowAge.value = clamp(age / 6, 0, 1); U.uSnowWet.value = wet;
-    T.uTreeSnowD.value = U.uSnowD.value;
+    for (let i = 0; i < SNOW_N; i++) U.uSnowTab.value[i] = W ? snowDepth(G, i * SNOW_STEP) : 0;
+    T.uTreeTab.value.set(U.uSnowTab.value);
     // Schnee auf den Zweigen: nach Neuschnee voll, mit jedem Tag und bei Wärme weniger
     T.uTreeSnow.value = W ? clamp(1 - Math.min(age, 6) * 0.11 - wet * 0.5, 0.25, 1) : 0;
   },

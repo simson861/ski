@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.38.0', items: [
+    '🌱 Schneeschmelze nach Höhe: An warmen Tagen schmilzt der Schnee im Tal schnell und oben kaum – im März apern Talböden und tiefe Orte aus, während oben noch Winter ist. Neuschnee bleibt auch auf aperem Boden liegen',
+    '🏠 Dächer und Wald sind nur noch verschneit, wo in ihrer Höhe Schnee liegt',
+    '📊 „Schnee im Tal“ im Überblick zeigt jetzt die echte Schneehöhe am Ort',
+    '🧭 Kompass: Ein kurzes Tippen wird nicht mehr als langes Drücken gewertet, wenn das Spiel kurz hängt',
+  ] },
   { v: '2.37.0', items: [
     '🏔️ Die Schneedecke zeigt, wie viel Schnee liegt: Bei wenig Schnee werden Südhänge, Kuppen und tiefe Lagen aper, bei viel Schnee ist alles weiß',
     '☀️ Alter und nasser Schnee sieht grauer aus, Neuschnee strahlt; nach Neuschnee sind auch die Bäume dick verschneit, an warmen Tagen fällt der Schnee von den Zweigen',

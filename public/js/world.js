@@ -878,7 +878,7 @@ function serialize(G) {
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
     goalsDone: G.goalsDone, log: G.log.slice(-40), eventsHeld: G.eventsHeld, eventCool: G.eventCool, nextEvent: G.nextEvent, tutorial: G.tutorial,
-    water: Math.round(G.water || 0), village: G.village,
+    water: Math.round(G.water || 0), village: G.village, snowTab: G.snowTab ? G.snowTab.map((v) => Math.round(v * 10) / 10) : undefined,
   });
 }
 // Karten-ID eines Spielstands, ohne alles zu lesen
@@ -914,8 +914,9 @@ function deserialize(str) {
     record: o.record, history: o.history || [], seasonLog: o.seasonLog || [],
     goalsDone: o.goalsDone || [], log: o.log || [], eventsHeld: o.eventsHeld || 0, eventCool: o.eventCool || {}, nextEvent: o.nextEvent || null,
     tutorial: o.tutorial ?? -1, speed: 1, time: DAY_START, activeEvent: null,
-    water: o.water ?? 0, village: { ...newVillage(), ...(o.village || {}) },
+    water: o.water ?? 0, village: { ...newVillage(), ...(o.village || {}) }, snowTab: Array.isArray(o.snowTab) && o.snowTab.length === SNOW_N ? o.snowTab.slice() : null,
   });
+  if (!G.snowTab) snowTabReset(G); // ältere Stände: Schneehöhe nach Höhe aus der Bezugsgröße
   clearVillageTrees(G);
   rebuildIndex(G);
   for (const l of G.lifts) initLiftRuntime(G, l);

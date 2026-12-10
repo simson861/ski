@@ -44,7 +44,7 @@ function genWeather(G, prev, day) {
   for (const k in p) { r -= p[k]; if (r <= 0) { w = k; break; } }
   const o = { weather: w };
   if (W) {
-    const baseT = { 11: -4, 0: -7, 1: -5, 2: -1, 3: 2 }[m] ?? 0;
+    const baseT = { 11: -4, 0: -7, 1: -5, 2: 0, 3: 3 }[m] ?? 0;
     let t = baseT + (rnd() - 0.5) * 8;
     if (w === 'sonne') t += 1.5; if (w === 'schnee') t = Math.min(t, -1) - 1; if (w === 'foehn') t = 4 + rnd() * 6;
     o.temp = Math.round(t + climate().dt) + 0; // +0: kein „-0 °C“
@@ -86,7 +86,7 @@ function rollWeather(G) {
 function startDay(G, first, loaded) {
   G.skiers = []; G.cats = []; G.sleds = []; G.aval = null;
   G.time = first && !loaded ? 495 : DAY_START;
-  if (first && !loaded) { G.snowBase = Math.round((22 + rnd() * 20) * climate().snow); G.weather = 'sonne'; G.temp = -5; G.wind = 8; G.newSnow = 0; }
+  if (first && !loaded) { G.snowBase = Math.round((22 + rnd() * 20) * climate().snow); G.weather = 'sonne'; G.temp = -5; G.wind = 8; G.newSnow = 0; snowTabReset(G); }
   G.today = newToday();
   G.events = [];
   for (const l of G.lifts) { l.ridesToday = 0; l.broken = 0; l.waitSum = 0; l.waitN = 0; if (l.cars) { l.queue = []; for (const c of l.cars) c.riders = []; } }
@@ -118,11 +118,22 @@ function startDay(G, first, loaded) {
   Bus.emit('day', {});
 }
 
-function snowAt(G, p, k) {
-  const y = p.pts[k].y;
-  // Naturschnee nimmt mit der Höhe zu (Bezug 1000 m, unter 600 m kaum Schnee)
-  return Math.max(0, G.snowBase * (1 + (y - 1000) / 1000 * 0.7)) + p.cannon[k];
+// Naturschnee nach Höhe: G.snowTab hält die Schneehöhe (cm) je Höhenstufe (SNOW_STEP m), täglich fortgeschrieben –
+// Neuschnee nimmt mit der Höhe zu (Bezug 1000 m, unter 600 m kaum Schnee), Schmelze nimmt mit der Höhe ab: Jeder Tag
+// mit Tageshöchstwert über 0 °C schmilzt MELT_K cm je Grad, die Temperatur sinkt um MELT_LAPSE je Meter (Bezug: Höhe
+// des Orts, dort gilt G.temp). So apert es im Tal zuerst; Neuschnee bleibt auch auf aperem Boden liegen.
+// G.snowBase bleibt die Neuschnee-Summe bei 1000 m ohne Schmelze (Bezugsgröße wie bisher).
+const SNOW_STEP = 200, SNOW_N = 24, MELT_K = 1.6, MELT_LAPSE = 0.0065;
+const meltRef = () => (CURMAP ? CURMAP.town.y : BASE_ALT);
+const snowAlt = (y) => Math.max(0, 1 + (y - 1000) / 1000 * 0.7);
+function snowTabReset(G) { G.snowTab = Array.from({ length: SNOW_N }, (_, i) => Math.max(0, G.snowBase) * snowAlt(i * SNOW_STEP)); }
+function snowDepth(G, y) {
+  const t = G.snowTab;
+  if (!t || t.length !== SNOW_N) return Math.max(0, G.snowBase * snowAlt(y));
+  const f = clamp(y / SNOW_STEP, 0, SNOW_N - 1.001), i = Math.floor(f);
+  return t[i] + (t[i + 1] - t[i]) * (f - i);
 }
+function snowAt(G, p, k) { return snowDepth(G, p.pts[k].y) + p.cannon[k]; }
 // Baustellen: Tage herunterzählen, fertige Bauten melden
 function progressBuild(G, days) {
   for (const o of [...G.buildings, ...G.lifts]) {
@@ -192,7 +203,7 @@ function updatePathStatus(G) {
       if (ok < p.pts.length * 0.7) p.closed = 'Zu wenig Schnee';
     }
     if ((p.type === 'trail' || p.type === 'rodel') && isWinter(G)) p.closed = 'Nur im Sommer';
-    if (p.type === 'tour') p.closed = !isWinter(G) ? 'Nur im Winter' : G.snowBase < 12 ? 'Zu wenig Schnee' : '';
+    if (p.type === 'tour') p.closed = !isWinter(G) ? 'Nur im Winter' : snowDepth(G, p.pts[0].y) < 12 ? 'Zu wenig Schnee' : '';
     if (p.type === 'loipe') {
       // Langlauf geht schon ab etwa 10 cm Naturschnee (die Spur wird gelegt, nicht präpariert wie eine Piste)
       let ok = 0; if (isWinter(G)) for (let k = 0; k < p.pts.length; k++) if (snowAt(G, p, k) >= 10) ok++;
@@ -400,10 +411,11 @@ function endDay(G) {
   const report = { ...entry };
 
   if (W) {
-    if (G.temp > 0) {
-      G.snowBase = Math.max(0, G.snowBase - G.temp * 2.2);
-      for (const p of G.paths) for (let k = 0; k < p.cannon.length; k++) p.cannon[k] = Math.max(0, p.cannon[k] - G.temp * 1.1);
-    }
+    // Setzen und Schmelze nach Höhe (Tageshöchstwert: Sonne und Föhn wärmer)
+    const tMax = G.temp + (G.weather === 'sonne' || G.weather === 'foehn' ? 5 : 2), ref = meltRef();
+    if (!G.snowTab || G.snowTab.length !== SNOW_N) snowTabReset(G);
+    for (let i = 0; i < SNOW_N; i++) G.snowTab[i] = Math.max(0, G.snowTab[i] * 0.985 - Math.max(0, tMax - MELT_LAPSE * (i * SNOW_STEP - ref)) * MELT_K);
+    if (G.temp > 0) for (const p of G.paths) for (let k = 0; k < p.cannon.length; k++) p.cannon[k] = Math.max(0, p.cannon[k] - G.temp * 1.1);
     G.snowBase *= 0.985;
   }
   G.day++;
@@ -442,6 +454,8 @@ function endDay(G) {
     }
     if (G.newSnow > 0) {
       G.snowBase += G.newSnow;
+      if (!G.snowTab || G.snowTab.length !== SNOW_N) snowTabReset(G);
+      for (let i = 0; i < SNOW_N; i++) G.snowTab[i] += G.newSnow * snowAlt(i * SNOW_STEP);
       for (const p of G.paths) for (let k = 0; k < p.groom.length; k++) p.groom[k] = Math.min(p.groom[k], 0.7);
       G.avalancheRisk = G.newSnow >= 26 ? clamp((G.newSnow - 18) / 40, 0.2, 0.7) : G.avalancheRisk * 0.5;
     } else G.avalancheRisk *= 0.5;
@@ -500,6 +514,7 @@ function endSeason(G) {
   G.prices[G.season] = G.price;
   if (G.season === 'winter') { G.season = 'summer'; G.weather = 'sonne'; G.temp = 18; G.wind = 8; G.snowBase = 0; }
   else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = Math.round((22 + rnd() * 22) * climate().snow); }
+  snowTabReset(G);
   G.price = G.prices[G.season] || (G.season === 'summer' ? 24 : 39);
   G.day = 0; G.newSnow = 0; G.avalancheRisk = 0; G.wq = [];
   progressBuild(G, 12); // Bauarbeiten in der Saisonpause

@@ -58,10 +58,13 @@ const UI = {
     $('#skip .btn').onclick = () => Game.stopSkip();
     $('#b-menu').onclick = () => this.openMenu('overview');
     // Kompass: Tippen richtet nach Norden aus, langes Drücken setzt zusätzlich die Standardneigung
+    // Die Dauer zählt nach den Zeitstempeln der Ereignisse (nicht nach einem Timer): Hängt der Browser kurz, wird ein
+    // kurzes Tippen sonst fälschlich zum Langdruck. Der Timer gibt nur die Rückmeldung (Vibration).
     const cb = $('#b-compass');
-    let lp = null, long = false;
-    cb.addEventListener('pointerdown', () => { long = false; clearTimeout(lp); lp = setTimeout(() => { long = true; Input.north(0.62); if (navigator.vibrate) navigator.vibrate(10); }, 500); });
-    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) cb.addEventListener(ev, () => clearTimeout(lp));
+    let lp = null, long = false, t0 = 0;
+    cb.addEventListener('pointerdown', (e) => { long = false; t0 = e.timeStamp; clearTimeout(lp); lp = setTimeout(() => { if (navigator.vibrate) navigator.vibrate(10); }, 500); });
+    cb.addEventListener('pointerup', (e) => { clearTimeout(lp); if (t0 && e.timeStamp - t0 >= 500) { long = true; Input.north(0.62); } t0 = 0; });
+    for (const ev of ['pointercancel', 'pointerleave']) cb.addEventListener(ev, () => { clearTimeout(lp); t0 = 0; });
     cb.onclick = () => { if (!long) Input.north(); long = false; };
     cb.oncontextmenu = (e) => e.preventDefault();
     // 2D/3D: Draufsicht oder schräger Blick (für alle, die die Kippgeste nicht finden)
@@ -1278,7 +1281,7 @@ const UI = {
       '<div class="kpi"><span>Wetter</span><b>' + wd.icon + ' ' + G.temp + ' °C<small> ' + wd.name + '</small></b></div></div>';
     // Berg und Schnee (nur Winter)
     if (winter) {
-      h += box('🏔️ Berg & Schnee', '<div class="kv">' + kv('Schnee im Tal', Math.round(G.snowBase) + ' cm') + kv('Lawinengefahr', G.avalancheRisk > 0.4 ? '🔴 hoch' : G.avalancheRisk > 0.15 ? '🟠 mittel' : '🟢 gering') +
+      h += box('🏔️ Berg & Schnee', '<div class="kv">' + kv('Schnee im Tal', Math.round(snowDepth(G, meltRef())) + ' cm') + kv('Lawinengefahr', G.avalancheRisk > 0.4 ? '🔴 hoch' : G.avalancheRisk > 0.15 ? '🟠 mittel' : '🟢 gering') +
         kv('Wasser für Kanonen', waterCap(G) ? fmtNum(G.water || 0) + ' / ' + fmtNum(waterCap(G)) + ' m³' : 'nur Bach') +
         kv('Freeride', G.nav && G.nav.free && G.nav.free.size ? (G.freeClosed ? '🚫 gesperrt' : G.nav.free.size + ' Hänge') + (G.today.freeRuns ? ' · ' + fmtNum(G.today.freeRuns) + ' Abf.' : '') : '–') +
         (G.today.tourers || G.paths.some((p) => p.type === 'tour') ? kv('Tourengeher', fmtNum(G.today.tourers)) : '') +
