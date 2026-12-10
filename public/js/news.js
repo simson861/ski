@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.37.0', items: [
+    '🏔️ Die Schneedecke zeigt, wie viel Schnee liegt: Bei wenig Schnee werden Südhänge, Kuppen und tiefe Lagen aper, bei viel Schnee ist alles weiß',
+    '☀️ Alter und nasser Schnee sieht grauer aus, Neuschnee strahlt; nach Neuschnee sind auch die Bäume dick verschneit, an warmen Tagen fällt der Schnee von den Zweigen',
+    '🌄 Im Sommer liegt oben noch Restschnee, an Nordhängen länger – die Schneegrenze steigt über den Sommer',
+    '⛷️ Freeride-Spuren bleiben über Tage liegen, bis Neuschnee sie zudeckt',
+  ] },
   { v: '2.36.0', items: [
     '🌨️ Schöner Schneefall: große weiche Flocken vor der Kamera, feine in der Ferne, je nach Neuschnee leicht oder dicht; bei Sturm treibt der Schnee in Böen, Regen fällt in Strichen',
     '☁️ Unter Schneewolken und im Nebel ist das Licht diffus – keine harten Schatten mehr',

@@ -74,7 +74,13 @@ const WATER_GLSL = `
     return mix(base, sky, f * gloss) + uSunCol * g * gloss;
   }`;
 // Baum-Wind: Wipfel schwanken (quadratisch mit der Höhe), Phase je Baum aus der Instanzposition
-const TREE_VERT_HEAD = 'uniform float uWindT; uniform float uWindA; uniform float uTreeSnow;';
+const TREE_VERT_HEAD = 'uniform float uWindT; uniform float uWindA; uniform float uTreeSnow; uniform float uTreeSnowD;';
+// Schnee auf einem Baum: Wetter (uTreeSnow) mal Schneelage in seiner Höhe (wie die Schneedecke, ohne Hangrichtung)
+const TREE_SNOW = `float tsY = 0.0;
+  #ifdef USE_INSTANCING
+    tsY = instanceMatrix[3].y;
+  #endif
+  float treeSnowF = uTreeSnow * smoothstep(4.0, 26.0, uTreeSnowD * max(0.0, 1.0 + (tsY - 1000.0) / 1000.0 * 0.7));`;
 const TREE_WIND = `{
     #ifdef USE_INSTANCING
       vec2 tw = instanceMatrix[3].xz;
@@ -84,6 +90,14 @@ const TREE_WIND = `{
     float th = max(position.y, 0.0) / 14.0, ph = dot(tw, vec2(0.013, 0.017));
     transformed.x += sin(uWindT * 1.3 + ph) * uWindA * th * th;
     transformed.z += sin(uWindT * 1.1 + ph * 1.7 + 1.3) * uWindA * 0.6 * th * th;
+  }`;
+// Boden, wo der Schnee fehlt (Winter): welkes Gras, unter Wald dunkler Waldboden
+const SNOW_GLSL = `
+  uniform float uSnowD; uniform float uSnowLine; uniform float uSnowAge; uniform float uSnowWet; uniform vec2 uSunXZ;
+  vec3 snowGround(vec2 p, float n1, float n2, float fd) {
+    vec3 g = mix(vec3(0.13, 0.12, 0.055), vec3(0.2, 0.18, 0.085), n2) * (0.85 + 0.3 * n1);
+    g = mix(g, vec3(0.1, 0.13, 0.07), smoothstep(0.55, 0.8, n1) * 0.6); // grünere Flecken
+    return mix(g, vec3(0.06, 0.07, 0.05), smoothstep(0.1, 0.6, fd) * 0.7);
   }`;
 const SUN_LIGHT = (xz) => `#include <lights_fragment_begin>
   gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;`;
@@ -125,12 +139,12 @@ const S3 = {
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true }); // Felsen
     // Bäume: Schnee je Eckpunkt (aSnow × uTreeSnow) und Wind (Wipfel schwanken, je Baum versetzt)
-    this.treeSnowU = { uTreeSnow: { value: 1 }, uWindT: { value: 0 }, uWindA: { value: 0.1 } };
+    this.treeSnowU = { uTreeSnow: { value: 1 }, uWindT: { value: 0 }, uWindA: { value: 0.1 }, uTreeSnowD: { value: 60 } };
     this.matTreeV = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.matTreeV.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.treeSnowU);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + TREE_VERT_HEAD + 'attribute float aSnow; varying float vTSnow;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTSnow = smoothstep(0.3, 0.85, aSnow * uTreeSnow) * 0.88;\n' + TREE_WIND);
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TREE_SNOW + '\nvTSnow = smoothstep(0.3, 0.85, aSnow * treeSnowF) * 0.88;\n' + TREE_WIND);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTSnow;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96) * (0.82 + 0.18 * vColor.g / max(0.001, max(vColor.r, max(vColor.g, vColor.b)))), vTSnow);');
     };
@@ -139,6 +153,8 @@ const S3 = {
     this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
     this.makeSky();
+    // Schneedecke nach der Simulation (siehe updateSnowState)
+    this.snowU = { uSnowD: { value: 60 }, uSnowLine: { value: 1e5 }, uSnowAge: { value: 0 }, uSnowWet: { value: 0 }, uSunXZ: { value: new THREE.Vector2(0.562, 0.827) } };
     this.waterU = { uTime: { value: 0 }, uSkyTop: this.skyMat.uniforms.top, uSkyHor: this.skyMat.uniforms.hor, uSunCol: { value: new THREE.Color() } };
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
     // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
@@ -470,7 +486,7 @@ const S3 = {
       const mat = new THREE.ShaderMaterial({
         uniforms: { uWorld: { value: WORLD }, uWater: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false,
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-        fragmentShader: 'varying vec2 vUv; uniform float uWorld; uniform sampler2D uWater;' + TERR_NOISE + ' void main(){ vec2 tp = vUv * uWorld; gl_FragColor = vec4(tFbm(tp * 0.009), tNoise(tp * 0.05), texture2D(uWater, vUv).rg); }',
+        fragmentShader: 'varying vec2 vUv; uniform float uWorld; uniform sampler2D uWater;' + TERR_NOISE + ' void main(){ vec2 tp = vUv * uWorld; vec2 q = mod(tp, 4096.0); gl_FragColor = vec4(tFbm(tp * 0.009), tNoise(mat2(0.8, -0.6, 0.6, 0.8) * q * 0.031 + 5.3) * 0.62 + tNoise(mat2(0.28, 0.96, -0.96, 0.28) * q * 0.083 + 1.7) * 0.38, texture2D(uWater, vUv).rg); }',
       });
       const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
       const scene = new THREE.Scene(); scene.add(quad);
@@ -537,7 +553,7 @@ const S3 = {
       const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
       this.contourU = { uContour: { value: 0 }, uCMask: { value: t }, uCSet: { value: new THREE.Vector3(1, 0, 0) } };
     }
-    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU, ...this.snowU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle;
     mat.onBeforeCompile = (sh) => {
@@ -550,14 +566,14 @@ const S3 = {
         ${sunOn ? SUN_FRAG : 'float gSunL = 1.0;'}
         uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         ${TERR_NOISE}
-        ${sunOn ? 'uniform sampler2D uTnTex;' + WATER_GLSL : ''}
+        ${sunOn ? 'uniform sampler2D uTnTex;' + WATER_GLSL + SNOW_GLSL : ''}
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
         float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
           return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
         float tSlope = 1.0 - clamp(vWn.y, 0.0, 1.0);
         vec2 tp = vWp.xz;
-        ${sunOn ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = tNoise(tp * 0.05)
+        ${sunOn ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = zwei gedrehte Oktaven (32 und 12 m)
         vec4 tnv = texture2D(uTnTex, tp / uWorld);
         float tn = tnv.r, tn5 = tnv.g, wat = tnv.b, riv = tnv.a;` : `float tn = tFbm(tp * 0.009), tn5 = tNoise(tp * 0.05), wat = 0.0, riv = 0.0;`}
         float tFar = smoothstep(500.0, 2200.0, length(uCam - vWp));
@@ -581,6 +597,30 @@ const S3 = {
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
         float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), uWinter) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);` : ''}
+        ${sunOn ? `
+        // Schneedecke: Winter – wo die Simulation wenig Schnee hat, schaut der Boden durch (Südhänge, Kuppen, tiefe Lagen
+        // zuerst); Sommer – Restschnee oberhalb der Schneegrenze, an Nordhängen länger
+        float sAsp = dot(normalize(vWn.xz + vec2(1e-4)), uSunXZ) * clamp(tSlope * 3.5, 0.0, 1.0); // > 0: der Sonne zugewandt
+        if (uWinter > 0.5) {
+          float sDepth = uSnowD * max(0.0, 1.0 + (vWp.y - 1000.0) / 1000.0 * 0.7);
+          // tief verschneit (sicher deckend, auch an Südhängen): nichts zu rechnen
+          float sCov = 1.0;
+          if (sDepth < 100.0) {
+            float sEff = sDepth * (1.0 - 0.5 * max(sAsp, 0.0) + 0.3 * max(-sAsp, 0.0)) * (0.5 + tn) * (0.6 + 0.8 * tn5);
+            sCov = smoothstep(0.8, 1.15, sEff / 13.0); // apere Stellen mit klarer Kante
+          }
+          // nur echte Schneeflächen der Textur (hell, bläulich) – Straßen, Wasser, Fels und Wald bleiben
+          vec3 sd = diffuseColor.rgb;
+          float sIs = smoothstep(0.32, 0.55, dot(sd, vec3(0.3, 0.5, 0.2))) * smoothstep(-0.004, 0.012, sd.b - sd.r);
+          if (sCov < 0.999 && sIs > 0.0) diffuseColor.rgb = mix(sd, snowGround(tp, tn, tn5, fDen), (1.0 - sCov) * sIs);
+          // Alt- und Nassschnee: grauer, nass mit leichtem Schmutz
+          float sDirt = smoothstep(0.62, 0.8, tn5) * uSnowWet;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.89, 0.86) - sDirt * vec3(0.06, 0.07, 0.09), sIs * sCov * clamp(uSnowAge * 0.5 + uSnowWet * 0.7, 0.0, 1.0));
+        } else {
+          float sH = vWp.y - uSnowLine - sAsp * 260.0 + (tn - 0.5) * 300.0 + (tn5 - 0.5) * 90.0 - tSlope * 140.0;
+          float sCov = smoothstep(0.0, 110.0, sH) * (1.0 - rockAmt * 0.55);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94) * (0.94 + 0.06 * tn5), sCov);
+        }` : ''}
         ${contour ? `
         // Höhenlinien der Planungsansicht: aus der gezeichneten Höhe, daher immer passend und ohne Überlappung.
         // Alle 20 m dünn (blendet aus, wenn sie zu dicht liegen), alle 100 m kräftig.
@@ -699,8 +739,7 @@ const S3 = {
         r = lerp(104, 150, alp) + (n1 - 0.5) * 40; g = lerp(150, 152, alp) + (n1 - 0.5) * 30; b = lerp(66, 96, alp) + (n2 - 0.5) * 16;
         if (z2valley(G, wx, wz)) { const f = nz2.n2(wx / 90, wz / 90) > 0.5; r += f ? 18 : 0; g += f ? 10 : -4; }
         r -= forest * 30; g -= forest * 25; b -= forest * 15;
-        const snow = smoothstep(2650, 2900, h + (n2 - 0.5) * 120);
-        if (snow > 0) { r = lerp(r, 240, snow); g = lerp(g, 244, snow); b = lerp(b, 250, snow); }
+        // Restschnee im Sommer zeichnet der Gelände-Shader (Schneegrenze steigt über den Sommer)
       }
       // Verschattung, Seeufer
       r *= occl; g *= occl; b *= lerp(occl, 1, 0.2);
@@ -1106,7 +1145,7 @@ const S3 = {
     }
     const winter = G.season === 'winter';
     const imp = this.treeImpostor(winter);
-    this.treeSnowU.uTreeSnow.value = winter ? 1 : 0;
+    this.snowKey = null; // Schnee auf den Bäumen setzt updateSnowState
     // Tabelle „Chunk zeigt 3D-Bäume“ für den Impostor-Shader
     // (dieselben Uniform-Objekte behalten: das Impostor-Material hält sie nach dem Kompilieren fest)
     if (!this.treeU) this.treeU = { uNearTex: { value: null }, uChunkN: { value: 0 } };
@@ -1118,6 +1157,7 @@ const S3 = {
     this.treeNear = this.treeU.uNearTex.value.image.data; this.treeNear.fill(0); this.treeU.uNearTex.value.needsUpdate = true;
     if (!this.impSnowU) this.impSnowU = { value: null };
     this.impSnowU.value = imp.snow;
+    this.snowKey = null;
     this.patchImpostor(imp.mat);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler(), c = new THREE.Color();
     // Baumarten: Fichte; Zirbe hoch oben; Lärche in mittleren Lagen (Farbe und Form stecken in der Geometrie)
@@ -1170,17 +1210,17 @@ const S3 = {
     const U = this.treeU;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uNearTex = U.uNearTex; sh.uniforms.uChunkN = U.uChunkN; sh.uniforms.uSnowTex = this.impSnowU; Object.assign(sh.uniforms, this.treeSnowU);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aChunk; attribute float aKind; uniform sampler2D uNearTex; uniform float uChunkN; varying float vKind;' + TREE_VERT_HEAD)
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKind = aKind;\n#ifdef USE_MAP\nvMapUv.x = (vMapUv.x + aKind) / 4.0;\n#endif')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aChunk; attribute float aKind; uniform sampler2D uNearTex; uniform float uChunkN; varying float vKind; varying float vTreeSnow;' + TREE_VERT_HEAD)
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKind = aKind;\n' + TREE_SNOW + '\nvTreeSnow = treeSnowF;\n#ifdef USE_MAP\nvMapUv.x = (vMapUv.x + aKind) / 4.0;\n#endif')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TREE_WIND);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSnowTex; uniform float uTreeSnow;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\ndiffuseColor.rgb = mix(diffuseColor.rgb * 0.85, vec3(0.78, 0.82, 0.88), smoothstep(0.15, 0.6, texture2D(uSnowTex, vMapUv).r * uTreeSnow) * 0.8);\n#endif');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSnowTex; varying float vTreeSnow;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\ndiffuseColor.rgb = mix(diffuseColor.rgb * 0.85, vec3(0.78, 0.82, 0.88), smoothstep(0.15, 0.6, texture2D(uSnowTex, vMapUv).r * vTreeSnow) * 0.8);\n#endif');
       sh.vertexShader = sh.vertexShader
         .replace('#include <project_vertex>', `#include <project_vertex>
         int tN = int(uChunkN + 0.5), tc = int(aChunk + 0.5);
         if (texelFetch(uNearTex, ivec2(tc - (tc / tN) * tN, tc / tN), 0).r > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`);
     };
-    mat.customProgramCacheKey = () => 'impostor2';
+    mat.customProgramCacheKey = () => 'impostor3';
     this.patchSun(mat);
     mat.needsUpdate = true;
   },
@@ -2497,6 +2537,25 @@ const S3 = {
     if (M.job && this.sunJobRun(M.job, SUN_LINES)) M.job = null;
   },
 
+  // Schneelage aus der Simulation für Gelände und Bäume: Schneehöhe (bei 1.000 m), Alter des Schnees (Tage seit dem
+  // letzten Schneefall), Nässe (Wärme), im Sommer die steigende Schneegrenze. Nur bei Änderungen neu berechnet.
+  updateSnowState() {
+    const G = this.G, U = this.snowU, T = this.treeSnowU, W = G.season === 'winter';
+    const key = G.season + G.year + '|' + G.day + '|' + G.weather + '|' + Math.round(G.snowBase) + '|' + G.temp;
+    if (key === this.snowKey) return;
+    this.snowKey = key;
+    const snowing = G.weather === 'schnee' || G.weather === 'sturm';
+    let age = 0;
+    if (!snowing) { age = 1; for (let i = G.history.length - 1; i >= 0; i--) { const h = G.history[i]; if (h.s !== G.season || h.y !== G.year) { age = 9; break; } if (h.weather === 'schnee' || h.weather === 'sturm') break; age++; } }
+    const wet = W ? clamp(G.temp / 6, 0, 1) : 0;
+    U.uSnowD.value = W ? Math.max(0, G.snowBase) : 0;
+    U.uSnowLine.value = W ? 1e5 : 2150 + 800 * clamp(G.day / DAYS_SUMMER, 0, 1);
+    U.uSnowAge.value = clamp(age / 6, 0, 1); U.uSnowWet.value = wet;
+    T.uTreeSnowD.value = U.uSnowD.value;
+    // Schnee auf den Zweigen: nach Neuschnee voll, mit jedem Tag und bei Wärme weniger
+    T.uTreeSnow.value = W ? clamp(1 - Math.min(age, 6) * 0.11 - wet * 0.5, 0.25, 1) : 0;
+  },
+
   // ---------- Himmel, Licht, Wetter ----------
   makeSky() {
     const geo = new THREE.SphereGeometry(1, 24, 16);
@@ -2745,6 +2804,7 @@ const S3 = {
     mix(this.hemi.color, cloudy ? C(0xdfe7f2) : C(0x9cc4ff), C(0x3a4a8a), n);
     mix(this.hemi.groundColor, C(W ? 0xd3dceb : 0x7a8a60), C(0x1a1f35), n);
     this.updateSunMask(t, n, dt || 0);
+    this.updateSnowState();
     this.waterU.uTime.value += dt || 0;
     this.treeSnowU.uWindT.value += dt || 0;
     this.treeSnowU.uWindA.value += ((G.wind > 60 ? 0.9 : G.wind > 30 ? 0.35 : 0.12) - this.treeSnowU.uWindA.value) * Math.min(1, (dt || 0) * 0.5);
@@ -3064,6 +3124,7 @@ const S3 = {
   frame(dt) {
     if (!this.G) return;
     if (this.tnLost) this.buildNoiseTex();
+    if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; this.tracksDirty = true; }
     this.onSeason();
     this.updateCamera();
     this.updateTreeLod();

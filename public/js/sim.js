@@ -102,7 +102,10 @@ function startDay(G, first, loaded) {
     pay(G, E.cost, 'costEvents');
   }
   if (!first) progressBuild(G, 1);
+  // Freeride-Spuren bleiben über Tage liegen, bis Neuschnee sie zudeckt (das Wegenetz wird jeden Morgen neu gebaut)
+  const oldFree = G.nav && G.nav.free, keepTracks = isWinter(G) && !(G.newSnow >= 5);
   buildNav(G);
+  if (oldFree && keepTracks && G.nav.free) for (const [st, lines] of G.nav.free) { const o = oldFree.get(st); if (o) lines.forEach((L, i) => { if (o[i] && o[i].used) L.used = o[i].used; }); }
   updatePathStatus(G);
   fillForecast(G);
   if (!first) morningEvents(G);
