@@ -7,3 +7,5 @@ composer.phar
 # lokale Daten (Datenbank, Sitzungen) – auf dem Server in APP_DATA_DIR
 var/
 .localdata/
+# Benchmark-Ergebnisse (gelten nur für das jeweilige Gerät)
+tools/bench/

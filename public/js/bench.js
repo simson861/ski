@@ -2,7 +2,8 @@
 // Leistungsmessung für die Entwicklung: /?bench=1[&q=mittel|hoch|niedrig|ultra][&w=Aufwärm-Frames][&n=Mess-Frames]
 // Baut deterministisch ein Testgebiet auf dem Fantasieberg (10 Lifte, 13 Pisten, rund 90 Gebäude),
 // spult bis 11 Uhr vor, fährt drei feste Kameraansichten an und misst je Ansicht Draw-Calls und
-// Dreiecke (Bild und Schattenpass getrennt), JS-Zeit pro Frame und einen Screenshot.
+// Dreiecke (Bild und Schattenpass getrennt), JS-Zeit und GPU-Zeit pro Frame und einen Screenshot.
+// t=Spielminuten stellt nur das Licht auf eine Uhrzeit. Alle Stufen messen und vergleichen: tools/bench-run.js
 // Ergebnis: Tabelle im Bild, console.log und window.BENCH (für automatische Messungen).
 
 const Bench = {
@@ -121,10 +122,21 @@ const Bench = {
     info.autoReset = false;
     const now = () => performance.now();
     const add = (k, v) => { if (st.on) st[k] = (st[k] || 0) + v; };
+    // GPU-Zeit: die JS-Zeit von render() ist nur das Abschicken der Befehle. Was die Grafikkarte daran rechnet
+    // (Shader, Füllrate), zeigt nur die Zeitabfrage – die Ergebnisse kommen einige Frames später (pollGpu).
+    const gl = this.gl = R.getContext();
+    const ext = this.gpuExt = (gl.getExtension && gl.getExtension('EXT_disjoint_timer_query_webgl2')) || null;
+    this.gpuPending = [];
     const origRender = R.render.bind(R);
     R.render = (scene, cam) => {
       info.reset(); st.fShadowCalls = 0; st.fShadowTris = 0;
-      const t = now(); origRender(scene, cam); add('render', now() - t);
+      this.pollGpu();
+      const q = ext && st.on && this.gpuPending.length < 200 ? gl.createQuery() : null;
+      if (q) gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+      const t = now(); origRender(scene, cam); const d = now() - t;
+      if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); this.gpuPending.push(q); }
+      add('render', d);
+      if (st.on) { st.renderT.push(d); st.stamps.push(t); }
       add('calls', info.render.calls); add('tris', info.render.triangles);
       add('shadowCalls', st.fShadowCalls); add('shadowTris', st.fShadowTris);
     };
@@ -136,6 +148,33 @@ const Bench = {
     wrap(S3, 'frame', 'frame');
     wrap(UI, 'updateHud', 'ui'); wrap(UI, 'updateLabels', 'ui');
   },
+  // fertige GPU-Zeitabfragen abholen (Millisekunden nach st.gpuT); nach einer Störung (GPU_DISJOINT) alle verwerfen
+  pollGpu() {
+    const gl = this.gl, ext = this.gpuExt, P = this.gpuPending;
+    if (!ext || !P.length) return;
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) { for (const q of P) gl.deleteQuery(q); P.length = 0; return; }
+    while (P.length && gl.getQueryParameter(P[0], gl.QUERY_RESULT_AVAILABLE)) {
+      const q = P.shift();
+      this.st.gpuT.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(q);
+    }
+  },
+  // Belastungsmessung ohne Zeitabfrage (geht auf jedem Gerät, auch iPhone): n Bilder direkt hintereinander
+  // zeichnen, dann einen Pixel zurücklesen – das wartet, bis die Grafikkarte fertig ist. Ergebnis: ms je Bild
+  // (Abschicken + Grafikkarte, ohne Warten auf den Bildschirm); bester aus sechs Durchgängen.
+  gpuSync(n = 20) {
+    const R = S3.renderer, gl = this.gl, px = new Uint8Array(4), runs = [];
+    const read = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    R.render(S3.scene, S3.camera); read();
+    for (let k = 0; k < 6; k++) {
+      const t = performance.now();
+      for (let i = 0; i < n; i++) R.render(S3.scene, S3.camera);
+      read();
+      runs.push((performance.now() - t) / n);
+    }
+    return Math.min(...runs); // Störungen machen nur langsamer: der schnellste Durchgang ist der verlässlichste Wert
+  },
+  quant(a, p) { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; },
   async run() {
     // Wolken unabhängig vom übrigen Zufall setzen (neue three.js-Objekte verbrauchen Zufallszahlen für ihre UUID)
     // und fürs Bild jeweils auf diesen Anfang zurück (sie ziehen mit der echten Zeit)
@@ -154,23 +193,37 @@ const Bench = {
     Game.loading(false);
     const setup = Math.round(performance.now() - t0);
     this.instrument();
+    const arg = (k, d) => +((location.search.match(new RegExp('[?&]' + k + '=(\\d+)')) || [])[1] || d);
+    // t=Spielminuten: nur das Licht auf diese Uhrzeit stellen (z. B. t=1150 für Nacht mit Fenstern und Leuchten);
+    // Betrieb und Gäste bleiben auf 11 Uhr, damit die Last vergleichbar ist
+    const tArg = arg('t', 0);
+    if (tArg) S3.photoT = clamp(tArg, 0, 1440);
     const res = [];
     for (const v of this.views(G)) {
       Object.assign(S3.cam, v.cam, { follow: null, y: th(G, v.cam.x, v.cam.z) });
-      const arg = (k, d) => +((location.search.match(new RegExp('[?&]' + k + '=(\\d+)')) || [])[1] || d);
       await this.frames(arg('w', 45));
       const st = this.st;
       for (const k of ['calls', 'tris', 'shadowCalls', 'shadowTris', 'sim', 'frame', 'render', 'ui']) st[k] = 0;
+      st.renderT = []; st.stamps = []; st.gpuT = [];
       const N = arg('n', 90); st.on = true; const t1 = performance.now();
       await this.frames(N);
       st.on = false;
       const wall = (performance.now() - t1) / N, r = (k) => Math.round(st[k] / N);
       const ms = (k) => +(st[k] / N).toFixed(2);
+      // ausstehende GPU-Zeitabfragen abholen (kommen einige Frames verzögert)
+      for (let k = 0; k < 60 && this.gpuPending.length; k++) { await this.frames(1); this.pollGpu(); }
+      const gaps = st.stamps.slice(1).map((t, i) => t - st.stamps[i]);
+      const q2 = (a, p) => { const x = this.quant(a, p); return x === null ? null : +x.toFixed(2); };
       const row = {
         view: v.name, quality: S3.quality, canvas: S3.renderer.domElement.width + '×' + S3.renderer.domElement.height,
         calls: r('calls') - r('shadowCalls'), tris: r('tris') - r('shadowTris'), shadowCalls: r('shadowCalls'), shadowTris: r('shadowTris'),
         totalCalls: r('calls'), totalTris: r('tris'),
-        ms: { sim: ms('sim'), scene: +((st.frame - st.render) / N).toFixed(2), render: ms('render'), ui: ms('ui'), frame: +wall.toFixed(1) },
+        ms: {
+          sim: ms('sim'), scene: +((st.frame - st.render) / N).toFixed(2), render: ms('render'), renderP95: q2(st.renderT, 0.95), ui: ms('ui'),
+          frame: +wall.toFixed(1), frameMed: q2(gaps, 0.5), frameP95: q2(gaps, 0.95),
+          gpu: q2(st.gpuT, 0.5), gpuLo: q2(st.gpuT, 0.1), gpuP95: q2(st.gpuT, 0.95), gpuSync: +this.gpuSync().toFixed(2),
+        },
+        gpuSamples: st.gpuT.length,
         guests: G.skiers.length,
       };
       S3.clouds.forEach((c, i) => { c.position.x = clouds[i]; });
@@ -179,18 +232,33 @@ const Bench = {
       res.push(row);
       console.log('BENCH ' + JSON.stringify({ ...row, shot: undefined }));
     }
-    window.BENCH = { done: true, setupMs: setup, seed: this.SEED, lifts: G.lifts.length, paths: G.paths.length, buildings: G.buildings.length, trees: G.treeAlive.reduce((a, b) => a + b, 0), results: res };
+    const dbg = this.gl.getExtension('WEBGL_debug_renderer_info');
+    const device = { gpu: dbg ? this.gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '', ua: navigator.userAgent, dpr: window.devicePixelRatio || 1, gpuTimer: !!this.gpuExt };
+    window.BENCH = { done: true, version: GAME_VERSION, device, time: tArg || Math.round(G.time), setupMs: setup, seed: this.SEED, lifts: G.lifts.length, paths: G.paths.length, buildings: G.buildings.length, trees: G.treeAlive.reduce((a, b) => a + b, 0), results: res };
     this.show(window.BENCH);
   },
   show(B) {
     const f = (n) => n.toLocaleString('de-DE');
-    const rows = B.results.map((r) => '<tr><td>' + r.view + '</td><td>' + f(r.tris) + '</td><td>' + f(r.calls) + '</td><td>' + f(r.shadowTris) + '</td><td>' + f(r.shadowCalls) + '</td><td>' + r.ms.sim + '</td><td>' + r.ms.scene + '</td><td>' + r.ms.render + '</td><td>' + r.ms.ui + '</td><td>' + r.guests + '</td></tr>').join('');
+    const g = (v) => (v === null || v === undefined ? '–' : v);
+    const rows = B.results.map((r) => '<tr><td>' + r.view + '</td><td>' + f(r.tris) + '</td><td>' + f(r.calls) + '</td><td>' + f(r.shadowTris) + '</td><td>' + f(r.shadowCalls) + '</td><td>' + r.ms.sim + '</td><td>' + r.ms.scene + '</td><td>' + r.ms.render + '</td><td>' + r.ms.ui + '</td><td>' + g(r.ms.gpu) + '</td><td>' + r.ms.gpuSync + '</td><td>' + g(r.ms.frameP95) + '</td><td>' + r.guests + '</td></tr>').join('');
     const el = document.createElement('div');
     el.id = 'bench';
     el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:rgba(255,255,255,.95);border-radius:14px;padding:10px;font:12px/1.35 system-ui;max-height:60vh;overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.2)';
-    el.innerHTML = '<b>Benchmark</b> · Grafik ' + B.results[0].quality + ' · ' + B.results[0].canvas + ' px · ' + B.lifts + ' Lifte, ' + B.paths + ' Pisten, ' + B.buildings + ' Gebäude, ' + f(B.trees) + ' Bäume · Aufbau ' + B.setupMs + ' ms' +
-      '<table style="width:100%;border-collapse:collapse;margin-top:6px;text-align:right"><tr><th style="text-align:left">Ansicht</th><th>Dreiecke Bild</th><th>Calls Bild</th><th>Dreiecke Schatten</th><th>Calls Schatten</th><th>Sim ms</th><th>Szene ms</th><th>Render ms</th><th>UI ms</th><th>Gäste</th></tr>' + rows + '</table>' +
+    el.innerHTML = '<button class="btn" id="bench-copy" style="float:right;margin:0 0 6px 8px">Ergebnis kopieren</button><b>Benchmark</b> · Grafik ' + B.results[0].quality + ' · ' + B.results[0].canvas + ' px · ' + B.lifts + ' Lifte, ' + B.paths + ' Pisten, ' + B.buildings + ' Gebäude, ' + f(B.trees) + ' Bäume · Aufbau ' + B.setupMs + ' ms' +
+      '<table style="width:100%;border-collapse:collapse;margin-top:6px;text-align:right"><tr><th style="text-align:left">Ansicht</th><th>Dreiecke Bild</th><th>Calls Bild</th><th>Dreiecke Schatten</th><th>Calls Schatten</th><th>Sim ms</th><th>Szene ms</th><th>Render ms</th><th>UI ms</th><th>GPU ms</th><th>GPU sync ms</th><th>Bild p95 ms</th><th>Gäste</th></tr>' + rows + '</table>' +
+      '<div style="margin-top:4px;color:#555">GPU ms: Zeitabfrage der Grafikkarte (– = vom Browser nicht unterstützt) · GPU sync: Bild zeichnen und auf die Grafikkarte warten · ' + escapeHtml(B.device.gpu || 'Grafikkarte unbekannt') + '</div>' +
       '<div style="display:flex;gap:6px;margin-top:6px">' + B.results.map((r) => '<img src="' + r.shot + '" style="height:120px;border-radius:8px" alt="' + r.view + '">').join('') + '</div>';
     document.body.appendChild(el);
+    // Ergebnis ohne Bilder in die Zwischenablage (z. B. vom Handy auf den PC bringen, für tools/bench-run.js --compare)
+    el.querySelector('#bench-copy').onclick = async (e) => {
+      const b = e.currentTarget, txt = JSON.stringify({ ...B, results: B.results.map((r) => ({ ...r, shot: undefined })) });
+      let ok = false;
+      try { await navigator.clipboard.writeText(txt); ok = true; } catch (err) {
+        const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+        try { ok = document.execCommand('copy'); } catch (e2) { /* egal */ }
+        ta.remove();
+      }
+      b.textContent = ok ? 'Kopiert' : 'Kopieren nicht möglich';
+    };
   },
 };

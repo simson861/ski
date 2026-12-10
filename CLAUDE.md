@@ -30,6 +30,8 @@ node tools/touch-test.js                # touch gestures in the real game (Playw
 node tools/camera-test.js               # mouse/keyboard camera (PG_URL=… to use a running server)
 node tools/economy-sim.js [Saisons] [Seed]   # headless career bot, prints money/profit/tax per season
 /?bench=1                               # in-browser rendering benchmark (results in window.BENCH)
+node tools/bench-run.js --gpu --out tools/bench/vorher.json   # benchmark all four quality levels (visible Chromium, real GPU)
+node tools/bench-run.js --compare vorher.json nachher.json    # exit 1 if anything got slower; run before/after every graphics change
 
 # Map data of real resorts (generated, never edit public/data/maps/ by hand)
 node tools/maps/build.js [region]       # behind a proxy: NODE_USE_ENV_PROXY=1

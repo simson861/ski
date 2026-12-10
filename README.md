@@ -207,7 +207,16 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 
 ## Leistung messen
 
-`/?bench=1` baut ein festes Testgebiet (10 Lifte, 13 Pisten, 92 Gebäude, gut 300 Gäste um 11 Uhr, immer gleicher Zufall) und misst drei Ansichten (Start, Talstation, Übersicht): Dreiecke und Draw-Calls getrennt für Bild und Schattenpass sowie die JS-Zeit pro Frame (Simulation, Szene, Rendern, UI). Das Ergebnis erscheint als Tabelle mit Bildern und steht in `window.BENCH`. Parameter: `q=niedrig|mittel|hoch|ultra` (Grafikstufe), `w=` Frames zum Einschwingen (Standard 45), `n=` gemessene Frames (Standard 90). Im Benchmark wird nichts gespeichert.
+`/?bench=1` baut ein festes Testgebiet (10 Lifte, 13 Pisten, 92 Gebäude, gut 300 Gäste um 11 Uhr, immer gleicher Zufall) und misst drei Ansichten (Start, Talstation, Übersicht): Dreiecke und Draw-Calls getrennt für Bild und Schattenpass sowie die JS-Zeit pro Frame (Simulation, Szene, Rendern, UI). Das Ergebnis erscheint als Tabelle mit Bildern und steht in `window.BENCH`. Parameter: `q=niedrig|mittel|hoch|ultra` (Grafikstufe), `w=` Frames zum Einschwingen (Standard 45), `n=` gemessene Frames (Standard 90), `t=` Uhrzeit fürs Licht in Spielminuten (z. B. `t=1150` für Nacht; Betrieb und Gäste bleiben auf 11 Uhr). Im Benchmark wird nichts gespeichert.
+
+Die JS-Zeit fürs Rendern ist nur das Abschicken der Befehle; was die Grafikkarte daran rechnet (Shader, Füllrate), zeigen zwei weitere Werte je Ansicht:
+
+- `ms.gpu` / `ms.gpuLo` / `ms.gpuP95`: Zeitabfrage der Grafikkarte (Median, schnellstes Zehntel und 95. Perzentil; `null`, wenn der Browser sie nicht anbietet, z. B. Safari auf dem iPhone). `gpuLo` schwankt am wenigsten und ist der Wert zum Vergleichen.
+- `ms.gpuSync`: 20 Bilder direkt hintereinander zeichnen und auf die Grafikkarte warten, Zeit je Bild (bester aus sechs Durchgängen) – geht auf jedem Gerät
+
+Dazu `ms.frameMed`/`ms.frameP95` (Abstand der Bilder, durch die Bildwiederholrate gedeckelt) und `ms.renderP95`. „Ergebnis kopieren“ legt alles als JSON in die Zwischenablage (für Messungen auf dem Handy).
+
+**Vor und nach jeder Grafikänderung messen:** `node tools/bench-run.js --gpu --out tools/bench/vorher.json` fährt den Benchmark für alle vier Stufen in einem sichtbaren Chromium mit echter Grafikkarte, bewusst groß (1920 × 1080 bei Pixeldichte 2), damit die Arbeit je Bildpunkt die Messschwankung überwiegt. Unter WSL stellt das Werkzeug Mesa selbst auf den D3D12-Treiber; läuft trotzdem Software-Grafik, meldet es das. Ohne `--gpu` läuft Software-WebGL, dann stimmen nur Dreiecke und Draw-Calls. `node tools/bench-run.js --compare vorher.json nachher.json` zeigt die Abweichungen und endet mit Code 1, wenn ein Wert schlechter wurde (GPU-Zeit `gpuLo`: +5 % und +0,4 ms, `gpuSync`: +8 % und +0,6 ms, JS-Zeiten: +25 % und +1,2 ms, Zählwerte: +1 %; die Schwellen liegen knapp über dem, was zwei Läufe mit gleichem Code voneinander abweichen). Weitere Optionen stehen im Kopf der Datei. Die Ergebnisse unter `tools/bench/` gelten nur für das jeweilige Gerät und werden nicht eingecheckt.
 
 ## Kamerasteuerung testen
 
