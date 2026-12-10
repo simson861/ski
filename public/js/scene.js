@@ -436,22 +436,23 @@ const S3 = {
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle;
     mat.onBeforeCompile = (sh) => {
+      const sunOn = forest && !this.legacy; // legacy: Shader wie vor den Bergschatten (nur für den A/B-Vergleich im Benchmark)
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp; varying vec3 vWn;
-        ${forest ? SUN_FRAG : ''}
+        ${sunOn ? SUN_FRAG : 'float gSunL = 1.0;'}
         uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         ${TERR_NOISE}
-        ${forest ? 'uniform sampler2D uTnTex;' : ''}
+        ${sunOn ? 'uniform sampler2D uTnTex;' : ''}
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
         float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
           return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
         float tSlope = 1.0 - clamp(vWn.y, 0.0, 1.0);
         vec2 tp = vWp.xz;
-        ${forest ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = tNoise(tp * 0.05)
+        ${sunOn ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = tNoise(tp * 0.05)
         vec2 tnv = texture2D(uTnTex, tp / uWorld).rg;
         float tn = tnv.r, tn5 = tnv.g;` : `float tn = tFbm(tp * 0.009), tn5 = tNoise(tp * 0.05);`}
         float tFar = smoothstep(500.0, 2200.0, length(uCam - vWp));
@@ -494,7 +495,7 @@ const S3 = {
         #ifdef USE_BUMPMAP
           normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(tBump), dFdy(tBump)) * uRelief, faceDirection);
         #endif`);
-      if (forest) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', SUN_LIGHT('vWp.xz'));
+      if (sunOn) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', SUN_LIGHT('vWp.xz'));
       if (sparkle) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
           float bright = dot(diffuseColor.rgb, vec3(0.333));
           vec3 cell = floor(vWp * 1.7 + floor(uCam * 0.05));
@@ -505,7 +506,7 @@ const S3 = {
           gl_FragColor.rgb += vec3(sp * (0.6 + glint * 2.5));
           #include <dithering_fragment>`);
     };
-    mat.customProgramCacheKey = () => 'terr' + (sparkle ? 's' : '') + (forest ? 'f' : '');
+    mat.customProgramCacheKey = () => 'terr' + (sparkle ? 's' : '') + (forest ? 'f' : '') + (this.legacy ? 'L' : '');
     mat.needsUpdate = true;
   },
   updateTerrain() {
@@ -2186,6 +2187,7 @@ const S3 = {
     const prev = mat.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey() : '';
     mat.onBeforeCompile = (sh, r) => {
       prev.call(mat, sh, r);
+      if (this.legacy) return;
       Object.assign(sh.uniforms, this.sunU);
       // Weltposition aus der Kameraposition (gilt auch für Instanzen und zusammengeführte Teile)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSunXZ;')
@@ -2193,9 +2195,16 @@ const S3 = {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSunXZ;' + SUN_FRAG)
         .replace('#include <lights_fragment_begin>', SUN_LIGHT('vSunXZ'));
     };
-    mat.customProgramCacheKey = () => key + '|sun';
+    mat.customProgramCacheKey = () => key + (this.legacy ? '|alt' : '|sun');
     mat.needsUpdate = true;
     return mat;
+  },
+  // Nur für den Benchmark (ab=1): Shader wie vor den Berg- und Wolkenschatten (Rauschen je Bildpunkt gerechnet, keine
+  // Schattenmaske), um alt und neu im selben Lauf auf demselben Gerät zu vergleichen
+  setLegacy(on) {
+    this.legacy = !!on;
+    this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    for (const m of [this.matBody, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matFig, this.matFigJ, this.terrainMat, this.ribbonMat]) if (m) m.needsUpdate = true;
   },
   // Höhen rund um das Spielgelände (Panorama) als grobes Raster, einmal je Spiel
   sunOutside() {
@@ -2261,6 +2270,7 @@ const S3 = {
   },
   // pro Bild: die zwei Masken um die Uhrzeit t bereitstellen, Gewichte setzen, die nächste Maske vorbereiten
   updateSunMask(t, night, dt) {
+    if (this.legacy) return;
     const G = this.G, M = this.sm, U = this.sunU;
     const amt = (1 - smoothstep(0.45, 0.6, night)) * 0.88; // etwas Sonnenlicht bleibt auch im Schatten; zur Nacht (Mondlicht) ausblenden
     // Wolkenschatten ziehen wie die Wolken nach Osten; nur bei aufgelockertem Himmel

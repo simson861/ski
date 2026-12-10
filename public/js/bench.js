@@ -3,7 +3,7 @@
 // Baut deterministisch ein Testgebiet auf dem Fantasieberg (10 Lifte, 13 Pisten, rund 90 Gebäude),
 // spult bis 11 Uhr vor, fährt drei feste Kameraansichten an und misst je Ansicht Draw-Calls und
 // Dreiecke (Bild und Schattenpass getrennt), JS-Zeit und GPU-Zeit pro Frame und einen Screenshot.
-// t=Spielminuten stellt nur das Licht auf eine Uhrzeit. Alle Stufen messen und vergleichen: tools/bench-run.js
+// t=Spielminuten stellt nur das Licht auf eine Uhrzeit. ab=1 vergleicht alt und neu (ohne/mit Bergschatten) im selben Lauf. Alle Stufen messen und vergleichen: tools/bench-run.js
 // Ergebnis: Tabelle im Bild, console.log und window.BENCH (für automatische Messungen).
 
 const Bench = {
@@ -198,8 +198,12 @@ const Bench = {
     // Betrieb und Gäste bleiben auf 11 Uhr, damit die Last vergleichbar ist
     const tArg = arg('t', 0);
     if (tArg) S3.photoT = clamp(tArg, 0, 1440);
+    // ab=1: alt und neu im selben Lauf vergleichen (Shader ohne/mit Bergschatten, abwechselnd alt, neu, alt, neu) –
+    // auf demselben Gerät im selben Zustand, daher aussagekräftiger als Messungen zu verschiedenen Zeiten
+    const passes = arg('ab', 0) ? ['alt', 'neu', 'alt', 'neu'] : [null];
     const res = [];
-    for (const v of this.views(G)) {
+    for (const variant of passes) for (const v of this.views(G)) {
+      if (variant) S3.setLegacy(variant === 'alt');
       Object.assign(S3.cam, v.cam, { follow: null, y: th(G, v.cam.x, v.cam.z) });
       await this.frames(arg('w', 45));
       const st = this.st;
@@ -215,7 +219,7 @@ const Bench = {
       const gaps = st.stamps.slice(1).map((t, i) => t - st.stamps[i]);
       const q2 = (a, p) => { const x = this.quant(a, p); return x === null ? null : +x.toFixed(2); };
       const row = {
-        view: v.name, quality: S3.quality, canvas: S3.renderer.domElement.width + '×' + S3.renderer.domElement.height,
+        view: v.name, variant: variant || undefined, quality: S3.quality, canvas: S3.renderer.domElement.width + '×' + S3.renderer.domElement.height,
         calls: r('calls') - r('shadowCalls'), tris: r('tris') - r('shadowTris'), shadowCalls: r('shadowCalls'), shadowTris: r('shadowTris'),
         totalCalls: r('calls'), totalTris: r('tris'),
         ms: {
@@ -240,14 +244,22 @@ const Bench = {
   show(B) {
     const f = (n) => n.toLocaleString('de-DE');
     const g = (v) => (v === null || v === undefined ? '–' : v);
-    const rows = B.results.map((r) => '<tr><td>' + r.view + '</td><td>' + f(r.tris) + '</td><td>' + f(r.calls) + '</td><td>' + f(r.shadowTris) + '</td><td>' + f(r.shadowCalls) + '</td><td>' + r.ms.sim + '</td><td>' + r.ms.scene + '</td><td>' + r.ms.render + '</td><td>' + r.ms.ui + '</td><td>' + g(r.ms.gpu) + '</td><td>' + r.ms.gpuSync + '</td><td>' + g(r.ms.frameP95) + '</td><td>' + r.guests + '</td></tr>').join('');
+    // A/B-Lauf: je Ansicht der beste Wert beider Durchgänge für alt und neu
+    let ab = '';
+    if (B.results[0].variant) {
+      const best = (view, va, k) => Math.min(...B.results.filter((r) => r.view === view && r.variant === va).map((r) => (r.ms[k] === null ? Infinity : r.ms[k])));
+      const views = [...new Set(B.results.map((r) => r.view))], cell = (a, n) => (isFinite(a) ? '<td>' + a.toFixed(2) + '</td><td>' + n.toFixed(2) + '</td><td>' + (n - a >= 0 ? '+' : '') + ((n - a) / a * 100).toFixed(0) + ' %</td>' : '<td>–</td><td>–</td><td></td>');
+      ab = '<table style="width:100%;border-collapse:collapse;margin-top:6px;text-align:right"><tr><th style="text-align:left">Vergleich alt/neu</th><th>GPU sync alt</th><th>neu</th><th></th><th>GPU alt</th><th>neu</th><th></th><th>Bild alt</th><th>neu</th><th></th></tr>' +
+        views.map((v) => '<tr><td style="text-align:left">' + v + '</td>' + cell(best(v, 'alt', 'gpuSync'), best(v, 'neu', 'gpuSync')) + cell(best(v, 'alt', 'gpuLo'), best(v, 'neu', 'gpuLo')) + cell(best(v, 'alt', 'frame'), best(v, 'neu', 'frame')) + '</tr>').join('') + '</table>';
+    }
+    const rows = B.results.map((r) => '<tr><td>' + r.view + (r.variant ? ' (' + r.variant + ')' : '') + '</td><td>' + f(r.tris) + '</td><td>' + f(r.calls) + '</td><td>' + f(r.shadowTris) + '</td><td>' + f(r.shadowCalls) + '</td><td>' + r.ms.sim + '</td><td>' + r.ms.scene + '</td><td>' + r.ms.render + '</td><td>' + r.ms.ui + '</td><td>' + g(r.ms.gpu) + '</td><td>' + r.ms.gpuSync + '</td><td>' + g(r.ms.frameP95) + '</td><td>' + r.guests + '</td></tr>').join('');
     const el = document.createElement('div');
     el.id = 'bench';
     el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:rgba(255,255,255,.95);border-radius:14px;padding:10px;font:12px/1.35 system-ui;max-height:60vh;overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.2)';
     el.innerHTML = '<button class="btn" id="bench-copy" style="float:right;margin:0 0 6px 8px">Ergebnis kopieren</button><b>Benchmark</b> · Grafik ' + B.results[0].quality + ' · ' + B.results[0].canvas + ' px · ' + B.lifts + ' Lifte, ' + B.paths + ' Pisten, ' + B.buildings + ' Gebäude, ' + f(B.trees) + ' Bäume · Aufbau ' + B.setupMs + ' ms' +
-      '<table style="width:100%;border-collapse:collapse;margin-top:6px;text-align:right"><tr><th style="text-align:left">Ansicht</th><th>Dreiecke Bild</th><th>Calls Bild</th><th>Dreiecke Schatten</th><th>Calls Schatten</th><th>Sim ms</th><th>Szene ms</th><th>Render ms</th><th>UI ms</th><th>GPU ms</th><th>GPU sync ms</th><th>Bild p95 ms</th><th>Gäste</th></tr>' + rows + '</table>' +
+      '<table style="width:100%;border-collapse:collapse;margin-top:6px;text-align:right"><tr><th style="text-align:left">Ansicht</th><th>Dreiecke Bild</th><th>Calls Bild</th><th>Dreiecke Schatten</th><th>Calls Schatten</th><th>Sim ms</th><th>Szene ms</th><th>Render ms</th><th>UI ms</th><th>GPU ms</th><th>GPU sync ms</th><th>Bild p95 ms</th><th>Gäste</th></tr>' + rows + '</table>' + ab +
       '<div style="margin-top:4px;color:#555">GPU ms: Zeitabfrage der Grafikkarte (– = vom Browser nicht unterstützt) · GPU sync: Bild zeichnen und auf die Grafikkarte warten · ' + escapeHtml(B.device.gpu || 'Grafikkarte unbekannt') + '</div>' +
-      '<div style="display:flex;gap:6px;margin-top:6px">' + B.results.map((r) => '<img src="' + r.shot + '" style="height:120px;border-radius:8px" alt="' + r.view + '">').join('') + '</div>';
+      '<div style="display:flex;gap:6px;margin-top:6px">' + B.results.filter((r) => r.variant !== 'alt').slice(-3).map((r) => '<img src="' + r.shot + '" style="height:120px;border-radius:8px" alt="' + r.view + '">').join('') + '</div>';
     document.body.appendChild(el);
     // Ergebnis ohne Bilder in die Zwischenablage (z. B. vom Handy auf den PC bringen, für tools/bench-run.js --compare)
     el.querySelector('#bench-copy').onclick = async (e) => {

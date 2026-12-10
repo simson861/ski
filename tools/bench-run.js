@@ -14,6 +14,7 @@
 //   --out DATEI      Zieldatei (Standard tools/bench/<Datum-Uhrzeit>.json)
 //   --q a,b          Grafikstufen (Standard niedrig,mittel,hoch,ultra)
 //   --t MINUTEN      Uhrzeit fürs Licht, z. B. 1150 für Nacht
+//   --ab 1           alt und neu (ohne/mit Bergschatten) im selben Lauf abwechselnd messen
 //   --n / --w        gemessene Frames / Frames zum Einschwingen (Standard wie im Benchmark: 90 / 45)
 //   --size BxH       Bildgröße, --dpr Pixeldichte (Standard mit --gpu 1920x1080 und 2, sonst 1280x720 und 1);
 //                    vorher und nachher gleich lassen
@@ -79,7 +80,7 @@ async function measure() {
   const [w, h] = opt('size', gpu ? '1920x1080' : '1280x720').split('x').map(Number), dpr = +opt('dpr', gpu ? 2 : 1);
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const out = opt('out', path.join(__dirname, 'bench', stamp + '.json'));
-  const extra = ['t', 'n', 'w'].map((k) => (opt(k) ? '&' + k + '=' + opt(k) : '')).join('');
+  const extra = ['t', 'n', 'w', 'ab'].map((k) => (opt(k) ? '&' + k + '=' + opt(k) : '')).join('');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   if (!gpu) console.log('Hinweis: ohne --gpu läuft Software-WebGL – nur Dreiecke und Draw-Calls sind aussagekräftig.');
   const { chromium } = loadPlaywright();
@@ -104,7 +105,7 @@ async function measure() {
       if (flag('shots')) for (const r of B.results) fs.writeFileSync(out.replace(/\.json$/, '') + '-' + q + '-' + r.view + '.jpg', Buffer.from(r.shot.split(',')[1], 'base64'));
       for (const r of B.results) delete r.shot;
       result.device = B.device; result.runs[q] = B;
-      for (const r of B.results) console.log(q.padEnd(9) + r.view.padEnd(12) + 'Dreiecke ' + String(r.totalTris).padEnd(9) + 'Calls ' + String(r.totalCalls).padEnd(6) + 'render ' + String(r.ms.render).padEnd(7) + 'GPU ' + String(r.ms.gpu === null ? '–' : r.ms.gpu).padEnd(7) + 'GPU sync ' + r.ms.gpuSync);
+      for (const r of B.results) console.log(q.padEnd(9) + (r.view + (r.variant ? ' ' + r.variant : '')).padEnd(16) + 'Dreiecke ' + String(r.totalTris).padEnd(9) + 'Calls ' + String(r.totalCalls).padEnd(6) + 'render ' + String(r.ms.render).padEnd(7) + 'GPU ' + String(r.ms.gpu === null ? '–' : r.ms.gpu).padEnd(7) + 'GPU sync ' + r.ms.gpuSync);
     }
   } finally {
     await browser.close(); server.stop();
