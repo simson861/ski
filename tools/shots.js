@@ -32,6 +32,7 @@ const REAL = [
   { name: 'echt-sonne', cam: { dist: 2600, pitch: 0.1, sun: true } },
   { name: 'echt-tal', cam: { village: true, dist: 900, pitch: 0.34, sun: true } }, // Ort im Tal (Fluss), Blick zur Sonne
   { name: 'echt-tal-oben', cam: { village: true, dist: 1400, pitch: 1.2, yaw: 0 } },
+  { name: 'echt-bach', cam: { stream: true, dist: 900, pitch: 0.6, yaw: 0.4 } }, // ein Bergbach (falls die Karte einen hat)
 ];
 
 (async () => {
@@ -56,6 +57,12 @@ const REAL = [
         Object.assign(S3.cam, c, { follow: null });
         delete S3.cam.sun; delete S3.cam.village;
         if (c.village) { S3.cam.x = VILLAGE.x; S3.cam.z = VILLAGE.z; }
+        delete S3.cam.stream;
+        if (c.stream && CURMAP) { // längster Abschnitt eines Bergbachs (ab 6 m Breite), Mitte
+          const M = CURMAP, N = M.mask.n, cm = M.world / N; let best = null;
+          for (let j = 0; j < N && !best; j += 2) for (let i = 0; i < N; i += 2) { const x = (i + 0.5) * cm, z = (j + 0.5) * cm; if (inPlay(x, z) && mountainStream(x, z)) { best = [x, z]; break; } }
+          if (best) { S3.cam.x = best[0]; S3.cam.z = best[1]; }
+        }
         if (c.sun) { S3.updateLighting(0); const d = S3.sunDir; S3.cam.yaw = Math.atan2(d.x, -d.z); } // Kamera blickt zur Sonne
         if (c.y === undefined) S3.cam.y = th(Game.G, S3.cam.x, S3.cam.z);
         for (const k of ['#hud', '#toolbar', '#tray', '#hint', '#b-compass', '#b-tilt', '#toasts']) { const e = document.querySelector(k); if (e) e.style.visibility = 'hidden'; }

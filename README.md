@@ -25,7 +25,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Bergschatten über das ganze Gebiet auf jeder Grafikstufe (aus dem Höhenfeld samt Panorama, je Sonnenstand eine Schattenmaske, weich überblendet) und ziehende Wolkenschatten bei aufgelockertem Himmel; Gelände, Pisten, Bäume, Gebäude und Figuren liegen gemeinsam im Schatten
   - Relief aus dem Höhenfeld: Mulden, Rinnen und Talböden etwas dunkler, Grate heller (einmal beim Aufbau berechnet, kostet beim Zeichnen nichts)
   - Bergpanorama und Bergsee
-  - Wasser auf allen Karten: Flüsse und Seen (aus OpenStreetMap bzw. der Bergsee des Fantasiebergs) spiegeln den Himmel, haben Wellen und Sonnenglitzern; im Winter frieren Seen zu, Flüsse bleiben offen; Bäche am steilen Hang bleiben schlicht
+  - Wasser auf allen Karten: Flüsse und Seen (aus OpenStreetMap bzw. der Bergsee des Fantasiebergs) spiegeln den Himmel, haben Wellen und Sonnenglitzern; im Winter frieren Seen zu, Talflüsse bleiben offen und Bergbäche liegen unter Schnee
   - Bergwald aus dichten Beständen mit Lichtungen; aus der Ferne wirkt er als geschlossene dunkle Fläche
   - Pisten als scharfe Bänder mit plastischen Raupenrillen, farbigem Rand und runden Pistenmarkierungen
   - realistische Gebäude im Alpenstil: Steinsockel, Holzbohlen und Putz, Fenster mit Rahmen, Läden und Blumenkästen, Balkone, Terrassen mit Sonnenschirmen, Schneedächer mit runden Kanten; die Oberflächen (Holz, Stein, Putz, Blech, Beton, Schnee) zeichnet ein eigener Shader mit Relief, nachts leuchten die Fenster
@@ -44,6 +44,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - wahlweise **mit Zubringerliften aus dem Ort**: Die echten Talbahnen (z. B. Silvrettabahn, Galzigbahn, Hochjochbahn) stehen schon, du baust das Skigebiet darüber. Kabinen- und Pendelbahnen bringen Gäste am Abend auch wieder ins Tal.
   - Klima nach Höhenlage. Die Skiarena Donautal spielt im **Winter 2040**: Eine kleine Eiszeit macht es rund 4 °C kälter als heute, sodass es wieder verlässlich schneit – aber deutlich weniger als in den Alpen (etwa ein Drittel des Naturschnees auf den Pisten von Ischgl). Schneekanonen helfen.
   - Orte mit Bahnhof (St. Anton, Schruns) haben den Bahnanschluss von Anfang an.
+- **Gewässer beim Bauen (echte Gebiete):** Seen und Talflüsse (Flüsse, die an einem Ort vorbeifließen, z. B. Ill, Alfenz, Trisanna, Donau) sperren Pisten, Trails, Tourenrouten und Loipen. Bergbäche – Fließgewässer abseits der Orte, außerhalb des Talbodens und mindestens 60 m über dem Ort – dürfen gequert werden; im Winter sind sie zugeschneit. Gebäude und Liftstationen bleiben aus jedem Gewässer.
 - **Große Karte:** 6,4 × 6,4 km Gelände mit Tal, Seitentälern und Gipfeln (echte Gebiete 9,6 bzw. 12,8 km).
   - Bebaubar sind 5 × 5 km, aufgeteilt in 25 Grundstücke.
   - In der Karriere startest du mit drei Grundstücken im Tal und kaufst angrenzende dazu.

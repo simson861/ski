@@ -26,7 +26,9 @@ const Maps = {
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) m[j * N + i] = 1;
     };
     const line = (m, pts, w) => { for (let k = 0; k < pts.length - 1; k++) { const [ax, az] = pts[k], [bx, bz] = pts[k + 1], L = Math.hypot(bx - ax, bz - az), st = Math.max(1, Math.ceil(L / (cellM * 0.5))); for (let q = 0; q <= st; q++) put(m, ax + (bx - ax) * q / st, az + (bz - az) * q / st, w / 2); } };
-    // Flüsse in die Wassermaske, Straßen/Bahn/Gebäude in die Sperrmaske
+    // Flüsse in die Wassermaske, Straßen/Bahn/Gebäude in die Sperrmaske. M.lakes: nur die Wasserflächen aus OSM (Seen,
+    // breite Flüsse als Fläche); M.flow (unten): als Linie eingetragene Flüsse ab 6 m
+    M.lakes = M.water.slice();
     for (const r of M.rivers) if (r.w >= 6) line(M.water, r.p, r.w);
     M.built = new Uint8Array(N * N);
     for (const [x, z, w, d] of M.buildings) put(M.built, x, z, Math.max(w, d) / 2 + 2);
@@ -58,6 +60,13 @@ const Maps = {
     }
     M.towns = towns;
     M.spawn = { x: M.town.x, z: M.town.z };
+    // Talfluss oder Bergbach: Ein Fluss, der irgendwo näher als 450 m an einem Ort vorbeifließt, ist ein Talfluss (Ill,
+    // Alfenz, Trisanna, Donau); die übrigen sind am Berg Bergbäche. M.flow: 1 = Talfluss, 2 = möglicher Bergbach
+    const nearTown = (r) => r.p.some(([x, z]) => Math.hypot(x - M.town.x, z - M.town.z) < 450 || towns.some((t) => Math.hypot(t.x - x, t.z - z) < 450));
+    M.flow = new Uint8Array(N * N);
+    for (const r of M.rivers) r.valley = nearTown(r);
+    const lineV = (m, pts, w, v) => { for (let k = 0; k < pts.length - 1; k++) { const [ax, az] = pts[k], [bx, bz] = pts[k + 1], L = Math.hypot(bx - ax, bz - az), st = Math.max(1, Math.ceil(L / (cellM * 0.5))); for (let q = 0; q <= st; q++) { const x = ax + (bx - ax) * q / st, z = az + (bz - az) * q / st, rr = w / 2, i0 = Math.max(0, Math.floor((x - rr) / cellM)), i1 = Math.min(N - 1, Math.floor((x + rr) / cellM)), j0 = Math.max(0, Math.floor((z - rr) / cellM)), j1 = Math.min(N - 1, Math.floor((z + rr) / cellM)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (m[j * N + i] !== 1) m[j * N + i] = v; } } };
+    for (const r of M.rivers) if (r.w >= 6) lineV(M.flow, r.p, r.w, r.valley ? 1 : 2);
     return M;
   },
   // Abfragen auf den Masken (Weltkoordinaten)
@@ -71,5 +80,12 @@ const Maps = {
     if (c) for (const [ax, az, bx, bz, hw] of c) if (hw * 2 >= minW && distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
     return false;
   },
+  // Geländehöhe der Kartendaten (bilinear)
+  hAt(M, x, z) {
+    const n = M.hn, fx = clamp(x / M.world * (n - 1), 0, n - 1.001), fz = clamp(z / M.world * (n - 1), 0, n - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, H = M.H;
+    return (H[j * n + i] * (1 - tx) + H[j * n + i + 1] * tx) * (1 - tz) + (H[(j + 1) * n + i] * (1 - tx) + H[(j + 1) * n + i + 1] * tx) * tz;
+  },
+  // Bergbach statt Fluss im Tal: außerhalb des Talbodens und deutlich über dem Ort (die Donau in Engstellen bleibt ein Fluss)
+  streamUp(M, x, z) { return !this.valleyAt(M, x, z) && this.hAt(M, x, z) > M.town.y + 60; },
   valleyAt(M, x, z) { const n = M.hn, i = Math.round(x / M.world * (n - 1)), j = Math.round(z / M.world * (n - 1)); return i < 0 || j < 0 || i >= n || j >= n ? 0 : M.valley[j * n + i]; },
 };

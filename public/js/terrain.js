@@ -94,6 +94,17 @@ function inValley(G, x, z) {
   if (CURMAP) return inPlay(x, z) && !!Maps.valleyAt(CURMAP, x, z);
   return inPlay(x, z) && z > VALLEY_Z && th(G, x, z) < BASE_ALT + 40;
 }
+// Bergbach: als Linie eingetragener Fluss, der an keinem Ort vorbeifließt, außerhalb des Talbodens und über dem Ort. Im Winter
+// zugeschneit; Pisten und andere Wege dürfen ihn queren (Gebäude und Liftstationen nicht)
+function mountainStream(x, z) {
+  const M = CURMAP;
+  return !!M && !!M.flow && Maps.maskAt(M, M.flow, x, z) === 2 && !Maps.maskAt(M, M.lakes, x, z) && Maps.streamUp(M, x, z);
+}
+// Wasser, das Wege sperrt: Seen und Flüsse im Tal (null = frei, sonst die Meldung)
+function waterBlocksPath(x, z) {
+  if (!inLake(x, z) || mountainStream(x, z)) return null;
+  return CURMAP && !Maps.maskAt(CURMAP, CURMAP.lakes, x, z) ? 'Nicht über den Fluss im Tal.' : 'Nicht über den See.';
+}
 // echte Karten: Seen und Flüsse sperren statt des Bergsees
 function inLake(x, z, pad = 0) {
   if (CURMAP) return !!Maps.maskAt(CURMAP, CURMAP.water, x, z) || (pad > 0 && (Maps.maskAt(CURMAP, CURMAP.water, x + pad, z) || Maps.maskAt(CURMAP, CURMAP.water, x - pad, z) || Maps.maskAt(CURMAP, CURMAP.water, x, z + pad) || Maps.maskAt(CURMAP, CURMAP.water, x, z - pad)));

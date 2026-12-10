@@ -9,7 +9,8 @@
 //     Geld, Bewertung und alle Tageswerte sind endliche Zahlen
 //   - Speichern und Laden: serialize → deserialize → serialize ergibt denselben Text, danach läuft ein Tag weiter
 //   - alte Spielstände: ohne die später hinzugekommenen Felder lädt der Stand und läuft weiter
-//   - echtes Gebiet mit Zubringerliften: Speichern und Laden samt Karte
+//   - echtes Gebiet mit Zubringerliften: Speichern und Laden samt Karte; Bergbäche sperren keine Pisten, Flüsse im Tal
+//     und Seen schon, Gebäude bleiben aus dem Wasser
 //   - gleicher Zufall → gleiches Ergebnis (Benchmark-Gebiet zweimal; sonst wären die Tests nicht wiederholbar)
 // Aufruf: node tools/sim-test.js     Code 1, wenn eine Prüfung fehlschlägt.
 // SIM_DIR=/pfad/zu/js prüft Spieldateien aus einem anderen Ordner (z. B. absichtlich kaputte Kopie).
@@ -20,6 +21,7 @@ const { reporter } = require('./testlib');
 const DIR = process.env.SIM_DIR || path.join(__dirname, '..', 'public', 'js');
 const FILES = ['util', 'data', 'maps', 'terrain', 'world', 'nav', 'sim', 'bench', 'demo'];
 const MAP = 'sonnenkopf'; // kleinstes echtes Gebiet, mit Zubringerlift
+const MAP_WATER = 'montafon'; // Talfluss (Ill), Bergbäche und Bergseen
 
 // Frischer Kontext mit fest gesätem Zufall (rnd ist beim Laden an Math.random gebunden)
 function load(seed, onlyBench) {
@@ -37,6 +39,7 @@ function load(seed, onlyBench) {
   vm.runInContext(src, ctx, { filename: 'spiel.js' });
   ctx.__onlyBench = !!onlyBench; ctx.__reseed = reseed;
   ctx.__mapJson = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP + '.json'), 'utf8');
+  ctx.__mapJsonW = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_WATER + '.json'), 'utf8');
   return ctx;
 }
 
@@ -139,6 +142,32 @@ const HARNESS = String.raw`(() => {
   const M = Maps.prepare(JSON.parse(__mapJson)); Maps.cache[M.id] = M;
   const Rg = newGame('karriere', 99, { map: M, feeders: true });
   const rr = roundtrip(Rg);
+  // Gewässer: Bergbäche sperren keine Pisten (im Winter zugeschneit), Flüsse im Tal und Seen schon; Gebäude bleiben gesperrt
+  const MW = Maps.prepare(JSON.parse(__mapJsonW)); Maps.cache[MW.id] = MW;
+  const Gs = newGame('sandbox', 7, { map: MW });
+  const N = MW.mask.n, cm = MW.world / N, cells = { mtn: [], valley: [], lake: [] };
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = (i + 0.5) * cm, z = (j + 0.5) * cm; if (!inPlay(x, z) || !inLake(x, z)) continue;
+    if (mountainStream(x, z)) cells.mtn.push([x, z]);
+    else if (MW.lakes[j * N + i]) cells.lake.push([x, z]); else cells.valley.push([x, z]);
+  }
+  // die Ill fließt durch Gaschurn und St. Gallenkirch: Talfluss, auch wo sie höher als Schruns liegt
+  const illValley = MW.rivers.filter((r) => r.w >= 6 && r.valley).length;
+  let pisteOk = null, tries = 0;
+  for (const [x, z] of cells.mtn) {
+    if (pisteOk || tries > 400) break;
+    const [gx, gz] = tgrad(Gs, x, z), gl = Math.hypot(gx, gz); if (gl < 0.08) continue;
+    tries++;
+    const ux = gx / gl, uz = gz / gl; // bergauf
+    const p = planPath(Gs, 'piste', [[x + ux * 90, z + uz * 90], [x - ux * 90, z - uz * 90]], 30);
+    if (p.ok && p.pts.some((q) => mountainStream(q.x, q.z))) pisteOk = { x: Math.round(x), z: Math.round(z) };
+  }
+  const b0 = cells.mtn[0];
+  R.water = { illValley, counts: { mtn: cells.mtn.length, valley: cells.valley.length, lake: cells.lake.length },
+    mtnFree: cells.mtn.every(([x, z]) => waterBlocksPath(x, z) === null),
+    valleyMsg: cells.valley.length ? waterBlocksPath(...cells.valley[0]) : null, lakeMsg: cells.lake.length ? waterBlocksPath(...cells.lake[0]) : null,
+    pisteOk, tries, buildingBlocked: b0 ? !planBuilding(Gs, 'huette', b0[0], b0[1], 0).ok : null };
+  setWorld(M);
   R.real = { map: Rg.map, lifts: Rg.lifts.length, feeders: Rg.lifts.filter((l) => l.feeder).length, same: rr.same, diff: rr.diff, run: runDays(deserialize(rr.text), 1) };
   setWorld(null);
   return JSON.stringify(R);
@@ -177,6 +206,12 @@ if (R.old.ok) check('Alter Spielstand läuft weiter', R.old.run.days === 1 && R.
 check('Echtes Gebiet (' + MAP + ') mit Zubringer', R.real.map === MAP && R.real.feeders > 0, R.real.lifts + ' Lifte, davon ' + R.real.feeders + ' Zubringer');
 check('Echtes Gebiet: Speichern und Laden', R.real.same, R.real.same ? 'gleich' : R.real.diff);
 check('Echtes Gebiet: ein Tag läuft', R.real.run.days === 1 && R.real.run.badNumbers.length === 0, 'Zahlen: ' + list(R.real.run.badNumbers));
+const W = R.water;
+check('Gewässer gefunden (' + MAP_WATER + ': Bergbäche, Talfluss, Seen)', W.counts.mtn > 0 && W.counts.valley > W.counts.mtn && W.counts.lake > 0 && W.illValley >= 5, JSON.stringify(W.counts) + ', Talfluss-Abschnitte ' + W.illValley);
+check('Bergbäche sperren keine Wege', W.mtnFree, W.mtnFree ? 'frei' : 'gesperrt');
+check('Fluss im Tal und See sperren weiter', (W.valleyMsg === null || /Fluss im Tal/.test(W.valleyMsg)) && (W.lakeMsg === null || /See/.test(W.lakeMsg)) && !!(W.valleyMsg || W.lakeMsg), (W.valleyMsg || '–') + ' / ' + (W.lakeMsg || '–'));
+check('Piste quer über einen Bergbach baubar', !!W.pisteOk, W.pisteOk ? 'bei ' + W.pisteOk.x + ',' + W.pisteOk.z : 'keine gefunden (' + W.tries + ' Versuche)');
+check('Gebäude dürfen nicht in einen Bergbach', W.buildingBlocked === true, W.buildingBlocked ? 'gesperrt' : 'erlaubt');
 check('Gleicher Zufall, gleiches Ergebnis', R.fingerprint === R2.fingerprint, R.fingerprint === R2.fingerprint ? 'wiederholbar' : R.fingerprint + ' / ' + R2.fingerprint);
 console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 rep.finish();

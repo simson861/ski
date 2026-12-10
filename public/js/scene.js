@@ -462,7 +462,26 @@ const S3 = {
     this.terrU.uTnTex.value = this.tnRT.texture; this.tnLost = false;
     wt.dispose();
   },
-  // Wassermaske einer echten Karte (r: Wasser, g: fließend) aus Seenmaske und Flüssen, so breit wie in der Geländetextur
+  // Flüsse einer echten Karte in Abschnitte im Tal und am Berg zerlegen (je Karte einmal, Regel wie mountainStream)
+  riverParts() {
+    const M = CURMAP;
+    if (M._riverParts) return M._riverParts;
+    const out = { valley: [], mountain: [] };
+    for (const r of M.rivers) {
+      let cur = null, kind = null;
+      for (let k = 0; k < r.p.length; k++) {
+        const q = r.p[k], nx = r.p[Math.min(k + 1, r.p.length - 1)];
+        // breite Talflüsse ganz im Tal; Bäche (unter 6 m) abschnittsweise – vom Berg bis kurz vor den Ort zugeschneit
+        const kk = (r.w < 6 || !r.valley) && Maps.streamUp(M, (q[0] + nx[0]) / 2, (q[1] + nx[1]) / 2) ? 'mountain' : 'valley';
+        if (kk !== kind) { if (cur && cur.length > 1) out[kind].push([cur, r.w]); cur = cur ? [cur[cur.length - 1]] : []; kind = kk; }
+        cur.push(q);
+      }
+      if (cur && cur.length > 1) out[kind].push([cur, r.w]);
+    }
+    return (M._riverParts = out);
+  },
+  // Wassermaske einer echten Karte aus Seenmaske und Flüssen, so breit wie in der Geländetextur.
+  // r: Wasser; g: Fluss im Tal 1 (bleibt im Winter offen), Bergbach 0,5 (im Winter zugeschneit), See 0 (friert zu)
   waterMaskTex() {
     const S = CURMAP ? 2048 : 1, c = document.createElement('canvas'); c.width = c.height = S;
     const x = c.getContext('2d');
@@ -471,11 +490,16 @@ const S3 = {
       const M = CURMAP, N = M.mask.n, k = S / WORLD;
       const wm = document.createElement('canvas'); wm.width = wm.height = N;
       const wx = wm.getContext('2d'), img = wx.createImageData(N, N);
-      for (let i = 0; i < N * N; i++) { img.data[i * 4] = M.water[i] ? 255 : 0; img.data[i * 4 + 3] = 255; }
+      const lakeMask = M.lakes || M.water;
+      for (let i = 0; i < N * N; i++) { img.data[i * 4] = lakeMask[i] ? 255 : 0; img.data[i * 4 + 3] = 255; }
       wx.putImageData(img, 0, 0);
       x.imageSmoothingEnabled = true; x.drawImage(wm, 0, 0, S, S);
-      x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#ff0'; x.globalCompositeOperation = 'lighten';
-      for (const r of M.rivers) { x.lineWidth = Math.max(1, r.w * k); x.beginPath(); r.p.forEach((q, i) => (i ? x.lineTo(q[0] * k, q[1] * k) : x.moveTo(q[0] * k, q[1] * k))); x.stroke(); }
+      x.lineCap = 'round'; x.lineJoin = 'round'; x.globalCompositeOperation = 'lighten';
+      const parts = this.riverParts();
+      for (const [kind, col] of [['mountain', '#f80'], ['valley', '#ff0']]) {
+        x.strokeStyle = col;
+        for (const [pts, w] of parts[kind]) { x.lineWidth = Math.max(1, w * k); x.beginPath(); pts.forEach((q, i) => (i ? x.lineTo(q[0] * k, q[1] * k) : x.moveTo(q[0] * k, q[1] * k))); x.stroke(); }
+      }
     }
     const t = new THREE.CanvasTexture(c); t.flipY = false; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
     return t;
@@ -551,7 +575,10 @@ const S3 = {
         ${sunOn ? `
         // Gewässer: Seen frieren im Winter zu (Eis mit Schneeflecken), fließendes Wasser bleibt offen
         wat *= 1.0 - smoothstep(0.03, 0.1, tSlope); // Bäche am steilen Hang: kein Wasserspiegel (bleibt bei Tal-Flüssen und Seen)
-        float wIce = wat * uWinter * (1.0 - smoothstep(0.25, 0.6, riv)), wOpen = wat - wIce, wSnow = 0.0;
+        // riv: Fluss im Tal ~1 (bleibt offen), Bergbach ~0,5 (im Winter zugeschneit), See 0 (friert zu)
+        float rOpen = smoothstep(0.65, 0.85, riv), rMtn = smoothstep(0.2, 0.4, riv) * (1.0 - rOpen);
+        wat *= 1.0 - uWinter * rMtn;
+        float wIce = wat * uWinter * (1.0 - rOpen), wOpen = wat - wIce, wSnow = 0.0;
         if (wat > 0.003) {
           tBump *= 1.0 - wat;
           if (wIce > 0.003) {
@@ -790,12 +817,20 @@ const S3 = {
     const wm = document.createElement('canvas'); wm.width = wm.height = N;
     const wx = wm.getContext('2d'), img = wx.createImageData(N, N);
     const wc = winter ? [196, 212, 226] : [52, 104, 140];
-    for (let i = 0; i < N * N; i++) if (M.water[i]) { img.data[i * 4] = wc[0]; img.data[i * 4 + 1] = wc[1]; img.data[i * 4 + 2] = wc[2]; img.data[i * 4 + 3] = 235; }
+    const lakeMask = M.lakes || M.water;
+    for (let i = 0; i < N * N; i++) if (lakeMask[i]) { img.data[i * 4] = wc[0]; img.data[i * 4 + 1] = wc[1]; img.data[i * 4 + 2] = wc[2]; img.data[i * 4 + 3] = 235; }
     wx.putImageData(img, 0, 0);
     x.imageSmoothingEnabled = true; x.drawImage(wm, 0, 0, TEX, TEX);
-    // Flüsse und Bäche (fließendes Wasser friert nicht zu)
-    for (const r of M.rivers) line(r.p, r.w + 3, winter ? 'rgba(235,240,246,0.9)' : 'rgba(120,150,110,0.6)');
-    for (const r of M.rivers) line(r.p, r.w, winter ? '#5f7f94' : '#3f7aa3');
+    // Flüsse und Bäche: im Tal fließt das Wasser auch im Winter, am Berg sind Bäche zugeschneit (nur eine flache Rinne)
+    if (winter) {
+      const parts = this.riverParts();
+      for (const [pts, w] of parts.valley) line(pts, w + 3, 'rgba(235,240,246,0.9)');
+      for (const [pts, w] of parts.valley) line(pts, w, '#5f7f94');
+      for (const [pts, w] of parts.mountain) line(pts, w + 2, 'rgba(196,208,224,0.45)');
+    } else {
+      for (const r of M.rivers) line(r.p, r.w + 3, 'rgba(120,150,110,0.6)');
+      for (const r of M.rivers) line(r.p, r.w, '#3f7aa3');
+    }
     // Gleise
     for (const r of M.rails) { line(r, 6, winter ? 'rgba(150,140,130,0.9)' : 'rgba(120,105,90,0.9)'); line(r, 2.2, '#4d4a48'); }
     // Straßen: geräumt (grau) mit hellem Rand

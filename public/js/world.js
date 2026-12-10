@@ -486,7 +486,8 @@ function planPath(G, type, ctrl, width, editOf) {
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe das Grundstück unter „Land“.'; return res; }
     // echte Karten: Pisten dürfen Nebenstraßen und Güterwege queren, aber keine Hauptstraße oder Bahn
     if (CURMAP ? Maps.onRoad(CURMAP, p.x, p.z, 2, 8) : inVillage(p.x, p.z)) { res.err = CURMAP ? 'Nicht über die Hauptstraße oder die Bahn.' : 'Nicht durch das Dorf.'; return res; }
-    if (inLake(p.x, p.z)) { res.err = 'Nicht über den See.'; return res; }
+    const wErr = waterBlocksPath(p.x, p.z);
+    if (wErr) { res.err = wErr; return res; }
   }
   // Hindernisse
   let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;

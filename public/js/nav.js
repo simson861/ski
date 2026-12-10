@@ -228,7 +228,7 @@ function traceFreeride(G, nodes, near, st, side, dSki) {
     dx = i ? dx * 0.6 + fx / fl * 0.4 : fx / fl; dz = i ? dz * 0.6 + fz / fl * 0.4 : fz / fl;
     const dl = Math.hypot(dx, dz) || 1;
     x += dx / dl * 10; z += dz / dl * 10; len += 10;
-    if (!inPlay(x, z) || !isOwned(G, x, z) || inLake(x, z) || inVillage(x, z) || th(G, x, z) > y + 3) return null;
+    if (!inPlay(x, z) || !isOwned(G, x, z) || waterBlocksPath(x, z) || inVillage(x, z) || th(G, x, z) > y + 3) return null;
     pts.push({ x, z });
     if (inValley(G, x, z) && drop >= 120) {
       valley = true;

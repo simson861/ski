@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.34.0', items: [
+    '❄️ Bergbäche frieren zu: Im Winter liegen Bäche und kleine Flüsse am Berg unter Schnee – Pisten, Trails und Loipen dürfen sie jetzt queren. Flüsse im Tal und Seen bleiben gesperrt',
+  ] },
   { v: '2.33.0', items: [
     '🌊 Echtes Wasser: Flüsse und Seen spiegeln den Himmel, kräuseln sich und glitzern in der Sonne – auf allen Karten, vom Bergsee bis zur Donau',
     '🧊 Im Winter frieren Seen zu (Eis mit Schneeflecken), Flüsse fließen weiter',
