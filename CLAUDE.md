@@ -42,8 +42,10 @@ CI (`deploy.yml`) runs:
 - migration checks
 - `composer validate`/`install`
 - `php tests/run.php`
+- `node tools/js-check.js` (game JS, see below)
+- `node tools/economy-sim.js 2 1` as a smoke test (fails on exceptions or `NaN`)
 
-There is no lint config in the repo. To check the game JS, concatenate `public/js/*.js` in the `<script>` order of `templates/app.html` (all files share one global scope) and run ESLint with browser globals and `no-undef`.
+Check the game JS before every push: `node tools/js-check.js` (needs ESLint 9 and `globals`, e.g. `npm i -g eslint@9 globals` or `NODE_PATH`). It concatenates `public/js/*.js` in the `<script>` order of `templates/app.html` (all files share one global scope) and runs ESLint with `no-undef` and other bug-only rules, reporting original file and line. It also catches duplicate global declarations and files missing from `app.html` or from `FILES` in `templates/sw.js`. `templates/sw.js` and `tools/*.js` are checked separately. There is no lint config file in the repo; the rules live in the script.
 
 ## Releasing a version
 

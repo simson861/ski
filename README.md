@@ -155,6 +155,8 @@ Damit installierte Apps das Update bekommen, die Version an vier Stellen gemeins
 
 Neue JS-Dateien gehören zusätzlich als `<script>` in `templates/app.html` und in die Liste `FILES` in `templates/sw.js`.
 
+Vor jedem Push `node tools/js-check.js` ausführen (braucht ESLint 9 und das Paket `globals`, z. B. `npm i -g eslint@9 globals`). Es prüft alle Spieldateien zusammen in der Reihenfolge aus `app.html` (sie teilen sich einen globalen Gültigkeitsbereich) auf Syntaxfehler, doppelte globale Namen, unbekannte Namen und weitere sichere Fehler, außerdem ob jede Datei in `app.html` und in `FILES` steht. Die CI macht dasselbe und lässt zusätzlich die Wirtschafts-Simulation zwei Saisons laufen; schlägt etwas fehl, wird nicht deployt.
+
 Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Startbildschirm übernimmt die App eine neue Version selbst (auch die installierte App auf iPhone/iPad, beim Öffnen oder Zurückkehren); in einem laufenden Spiel erscheint „Neue Version verfügbar – tippen zum Aktualisieren“, das Spiel wird vorher gespeichert.
 
 ## Aufbau

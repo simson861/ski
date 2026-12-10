@@ -96,6 +96,20 @@ jobs:
         if: hashFiles('tests/run.php') != ''
         run: php tests/run.php
 
+      # Spiel-JavaScript: kein Build, Fehler gingen sonst direkt live. Node ist auf dem Runner vorinstalliert;
+      # ESLint nur für die Prüfung in einen eigenen Ordner (feste Versionen, kein package.json im Projekt).
+      - name: JavaScript prüfen
+        run: |
+          node --version
+          npm install --prefix "$RUNNER_TEMP/lint" --no-save --no-audit --no-fund --silent eslint@9.39.5 globals@15.15.0
+          NODE_PATH="$RUNNER_TEMP/lint/node_modules" node tools/js-check.js
+
+      - name: Simulation (Rauchtest)
+        run: |
+          # zwei Saisons Karriere ohne Grafik: bricht bei Laufzeitfehlern ab, NaN im Ergebnis gilt als Fehler
+          node tools/economy-sim.js 2 1 | tee sim.log
+          if grep -q NaN sim.log; then echo "::error::NaN in der Simulation"; exit 1; fi
+
       - name: Hinweise für den Server-Betrieb
         run: |
           if find . -name .htaccess -not -path './vendor/*' | grep -q .; then
