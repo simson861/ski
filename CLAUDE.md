@@ -29,6 +29,7 @@ php tests/run.php                       # all PHP tests (one plain script, no fr
 node tools/touch-test.js                # touch gestures in the real game (Playwright/Chromium, starts its own PHP server)
 node tools/camera-test.js               # mouse/keyboard camera (PG_URL=… to use a running server)
 node tools/context-test.js              # lost WebGL context: restore, reload with resume, no reload loop, background
+node tools/csp-test.js                  # clicks through the game and fails on any Content-Security-Policy violation
 node tools/economy-sim.js [Saisons] [Seed]   # headless career bot, prints money/profit/tax per season
 /?bench=1                               # in-browser rendering benchmark (results in window.BENCH)
 node tools/bench-run.js --gpu --out tools/bench/vorher.json   # benchmark all four quality levels (visible Chromium, real GPU)
@@ -70,6 +71,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
   - `public/index.php` calls `App::run()`, which routes pages (`/`, `/login`, `/auth/*`, `/impressum`, `/datenschutz`, `/health`, `/version`, `/sw.js`).
   - `/api/*` goes to `Api::handle()`.
   - `app.html` and `sw.js` live in `templates/` and are served through PHP (no-store headers, so Cloudflare never caches a stale service worker). `/version` parses the version from `templates/sw.js`.
+- **Content-Security-Policy:** `Http::securityHeaders()` sends `Http::CSP` on every PHP response: `script-src 'self'` (no inline scripts, no inline event handler attributes, no `eval`/`new Function`), no external origins, `style-src` allows `'unsafe-inline'`, images also `data:`/`blob:`. Violations are POSTed to `/csp-report` and logged as `CSP-Verstoß: …`. New external resources or inline code need a deliberate CSP change. In Playwright tools use `waitFor(page, fn, arg, opts)` from `tools/testlib.js`, never `page.waitForFunction` (its polling uses eval, which the CSP blocks).
 - **CSRF:** Every non-GET API call must send the header `X-Pistengaudi: 1` and `Content-Type: application/json`. The client does this in `Cloud.api()`.
 - **Config:** Only environment variables (`Config`), never a `.env` file. Important ones:
   - `APP_DATA_DIR`, `APP_URL`

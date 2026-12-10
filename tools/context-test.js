@@ -8,7 +8,7 @@
 //   4. im Hintergrund verloren: erst neu laden, wenn die App wieder zu sehen ist
 // Aufruf: node tools/context-test.js   (PG_URL=… für einen laufenden Server; Playwright mit Chromium nötig)
 
-const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame } = require('./testlib');
+const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame, waitFor } = require('./testlib');
 
 (async () => {
   const { chromium } = loadPlaywright();
@@ -65,7 +65,7 @@ const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame } = requir
     const nav = page.waitForNavigation({ timeout: 20000 }).then(() => true, () => false);
     await page.evaluate((e) => e.loseContext(), E);
     check('Ohne Rückkehr: Seite lädt neu', await nav, 'nach ' + 600 + ' ms Wartezeit');
-    await page.waitForFunction(() => typeof Game !== 'undefined' && Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles && document.querySelector('#loading').hidden, null, { timeout: 120000, polling: 300 });
+    await waitFor(page, () => typeof Game !== 'undefined' && Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles && document.querySelector('#loading').hidden, null, { timeout: 120000, polling: 300 });
     const s3 = await state();
     const camOk = Math.abs(s3.cam.x - camBefore.x) < 1 && Math.abs(s3.cam.z - camBefore.z) < 1 && Math.abs(s3.cam.yaw - camBefore.yaw) < 1e-3 && Math.abs(s3.cam.dist - camBefore.dist) < 1;
     check('Ohne Rückkehr: derselbe Spielstand offen', s3.slot === slotBefore && !s3.demo && (await page.evaluate(() => Game.G.day)) === dayBefore, 'Platz ' + s3.slot + ', Tag ' + dayBefore);
@@ -97,7 +97,7 @@ const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame } = requir
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
     check('Wieder sichtbar: dann wird neu geladen', await nav2, 'Neuladen nach dem Zurückkehren');
     page.off('framenavigated', onNav);
-    await page.waitForFunction(() => typeof Game !== 'undefined' && Game.G && !Game.demo && S3.terrainTiles, null, { timeout: 120000, polling: 300 });
+    await waitFor(page, () => typeof Game !== 'undefined' && Game.G && !Game.demo && S3.terrainTiles, null, { timeout: 120000, polling: 300 });
 
     check('Keine Fehler im Browser', errors.length === 0, errors.length ? errors.slice(0, 3).join(' | ') : 'keine');
   } catch (e) {

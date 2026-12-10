@@ -9,7 +9,7 @@
 // Voraussetzung: Playwright mit Chromium (lokal installiert oder global: NODE_PATH=$(npm root -g)).
 // Endet mit Code 1, wenn ein Kriterium verfehlt wird.
 
-const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame } = require('./testlib');
+const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame, waitFor } = require('./testlib');
 
 (async () => {
   const { chromium } = loadPlaywright();
@@ -50,7 +50,7 @@ const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame } = requir
     const cam = () => page.evaluate(() => ({ x: S3.cam.x, z: S3.cam.z, dist: S3.cam.dist, pitch: S3.cam.pitch, yaw: S3.cam.yaw }));
     const pick = (x, y) => page.evaluate(([x, y]) => { S3.syncCamera(); const g = S3.pickGround(x, y); return g && { x: g.x, y: g.y, z: g.z }; }, [x, y]);
     const screenOf = (p) => page.evaluate((p) => { S3.syncCamera(); const s = S3.toScreen(p.x, p.y, p.z); return { x: s.x, y: s.y }; }, p);
-    const settle = () => page.waitForFunction(() => !Input.zoomLog && !Input.fly && !Input.inert, null, { timeout: 60000, polling: 50 }).then(() => page.waitForTimeout(100));
+    const settle = () => waitFor(page, () => !Input.zoomLog && !Input.fly && !Input.inert, null, { timeout: 60000, polling: 50 }).then(() => page.waitForTimeout(100));
     const deg = (r) => r * 180 / Math.PI;
     const camShift = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
     await page.evaluate(() => { Input.inertiaOn = true; });

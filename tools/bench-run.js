@@ -24,7 +24,7 @@
 // Voraussetzung: Playwright mit Chromium (lokal oder global installiert).
 
 const fs = require('fs'), path = require('path');
-const { loadPlaywright, startServer, BROWSER_ARGS, login } = require('./testlib');
+const { loadPlaywright, startServer, BROWSER_ARGS, login, waitFor } = require('./testlib');
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes('--' + n);
@@ -99,7 +99,7 @@ async function measure() {
     await login(page, server.url);
     for (const q of quals) {
       await page.goto(server.url + '/?bench=1&q=' + q + extra);
-      await page.waitForFunction(() => window.BENCH && window.BENCH.done, null, { timeout: 900000, polling: 500 });
+      await waitFor(page, () => window.BENCH && window.BENCH.done, null, { timeout: 900000, polling: 500 });
       const B = await page.evaluate(() => window.BENCH);
       if (flag('shots')) for (const r of B.results) fs.writeFileSync(out.replace(/\.json$/, '') + '-' + q + '-' + r.view + '.jpg', Buffer.from(r.shot.split(',')[1], 'base64'));
       for (const r of B.results) delete r.shot;

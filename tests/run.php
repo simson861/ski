@@ -189,6 +189,24 @@ $imp = $legal('impressum'); $ds = $legal('datenschutz');
 check('Impressum mit Anschrift und E-Mail', str_contains($imp, 'Moritz Epple') && str_contains($imp, '78567 Fridingen') && str_contains($imp, 'mailto:mo@epple-online.de') && str_contains($imp, '§ 5 DDG'));
 check('Datenschutz nennt Google, Cloudflare und Rechte', str_contains($ds, 'Google Ireland') && str_contains($ds, 'Cloudflare') && str_contains($ds, 'Art. 15 DSGVO') && str_contains($ds, 'Baden-Württemberg'));
 
+echo "Content-Security-Policy\n";
+$csp = [];
+foreach (explode(';', Http::CSP) as $part) {
+    $w = preg_split('/\s+/', trim($part)) ?: [];
+    if ($w && $w[0] !== '') {
+        $csp[array_shift($w)] = $w;
+    }
+}
+check('Skripte nur von hier, ohne Inline und eval', ($csp['script-src'] ?? null) === ["'self'"]);
+check('keine fremden Quellen außer data:/blob:', !preg_match('#https?:|\*#', Http::CSP));
+check('object-src none, base-uri none, frame-ancestors self', ($csp['object-src'] ?? null) === ["'none'"] && ($csp['base-uri'] ?? null) === ["'none'"] && ($csp['frame-ancestors'] ?? null) === ["'self'"]);
+$rep = Http::cspReportLine('{"csp-report":{"document-uri":"https://x.de/?code=geheim","violated-directive":"script-src-elem","effective-directive":"script-src-elem","blocked-uri":"inline","source-file":"https://x.de/","line-number":12}}');
+check('Bericht (csp-report) wird eine Logzeile ohne Abfrageteil', $rep === 'CSP-Verstoß: script-src-elem blockiert inline auf https://x.de/ (https://x.de/:12)');
+$rep2 = Http::cspReportLine('[{"type":"csp-violation","body":{"documentURL":"https://x.de/","effectiveDirective":"img-src","blockedURL":"https://evil.example/a.png"}}]');
+check('Bericht (Reporting-API) wird gelesen', $rep2 !== null && str_contains($rep2, 'img-src blockiert https://evil.example/a.png'));
+check('unbrauchbarer Bericht wird ignoriert', Http::cspReportLine('kaputt') === null && Http::cspReportLine('{"x":1}') === null);
+check('Steuerzeichen werden entfernt', !str_contains((string) Http::cspReportLine('{"csp-report":{"blocked-uri":"a\nb"}}'), "\n"));
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');

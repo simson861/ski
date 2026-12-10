@@ -94,7 +94,7 @@ async function main() {
   for (const [f, g] of single) {
     const code = fs.readFileSync(path.join(ROOT, f), 'utf8');
     // Werkzeuge reichen Code als Text in den Browser (page.evaluate): Namen des Spiels sind dort bekannt
-    const extra = /page\.evaluate|waitForFunction/.test(code) ? Object.fromEntries([...text.matchAll(/^(?:const|let|var|function|async function|class)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => [m[1], 'readonly'])) : {};
+    const extra = /page\.evaluate|waitFor\(page/.test(code) ? Object.fromEntries([...text.matchAll(/^(?:const|let|var|function|async function|class)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => [m[1], 'readonly'])) : {};
     for (const m of await lint(code, path.join(ROOT, f), { ...g, ...globals.browser, ...extra })) report(f, m.line || 1, m.column || 1, m.message + (m.ruleId ? ' (' + m.ruleId + ')' : ''));
   }
 

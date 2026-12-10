@@ -25,6 +25,20 @@ async function startServer() {
 // Chromium mit Software-WebGL (läuft auch ohne Grafikkarte)
 const BROWSER_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
+// Warten, bis fn(arg) im Spiel wahr ist. Ersatz für page.waitForFunction: Das wertet mit Zeitintervall Text per eval
+// aus, was die Content-Security-Policy des Spiels (script-src 'self') verbietet; page.evaluate ist davon nicht betroffen.
+async function waitFor(page, fn, arg, opts = {}) {
+  const timeout = opts.timeout || 30000, every = opts.polling || 100, end = Date.now() + timeout;
+  for (;;) {
+    let ok = false;
+    // nur wahr/falsch zurückholen (das Ergebnis kann ein großes Objekt sein, z. B. die Geländekacheln)
+    try { const h = await page.evaluateHandle(fn, arg); ok = await h.evaluate((v) => !!v); await h.dispose(); } catch (e) { if (!/context was destroyed|navigation|Target closed/i.test(e.message)) throw e; }
+    if (ok) return true;
+    if (Date.now() > end) throw new Error('waitFor: nach ' + timeout + ' ms nicht erfüllt: ' + String(fn).slice(0, 120));
+    await new Promise((r) => setTimeout(r, every));
+  }
+}
+
 // Prüfungen sammeln und ausgeben
 function reporter() {
   const results = [];
@@ -43,12 +57,12 @@ function reporter() {
 async function openGame(page, url, map) {
   await login(page, url);
   await page.goto(url + '/');
-  await page.waitForFunction(() => typeof Game !== 'undefined' && typeof S3 !== 'undefined' && S3.renderer, null, { timeout: 120000 });
+  await waitFor(page, () => typeof Game !== 'undefined' && typeof S3 !== 'undefined' && S3.renderer, null, { timeout: 120000 });
   await startGame(page, map);
 }
 async function startGame(page, map) {
   await page.evaluate((m) => { S3.autoQ = false; S3.setQuality('niedrig', false, true); Game.start('sandbox', m, false); }, map || null);
-  await page.waitForFunction(() => Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles, null, { timeout: 600000, polling: 500 });
+  await waitFor(page, () => Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles, null, { timeout: 600000, polling: 500 });
   await page.evaluate(() => { Game.G.speed = 0; Game.G.tutorial = -1; for (const s of ['#tut', '#tray']) { const e = document.querySelector(s); if (e) e.hidden = true; } UI.cancelTool(); });
 }
 
@@ -60,4 +74,4 @@ async function login(page, url) {
   });
 }
 
-module.exports = { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame, startGame, login };
+module.exports = { waitFor, loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame, startGame, login };

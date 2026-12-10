@@ -53,11 +53,45 @@ final class Http
         return (self::isHttps() ? 'https' : 'http') . '://' . explode(',', $host)[0];
     }
 
+    /**
+     * Content-Security-Policy: Skripte nur von der eigenen Adresse (alle Spieldateien liegen unter public/,
+     * Cloudflares E-Mail-Schutz lädt ebenfalls von hier), keine Inline-Skripte und kein eval.
+     * Inline-Styles bleiben erlaubt: die Seiten haben <style>-Blöcke, das Spiel setzt style-Attribute in HTML-Text.
+     * Bilder auch als data:/blob: (Fotomodus, Vorschaubilder, Benchmark). Verstöße meldet der Browser an /csp-report.
+     */
+    public const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        . "connect-src 'self'; media-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; font-src 'self'; "
+        . "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'; report-uri /csp-report";
+
     public static function securityHeaders(): void
     {
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: same-origin');
         header('X-Frame-Options: SAMEORIGIN');
+        header('Content-Security-Policy: ' . self::CSP);
+    }
+
+    /**
+     * Verstoß-Bericht des Browsers (application/csp-report oder Reporting-API) als eine kurze Logzeile,
+     * null bei unbrauchbarem Inhalt. Nur Richtlinie, blockierte Quelle und Seite – keine weiteren Daten.
+     */
+    public static function cspReportLine(string $body): ?string
+    {
+        $d = json_decode($body, true);
+        if (!is_array($d)) {
+            return null;
+        }
+        $r = $d['csp-report'] ?? ($d[0]['body'] ?? null);
+        if (!is_array($r)) {
+            return null;
+        }
+        $get = static fn (string ...$keys): string => (string) (array_values(array_filter(array_map(static fn ($k) => $r[$k] ?? null, $keys), 'is_scalar'))[0] ?? '?');
+        $clean = static fn (string $s): string => mb_substr(preg_replace('/[^\P{C}]+/u', ' ', $s) ?? '', 0, 160);
+        $dir = $clean($get('effective-directive', 'effectiveDirective', 'violated-directive'));
+        $blocked = $clean($get('blocked-uri', 'blockedURL'));
+        $page = $clean(preg_replace('/[?#].*$/', '', $get('document-uri', 'documentURL')) ?? '');
+        $where = $clean($get('source-file', 'sourceFile')) . ':' . $clean($get('line-number', 'lineNumber'));
+        return 'CSP-Verstoß: ' . $dir . ' blockiert ' . $blocked . ' auf ' . $page . ' (' . $where . ')';
     }
 
     public static function json(int $status, array $data): void

@@ -21,6 +21,17 @@ final class App
             self::serviceWorker();
             return;
         }
+        if ($p === '/csp-report') {
+            // Verstöße gegen die Content-Security-Policy ins Container-Log (ohne Anmeldung, höchstens 8 KB)
+            if ($m === 'POST') {
+                $line = Http::cspReportLine((string) file_get_contents('php://input', false, null, 0, 8192));
+                if ($line !== null) {
+                    error_log($line);
+                }
+            }
+            http_response_code(204);
+            return;
+        }
         if ($p === '/version') {
             Http::text(200, self::version());
             return;

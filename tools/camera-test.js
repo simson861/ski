@@ -9,7 +9,7 @@
 // Voraussetzung: Playwright mit Chromium (lokal installiert oder global: NODE_PATH=$(npm root -g)).
 // Endet mit Code 1, wenn ein Kriterium verfehlt wird.
 
-const { loadPlaywright, startServer, BROWSER_ARGS, login } = require('./testlib');
+const { loadPlaywright, startServer, BROWSER_ARGS, login, waitFor } = require('./testlib');
 
 (async () => {
   const { chromium } = loadPlaywright();
@@ -25,16 +25,16 @@ const { loadPlaywright, startServer, BROWSER_ARGS, login } = require('./testlib'
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
     await login(page, server.url);
     await page.goto(server.url + '/');
-    await page.waitForFunction(() => typeof Game !== 'undefined' && typeof S3 !== 'undefined' && S3.renderer, null, { timeout: 120000 });
+    await waitFor(page, () => typeof Game !== 'undefined' && typeof S3 !== 'undefined' && S3.renderer, null, { timeout: 120000 });
 
     // Spiel starten (Fantasieberg, freies Bauen), Grafik niedrig, Spiel pausiert
     const startGame = async (map) => {
       await page.evaluate((m) => { S3.autoQ = false; S3.setQuality('niedrig', false, true); Game.start('sandbox', m, false); }, map);
-      await page.waitForFunction(() => Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles, null, { timeout: 600000, polling: 500 });
+      await waitFor(page, () => Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles, null, { timeout: 600000, polling: 500 });
       await page.evaluate(() => { Game.G.speed = 0; for (const s of ['#tut', '#tray']) { const e = document.querySelector(s); if (e) e.hidden = true; } UI.cancelTool(); Input.inertiaOn = false; });
     };
     const setCam = (o) => page.evaluate((o) => { Input.stopMotion(); Object.assign(S3.cam, o, { follow: null }); S3.cam.y = th(S3.G, S3.cam.x, S3.cam.z); S3.syncCamera(); }, o);
-    const settle = () => page.waitForFunction(() => !Input.zoomLog && !Input.fly && !Input.inert, null, { timeout: 60000, polling: 50 }).then(() => page.waitForTimeout(150));
+    const settle = () => waitFor(page, () => !Input.zoomLog && !Input.fly && !Input.inert, null, { timeout: 60000, polling: 50 }).then(() => page.waitForTimeout(150));
     const pick = (x, y) => page.evaluate(([x, y]) => { S3.syncCamera(); const g = S3.pickGround(x, y); return g && { x: g.x, y: g.y, z: g.z }; }, [x, y]);
     const screenOf = (p) => page.evaluate((p) => { S3.syncCamera(); const s = S3.toScreen(p.x, p.y, p.z); return { x: s.x, y: s.y }; }, p);
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
