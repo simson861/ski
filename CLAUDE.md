@@ -1,0 +1,126 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Pistengaudi: a 3D ski-resort building game (German UI, mobile-first PWA). Two halves:
+
+- **Server:** PHP 8.4 in FrankenPHP, no third-party packages. Google login (OpenID Connect), SQLite, saves and Hall of Fame.
+- **Game:** plain browser JavaScript with three.js (vendored, global `THREE`). There is no build step; the files under `public/` are served as they are.
+
+Deploys happen automatically via GitHub Actions on every push to `main` (`.github/workflows/deploy.yml`).
+
+Everything is written in German: UI text, code comments, commit messages and the changelog. Keep it that way.
+
+## Commands
+
+```bash
+# Database (SQLite in APP_DATA_DIR, default var/)
+php bin/console migrate                 # apply migrations (no questions asked)
+php bin/console status                  # show pending migrations
+
+# Local server; dev login without Google via the button on /login or GET /auth/dev
+APP_ENV=development DEV_LOGIN_EMAIL=ich@example.de php -S localhost:8080 -t public tests/dev-router.php
+#   add ADMIN_EMAILS=ich@example.de for the admin area
+
+# Tests
+php tests/run.php                       # all PHP tests (one plain script, no framework, no per-test filter)
+node tools/touch-test.js                # touch gestures in the real game (Playwright/Chromium, starts its own PHP server)
+node tools/camera-test.js               # mouse/keyboard camera (PG_URL=… to use a running server)
+node tools/economy-sim.js [Saisons] [Seed]   # headless career bot, prints money/profit/tax per season
+/?bench=1                               # in-browser rendering benchmark (results in window.BENCH)
+
+# Map data of real resorts (generated, never edit public/data/maps/ by hand)
+node tools/maps/build.js [region]       # behind a proxy: NODE_USE_ENV_PROXY=1
+```
+
+CI (`deploy.yml`) runs:
+- `php -l` on all PHP files
+- migration checks
+- `composer validate`/`install`
+- `php tests/run.php`
+
+There is no lint config in the repo. To check the game JS, concatenate `public/js/*.js` in the `<script>` order of `templates/app.html` (all files share one global scope) and run ESLint with browser globals and `no-undef`.
+
+## Releasing a version
+
+Every user-visible change bumps the version **in all four places together**. Installed PWAs only update when `templates/sw.js` changes:
+
+- `CACHE` in `templates/sw.js`
+- `GAME_VERSION` in `public/js/main.js`
+- every `?v=` in `templates/app.html`
+- every `?v=` in `public/manifest.webmanifest`
+
+Also add an entry at the top of `CHANGELOG` in `public/js/news.js`. It is shown in-game, so write it in player language.
+
+New JS files must be added both as a `<script>` in `templates/app.html` and to `FILES` in `templates/sw.js`.
+
+## Server architecture (`src/`, namespace `App`)
+
+- **Routing:**
+  - `public/index.php` calls `App::run()`, which routes pages (`/`, `/login`, `/auth/*`, `/impressum`, `/datenschutz`, `/health`, `/version`, `/sw.js`).
+  - `/api/*` goes to `Api::handle()`.
+  - `app.html` and `sw.js` live in `templates/` and are served through PHP (no-store headers, so Cloudflare never caches a stale service worker). `/version` parses the version from `templates/sw.js`.
+- **CSRF:** Every non-GET API call must send the header `X-Pistengaudi: 1` and `Content-Type: application/json`. The client does this in `Cloud.api()`.
+- **Config:** Only environment variables (`Config`), never a `.env` file. Important ones:
+  - `APP_DATA_DIR`, `APP_URL`
+  - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+  - `ALLOWED_EMAILS` / `ALLOWED_DOMAINS`
+  - `ADMIN_EMAILS`
+  - `SESSION_LIFETIME_DAYS`
+  - `APP_ENV`, `DEV_LOGIN_EMAIL`
+
+  The README table lists them all.
+- **Auth:** `Auth::user()` returns the user array (`id, email, name, picture, nickname, admin`). For blocked users (`user_blocks`) it ends the session and sets `Auth::$blocked`.
+- **Domain classes:**
+  - `Saves`: 5 slots per user, revision-based conflict detection, history.
+  - `Fame`: Hall of Fame and nicknames.
+  - `Admin`: user list and blocking.
+- **Migrations:**
+  - `migrations/NNN_name.sql` are append-only. CI rejects modified or deleted migrations, `BEGIN`/`COMMIT`, and duplicate numbers.
+  - The server runs `migrate` on deploy.
+  - When adding a table, also add it to the required-table list in `App::health()`.
+- **Tests:** `tests/run.php` defines one `check()` helper and works through sections in order against a temporary `APP_DATA_DIR`. New tests are appended before the `// aufräumen` block. `ROOT` is `App\ROOT` (a namespaced constant), so it is not available unqualified in the test script.
+
+## Game architecture (`public/js/`)
+
+- **Script order:** Classic `<script>` files, not modules. Every top-level `const`/`function` is a global shared across files, so the order in `templates/app.html` matters:
+
+  util → data → maps → terrain → world → nav → sim → models → scene → sound → input → icons → ui → photo → savefile → tutorial → news → cloud → bench → demo → admin → main
+
+- **Game state `G`:** one plain object created by `newGame()` or `deserialize()` in `world.js`.
+  - `world.js` also holds building without a grid (`plan*`/`build*`/`place*` functions; the build functions pay themselves), land purchase and `serialize`/`deserialize`.
+  - Saves are JSON with explicit field lists. When adding persistent fields, extend both sides and keep old saves loading (missing field → sensible default).
+- **Units:**
+  - World coordinates are meters.
+  - Time is game minutes: `DAY_START`, `LIFT_OPEN`, `LIFT_CLOSE` etc. in `data.js`.
+  - Skiers are *groups*: each skier object stands for `G.plan.k` guests. Money and guest counts are multiplied by `k`, but building capacities (e.g. gastro `cap`) count objects.
+- **Simulation (`sim.js`):**
+  - `simStep()`/`step()` advance time and run guests, lifts and events.
+  - `endDay()` books costs/income and pushes a `G.history` entry with a copy of `G.today`.
+  - `endSeason()` handles season change, profit tax and wear.
+  - Demand and pricing live in `computeDemand()`/`computePlan()`.
+  - The simulation never touches the DOM. It emits events through `Bus.emit(type, data)`, and `UI.onEvent` reacts (toasts, season report, …).
+  - Messages go through `msg(G, …)`.
+- **Navigation (`nav.js`):** `buildNav(G)` builds the guest graph `G.nav`:
+  - nodes are path points and lift tops
+  - edges are along paths (`k:0`), junctions (`k:1`) and lifts (`k:2`)
+  - `dist`/`distDown` give the distance to the valley with or without lifts
+  - `downAt` marks where cabin/aerial lifts carry guests down
+
+  Rerun `buildNav` (and usually `updatePathStatus`) after any change to lifts, paths or buildings. Guest decisions live in `decide()` in `sim.js`.
+- **Economy:** All balancing constants sit together in `data.js` (`LIFT_STAFF`, `GOODS`, `TAX`/`seasonTax`, `LAND_GROWTH`/`LAND_MAX`, `WEAR_*`, `VILLAGE_UPGRADES`, `BLEVELS`, `GASTRO_PEAK` in sim). Tune them with `tools/economy-sim.js`, not by guessing.
+- **Rendering:** `scene.js` (`S3`) is the three.js scene; `syncAll()` rebuilds objects after changes. `models.js` builds procedural low-poly meshes; there are no image or audio assets apart from icons.
+- **UI (`ui.js`):**
+  - HUD, build tray (`openCat`), tools and hint bar.
+  - Info/menu sheet: `openSheet` → `refreshSheet`. Sheets with `live: true` re-render their `.live` part about every 700 ms.
+  - Modal dialogs: `UI.ask`, `UI.confirmDlg`. Never use native `alert`/`confirm`/`prompt`.
+- **Modes on `Game` (`main.js`):**
+  - `demo`: the fully built start-screen resort from `demo.js`. The clock is frozen at 11:30 and events are suppressed.
+  - `viewing`: read-only view of another player's resort (Hall of Fame) or of any save (admin). In this mode nothing is saved, and `UI.lockView()` disables all buttons and inputs in sheets except those with class `view-ok` and those inside `.tabs`. New purely navigational buttons need `view-ok`.
+  - `Bench.on`: the benchmark from `?bench=1`.
+- **Persistence:**
+  - `Slots` (`savefile.js`) stores up to 5 saves in localStorage via the guarded `Store`.
+  - `Cloud` (`cloud.js`) syncs each slot with the server (revisions, conflicts, deletions), handles the nickname prompt and redirects to `/login` (`?gesperrt=1` when blocked).
+- **Headless simulation:** `util, data, maps, terrain, world, nav, sim` (plus `demo`) have no DOM dependency. Concatenate them and run them in a Node `vm` context with `btoa`/`atob`; `tools/economy-sim.js` shows how. Note: `rnd` is bound to `Math.random` at load time.
