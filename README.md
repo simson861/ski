@@ -32,7 +32,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Liftstationen: aufgeständerte Terminal-Haube über dem Umlenkrad, Hallendach aus Holzleimbindern, Einstiegsband, Bedienkabine, Maschinenhaus sowie Warteschlangen-Gitter und Drehkreuze an der Talstation; Sessel und Gondeln fahren in den Stationen um das Umlenkrad
   - Stützen mit Joch, Rollenbatterien, Wartungsbühne und Leiter, Fachwerkmasten für Pendel- und 3S-Bahnen; sichtbare Seile, abgerundete Gondelkabinen, Sessel mit Polstern, Bügel und Fußraste
   - realistische Größenverhältnisse von Gästen, Sesseln und Gebäuden (aus der Ferne werden Gäste vergrößert, damit man sie sieht)
-  - Wald aus Fichten, Zirben und Lärchen mit Fernbildern
+  - Wald aus drei Baumarten: Fichten mit hängenden, unregelmäßigen Zweigetagen, buschige Zirben an der Waldgrenze, Lärchen (im Winter kahl); Schattierung in der Krone, Schnee auf den Zweigen, Wind in den Wipfeln; in der Ferne Fernbilder, die aus den 3D-Modellen gerendert werden
   - gibt das Handy den Grafikspeicher frei, kommt die Grafik von selbst zurück oder das Spiel lädt kurz neu und macht an derselben Stelle weiter
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
   - Schneefall, Regen und Nebel

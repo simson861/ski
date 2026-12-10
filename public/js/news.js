@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.35.0', items: [
+    '🌲 Neue Bäume: Fichten mit hängenden, unregelmäßigen Zweigetagen und Schnee auf den Ästen, buschige Zirben an der Waldgrenze und Lärchen – im Sommer hellgrün, im Winter kahl',
+    '🌬️ Die Wipfel wiegen sich im Wind, bei Sturm deutlich',
+    '🔭 Auch der Wald in der Ferne zeigt jetzt die drei Baumarten mit Licht und Schnee',
+  ] },
   { v: '2.34.0', items: [
     '❄️ Bergbäche frieren zu: Im Winter liegen Bäche und kleine Flüsse am Berg unter Schnee – Pisten, Trails und Loipen dürfen sie jetzt queren. Flüsse im Tal und Seen bleiben gesperrt',
   ] },

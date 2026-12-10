@@ -1059,20 +1059,105 @@ function lowHull(m) {
   box(B, m.body, MT.PLAIN); box(R, m.roof, MT.ROOF);
   return { body: B.empty ? null : B.build(), roof: R.empty ? null : R.build(), win: null, lights: [] };
 }
-// Bäume (Fichte), Winter- und Sommerversion
-function makeTree(winter) {
-  // Schlanke Fichte: 6 hängende Etagen, oben spitz, Schnee auf den Zweigen
-  const B = new GB();
-  B.add(new THREE.CylinderGeometry(0.18, 0.32, 2.4, 5, 1, true), 0x4a3020, B.mat(0, 1.2, 0));
-  const N = 6;
-  for (let i = 0; i < N; i++) {
-    const f = i / (N - 1), r = 2.7 * (1 - f * 0.78) + 0.25, h = 3.3 - f * 0.9, y = 1.3 + i * 1.95;
-    const col = i % 2 ? 0x1d3a2b : 0x214232;
-    B.add(new THREE.ConeGeometry(r, h, 7, 1, true), col, B.mat(0, y + h / 2, 0, i * 0.7));
-    if (winter) B.add(new THREE.ConeGeometry(r * 0.72, h * 0.34, 7, 1, true), i % 2 ? 0xe9eef6 : 0xf2f5fa, B.mat(0, y + h * 0.84, 0, i * 0.7 + 0.2));
+// ---------- Bäume ----------
+// Eigene Geometrie je Art mit Farbe je Eckpunkt (Schattierung in der Krone: innen und unten dunkler, Spitzen heller)
+// und aSnow: wie viel Schnee dort liegen kann (0…1). Wie weiß ein Baum ist, steuert der Shader (uTreeSnow).
+// Arten: 0 Fichte, 1 Zirbe, 2 Lärche (im Winter kahl). Höhe rund 12–15 m bei Maßstab 1.
+const TREE_KINDS = 3;
+class TB {
+  constructor(seed) { this.p = []; this.n = []; this.c = []; this.s = []; this.r = mulberry32(seed); }
+  // Eckpunkt: Position, Normale (wird normiert), Farbe (Zahl), Helligkeit, Schnee
+  v(x, y, z, nx, ny, nz, col, k, snow) {
+    const l = Math.hypot(nx, ny, nz) || 1;
+    _col.set(col);
+    this.p.push(x, y, z); this.n.push(nx / l, ny / l, nz / l);
+    this.c.push(_col.r * k, _col.g * k, _col.b * k); this.s.push(clamp(snow, 0, 1));
   }
-  B.add(new THREE.ConeGeometry(0.35, 2.2, 5, 1, true), 0x1d3a2b, B.mat(0, 1.3 + N * 1.95 + 0.4, 0));
-  return B.build();
+  // Stamm: offener Zylinder aus Dreiecken
+  trunk(r0, r1, h, seg, col) {
+    for (let i = 0; i < seg; i++) {
+      const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      this.v(c0 * r0, 0, s0 * r0, c0, 0, s0, col, 0.7, 0); this.v(c1 * r1, h, s1 * r1, c1, 0, s1, col, 0.9, 0); this.v(c1 * r0, 0, s1 * r0, c1, 0, s1, col, 0.7, 0);
+      this.v(c0 * r0, 0, s0 * r0, c0, 0, s0, col, 0.7, 0); this.v(c0 * r1, h, s0 * r1, c0, 0, s0, col, 0.9, 0); this.v(c1 * r1, h, s1 * r1, c1, 0, s1, col, 0.9, 0);
+    }
+  }
+  // Zweigetage als Stern: Spitze am Stamm, außen abwechselnd hängende Zweigspitzen und Kerben (unregelmäßig)
+  tier(yb, h, R, n, col, light, snow, droop = 0.32, notch = 0.68) {
+    const rot = this.r() * Math.PI * 2, r = this.r, top = yb + h;
+    const ring = [];
+    for (let i = 0; i < n * 2; i++) {
+      const a = rot + i / (n * 2) * Math.PI * 2 + (r() - 0.5) * 0.25, tip = i % 2 === 0;
+      const rr = R * (tip ? 0.82 + r() * 0.36 : notch * (0.85 + r() * 0.3));
+      const y = tip ? yb - droop * R * (0.7 + r() * 0.6) : yb + h * 0.18;
+      ring.push({ x: Math.cos(a) * rr, y, z: Math.sin(a) * rr, tip, a });
+    }
+    for (let i = 0; i < ring.length; i++) {
+      const A = ring[i], B = ring[(i + 1) % ring.length];
+      // Spitze am Stamm: dunkel (von der Etage darüber beschattet), Schnee auf der Oberseite
+      this.v(0, top, 0, 0, 1, 0, col, light * 0.55, snow * 0.8);
+      for (const P of [B, A]) this.v(P.x, P.y, P.z, Math.cos(P.a), P.tip ? 0.25 : 0.75, Math.sin(P.a), col, light * (P.tip ? 1.12 + this.r() * 0.15 : 0.85), snow * (P.tip ? 0.0 : 0.3 + this.r() * 0.2));
+    }
+  }
+  // Büschel (Zirbe): verzerrter Ikosaeder, Normalen vom Kronenmittelpunkt aus
+  blob(cx, cy, cz, rx, ry, rz, col, light, crownY) {
+    const g = new THREE.IcosahedronGeometry(1, 0).toNonIndexed(), P = g.attributes.position.array;
+    for (let i = 0; i < P.length; i += 3) {
+      const j = 0.85 + this.r() * 0.3, x = cx + P[i] * rx * j, y = cy + P[i + 1] * ry * j, z = cz + P[i + 2] * rz * j;
+      const ny = P[i + 1], out = Math.hypot(x, z) / 3.2, up = (y - crownY) / 4;
+      this.v(x, y, z, P[i] + x * 0.15, ny + 0.2, P[i + 2] + z * 0.15, col, light * clamp(0.62 + out * 0.22 + up * 0.25 + ny * 0.12, 0.45, 1.25), ny > 0.45 ? (ny - 0.45) * 1.6 : 0);
+    }
+    g.dispose();
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('aSnow', new THREE.Float32BufferAttribute(this.s, 1));
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    return g;
+  }
+}
+// winter: nur für die Lärche (im Winter kahl); Fichte und Zirbe tragen Schnee über aSnow
+function makeTree(kind, winter) {
+  const T = new TB(101 + kind * 17 + (winter ? 5 : 0));
+  if (kind === 0) { // Fichte: schlank, 7 hängende Etagen
+    T.trunk(0.2, 0.12, 3.2, 5, 0x4a3426);
+    const N = 7;
+    for (let i = 0; i < N; i++) {
+      const f = i / (N - 1), R = 2.95 * (1 - f * 0.8) + 0.3, h = 3.1 - f * 1.0, yb = 1.4 + i * 1.78 + (T.r() - 0.5) * 0.3;
+      T.tier(yb, h, R, 8, winter ? (i % 2 ? 0x1c3a2a : 0x21412f) : (i % 2 ? 0x25482f : 0x2b5135), 0.72 + f * 0.38, 0.75 + f * 0.25);
+    }
+    T.tier(1.4 + N * 1.78 - 0.4, 2.0, 0.42, 4, winter ? 0x21412f : 0x2b5135, 1.1, 0.9, 0.2);
+  } else if (kind === 1) { // Zirbe: kurzer Stamm, runde, buschige Krone aus Büscheln
+    T.trunk(0.3, 0.16, 5.5, 5, 0x4b3a2c);
+    const col = winter ? 0x1f3d33 : 0x284a3c;
+    T.blob(0, 6.4, 0, 2.0, 2.6, 2.0, col, 0.7, 6.4); // dunkler Kern
+    for (let i = 0; i < 7; i++) {
+      const a = i / 7 * Math.PI * 2 + T.r() * 0.6, rr = 1.6 + T.r() * 0.9, y = 4.4 + T.r() * 3.6;
+      T.blob(Math.cos(a) * rr, y, Math.sin(a) * rr, 1.1 + T.r() * 0.5, 0.8 + T.r() * 0.4, 1.1 + T.r() * 0.5, col, 0.9, 6.4);
+    }
+    T.blob(0.3, 8.9, -0.2, 1.1, 1.0, 1.1, col, 1.05, 6.4); T.blob(-0.6, 8.2, 0.7, 0.9, 0.8, 0.9, col, 1.0, 6.4);
+  } else if (!winter) { // Lärche im Sommer: hell und licht
+    T.trunk(0.18, 0.1, 4, 5, 0x5a4434);
+    const N = 7;
+    for (let i = 0; i < N; i++) {
+      const f = i / (N - 1), R = 2.4 * (1 - f * 0.78) + 0.25, h = 2.4 - f * 0.7, yb = 2.0 + i * 1.75 + (T.r() - 0.5) * 0.4;
+      T.tier(yb, h, R, 6, 0x6f9440, 0.8 + f * 0.3, 0, 0.18, 0.5);
+    }
+  } else { // Lärche im Winter: kahl, nur Stamm und dünne Äste
+    T.trunk(0.18, 0.06, 13.5, 5, 0x5d4c3e);
+    for (let i = 0; i < 12; i++) {
+      const f = i / 11, R = 2.6 * (1 - f * 0.8) + 0.25, y = 2.0 + i * 0.98, rot = T.r() * 6.28;
+      for (let k = 0; k < 6; k++) {
+        const a = rot + k / 5 * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), px = -cz * 0.07, pz = cx * 0.07, ex = cx * R, ez = cz * R, ey = y - 0.25 - R * 0.15;
+        for (const sgn of [1, -1]) { // beidseitig
+          T.v(px * sgn, y + 0.05, pz * sgn, 0, 1, 0, 0x5d4c3e, 0.85, 0.3); T.v(ex, ey, ez, cx, 0.4, cz, 0x6e5d4e, 1.0, 0.15); T.v(-px * sgn, y - 0.05, -pz * sgn, 0, 1, 0, 0x5d4c3e, 0.85, 0.3);
+        }
+      }
+    }
+  }
+  return T.build();
 }
 function makeRock() {
   const B = new GB();
