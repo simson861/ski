@@ -52,30 +52,33 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - **Skitourenrouten** zeichnest du vom Tal bergauf.
   - **Loipen** brauchen kein Gefälle (höchstens 20 % Steigung). Setzt du den letzten Punkt neben den ersten, wird die Loipe eine Runde, sonst laufen die Langläufer hin und zurück. Langläufer kommen auch ohne Lifte, zahlen 8 € Loipengebühr, parken am Start (blaues Schild) und kehren danach gern in eine nahe Hütte ein. Ab etwa 10 cm Schnee ist eine Loipe offen.
   - Nach einem erfolgreichen Bau ist das Werkzeug wieder abgewählt (Abriss bleibt für mehrere Objekte aktiv).
-  - **Gebäude** setzt du frei, drehst sie und versetzt sie später. Das Gelände wird dabei automatisch eingeebnet. Jedes Gebäude hat drei Ausbaustufen.
+  - **Gebäude** setzt du frei, drehst sie und versetzt sie später. Das Gelände wird dabei automatisch eingeebnet. Jedes Gebäude hat drei Ausbaustufen, der Parkplatz vier (bis zum Großparkhaus mit 2.000 Plätzen). Schneekanonen, Flutlicht und Sprengmasten lassen sich mehrere hintereinander aufstellen.
   - **Bauzeit:** Bauen dauert Tage, mit sichtbarer Baustelle. Expressbau gibt es gegen Aufpreis.
 - **Gäste mit Persönlichkeit:**
   - Skifahrer haben unterschiedliches Können, werden hungrig und frieren.
   - Sie kehren in Hütten ein und feiern Après-Ski.
   - Antippen zeigt, was ein Gast denkt. Mit „Folgen“ begleitet die Kamera ihn.
 - **Zeit:** Tempo 1× bis 8×, dazu „bis morgen vorspulen“ und eine 3-Tage-Wettervorhersage.
+- **Wirtschaft:** Ticketpreis frei wählbar (die Obergrenze wächst mit dem fairen Preis), Einnahmen aus Tickets, Gastronomie, Hotels, Verleih, Skischule und Parken. Große Gebiete kosten mehr: Liftpersonal je Bahn, Wareneinsatz, jedes weitere Grundstück wird teurer, am Saisonende fällt Gewinnsteuer an (Investitionen mindern sie), ältere Anlagen verschleißen und lassen sich per Generalrevision erneuern. Kredit bis 600.000 €.
 - **Beschneiung mit Wasser:** Schneekanonen brauchen Wasser. Der Bach reicht nur für wenige Kanonen, Speicherteiche speichern mehr.
-- **Wachsendes Dorf:** Nach jeder Saison entstehen neue Ferienhäuser im Tal. Mit Skibus, Straßenausbau und Bahnanschluss reisen mehr Gäste an.
+- **Wachsendes Dorf:** Nach jeder Saison entstehen neue Ferienhäuser im Tal. Mit Skibus, Straßenausbau, Tourismusverband und Bahnanschluss reisen mehr Gäste an; Skibus und Straße haben je zwei weitere (teure) Ausbaustufen. Gebaut wird im Menü unter *Dorf* oder in der Bauleiste unter *Gebäude → Dorf*.
 - **Freeride und Skitouren:** Profis fahren abseits der Pisten durch den Tiefschnee und hinterlassen Spuren. Tourengeher steigen mit Fellen auf. Lawinensprengmasten halten die Hänge nach Neuschnee offen.
 - **Fotomodus:** Oberfläche ausblenden, Kamera bis auf Augenhöhe, Tageszeit und Filter wählen, Bild speichern oder teilen.
 - **Umgebungsgeräusche:** Wind, Stimmen, Liftantrieb, Schneekanonen, Après-Ski-Musik und Vögel, je nach Kameraposition.
 - **Bergsommer:** Nach der Wintersaison folgt eine Sommersaison mit Wanderern, Mountainbikern, Familien, Spielplatz, Aussichtsplattform und Rodelbahn.
 - **Events:** Skirennen, Fackelabfahrt mit Feuerwerk, Après-Ski-Party, Bergfest und Bike-Rennen.
-- **Pisten-Menü:** Alle Pisten und Wege mit Länge, Gefälle, Breite, Steilheit (mit Farbverlauf), Schnee, Präparierung, Fahrten, Start und Ziel; Filter nach Farbe und Problemen, Knöpfe zum Zeigen, Bearbeiten und Sperren. Die Gesamt-Pistenkilometer stehen oben neben der Uhrzeit.
+- **Pisten-Menü:** Alle Pisten und Wege mit Länge, Gefälle, Breite, Steilheit (mit Farbverlauf), Schnee, Präparierung, Fahrten, Start und Ziel; Filter nach Farbe und Problemen, Knöpfe zum Zeigen, Bearbeiten und Sperren. Die Gesamt-Pistenkilometer stehen oben neben der Uhrzeit. Dazu: Reichen die Pistenraupen für alle Pisten?
+- **Lifte-Menü:** Auslastung jedes Lifts (Fahrten gegen Förderleistung), Fahrten, Wartezeit, Schlange, Kosten und Zustand, live aktualisiert; Hinweis auf den Lift mit der längsten Wartezeit.
 - **Überblick:**
   - Die Attraktivität wird in Einzelfaktoren aufgeschlüsselt.
   - Engpässe werden angezeigt (Anreise, Liftkapazität).
   - Beschwerden der Gäste kommen mit Tipps.
+  - Reicht die Gastronomie? Plätze, Bedarf zur Mittagszeit und welche Hütten voll waren.
   - Die Tagesbilanz zeigt Einnahmen und Ausgaben.
-  - Statistik pro Lift und Piste, dazu Warnungen bei Sackgassen.
+  - Statistik pro Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
 - **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
-- **Hall of Fame** (Startbildschirm und Menü → Spiel): je Gebiet die Bestwerte aus Karriere-Spielen – Pistenkilometer, Gäste-Rekordtag, Bewertung und Lifte. Gezeigt werden Vorname und Anfangsbuchstabe des Nachnamens; wer nicht erscheinen möchte, nimmt dort den Haken heraus. Mit 👀 siehst du dir das Skigebiet eines anderen Spielers an (sein bester Karriere-Spielstand auf diesem Gebiet): Es läuft wie ein normales Spiel, du kannst dich umschauen und alles antippen, aber es gibt keine Bauleiste und nichts wird gespeichert; „Zurück“ führt zum Startbildschirm.
+- **Hall of Fame** (Startbildschirm und Menü → Spiel): je Gebiet die Bestwerte aus Karriere-Spielen – Pistenkilometer, Gäste-Rekordtag, Bewertung und Lifte. Gezeigt wird der **Nickname**, den jeder Spieler beim ersten Öffnen nach der Anmeldung wählt (änderbar in der Hall of Fame und unter Menü → Spiel; Spieler ohne Nickname erscheinen mit Vorname und Anfangsbuchstabe); wer nicht erscheinen möchte, nimmt dort den Haken heraus. Mit 👀 siehst du dir das Skigebiet eines anderen Spielers an (sein bester Karriere-Spielstand auf diesem Gebiet): Es läuft wie ein normales Spiel, du kannst dich umschauen und alles antippen, aber es gibt keine Bauleiste und nichts wird gespeichert; „Zurück“ führt zum Startbildschirm.
 - **Neuigkeiten:** Unten auf dem Startbildschirm steht, was in den letzten Versionen neu ist (`public/js/news.js`, bei jeder Version ergänzen).
 - **Speichern:** Bis zu **5 Spielstände**. Ein neues Spiel kommt auf den ersten freien Platz; sind alle belegt, wählst du, welcher überschrieben wird. Laden und Löschen unter „Spielstände“ auf dem Startbildschirm oder unter Menü → Spiel. Angemeldet werden alle Plätze mit dem Server abgeglichen. Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.pistengaudi`, ältere `.gipfel`-Dateien gehen auch) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Aus Datei laden“ (sie kommt auf einen freien Platz).
 
@@ -139,15 +142,18 @@ Sind weder `ALLOWED_EMAILS` noch `ALLOWED_DOMAINS` gesetzt, darf jedes Google-Ko
 
 ### Datenschutz
 
-Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie bis zu 5 Spielstände (je Platz mit bis zu 10 älteren Sicherungsständen) und für die Hall of Fame je Gebiet die Bestwerte aus Karriere-Spielen. In der Hall of Fame sehen andere Spieler nur Vorname und Anfangsbuchstaben des Nachnamens und können sich das beste Karriere-Skigebiet je Gebiet ansehen; beides lässt sich dort abschalten.
+Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie bis zu 5 Spielstände (je Platz mit bis zu 10 älteren Sicherungsständen) sowie der Nickname, für die Hall of Fame je Gebiet die Bestwerte aus Karriere-Spielen und bei gesperrten Konten Zeitpunkt und Grund der Sperre. In der Hall of Fame sehen andere Spieler nur den Nickname und können sich das beste Karriere-Skigebiet je Gebiet ansehen; beides lässt sich dort abschalten. Die öffentliche Datenschutzerklärung und das Impressum stehen in `templates/legal.php` (`/datenschutz`, `/impressum`, ohne Anmeldung erreichbar, verlinkt ganz unten im Hauptmenü und auf der Anmeldeseite).
 
 ## Neue Version veröffentlichen
 
-Damit installierte Apps das Update bekommen, die Version an drei Stellen gemeinsam erhöhen:
+Damit installierte Apps das Update bekommen, die Version an vier Stellen gemeinsam erhöhen:
 
 - `CACHE` in `templates/sw.js` (der Service Worker wird über PHP mit `Cache-Control: no-store` ausgeliefert, damit kein Zwischenspeicher wie Cloudflare einen alten Stand hält; `/version` zeigt die ausgelieferte Version)
 - `GAME_VERSION` in `public/js/main.js`
-- alle `?v=` in `templates/app.html` und `public/manifest.webmanifest`
+- alle `?v=` in `templates/app.html`
+- alle `?v=` in `public/manifest.webmanifest`
+
+Neue JS-Dateien gehören zusätzlich als `<script>` in `templates/app.html` und in die Liste `FILES` in `templates/sw.js`.
 
 Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Startbildschirm übernimmt die App eine neue Version selbst (auch die installierte App auf iPhone/iPad, beim Öffnen oder Zurückkehren); in einem laufenden Spiel erscheint „Neue Version verfügbar – tippen zum Aktualisieren“, das Spiel wird vorher gespeichert.
 
@@ -159,13 +165,14 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | --- | --- |
 | `public/index.php` | Einstiegspunkt für alle Pfade ohne Datei unter `public/` |
 | `src/bootstrap.php` | Zeitzone Europe/Berlin, Fehlerbehandlung (immer ins Container-Log), Autoloader, Datenverzeichnis anlegen |
-| `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/health`, `/api/…` |
-| `src/Auth.php` | Google-Anmeldung (OpenID Connect) und Sitzung im Datenverzeichnis |
-| `src/Fame.php` | Hall of Fame: Bestwerte je Spieler und Gebiet, Ranglisten, Ausblenden (`GET/PUT /api/fame`), Skigebiet ansehen (`GET /api/fame/view?user=…&map=…`) |
+| `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/impressum`, `/datenschutz`, `/health`, `/version`, `/sw.js`, `/api/…` |
+| `src/Auth.php` | Google-Anmeldung (OpenID Connect) und Sitzung im Datenverzeichnis; gesperrte Konten werden abgemeldet |
+| `src/Fame.php` | Hall of Fame: Bestwerte je Spieler und Gebiet, Ranglisten, Ausblenden (`GET/PUT /api/fame`), Skigebiet ansehen (`GET /api/fame/view?user=…&map=…`), Nickname (`PUT /api/nickname`) |
+| `src/Admin.php` | Admin-Bereich (`ADMIN_EMAILS`): Benutzerliste mit Spielständen (`GET /api/admin/users`), Sperren (`PUT /api/admin/block`), Spielstand ansehen (`GET /api/admin/save?user=…&slot=…`) |
 | `src/Api.php`, `src/Saves.php` | Spielstand-API (`GET /api/saves`, `GET/PUT/DELETE /api/save?slot=1…5`, `GET /api/me`) und Speicherung mit Revision und Sicherungen je Platz |
 | `src/Db.php`, `src/Migrator.php`, `migrations/` | SQLite im Datenverzeichnis, Migrationen per `bin/console migrate` |
 | `src/Config.php`, `src/Http.php`, `src/Paths.php` | Umgebungsvariablen, Proxy-Header (HTTPS, Client-IP), Pfade |
-| `templates/` | Spielseite (`app.html`) und Anmeldeseite (nicht öffentlich) |
+| `templates/` | Spielseite (`app.html`), Anmeldeseite (`login.php`), Impressum und Datenschutz (`legal.php`), Service Worker (`sw.js`) |
 | `tests/run.php` | Tests: `php tests/run.php` |
 
 **Spiel (Browser):** Klassische `<script>`-Dateien ohne Module und ohne Build unter `public/`. Die Reihenfolge in `templates/app.html` ist wichtig. three.js liegt als gebündelte Datei unter `public/js/vendor/three.min.js` (Version 0.187, globales `THREE`).
@@ -191,6 +198,8 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/news.js` | Neuigkeiten (Changelog) und Hall of Fame |
 | `js/cloud.js` | Spielstände mit dem Server abgleichen (je Platz: Hochladen, Löschen, Konflikte zwischen Geräten) |
 | `js/bench.js` | Benchmark-Modus (`?bench=1`) |
+| `js/demo.js` | Vorführ-Skigebiet im Hintergrund des Startbildschirms (voll ausgebaut, Gäste unterwegs, Uhr steht auf 11:30) |
+| `js/admin.js` | Admin-Bereich im Spiel (nur für Konten aus `ADMIN_EMAILS`) |
 | `js/main.js` | Start, Spielschleife, Auto-Grafik, Leerlauf, PWA |
 | `sw.js` (liegt unter `templates/`, ausgeliefert über PHP) | Service Worker für den Offline-Betrieb |
 | `data/maps/` | Kartendaten der echten Gebiete (erzeugt, nicht von Hand bearbeiten) |
