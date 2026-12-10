@@ -79,6 +79,7 @@ const S3 = {
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
+    this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
     // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
@@ -1117,7 +1118,7 @@ const S3 = {
     const g = new THREE.CircleGeometry(LAKE.r + 12, 64); g.rotateX(-Math.PI / 2); g.scale(1, 1, 1 / 1.25);
     const mat = winter ? new THREE.MeshStandardMaterial({ color: 0xdce9f4, roughness: 0.35, metalness: 0 })
       : new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.92 });
-    this.waterMat = this.patchSun(mat);
+    this.waterMat = this.patchSun(mat, true);
     if (CURMAP) { this.lake = null; return; } // echte Karten: Gewässer sind in die Geländetextur gemalt
     this.lake = new THREE.Mesh(g, mat);
     this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
@@ -2183,26 +2184,40 @@ const S3 = {
   },
   resetSunMask() { const M = this.sm; M.slot.fill(null); M.job = null; M.out = null; this.sunU.uSunUV.value.set((HN - 1) / (HN * WORLD), 0.5 / HN); },
   // Material um Berg- und Wolkenschatten ergänzen (nach anderen Shader-Anpassungen aufrufen)
-  patchSun(mat) {
+  // perPixel: Schatten je Bildpunkt lesen (große Flächen mit wenigen Eckpunkten, z. B. der See)
+  patchSun(mat, perPixel) {
     const prev = mat.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey() : '';
+    const mode = () => (this.legacy ? 'alt' : perPixel ? 'frag' : this.sunObj);
     mat.onBeforeCompile = (sh, r) => {
       prev.call(mat, sh, r);
-      if (this.legacy) return;
+      const m = mode();
+      if (m === 'alt' || m === 'off') return;
       Object.assign(sh.uniforms, this.sunU);
       // Weltposition aus der Kameraposition (gilt auch für Instanzen und zusammengeführte Teile)
+      const XZ = '(transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition).xz';
+      if (m === 'vert') {
+        // je Eckpunkt lesen und über die Fläche mitteln
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vSunL;' + SUN_FRAG)
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvSunL = sunLit(' + XZ + ');');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSunL;')
+          .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\nreflectedLight.directDiffuse *= vSunL; reflectedLight.directSpecular *= vSunL;');
+        return;
+      }
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSunXZ;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvSunXZ = (transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition).xz;');
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvSunXZ = ' + XZ + ';');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSunXZ;' + SUN_FRAG)
         .replace('#include <lights_fragment_begin>', SUN_LIGHT('vSunXZ'));
     };
-    mat.customProgramCacheKey = () => key + (this.legacy ? '|alt' : '|sun');
+    mat.customProgramCacheKey = () => key + '|sun-' + mode();
     mat.needsUpdate = true;
     return mat;
   },
   // Nur für den Benchmark (ab=1): Shader wie vor den Berg- und Wolkenschatten (Rauschen je Bildpunkt gerechnet, keine
   // Schattenmaske), um alt und neu im selben Lauf auf demselben Gerät zu vergleichen
-  setLegacy(on) {
-    this.legacy = !!on;
+  // Varianten: 'alt' (wie vor den Schatten), 'neu' (Objekte je Bildpunkt), 'vert' (Objekte je Eckpunkt), 'ohne' (Objekte ohne Schatten)
+  setLegacy(v) {
+    this.legacy = v === true || v === 'alt';
+    this.sunObj = v === 'vert' ? 'vert' : v === 'ohne' ? 'off' : 'frag';
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     for (const m of [this.matBody, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matFig, this.matFigJ, this.terrainMat, this.ribbonMat]) if (m) m.needsUpdate = true;
   },

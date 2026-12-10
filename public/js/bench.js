@@ -200,10 +200,13 @@ const Bench = {
     if (tArg) S3.photoT = clamp(tArg, 0, 1440);
     // ab=1: alt und neu im selben Lauf vergleichen (Shader ohne/mit Bergschatten, abwechselnd alt, neu, alt, neu) –
     // auf demselben Gerät im selben Zustand, daher aussagekräftiger als Messungen zu verschiedenen Zeiten
-    const passes = arg('ab', 0) ? ['alt', 'neu', 'alt', 'neu'] : [null];
+    // ab=2: zusätzlich zwei Varianten für Objekte (Bäume, Gebäude, Pisten, Figuren): 'vert' liest die Schatten je
+    // Eckpunkt statt je Bildpunkt, 'ohne' lässt sie dort weg (zeigt, was die Objekte überhaupt kosten)
+    const abN = arg('ab', 0), order = abN >= 2 ? ['alt', 'neu', 'vert', 'ohne'] : ['alt', 'neu'];
+    const passes = abN ? [...order, ...order] : [null];
     const res = [];
     for (const variant of passes) for (const v of this.views(G)) {
-      if (variant) S3.setLegacy(variant === 'alt');
+      if (variant) S3.setLegacy(variant);
       Object.assign(S3.cam, v.cam, { follow: null, y: th(G, v.cam.x, v.cam.z) });
       await this.frames(arg('w', 45));
       const st = this.st;
@@ -244,13 +247,14 @@ const Bench = {
   show(B) {
     const f = (n) => n.toLocaleString('de-DE');
     const g = (v) => (v === null || v === undefined ? '–' : v);
-    // A/B-Lauf: je Ansicht der beste Wert beider Durchgänge für alt und neu
+    // A/B-Lauf: je Ansicht und Variante der beste Wert beider Durchgänge, Abweichung gegenüber alt
     let ab = '';
     if (B.results[0].variant) {
+      const vars = [...new Set(B.results.map((r) => r.variant))], views = [...new Set(B.results.map((r) => r.view))];
       const best = (view, va, k) => Math.min(...B.results.filter((r) => r.view === view && r.variant === va).map((r) => (r.ms[k] === null ? Infinity : r.ms[k])));
-      const views = [...new Set(B.results.map((r) => r.view))], cell = (a, n) => (isFinite(a) ? '<td>' + a.toFixed(2) + '</td><td>' + n.toFixed(2) + '</td><td>' + (n - a >= 0 ? '+' : '') + ((n - a) / a * 100).toFixed(0) + ' %</td>' : '<td>–</td><td>–</td><td></td>');
-      ab = '<table style="width:100%;border-collapse:collapse;margin-top:6px;text-align:right"><tr><th style="text-align:left">Vergleich alt/neu</th><th>GPU sync alt</th><th>neu</th><th></th><th>GPU alt</th><th>neu</th><th></th><th>Bild alt</th><th>neu</th><th></th></tr>' +
-        views.map((v) => '<tr><td style="text-align:left">' + v + '</td>' + cell(best(v, 'alt', 'gpuSync'), best(v, 'neu', 'gpuSync')) + cell(best(v, 'alt', 'gpuLo'), best(v, 'neu', 'gpuLo')) + cell(best(v, 'alt', 'frame'), best(v, 'neu', 'frame')) + '</tr>').join('') + '</table>';
+      const cells = (v, k) => vars.map((va) => { const a = best(v, 'alt', k), n = best(v, va, k); return '<td>' + (isFinite(n) ? n.toFixed(2) + (va !== 'alt' && isFinite(a) ? ' <small>(' + (n - a >= 0 ? '+' : '') + ((n - a) / a * 100).toFixed(0) + ' %)</small>' : '') : '–') + '</td>'; }).join('');
+      const tab = (k, name) => '<table style="width:100%;border-collapse:collapse;margin-top:6px;text-align:right"><tr><th style="text-align:left">' + name + '</th>' + vars.map((va) => '<th>' + va + '</th>').join('') + '</tr>' + views.map((v) => '<tr><td style="text-align:left">' + v + '</td>' + cells(v, k) + '</tr>').join('') + '</table>';
+      ab = tab('gpuSync', 'GPU sync ms') + (B.device.gpuTimer ? tab('gpuLo', 'GPU ms') : '') + tab('frame', 'Bild ms');
     }
     const rows = B.results.map((r) => '<tr><td>' + r.view + (r.variant ? ' (' + r.variant + ')' : '') + '</td><td>' + f(r.tris) + '</td><td>' + f(r.calls) + '</td><td>' + f(r.shadowTris) + '</td><td>' + f(r.shadowCalls) + '</td><td>' + r.ms.sim + '</td><td>' + r.ms.scene + '</td><td>' + r.ms.render + '</td><td>' + r.ms.ui + '</td><td>' + g(r.ms.gpu) + '</td><td>' + r.ms.gpuSync + '</td><td>' + g(r.ms.frameP95) + '</td><td>' + r.guests + '</td></tr>').join('');
     const el = document.createElement('div');
