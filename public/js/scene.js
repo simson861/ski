@@ -2541,14 +2541,42 @@ const S3 = {
       this.scene.add(s); this.clouds.push(s);
     }
   },
+  // Niederschlag in zwei Ebenen: fern (Kasten um den Blickpunkt, feine Flocken) und nah (Kasten um die Kamera, große
+  // weiche Flocken). Lage und Bewegung rechnet die Grafikkarte (feste Zufallswerte, Zeit, Wind); Dichte über drawRange.
   makeWeather() {
-    const n = 4000, p = new Float32Array(n * 3);
-    for (let i = 0; i < n * 3; i++) p[i] = Math.random();
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.flakeBase = p.slice();
-    this.flakes = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2.4, map: this.puffTex, transparent: true, depthWrite: false, opacity: 0.9 }));
-    this.flakes.frustumCulled = false; this.flakes.visible = false;
-    this.scene.add(this.flakes);
+    const mk = (n) => {
+      const p = new Float32Array(n * 3), sz = new Float32Array(n);
+      for (let i = 0; i < n * 3; i++) p[i] = Math.random();
+      for (let i = 0; i < n; i++) { const r = Math.random(); sz[i] = 0.45 + r * r * 1.4; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aSize', new THREE.BufferAttribute(sz, 1));
+      const m = new THREE.ShaderMaterial({
+        uniforms: { uC: { value: new THREE.Vector3() }, uBox: { value: 100 }, uHgt: { value: 80 }, uT: { value: 0 }, uFall: { value: 0.1 }, uWind: { value: new THREE.Vector2() }, uSize: { value: 1 }, uScale: { value: 600 }, uCol: { value: new THREE.Color(1, 1, 1) }, uOp: { value: 0.9 }, uRain: { value: 0 }, uNear: { value: 0 } },
+        transparent: true, depthWrite: false,
+        vertexShader: `attribute float aSize; uniform vec3 uC; uniform float uBox, uHgt, uT, uFall, uSize, uScale, uNear; uniform vec2 uWind; varying float vA;
+          void main(){
+            vec3 p = position;
+            float y = fract(p.y - uT * uFall * (0.6 + p.x * 0.5));
+            float x = fract(p.x + uT * uWind.x * (0.8 + p.z * 0.4) + sin(p.z * 23.0 + uT * 1.3) * 0.006 * (1.0 + uNear * 3.0));
+            float z = fract(p.z + uT * uWind.y * (0.8 + p.y * 0.4) + cos(p.x * 19.0 + uT * 1.1) * 0.006 * (1.0 + uNear * 3.0));
+            vec3 wp = uC + vec3((x - 0.5) * uBox * 2.0, (y - 0.5) * uHgt, (z - 0.5) * uBox * 2.0);
+            vec4 mv = viewMatrix * vec4(wp, 1.0);
+            float d = -mv.z;
+            gl_PointSize = clamp(aSize * uSize * uScale / max(d, 0.5), 1.0, 48.0);
+            vA = smoothstep(uNear > 0.5 ? 1.5 : uBox * 0.15, uNear > 0.5 ? 6.0 : uBox * 0.4, d) * (1.0 - smoothstep(uBox * 0.8, uBox * 1.6, d)) * (0.55 + aSize * 0.3);
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `uniform vec3 uCol; uniform float uOp, uRain; varying float vA;
+          void main(){
+            vec2 q = gl_PointCoord - 0.5;
+            float a = uRain > 0.5 ? (1.0 - smoothstep(0.05, 0.12, abs(q.x))) * (1.0 - smoothstep(0.25, 0.5, abs(q.y))) : 1.0 - smoothstep(0.18, 0.5, length(q));
+            gl_FragColor = vec4(uCol, a * vA * uOp);
+          }`,
+      });
+      const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 5;
+      this.scene.add(pts);
+      return pts;
+    };
+    this.flakes = mk(9000); this.flakesNear = mk(3000);
     this.flakeT = 0;
   },
   makeParticles() {
@@ -2690,7 +2718,8 @@ const S3 = {
     const n = this.dayLight(t), ss = this.sunset(t);
     this.night = n;
     const cloudy = CLOUDY.includes(G.weather);
-    const dim = cloudy ? 0.55 : 1;
+    // Sonne hinter Wolken: bewölkt gedämpft, bei Niederschlag und Nebel fast nur noch diffuses Licht (kaum Schatten)
+    const dim = !cloudy ? 1 : G.weather === 'wolken' ? 0.55 : 0.28;
     // Sonnenstand
     const { az, el } = this.sunAt(t);
     const T = this._lt || (this._lt = { dir: new THREE.Vector3(), sun: new THREE.Color(), top: new THREE.Color(), hor: new THREE.Color(), tmp: new THREE.Color(), col: {} });
@@ -2734,7 +2763,7 @@ const S3 = {
     const sc = this.sun.shadow.camera;
     if (sc.right !== R) { sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix(); }
     // Nebel
-    const fogD = G.weather === 'nebel' ? 0.25 : G.weather === 'schnee' || G.weather === 'sturm' || G.weather === 'regen' ? 0.55 : 1;
+    const fogD = G.weather === 'nebel' ? 0.25 : G.weather === 'sturm' ? 0.38 : G.weather === 'schnee' ? 0.62 - clamp((G.newSnow || 15) / 45, 0, 1) * 0.22 : G.weather === 'regen' ? 0.55 : 1;
     this.scene.fog.color.copy(hor);
     this.scene.fog.near = c.dist * 0.6 * fogD + 300 * fogD;
     this.scene.fog.far = (c.dist * 4 + 4500) * fogD;
@@ -2751,21 +2780,29 @@ const S3 = {
     }
     // Niederschlag
     const snowing = G.weather === 'schnee' || G.weather === 'sturm' || G.weather === 'regen' || G.weather === 'gewitter';
-    this.flakes.visible = snowing;
+    this.flakes.visible = this.flakesNear.visible = snowing;
     if (snowing) {
-      const rain = G.weather === 'regen' || G.weather === 'gewitter';
-      const P = this.flakes.geometry.attributes.position.array, B = this.flakeBase;
-      const box = clamp(c.dist * 1.1, 200, 1600), hgt = box * 0.8;
+      const rain = G.weather === 'regen' || G.weather === 'gewitter', storm = G.weather === 'sturm';
+      // Stärke: Neuschnee des Tages (10–45 cm), Sturm dicht, Regen und Gewitter fest
+      const amt = rain ? (G.weather === 'gewitter' ? 1 : 0.75) : storm ? 1 : clamp(0.35 + (G.newSnow || 15) / 45 * 0.65, 0.35, 1);
+      const lowQ = this.quality === 'niedrig' ? 0.55 : 1;
       this.flakeT += dt;
-      const fall = rain ? 0.9 : G.weather === 'sturm' ? 0.35 : 0.12, wind = G.weather === 'sturm' ? 0.6 : 0.04;
-      for (let i = 0; i < P.length; i += 3) {
-        const yy = ((B[i + 1] - this.flakeT * fall * (0.6 + B[i] * 0.5)) % 1 + 1) % 1;
-        const xx = ((B[i] + this.flakeT * wind + Math.sin(B[i + 2] * 20 + this.flakeT) * 0.004) % 1 + 1) % 1;
-        P[i] = c.x + (xx - 0.5) * box * 2; P[i + 1] = c.y - hgt * 0.3 + yy * hgt; P[i + 2] = c.z + (B[i + 2] - 0.5) * box * 2;
+      // Wind aus Westen mit Böen; Sturm treibt den Schnee fast waagrecht
+      const gust = 1 + 0.45 * Math.sin(this.flakeT * 0.7) * Math.sin(this.flakeT * 0.23 + 1);
+      const wv = (storm ? 0.5 : rain ? 0.06 : 0.035) * gust;
+      const fall = rain ? 0.9 : storm ? 0.32 : 0.11;
+      const col = rain ? [0.66, 0.75, 0.85] : [1, 1, 1];
+      const box = clamp(c.dist * 1.1, 200, 1600);
+      for (const [pts, near] of [[this.flakes, false], [this.flakesNear, true]]) {
+        const U = pts.material.uniforms, cp = near ? this.camera.position : null, bx = near ? 45 : box;
+        if (near) U.uC.value.copy(cp); else U.uC.value.set(c.x, c.y + box * 0.1, c.z);
+        U.uBox.value = bx; U.uHgt.value = near ? 70 : box * 0.8; U.uT.value = this.flakeT;
+        U.uFall.value = fall * (near ? 1.6 : 1); U.uWind.value.set(wv * (near ? 1.6 : 1), wv * 0.35 * (near ? 1.6 : 1));
+        U.uSize.value = near ? (rain ? 0.22 : 0.17) : clamp(c.dist / 160, 2, 10) * (rain ? 0.9 : 1);
+        U.uScale.value = this.H * 0.9; U.uCol.value.setRGB(col[0], col[1], col[2]); U.uOp.value = rain ? 0.7 : near ? 0.9 : 0.95;
+        U.uRain.value = rain ? 1 : 0; U.uNear.value = near ? 1 : 0;
+        pts.geometry.setDrawRange(0, Math.round(pts.geometry.attributes.position.count * amt * lowQ * (near && this.photo ? 0.5 : 1)));
       }
-      this.flakes.geometry.attributes.position.needsUpdate = true;
-      this.flakes.material.size = clamp(c.dist / 260, 1.2, 6) * (rain ? 0.7 : 1);
-      this.flakes.material.color.set(rain ? 0xa9bfd8 : 0xffffff);
     }
   },
 

@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.36.0', items: [
+    '🌨️ Schöner Schneefall: große weiche Flocken vor der Kamera, feine in der Ferne, je nach Neuschnee leicht oder dicht; bei Sturm treibt der Schnee in Böen, Regen fällt in Strichen',
+    '☁️ Unter Schneewolken und im Nebel ist das Licht diffus – keine harten Schatten mehr',
+  ] },
   { v: '2.35.0', items: [
     '🌲 Neue Bäume: Fichten mit hängenden, unregelmäßigen Zweigetagen und Schnee auf den Ästen, buschige Zirben an der Waldgrenze und Lärchen – im Sommer hellgrün, im Winter kahl',
     '🌬️ Die Wipfel wiegen sich im Wind, bei Sturm deutlich',

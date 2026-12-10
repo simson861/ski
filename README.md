@@ -35,7 +35,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Wald aus drei Baumarten: Fichten mit hängenden, unregelmäßigen Zweigetagen, buschige Zirben an der Waldgrenze, Lärchen (im Winter kahl); Schattierung in der Krone, Schnee auf den Zweigen, Wind in den Wipfeln; in der Ferne Fernbilder, die aus den 3D-Modellen gerendert werden
   - gibt das Handy den Grafikspeicher frei, kommt die Grafik von selbst zurück oder das Spiel lädt kurz neu und macht an derselben Stelle weiter
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
-  - Schneefall, Regen und Nebel
+  - Schneefall in zwei Ebenen (große Flocken vor der Kamera, feine in der Ferne), Dichte nach Neuschnee, bei Sturm in Böen; Regen in Strichen; unter Schneewolken diffuses Licht; Nebel
   - Grafikstufen Niedrig, Mittel, Hoch und Ultra, dazu „Auto“: passt bei Ruckeln zuerst stufenlos die Pixeldichte an, dann die Stufe, und schaltet bei flüssigem Lauf wieder hoch (nie über die Voreinstellung: Handy Mittel, PC Hoch)
   - Sparsame Darstellung ohne sichtbaren Unterschied: Detailstufen für Liftfahrzeuge, Stützen, Stationen und Wald (nach Bildschirmgröße), Schatten nur für Objekte, deren Schatten ins Bild fallen kann, zusammengeführte Gebäude und Liftteile, Gelände in Kacheln; pausiert und ohne Bewegung wird nur zweimal pro Sekunde gezeichnet
 - **Echte Skigebiete:** Beim Start wählst du zwischen dem erfundenen **Fantasieberg** und echten Gebieten:
