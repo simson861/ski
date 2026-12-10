@@ -35,10 +35,43 @@ const SUN_FRAG = `
   }`;
 // Rauschen des Gelände-Shaders (Fels, Schneereste, Helligkeit). Dieselben Funktionen füllen auch die Rauschtextur.
 const TERR_NOISE = `
-  float tHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  // Ganzzahl-Hash: exakt auf jeder Grafikkarte (der frühere Hash aus fract(p * …) lieferte je nach Compiler für denselben
+  // Gitterpunkt aus zwei Nachbarzellen leicht verschiedene Werte – sichtbare Sprünge entlang mancher Gitterlinien)
+  float tHash(vec2 p) { uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u); uint n = (q.x ^ q.y) * 1597334673u; return float(n >> 8) * (1.0 / 16777216.0); }
   float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
   float tFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * tNoise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }`;
+// Wasser: Wellen als Normale aus zwei ziehenden Rauschmustern, Spiegelung des Himmels nach Fresnel und Sonnenglitzern.
+// Braucht TERR_NOISE. Gerechnet wird nur auf Wasserflächen (Gelände: Wassermaske in uTnTex.ba, Fantasieberg: See).
+const WATER_GLSL = `
+  uniform float uTime; uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uSunCol;
+  // Schneeflecken auf Eis: drei gegeneinander gedrehte Oktaven (einfaches Wert-Rauschen wirkt sonst kästchenartig)
+  float iceSnow(vec2 q) {
+    vec2 q2 = mat2(0.8, -0.6, 0.6, 0.8) * q, q3 = mat2(0.28, 0.96, -0.96, 0.28) * q;
+    return smoothstep(0.38, 0.66, tNoise(q * 0.028) * 0.55 + tNoise(q2 * 0.071 + 3.1) * 0.3 + tNoise(q3 * 0.19 + 7.7) * 0.15);
+  }
+  // vier Wellenzüge aus verschiedenen Richtungen (3–17 m), Phase leicht verzerrt; Steigung analytisch, daher glatt
+  vec3 waterNormal(vec2 p, float far) {
+    float w = tNoise(p * 0.045) * 6.0 + tNoise(p * 0.011 + 7.0) * 9.0;
+    vec2 g = vec2(0.0);
+    vec2 d1 = vec2(0.80, 0.60), d2 = vec2(-0.45, 0.89), d3 = vec2(0.97, -0.24), d4 = vec2(-0.71, -0.70);
+    g += d1 * 0.30 * cos(dot(d1, p) * 0.37 + uTime * 1.2 + w);
+    g += d2 * 0.22 * cos(dot(d2, p) * 0.57 + uTime * 1.5 + w * 1.3);
+    g += d3 * 0.16 * cos(dot(d3, p) * 0.90 + uTime * 1.9 - w);
+    g += d4 * 0.10 * cos(dot(d4, p) * 1.40 + uTime * 2.4 + w * 0.7);
+    g *= 0.18 * (1.0 - far);
+    return normalize(vec3(-g.x, 1.0, -g.y));
+  }
+  // Licht der Wasseroberfläche (linear): base * (1 - Fresnel) + Himmel * Fresnel + Glitzern; lit: Bergschatten
+  vec3 waterLight(vec3 base, vec3 wp, vec3 n, vec3 cam, vec3 sunDir, float lit, float gloss) {
+    vec3 v = normalize(cam - wp), r = reflect(-v, n);
+    float f = 0.025 + 0.975 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    vec3 sky = mix(uSkyHor, uSkyTop, pow(clamp(r.y, 0.0, 1.0), 0.55));
+    sky *= sky; // Himmelsfarben sind Bildschirmwerte: grob in lineare Werte
+    float rs = max(dot(r, sunDir), 0.0);
+    float g = (pow(rs, 900.0) * 5.0 + pow(rs, 40.0) * 0.18) * lit;
+    return mix(base, sky, f * gloss) + uSunCol * g * gloss;
+  }`;
 const SUN_LIGHT = (xz) => `#include <lights_fragment_begin>
   gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;`;
 
@@ -81,6 +114,8 @@ const S3 = {
     this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
     this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
+    this.makeSky();
+    this.waterU = { uTime: { value: 0 }, uSkyTop: this.skyMat.uniforms.top, uSkyHor: this.skyMat.uniforms.hor, uSunCol: { value: new THREE.Color() } };
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
     // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
     this.matBodyM = this.matBody.clone(); this.matRoofM = this.matRoof.clone();
@@ -93,7 +128,6 @@ const S3 = {
     this.glowTex = radialTexture([[0, 'rgba(255,240,200,1)'], [0.25, 'rgba(255,200,120,0.6)'], [1, 'rgba(255,180,100,0)']]);
     this.lightPoolTex = radialTexture([[0, 'rgba(255,245,215,0.9)'], [0.5, 'rgba(255,235,190,0.35)'], [1, 'rgba(255,230,180,0)']]);
     this.puffTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']], 64);
-    this.makeSky();
     this.makeWeather();
     this.makeParticles();
     this.resize();
@@ -400,18 +434,19 @@ const S3 = {
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
   // Shader bisher für jeden Bildpunkt neu gerechnet. Die Grafikkarte rechnet beides einmal je Spiel mit denselben
-  // Funktionen in eine Textur über das ganze Gelände (rund 6 m je Texel); im Bild ist es dann ein Texturzugriff.
+  // Funktionen in eine Textur über das ganze Gelände (rund 5–6 m je Texel); im Bild ist es dann ein Texturzugriff.
+  // In b und a liegt die Wassermaske echter Karten (b: Wasser, a: davon fließend) – ohne weiteren Texturzugriff.
   buildNoiseTex() {
-    const size = WORLD > 8000 ? 2048 : 1024, R = this.renderer;
+    const size = CURMAP ? 2048 : 1024, R = this.renderer;
     if (!this.tnRT || this.tnRT.width !== size) {
       if (this.tnRT) this.tnRT.dispose();
-      this.tnRT = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+      this.tnRT = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
     }
     if (!this.tnPass) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { uWorld: { value: WORLD } }, depthTest: false, depthWrite: false, toneMapped: false,
+        uniforms: { uWorld: { value: WORLD }, uWater: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false,
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-        fragmentShader: 'varying vec2 vUv; uniform float uWorld;' + TERR_NOISE + ' void main(){ vec2 tp = vUv * uWorld; gl_FragColor = vec4(tFbm(tp * 0.009), tNoise(tp * 0.05), 0.0, 1.0); }',
+        fragmentShader: 'varying vec2 vUv; uniform float uWorld; uniform sampler2D uWater;' + TERR_NOISE + ' void main(){ vec2 tp = vUv * uWorld; gl_FragColor = vec4(tFbm(tp * 0.009), tNoise(tp * 0.05), texture2D(uWater, vUv).rg); }',
       });
       const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
       const scene = new THREE.Scene(); scene.add(quad);
@@ -420,9 +455,30 @@ const S3 = {
       this.canvas.addEventListener('webglcontextrestored', () => { this.tnLost = true; });
     }
     this.tnPass.mat.uniforms.uWorld.value = WORLD;
+    const wt = this.waterMaskTex();
+    this.tnPass.mat.uniforms.uWater.value = wt;
     const prev = R.getRenderTarget();
     R.setRenderTarget(this.tnRT); R.render(this.tnPass.scene, this.tnPass.cam); R.setRenderTarget(prev);
     this.terrU.uTnTex.value = this.tnRT.texture; this.tnLost = false;
+    wt.dispose();
+  },
+  // Wassermaske einer echten Karte (r: Wasser, g: fließend) aus Seenmaske und Flüssen, so breit wie in der Geländetextur
+  waterMaskTex() {
+    const S = CURMAP ? 2048 : 1, c = document.createElement('canvas'); c.width = c.height = S;
+    const x = c.getContext('2d');
+    x.fillStyle = '#000'; x.fillRect(0, 0, S, S);
+    if (CURMAP) {
+      const M = CURMAP, N = M.mask.n, k = S / WORLD;
+      const wm = document.createElement('canvas'); wm.width = wm.height = N;
+      const wx = wm.getContext('2d'), img = wx.createImageData(N, N);
+      for (let i = 0; i < N * N; i++) { img.data[i * 4] = M.water[i] ? 255 : 0; img.data[i * 4 + 3] = 255; }
+      wx.putImageData(img, 0, 0);
+      x.imageSmoothingEnabled = true; x.drawImage(wm, 0, 0, S, S);
+      x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#ff0'; x.globalCompositeOperation = 'lighten';
+      for (const r of M.rivers) { x.lineWidth = Math.max(1, r.w * k); x.beginPath(); r.p.forEach((q, i) => (i ? x.lineTo(q[0] * k, q[1] * k) : x.moveTo(q[0] * k, q[1] * k))); x.stroke(); }
+    }
+    const t = new THREE.CanvasTexture(c); t.flipY = false; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    return t;
   },
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
   patchTerrain(mat, o = {}) {
@@ -433,7 +489,7 @@ const S3 = {
       const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
       this.contourU = { uContour: { value: 0 }, uCMask: { value: t }, uCSet: { value: new THREE.Vector3(1, 0, 0) } };
     }
-    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? this.sunU : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle;
     mat.onBeforeCompile = (sh) => {
@@ -446,7 +502,7 @@ const S3 = {
         ${sunOn ? SUN_FRAG : 'float gSunL = 1.0;'}
         uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         ${TERR_NOISE}
-        ${sunOn ? 'uniform sampler2D uTnTex;' : ''}
+        ${sunOn ? 'uniform sampler2D uTnTex;' + WATER_GLSL : ''}
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
         float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
           return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
@@ -454,8 +510,8 @@ const S3 = {
         float tSlope = 1.0 - clamp(vWn.y, 0.0, 1.0);
         vec2 tp = vWp.xz;
         ${sunOn ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = tNoise(tp * 0.05)
-        vec2 tnv = texture2D(uTnTex, tp / uWorld).rg;
-        float tn = tnv.r, tn5 = tnv.g;` : `float tn = tFbm(tp * 0.009), tn5 = tNoise(tp * 0.05);`}
+        vec4 tnv = texture2D(uTnTex, tp / uWorld);
+        float tn = tnv.r, tn5 = tnv.g, wat = tnv.b, riv = tnv.a;` : `float tn = tFbm(tp * 0.009), tn5 = tNoise(tp * 0.05), wat = 0.0, riv = 0.0;`}
         float tFar = smoothstep(500.0, 2200.0, length(uCam - vWp));
         float tLo = uRockLo - (1.0 - uWinter) * 0.1 - smoothstep(2400.0, 3200.0, vWp.y) * 0.05;
         // Früh aussteigen: die Rauschanteile heben die Steilheit um höchstens 0,141 (tFbm ≤ 0,9375) – liegt
@@ -491,12 +547,31 @@ const S3 = {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.33), l20 * 0.42);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.13, 0.2), l100 * 0.85);
         }` : ''}
-        float tBump = rockAmt * tn2 * 4.5 * (1.0 - ledge * 0.7) * (1.0 - tFar);`)
+        float tBump = rockAmt * tn2 * 4.5 * (1.0 - ledge * 0.7) * (1.0 - tFar);
+        ${sunOn ? `
+        // Gewässer: Seen frieren im Winter zu (Eis mit Schneeflecken), fließendes Wasser bleibt offen
+        wat *= 1.0 - smoothstep(0.03, 0.1, tSlope); // Bäche am steilen Hang: kein Wasserspiegel (bleibt bei Tal-Flüssen und Seen)
+        float wIce = wat * uWinter * (1.0 - smoothstep(0.25, 0.6, riv)), wOpen = wat - wIce, wSnow = 0.0;
+        if (wat > 0.003) {
+          tBump *= 1.0 - wat;
+          if (wIce > 0.003) {
+            wSnow = iceSnow(mod(tp, 4096.0)); // mod: kleine Zahlen für das Rauschen (Seen über 4 km Breite gibt es nicht)
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.33, 0.47, 0.58), vec3(0.86, 0.9, 0.95), wSnow), wIce);
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025, 0.07, 0.09), wOpen);
+        }` : ''}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef USE_BUMPMAP
           normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(tBump), dFdy(tBump)) * uRelief, faceDirection);
         #endif`);
-      if (sunOn) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', SUN_LIGHT('vWp.xz'));
+      if (sunOn) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', SUN_LIGHT('vWp.xz'))
+        .replace('#include <opaque_fragment>', `if (wat > 0.003) {
+            float wFar = smoothstep(500.0, 2000.0, length(uCam - vWp));
+            bool iced = wIce > wOpen;
+            vec3 wn = iced ? vec3(0.0, 1.0, 0.0) : waterNormal(vWp.xz, wFar);
+            outgoingLight = mix(outgoingLight, waterLight(outgoingLight, vWp, wn, uCam, uSun, gSunL, iced ? 0.35 * (1.0 - wSnow) : 1.0), wat);
+          }
+          #include <opaque_fragment>`);
       if (sparkle) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
           float bright = dot(diffuseColor.rgb, vec3(0.333));
           vec3 cell = floor(vWp * 1.7 + floor(uCam * 0.05));
@@ -1116,10 +1191,23 @@ const S3 = {
     const G = this.G, winter = G.season === 'winter';
     if (this.lake) this.root.remove(this.lake);
     const g = new THREE.CircleGeometry(LAKE.r + 12, 64); g.rotateX(-Math.PI / 2); g.scale(1, 1, 1 / 1.25);
-    const mat = winter ? new THREE.MeshStandardMaterial({ color: 0xdce9f4, roughness: 0.35, metalness: 0 })
-      : new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.92 });
+    if (CURMAP) { this.lake = null; return; } // echte Karten: Gewässer zeichnet der Gelände-Shader (Wassermaske)
+    // Sommer: offenes Wasser mit Wellen, Spiegelung und Glitzern; Winter: Eis mit Schneeflecken
+    const mat = new THREE.MeshLambertMaterial({ color: winter ? 0xffffff : 0x0b2a38 });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.waterU, { uCam: this.sparkleU.uCam, uSun: this.sparkleU.uSun, uLk: { value: new THREE.Vector2(LAKE.x, LAKE.z) } });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvLkP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP; uniform vec3 uCam; uniform vec3 uSun; uniform vec2 uLk; float gLkSnow = 0.0;' + TERR_NOISE + WATER_GLSL)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (winter
+          ? 'gLkSnow = iceSnow(vLkP.xz - uLk); diffuseColor.rgb = mix(vec3(0.33, 0.47, 0.58), vec3(0.86, 0.9, 0.95), gLkSnow);'
+          : ''))
+        .replace('#include <opaque_fragment>', (winter
+          ? 'outgoingLight = waterLight(outgoingLight, vLkP, vec3(0.0, 1.0, 0.0), uCam, uSun, gSunL, 0.35 * (1.0 - gLkSnow));'
+          : 'outgoingLight = waterLight(outgoingLight, vLkP, waterNormal(vLkP.xz - uLk, smoothstep(500.0, 2000.0, length(uCam - vLkP))), uCam, uSun, gSunL, 1.0);') + '\n#include <opaque_fragment>');
+    };
+    mat.customProgramCacheKey = () => 'lake' + (winter ? 'w' : 's');
     this.waterMat = this.patchSun(mat, true);
-    if (CURMAP) { this.lake = null; return; } // echte Karten: Gewässer sind in die Geländetextur gemalt
     this.lake = new THREE.Mesh(g, mat);
     this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
     this.root.add(this.lake);
@@ -2535,6 +2623,8 @@ const S3 = {
     mix(this.hemi.color, cloudy ? C(0xdfe7f2) : C(0x9cc4ff), C(0x3a4a8a), n);
     mix(this.hemi.groundColor, C(W ? 0xd3dceb : 0x7a8a60), C(0x1a1f35), n);
     this.updateSunMask(t, n, dt || 0);
+    this.waterU.uTime.value += dt || 0;
+    this.waterU.uSunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3);
     if (this.sparkleU) { this.sparkleU.uCam.value.copy(this.camera.position); this.sparkleU.uSun.value.copy(dir); this.sparkleU.uAmt.value = (1 - n) * (cloudy ? 0.25 : 1) * (W ? 1 : 0.15); }
     if (this.cloudBanks) {
       const cc = mix(T.tmp, C(0xffffff), C(0xffc8a0), ss * 0.8).lerp(C(0x2a3350), n * 0.85);

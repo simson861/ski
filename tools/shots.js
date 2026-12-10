@@ -24,11 +24,14 @@ const FANTASY = [
   { name: 'horizont', cam: { x: 3200, z: 4800, dist: 1500, pitch: 0.2, yaw: Math.PI } },
   { name: 'flach', cam: { x: 3200, z: 3000, dist: 2600, pitch: 0.22, yaw: 0.3 } },
   { name: 'sonne', cam: { x: 3200, z: 3400, dist: 1800, pitch: 0.12, sun: true } }, // Blick zur Sonne
+  { name: 'see', cam: { x: 2080, z: 5470, dist: 650, pitch: 0.32, sun: true } }, // Bergsee, Blick zur Sonne
 ];
 const REAL = [
   { name: 'echt-uebersicht', cam: { dist: 5200, pitch: 0.75, yaw: 0.2 } },
   { name: 'echt-flach', cam: { dist: 2600, pitch: 0.24, yaw: 0.9 } },
   { name: 'echt-sonne', cam: { dist: 2600, pitch: 0.1, sun: true } },
+  { name: 'echt-tal', cam: { village: true, dist: 900, pitch: 0.34, sun: true } }, // Ort im Tal (Fluss), Blick zur Sonne
+  { name: 'echt-tal-oben', cam: { village: true, dist: 1400, pitch: 1.2, yaw: 0 } },
 ];
 
 (async () => {
@@ -51,7 +54,8 @@ const REAL = [
         Game.G.speed = 0; S3.photoT = tt;
         if (window.__summer && Game.G.season !== 'summer') { Game.G.season = 'summer'; S3.onSeason(); for (const o of S3.objs.values()) o.sig = ''; S3.syncAll(); }
         Object.assign(S3.cam, c, { follow: null });
-        delete S3.cam.sun;
+        delete S3.cam.sun; delete S3.cam.village;
+        if (c.village) { S3.cam.x = VILLAGE.x; S3.cam.z = VILLAGE.z; }
         if (c.sun) { S3.updateLighting(0); const d = S3.sunDir; S3.cam.yaw = Math.atan2(d.x, -d.z); } // Kamera blickt zur Sonne
         if (c.y === undefined) S3.cam.y = th(Game.G, S3.cam.x, S3.cam.z);
         for (const k of ['#hud', '#toolbar', '#tray', '#hint', '#b-compass', '#b-tilt', '#toasts']) { const e = document.querySelector(k); if (e) e.style.visibility = 'hidden'; }

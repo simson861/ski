@@ -25,6 +25,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Bergschatten über das ganze Gebiet auf jeder Grafikstufe (aus dem Höhenfeld samt Panorama, je Sonnenstand eine Schattenmaske, weich überblendet) und ziehende Wolkenschatten bei aufgelockertem Himmel; Gelände, Pisten, Bäume, Gebäude und Figuren liegen gemeinsam im Schatten
   - Relief aus dem Höhenfeld: Mulden, Rinnen und Talböden etwas dunkler, Grate heller (einmal beim Aufbau berechnet, kostet beim Zeichnen nichts)
   - Bergpanorama und Bergsee
+  - Wasser auf allen Karten: Flüsse und Seen (aus OpenStreetMap bzw. der Bergsee des Fantasiebergs) spiegeln den Himmel, haben Wellen und Sonnenglitzern; im Winter frieren Seen zu, Flüsse bleiben offen; Bäche am steilen Hang bleiben schlicht
   - Bergwald aus dichten Beständen mit Lichtungen; aus der Ferne wirkt er als geschlossene dunkle Fläche
   - Pisten als scharfe Bänder mit plastischen Raupenrillen, farbigem Rand und runden Pistenmarkierungen
   - realistische Gebäude im Alpenstil: Steinsockel, Holzbohlen und Putz, Fenster mit Rahmen, Läden und Blumenkästen, Balkone, Terrassen mit Sonnenschirmen, Schneedächer mit runden Kanten; die Oberflächen (Holz, Stein, Putz, Blech, Beton, Schnee) zeichnet ein eigener Shader mit Relief, nachts leuchten die Fenster
@@ -227,7 +228,7 @@ Dazu `ms.frameMed`/`ms.frameP95` (Abstand der Bilder, durch die Bildwiederholrat
 
 **Vor und nach jeder Grafikänderung messen:** `node tools/bench-run.js --gpu --out tools/bench/vorher.json` fährt den Benchmark für alle vier Stufen in einem sichtbaren Chromium mit echter Grafikkarte, bewusst groß (1920 × 1080 bei Pixeldichte 2), damit die Arbeit je Bildpunkt die Messschwankung überwiegt. Unter WSL stellt das Werkzeug Mesa selbst auf den D3D12-Treiber; läuft trotzdem Software-Grafik, meldet es das. Ohne `--gpu` läuft Software-WebGL, dann stimmen nur Dreiecke und Draw-Calls. `node tools/bench-run.js --compare vorher.json nachher.json` zeigt die Abweichungen und endet mit Code 1, wenn ein Wert schlechter wurde (GPU-Zeit `gpuLo`: +5 % und +0,4 ms, `gpuSync`: +8 % und +0,6 ms, JS-Zeiten: +25 % und +1,2 ms, Zählwerte: +1 %; die Schwellen liegen knapp über dem, was zwei Läufe mit gleichem Code voneinander abweichen). Weitere Optionen stehen im Kopf der Datei. Die Ergebnisse unter `tools/bench/` gelten nur für das jeweilige Gerät und werden nicht eingecheckt. Vergleichswerte immer direkt vor der Änderung auf demselben Gerät neu messen (am besten abwechselnd alt, neu, alt, neu): Ältere Werte taugen nicht, weil der Rechner je nach Last und Wärme insgesamt schneller oder langsamer läuft – das zeigt sich daran, dass auch `sim` (ohne Grafik) abweicht.
 
-`node tools/shots.js --gpu --out /tmp/vorher` speichert Bilder fester Ansichten (Benchmark-Gebiet und ein echtes Gebiet, auch flach zum Horizont und mit Blick zur Sonne) zu mehreren Uhrzeiten (`--t 660,1010`), wahlweise im Sommer (`--sommer`) – für Vorher-nachher-Vergleiche bei Grafikänderungen.
+`node tools/shots.js --gpu --out /tmp/vorher` speichert Bilder fester Ansichten (Benchmark-Gebiet mit Bergsee und ein echtes Gebiet samt Ort und Fluss, auch flach zum Horizont und mit Blick zur Sonne; Karte mit `--map donautal`) zu mehreren Uhrzeiten (`--t 660,1010`), wahlweise im Sommer (`--sommer`) – für Vorher-nachher-Vergleiche bei Grafikänderungen.
 
 ## Kamerasteuerung testen
 

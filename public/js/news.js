@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.33.0', items: [
+    '🌊 Echtes Wasser: Flüsse und Seen spiegeln den Himmel, kräuseln sich und glitzern in der Sonne – auf allen Karten, vom Bergsee bis zur Donau',
+    '🧊 Im Winter frieren Seen zu (Eis mit Schneeflecken), Flüsse fließen weiter',
+    '🐞 Behoben: Feine Kanten in Felsen und Rauschmustern auf manchen Grafikkarten',
+  ] },
   { v: '2.32.0', items: [
     '🏔️ Berge werfen Schatten: Am Morgen und am Nachmittag wandern lange Bergschatten über Hänge, Pisten und Wald – auf jeder Grafikstufe. In echten Gebieten liegt abends das Tal im Schatten, während die Gipfel noch glühen',
     '⛅ Wolkenschatten ziehen bei sonnigem und leicht bewölktem Wetter über das Gelände',
