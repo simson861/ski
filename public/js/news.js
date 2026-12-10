@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.30.2', items: [
+    '🐞 Behoben: In echten Gebieten mit Bahnhof stand bei einem neuen Spiel ein Baum am Bahnsteig, der erst nach dem ersten Laden verschwand',
+  ] },
   { v: '2.30.0', items: [
     '🎟️ Ticketpreis über 95 €: Die Obergrenze wächst mit dem fairen Preis großer Gebiete',
     '🚡 Neuer Menü-Reiter „Lifte“: Auslastung, Fahrten, Wartezeit und Schlange jedes Lifts – live',

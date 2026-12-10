@@ -43,7 +43,10 @@ CI (`deploy.yml`) runs:
 - `composer validate`/`install`
 - `php tests/run.php`
 - `node tools/js-check.js` (game JS, see below)
+- `node tools/sim-test.js` (simulation regression tests, see below)
 - `node tools/economy-sim.js 2 1` as a smoke test (fails on exceptions or `NaN`)
+
+`node tools/sim-test.js` (about 20 s, no dependencies) runs the headless simulation with seeded randomness on the demo resort, a resort whose only way home is a cabin lift (the stranded-guests bug from 2.30.0), the benchmark resort as a career and a real map with feeder lift. It checks: no rescued guests, everyone on foot heading home after closing, nobody standing still for an hour, finite money and day values, `serialize → deserialize → serialize` identical, old saves without newer fields still load and run, same seed gives same result. `SIM_DIR=…` tests game files from another folder (useful to confirm a test catches a deliberately reintroduced bug). When adding persistent fields, add them to the `dropped` list for the old-save check. Fix a simulation bug → add a scenario that reproduces it.
 
 Check the game JS before every push: `node tools/js-check.js` (needs ESLint 9 and `globals`, e.g. `npm i -g eslint@9 globals` or `NODE_PATH`). It concatenates `public/js/*.js` in the `<script>` order of `templates/app.html` (all files share one global scope) and runs ESLint with `no-undef` and other bug-only rules, reporting original file and line. It also catches duplicate global declarations and files missing from `app.html` or from `FILES` in `templates/sw.js`. `templates/sw.js` and `tools/*.js` are checked separately. There is no lint config file in the repo; the rules live in the script.
 

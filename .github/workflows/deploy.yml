@@ -104,6 +104,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/lint" --no-save --no-audit --no-fund --silent eslint@9.39.5 globals@15.15.0
           NODE_PATH="$RUNNER_TEMP/lint/node_modules" node tools/js-check.js
 
+      - name: Simulation (Regressionstests)
+        run: node tools/sim-test.js
+
       - name: Simulation (Rauchtest)
         run: |
           # zwei Saisons Karriere ohne Grafik: bricht bei Laufzeitfehlern ab, NaN im Ergebnis gilt als Fehler

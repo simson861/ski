@@ -38,7 +38,7 @@ function newGame(mode, seed, opt) {
   if (CURMAP && opt.feeders) addFeeders(G);
   // echte Orte mit Bahnhof (z. B. St. Anton, Schruns): der Bahnanschluss besteht schon
   const RI = railInfo();
-  if (CURMAP && RI.ok && Math.hypot(RI.x - VILLAGE.x, RI.z - VILLAGE.z) < 1500) G.village.done.push('rail');
+  if (CURMAP && RI.ok && Math.hypot(RI.x - VILLAGE.x, RI.z - VILLAGE.z) < 1500) { G.village.done.push('rail'); clearVillageTrees(G); } // Bahnsteig frei wie nach dem Laden
   G.startOwned = G.owned.filter(Boolean).length;
   startDay(G, true);
   return G;
