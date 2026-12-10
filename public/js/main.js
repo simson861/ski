@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.30.2';
+const GAME_VERSION = '2.30.3';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -20,8 +20,11 @@ const Game = {
     this.lastInput = last;
     const wake = () => { this.lastInput = performance.now(); };
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'touchstart', 'resize']) window.addEventListener(ev, wake, { passive: true, capture: true });
+    this.setupContextLoss($('#game'));
     const frame = (now) => {
       const G = this.G;
+      // Grafik verloren: nichts zeichnen und die Zeit anhalten, bis sie zurück ist (oder neu geladen wird)
+      if (this.ctxLost) { last = now; requestAnimationFrame(frame); return; }
       // Leerlauf (pausiert, Kamera steht, nichts bewegt sich): nur zweimal pro Sekunde zeichnen
       const idle = !!G && this.isIdle(G, now);
       if (idle && now - (this.lastDraw || 0) < 500) { requestAnimationFrame(frame); return; }
@@ -42,6 +45,65 @@ const Game = {
     };
     requestAnimationFrame(frame);
     this.setupPwa();
+    this.resume();
+  },
+
+  // ---------- Grafik verloren (WebGL-Kontext) ----------
+  // Handys geben den Grafikspeicher mitunter frei (lange im Hintergrund, Speicher knapp). Gibt der Browser ihn
+  // zurück, stellt three.js Bild und Texturen selbst wieder her. Kommt er nicht zurück (iOS tut das oft nicht),
+  // wird gespeichert und neu geladen – das Spiel öffnet danach denselben Spielstand an derselben Stelle.
+  CTX_WAIT: 4000,
+  setupContextLoss(canvas) {
+    let timer = 0;
+    const arm = () => {
+      clearTimeout(timer);
+      // im Hintergrund nicht neu laden: erst warten, bis die App wieder zu sehen ist
+      if (this.ctxLost && !document.hidden) timer = setTimeout(() => this.recoverContext(), this.CTX_WAIT);
+    };
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault(); // sonst gibt der Browser den Kontext nie zurück (three.js tut das auch)
+      if (this.ctxLost) return;
+      this.ctxLost = true;
+      this.save();
+      this.loading(true, 'Grafik wird wiederhergestellt …');
+      arm();
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      if (!this.ctxLost) return;
+      this.ctxLost = false; clearTimeout(timer);
+      this.loading(false);
+      this.lastInput = performance.now(); // gleich neu zeichnen, auch im Leerlauf
+    });
+    document.addEventListener('visibilitychange', arm);
+  },
+  recoverContext() {
+    if (!this.ctxLost) return;
+    const S = window.sessionStorage;
+    let last = 0; try { last = +S.getItem('pg-ctx-reload') || 0; } catch (e) { /* egal */ }
+    this.save();
+    // eben erst neu geladen und wieder verloren: nicht endlos neu laden, sondern fragen
+    if (Date.now() - last < 60000) {
+      this.loading(true, 'Die Grafik lässt sich gerade nicht wiederherstellen. Dein Spiel ist gespeichert.');
+      const lt = $('#loading .lt');
+      if (!lt.querySelector('button')) { lt.appendChild(document.createElement('br')); lt.appendChild(btn('Neu laden', () => this.reloadForContext(), 'primary')); }
+      return;
+    }
+    this.reloadForContext();
+  },
+  reloadForContext() {
+    try {
+      window.sessionStorage.setItem('pg-ctx-reload', String(Date.now()));
+      if (this.G && !this.demo && !this.viewing && !Bench.on) window.sessionStorage.setItem('pg-resume', JSON.stringify({ slot: this.slot, cam: { ...S3.cam, follow: null } }));
+    } catch (e) { /* egal */ }
+    location.reload();
+  },
+  // nach einem Neuladen wegen verlorener Grafik: denselben Spielstand mit derselben Kamera öffnen
+  resume() {
+    let r = null;
+    try { r = JSON.parse(window.sessionStorage.getItem('pg-resume') || 'null'); window.sessionStorage.removeItem('pg-resume'); } catch (e) { r = null; }
+    if (!r || Bench.on || !Slots.data(r.slot)) return;
+    this.resumeCam = r.cam;
+    this.load(r.slot);
   },
 
   // Leerlauf: Spiel pausiert (oder Fenster offen), keine Eingabe seit gut einer Sekunde, Kamera steht,
@@ -207,6 +269,7 @@ const Game = {
     $('#b-compass').hidden = false; $('#b-tilt').hidden = false;
     S3.cam.x = 3200; S3.cam.z = 4650; S3.cam.dist = S3.W < 600 ? 1500 : 1300; S3.cam.pitch = 0.5; S3.cam.yaw = 0; S3.cam.follow = null;
     if (CURMAP) this.camToMountain(G);
+    if (this.resumeCam) { Object.assign(S3.cam, this.resumeCam); this.resumeCam = null; }
     if (G.tutorial >= 0) Tutorial.start(G);
   },
   // echte Karte: vom Ort aus auf den Berg blicken (Richtung der Zubringer bzw. des höchsten Geländes)

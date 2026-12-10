@@ -30,6 +30,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Stützen mit Joch, Rollenbatterien, Wartungsbühne und Leiter, Fachwerkmasten für Pendel- und 3S-Bahnen; sichtbare Seile, abgerundete Gondelkabinen, Sessel mit Polstern, Bügel und Fußraste
   - realistische Größenverhältnisse von Gästen, Sesseln und Gebäuden (aus der Ferne werden Gäste vergrößert, damit man sie sieht)
   - Wald aus Fichten, Zirben und Lärchen mit Fernbildern
+  - gibt das Handy den Grafikspeicher frei, kommt die Grafik von selbst zurück oder das Spiel lädt kurz neu und macht an derselben Stelle weiter
   - Himmel mit Tageszeiten, Sonnenuntergang, Sternen und Nachtbeleuchtung
   - Schneefall, Regen und Nebel
   - Grafikstufen Niedrig, Mittel, Hoch und Ultra, dazu „Auto“: passt bei Ruckeln zuerst stufenlos die Pixeldichte an, dann die Stufe, und schaltet bei flüssigem Lauf wieder hoch (nie über die Voreinstellung: Handy Mittel, PC Hoch)
@@ -225,6 +226,8 @@ Dazu `ms.frameMed`/`ms.frameP95` (Abstand der Bilder, durch die Bildwiederholrat
 ## Kamerasteuerung testen
 
 `node tools/touch-test.js` prüft die Touch-Gesten (Fenster 390×844, Finger über das Chrome DevTools Protocol `Input.dispatchTouchEvent`): Pinch am Fingermittelpunkt, keine Nebenbei-Drehung oder -Kippung, Kippen nur mit parallelen senkrechten Fingern, Schwung, Doppeltipp, Zwei-Finger-Tipp, Einhand-Zoom, Lift per Tippen–Tippen, Griffe, Bäume-Pinsel, Kompass und 2D/3D.
+
+`node tools/context-test.js` spielt mit `WEBGL_lose_context` nach, was Handys tun, wenn sie den Grafikspeicher freigeben: Kommt die Grafik zurück, zeichnet dasselbe Spiel weiter (währenddessen steht die Zeit still); kommt sie nach 4 Sekunden nicht zurück, speichert das Spiel, lädt neu und öffnet denselben Spielstand mit derselben Kamera. Ein zweiter Verlust kurz danach zeigt einen Knopf „Neu laden“ statt endlos neu zu laden, und im Hintergrund wird erst neu geladen, wenn die App wieder zu sehen ist.
 
 `node tools/economy-sim.js [Saisons] [Seed]` spielt ohne Grafik eine Karriere auf dem Fantasieberg durch: Ein Bot baut nach einer festen Liste aus, sobald das Geld reicht, kauft die nötigen Grundstücke, setzt den Ticketpreis knapp unter „fair“ und macht Generalrevisionen. Ausgegeben werden je Saison Kontostand, Gewinn, Gewinnsteuer, Gäste und Ausbau – zum Einstellen der Wirtschaft (Werte in `public/js/data.js`: `LIFT_STAFF`, `GOODS`, `TAX`, `LAND_GROWTH`/`LAND_MAX`, `WEAR_*`).
 

@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.30.3', items: [
+    '📱 Gibt das Handy den Grafikspeicher frei (z. B. nach langer Zeit im Hintergrund), bleibt das Bild nicht mehr schwarz: Die Grafik kommt zurück – oder das Spiel lädt kurz neu und macht an derselben Stelle weiter, gespeichert wird vorher',
+  ] },
   { v: '2.30.2', items: [
     '🐞 Behoben: In echten Gebieten mit Bahnhof stand bei einem neuen Spiel ein Baum am Bahnsteig, der erst nach dem ersten Laden verschwand',
   ] },

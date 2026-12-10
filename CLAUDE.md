@@ -28,6 +28,7 @@ APP_ENV=development DEV_LOGIN_EMAIL=ich@example.de php -S localhost:8080 -t publ
 php tests/run.php                       # all PHP tests (one plain script, no framework, no per-test filter)
 node tools/touch-test.js                # touch gestures in the real game (Playwright/Chromium, starts its own PHP server)
 node tools/camera-test.js               # mouse/keyboard camera (PG_URL=… to use a running server)
+node tools/context-test.js              # lost WebGL context: restore, reload with resume, no reload loop, background
 node tools/economy-sim.js [Saisons] [Seed]   # headless career bot, prints money/profit/tax per season
 /?bench=1                               # in-browser rendering benchmark (results in window.BENCH)
 node tools/bench-run.js --gpu --out tools/bench/vorher.json   # benchmark all four quality levels (visible Chromium, real GPU)
@@ -127,6 +128,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
   - `demo`: the fully built start-screen resort from `demo.js`. The clock is frozen at 11:30 and events are suppressed.
   - `viewing`: read-only view of another player's resort (Hall of Fame) or of any save (admin). In this mode nothing is saved, and `UI.lockView()` disables all buttons and inputs in sheets except those with class `view-ok` and those inside `.tabs`. New purely navigational buttons need `view-ok`.
   - `Bench.on`: the benchmark from `?bench=1`.
+  - `ctxLost`: the WebGL context is gone (`setupContextLoss`). The frame loop draws nothing and the clock stops. If the browser restores the context, three.js re-uploads everything by itself. If not within `CTX_WAIT` ms while visible, the game saves and reloads; `sessionStorage` `pg-resume` reopens the same slot and camera (`resume()`). A second loss within 60 s shows a „Neu laden“ button instead of reloading again.
 - **Persistence:**
   - `Slots` (`savefile.js`) stores up to 5 saves in localStorage via the guarded `Store`.
   - `Cloud` (`cloud.js`) syncs each slot with the server (revisions, conflicts, deletions), handles the nickname prompt and redirects to `/login` (`?gesperrt=1` when blocked).
