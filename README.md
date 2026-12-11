@@ -119,6 +119,8 @@ php bin/console migrate      # ohne Rückfragen; "php bin/console status" zeigt 
 
 **Content-Security-Policy:** Alle Seiten aus PHP senden eine strenge Richtlinie (`Http::CSP` in `src/Http.php`): Skripte nur von der eigenen Adresse, keine Inline-Skripte, kein `eval`, keine fremden Quellen (Bilder zusätzlich als `data:`/`blob:`). Inline-Styles bleiben erlaubt. Verstöße meldet der Browser an `/csp-report`; sie stehen als eine Zeile `CSP-Verstoß: …` im Container-Log (nur Richtlinie, blockierte Quelle und Seite ohne Abfrageteil). Neue Skripte gehören deshalb immer als Datei unter `public/js/`, nie inline ins HTML oder als `onclick="…"`-Attribut. `node tools/csp-test.js` klickt sich durch das Spiel und meldet jeden Verstoß.
 
+**Fehlerberichte:** Unerwartete Ausnahmen im Spiel (Bildschleife, Bus-Ereignisse, `window.onerror`, unbehandelte Versprechen) fängt `Game.fail()` ab: Das Spiel läuft weiter, und jede Meldung geht einmal (höchstens fünf pro Sitzung) an `/js-report`. Im Container-Log steht dann `JS-Fehler <Version> [Ort]: Meldung | Stapel | Browser`. Bei Berichten wie „alles hängt“ zuerst dort nachsehen.
+
 `/health` liefert ohne Anmeldung `200 ok`, wenn die Datenbank erreichbar und aktuell ist, sonst `503`.
 
 ### Umgebungsvariablen
@@ -179,7 +181,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | --- | --- |
 | `public/index.php` | Einstiegspunkt für alle Pfade ohne Datei unter `public/` |
 | `src/bootstrap.php` | Zeitzone Europe/Berlin, Fehlerbehandlung (immer ins Container-Log), Autoloader, Datenverzeichnis anlegen |
-| `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/impressum`, `/datenschutz`, `/health`, `/version`, `/sw.js`, `/csp-report`, `/api/…` |
+| `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/impressum`, `/datenschutz`, `/health`, `/version`, `/sw.js`, `/csp-report`, `/js-report`, `/api/…` |
 | `src/Auth.php` | Google-Anmeldung (OpenID Connect) und Sitzung im Datenverzeichnis; gesperrte Konten werden abgemeldet |
 | `src/Guestbook.php` | Gästebuch: Einträge lesen und schreiben (`GET/POST /api/guestbook`), löschen nur für Admins (`DELETE /api/guestbook?id=…`) |
 | `src/Fame.php` | Hall of Fame: Bestwerte je Spieler und Gebiet, Ranglisten, Ausblenden (`GET/PUT /api/fame`), Skigebiet ansehen (`GET /api/fame/view?user=…&map=…`), Nickname (`PUT /api/nickname`) |

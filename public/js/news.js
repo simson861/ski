@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.52.1', items: [
+    '🧊 Mittel gegen „eingefrorene“ Knöpfe: Ein unerwarteter Fehler hält das Spiel nicht mehr an – Bild, Uhr und Knöpfe laufen weiter, und es erscheint ein Hinweis zum Neuladen. Der Fehler wird gemeldet, damit er behoben werden kann',
+    '🎟️ Nach dem Ziehen am Ticketpreis reagieren die Reiter im Menü wieder sofort (vor allem auf dem iPhone)',
+    '📱 iPhone/iPad: Nach dem Tippen von Nickname oder Gästebuch-Eintrag bleibt die Seite nicht mehr verschoben, Knöpfe treffen wieder',
+  ] },
   { v: '2.52.0', items: [
     '💬 Gästebuch: Lob, Ideen oder einen Fehler gefunden? Angemeldet findest du das Gästebuch auf dem Startbildschirm und im Menü unter „Ton, Steuerung & mehr“ – alle sehen die letzten 200 Einträge',
     '🪧 Die farbigen Schilder am Anfang von Pisten, Loipen, Touren und Strecken sind weg – die Pistenmarkierungen am Rand bleiben. Wanderwege behalten ihre gelben Wegweiser',

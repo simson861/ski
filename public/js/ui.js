@@ -84,6 +84,12 @@ const UI = {
     document.addEventListener('pointerdown', (e) => { if (isRange(e)) this.sliding = true; }, true);
     for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { if (this.sliding) { this.sliding = false; if (this.pendingHint) { this.pendingHint = false; this.hint(); } } }, true);
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.G && !Game.demo) Game.save(); });
+    // iPhone/iPad: Die Bildschirmtastatur (Nickname, Gästebuch, Namen) schiebt die Seite hoch und lässt sie nach dem
+    // Schließen manchmal verschoben stehen. Dann liegen Knöpfe sichtbar an einer anderen Stelle als dort, wo Tippen
+    // ankommt – scheinbar reagiert nichts mehr. Die Seite selbst scrollt nie, also nach dem Tippen zurücksetzen.
+    const unshift = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return; if (window.scrollX || window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; } };
+    document.addEventListener('focusout', (e) => { if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) setTimeout(unshift, 120); });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => setTimeout(unshift, 120));
     // Reiterleisten, die seitlich scrollen: auch mit dem Mausrad (senkrecht) bedienbar
     document.addEventListener('wheel', (e) => {
       const t = e.target.closest && e.target.closest('.tabs');
@@ -861,8 +867,11 @@ const UI = {
       if (live && html !== null) { if (html !== s.lastLive) { s.lastLive = html; live.innerHTML = html; } return; }
     }
     s.built = true; s.lastLive = null;
-    // Eingabefelder nicht während der Bedienung neu aufbauen
-    if (s.kind === 'menu' && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    // Textfelder nicht während des Tippens neu aufbauen. Nur Textfelder: Ein Schieberegler (Ticketpreis) behält in
+    // manchen Browsern (Safari) nach dem Ziehen den Fokus, weil Knöpfe dort beim Tippen keinen bekommen – dann
+    // reagierten Reiter und Knöpfe im Menü nicht mehr, bis man woanders hintippte.
+    const ae = document.activeElement;
+    if (s.kind === 'menu' && body.contains(ae) && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit)$/.test(ae.type)))) return;
     body.innerHTML = '';
     if (s.kind === 'obj') {
       const o = s.obj;

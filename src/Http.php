@@ -94,6 +94,24 @@ final class Http
         return 'CSP-Verstoß: ' . $dir . ' blockiert ' . $blocked . ' auf ' . $page . ' (' . $where . ')';
     }
 
+    /**
+     * Fehlerbericht des Spiels (window.onerror, Bildschleife, …) als eine Logzeile, null bei unbrauchbarem Inhalt.
+     * Version, Ort, Meldung, die ersten Stapelzeilen und eine gekürzte Browserkennung (iPhone oder Android?) – mehr nicht.
+     */
+    public static function jsReportLine(string $body, string $ua = ''): ?string
+    {
+        $d = json_decode($body, true);
+        if (!is_array($d) || !is_string($d['msg'] ?? null) || $d['msg'] === '') {
+            return null;
+        }
+        $clean = static fn ($s, int $n): string => mb_substr(trim(preg_replace('/[^\P{C}]+/u', ' ', is_scalar($s) ? (string) $s : '') ?? ''), 0, $n);
+        $stack = is_string($d['stack'] ?? null) ? array_slice(array_filter(array_map('trim', explode("\n", $d['stack']))), 0, 4) : [];
+        $stack = array_map(static fn ($l) => preg_replace('#https?://[^/\s)]+#', '', $l) ?? $l, $stack); // ohne Domain, kürzer
+        return 'JS-Fehler ' . $clean($d['v'] ?? '?', 20) . ' [' . $clean($d['where'] ?? '?', 40) . ']: ' . $clean($d['msg'], 300)
+            . ($stack ? ' | ' . $clean(implode(' < ', $stack), 600) : '')
+            . ' | ' . $clean($ua, 160);
+    }
+
     public static function json(int $status, array $data): void
     {
         http_response_code($status);

@@ -2,9 +2,15 @@
 // Simulation: Tagesablauf, Saisons, Wetter, Wirtschaft, Gäste, Lifte, Events
 
 const Bus = {
-  fns: [],
+  fns: [], onError: null,
   on(fn) { this.fns.push(fn); },
-  emit(type, data) { for (const f of this.fns) f(type, data); },
+  // Ein Fehler in der Anzeige (Meldung, Bericht, …) darf die Simulation nicht mitten im Schritt abbrechen
+  // (z. B. halb gebuchter Tagesabschluss). Ohne onError (Tests) wird er weitergeworfen.
+  emit(type, data) {
+    for (const f of this.fns) {
+      try { f(type, data); } catch (e) { if (this.onError) this.onError(e); else throw e; }
+    }
+  },
 };
 function msg(G, text, kind = 'info', at) {
   G.log.push({ d: G.day, s: G.season, t: Math.round(G.time), text, kind });

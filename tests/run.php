@@ -207,6 +207,10 @@ $rep2 = Http::cspReportLine('[{"type":"csp-violation","body":{"documentURL":"htt
 check('Bericht (Reporting-API) wird gelesen', $rep2 !== null && str_contains($rep2, 'img-src blockiert https://evil.example/a.png'));
 check('unbrauchbarer Bericht wird ignoriert', Http::cspReportLine('kaputt') === null && Http::cspReportLine('{"x":1}') === null);
 check('Steuerzeichen werden entfernt', !str_contains((string) Http::cspReportLine('{"csp-report":{"blocked-uri":"a\nb"}}'), "\n"));
+$js = Http::jsReportLine('{"v":"2.53.0","where":"Bildschleife","msg":"x is undefined","stack":"TypeError: x is undefined\\n    at f (https://x.de/js/ui.js?v=2:10:5)\\n    at g (https://x.de/js/main.js:3:1)"}', 'Mozilla/5.0 (iPhone)');
+check('JS-Fehlerbericht wird eine Logzeile mit Version, Ort, Stapel und Browser', $js === 'JS-Fehler 2.53.0 [Bildschleife]: x is undefined | TypeError: x is undefined < at f (/js/ui.js?v=2:10:5) < at g (/js/main.js:3:1) | Mozilla/5.0 (iPhone)');
+check('unbrauchbarer JS-Fehlerbericht wird ignoriert', Http::jsReportLine('kaputt') === null && Http::jsReportLine('{"msg":""}') === null && Http::jsReportLine('{"msg":3}') === null);
+check('JS-Fehlerbericht ohne Zeilenumbrüche', !str_contains((string) Http::jsReportLine('{"msg":"a\\nb","where":"c\\nd"}', "u\na"), "\n"));
 
 echo "Gleichzeitiges Schreiben\n";
 // ein anderer Vorgang hält die Schreibsperre: Speichern wartet, scheitert dann als „belegt“ und schreibt nichts

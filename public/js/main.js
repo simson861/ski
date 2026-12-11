@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.52.0';
+const GAME_VERSION = '2.52.1';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
@@ -21,13 +21,21 @@ const Game = {
     const wake = () => { this.lastInput = performance.now(); };
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'touchstart', 'resize']) window.addEventListener(ev, wake, { passive: true, capture: true });
     this.setupContextLoss($('#game'));
+    // Fehler in Simulation oder Oberfläche (auch in Bus-Ereignissen) melden statt das Spiel anzuhalten
+    Bus.onError = (e) => this.fail(e, 'Ereignis');
     const frame = (now) => {
+      // nächstes Bild zuerst anmelden: Eine Ausnahme unten darf die Schleife nicht beenden. Sonst stehen Bild, Uhr
+      // und Kamera für immer still, und keine Taste und kein Knopf zeigt mehr eine Wirkung.
+      requestAnimationFrame(frame);
+      try { runFrame(now); } catch (e) { last = now; this.fail(e, 'Bildschleife'); }
+    };
+    const runFrame = (now) => {
       const G = this.G;
       // Grafik verloren: nichts zeichnen und die Zeit anhalten, bis sie zurück ist (oder neu geladen wird)
-      if (this.ctxLost) { last = now; requestAnimationFrame(frame); return; }
+      if (this.ctxLost) { last = now; return; }
       // Leerlauf (pausiert, Kamera steht, nichts bewegt sich): nur zweimal pro Sekunde zeichnen
       const idle = !!G && this.isIdle(G, now);
-      if (idle && now - (this.lastDraw || 0) < 500) { requestAnimationFrame(frame); return; }
+      if (idle && now - (this.lastDraw || 0) < 500) return;
       if (this.wasIdle && !idle && this.aq) this.aq.warm = 1; // Messfenster nach dem Leerlauf neu beginnen
       this.wasIdle = idle; this.lastDraw = now;
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
@@ -42,11 +50,33 @@ const Game = {
         if (!this.demo) { UI.updateHud(); if (!Photo.active && !Ride.active) UI.updateLabels(); }
         if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); Music.update(this.demo ? null : G, S3); }
       }
-      requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
     this.setupPwa();
     this.resume();
+  },
+
+  // ---------- Fehler ----------
+  // Unerwartete Ausnahme: in die Konsole, einmal je Meldung an den Server (Container-Log „JS-Fehler …“, höchstens
+  // fünf pro Sitzung) und höchstens einmal pro Minute ein Hinweis zum Neuladen. Das Spiel läuft weiter.
+  errSeen: new Set(),
+  fail(e, where) {
+    console.error(where, e);
+    const m = String((e && (e.message || e.reason)) || e).slice(0, 300);
+    if (!this.errSeen.has(m) && this.errSeen.size < 5) {
+      this.errSeen.add(m);
+      try {
+        fetch('/js-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+          body: JSON.stringify({ v: GAME_VERSION, where, msg: m, stack: String((e && e.stack) || '').slice(0, 2000) }) }).catch(() => {});
+      } catch (err) { /* egal */ }
+    }
+    const now = Date.now();
+    if (where === 'Bildschleife' && now - (this.errToast || 0) > 60000 && typeof UI !== 'undefined' && $('#toasts')) {
+      this.errToast = now;
+      UI.toast('⚠️ Da ist etwas schiefgelaufen. Falls etwas hängt: <b>hier tippen</b> – das Spiel wird gespeichert und neu geladen.', 'warn', null, 9000);
+      const t = $('#toasts .toast');
+      if (t) { t.classList.add('link'); t.onclick = () => { try { this.save(); } catch (err) { /* egal */ } location.reload(); }; }
+    }
   },
 
   // ---------- Grafik verloren (WebGL-Kontext) ----------
@@ -454,6 +484,10 @@ const Game = {
     this.installEvt = null;
   },
 };
+
+// Ausnahmen außerhalb der Bildschleife (Klicks, Zeitgeber, Versprechen) ebenfalls melden
+window.addEventListener('error', (e) => { if (e.error || e.message) Game.fail(e.error || e.message, 'Fenster'); });
+window.addEventListener('unhandledrejection', (e) => Game.fail(e.reason, 'Versprechen'));
 
 window.addEventListener('DOMContentLoaded', () => {
   if (!window.THREE) { document.body.innerHTML = '<p style="padding:20px">Die 3D-Grafik konnte nicht geladen werden.</p>'; return; }
