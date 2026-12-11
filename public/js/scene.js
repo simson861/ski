@@ -1,12 +1,12 @@
 'use strict';
 // 3D-Darstellung mit three.js
 
-const TEX = 2048;
+let TEX = 2048;               // Kantenlänge der Geländetextur (S3.splatRes: 4096 ab „Hoch“, sonst 2048)
 const QUAL = {
-  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, treePx: 18, sparkle: false, powder: false },
-  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, treePx: 12, sparkle: false, powder: true },
-  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, treePx: 12, sparkle: false, powder: true },
-  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true },
+  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
+  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 2048 },
+  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 4096 },
+  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
@@ -184,7 +184,26 @@ const S3 = {
     this.setQuality(QUAL[saved] ? saved : this.defaultQuality(), true);
   },
   // Voreinstellung je Gerät (Auto-Grafik geht nie darüber hinaus)
-  defaultQuality() { return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mittel' : 'hoch'; },
+  isMobile() { return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent); },
+  defaultQuality() { return this.isMobile() ? 'mittel' : 'hoch'; },
+  // Kantenlänge der Geländetextur: 4096 ab „Hoch“ (Straßen und Wege doppelt so scharf), am Handy immer 2048 (Speicher).
+  // Auto-Grafik nimmt die Größe der Gerätestufe, damit die Textur beim Nachregeln nicht ständig neu aufgebaut wird
+  splatRes() {
+    if (this.isMobile()) return 2048;
+    const Q = this.autoQ ? QUAL[this.defaultQuality()] : this.Q;
+    return Math.min(Q.tex, this.renderer.capabilities.maxTextureSize);
+  },
+  // Geländetextur an die Grafikstufe anpassen (nach einem Wechsel der Stufe oder zu „Auto“)
+  syncSplatRes() {
+    const n = this.splatRes();
+    if (n === TEX) return;
+    TEX = n;
+    if (!this.G || !this.splat) return;
+    this.splat.width = this.splat.height = TEX;
+    this.splatTex.dispose(); // neue Größe: Textur auf der Grafikkarte neu anlegen
+    this._osm = null;
+    this.renderSplat();
+  },
   // Auto-Grafik: Pixeldichte stufenlos zwischen 1,0 und der Grenze der Stufe (bzw. des Geräts)
   maxDpr() { return Math.min(window.devicePixelRatio || 1, this.Q.dpr); },
   setDpr(v) {
@@ -214,6 +233,7 @@ const S3 = {
       }
       this.buildTrees();
     }
+    this.syncSplatRes();
   },
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -259,6 +279,7 @@ const S3 = {
   // ---------- Gelände ----------
   buildTerrain() {
     // Textur (Farben, Pisten, Grundstücke)
+    TEX = this.splatRes();
     this.splat = document.createElement('canvas'); this.splat.width = this.splat.height = TEX;
     this.splatCtx = this.splat.getContext('2d');
     this.splatTex = new THREE.CanvasTexture(this.splat);
@@ -870,8 +891,9 @@ const S3 = {
       }
     }
     // Grenze des eigenen Gebiets (im Land-Modus alle Grenzen)
-    x.setLineDash([12, 10]);
-    x.strokeStyle = land ? 'rgba(255,255,255,0.95)' : winter ? 'rgba(120,90,60,0.55)' : 'rgba(255,255,255,0.6)'; x.lineWidth = land ? 4 : 3;
+    const ts = TEX / 2048; // Maße in Texturpixeln mit der Texturgröße mitziehen
+    x.setLineDash([12 * ts, 10 * ts]);
+    x.strokeStyle = land ? 'rgba(255,255,255,0.95)' : winter ? 'rgba(120,90,60,0.55)' : 'rgba(255,255,255,0.6)'; x.lineWidth = (land ? 4 : 3) * ts;
     x.beginPath();
     const own = (px, pz) => px >= 0 && pz >= 0 && px < PARCELS && pz < PARCELS && G.owned[parcelIdx(px, pz)];
     for (let p = 0; p < PARCELS * PARCELS; p++) {
@@ -898,7 +920,7 @@ const S3 = {
   },
   // echte Karte: Seen, Flüsse, Straßen und Gleise als transparente Ebene (je Jahreszeit zwischengespeichert)
   osmLayer(winter) {
-    const key = CURMAP.id + (winter ? 'w' : 's');
+    const key = CURMAP.id + (winter ? 'w' : 's') + TEX;
     if (this._osm && this._osm.key === key) return this._osm.c;
     const c = document.createElement('canvas'); c.width = c.height = TEX;
     const x = c.getContext('2d'), k = TEX / WORLD, M = CURMAP, N = M.mask.n;
@@ -1039,7 +1061,9 @@ const S3 = {
       h.beginPath(); h.moveTo(-2, 14); h.lineTo(14, -2); h.moveTo(-2, 2); h.lineTo(2, -2); h.moveTo(10, 14); h.lineTo(14, 10); h.stroke();
       this.hatchC = c;
     }
-    return x.createPattern(this.hatchC, 'repeat');
+    const pat = x.createPattern(this.hatchC, 'repeat');
+    pat.setTransform(new DOMMatrix().scale(TEX / 2048));
+    return pat;
   },
   // Spuren im Tiefschnee
   drawTracks() {

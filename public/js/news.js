@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.47.1', items: [
+    '🛣️ Straßen, Wege und Grundstücksgrenzen sind am Computer ab der Grafikstufe „Hoch“ doppelt so scharf gezeichnet. Am Handy bleibt es wie bisher, damit der Speicher reicht',
+  ] },
   { v: '2.47.0', items: [
     '🤝 Skiverbund mit dem Nachbartal (unter „Ziele“): Baue eine Kabinen- oder Pendelbahn bis an den Rand deines Gebiets, schließe den Vertrag – und das Nachbargebiet bringt dir mit dem gemeinsamen Skipass Gäste, statt sie abzuziehen. Je größer es wird, desto mehr',
     '🏨 Resorthotel (ab Winter 5, unter „Service“): ein langes Ferienhotel mit 280 Betten und hohem Mittelbau, ausbaubar zum „Resort mit Spa“ und zum „Grand Resort“ mit 440 Betten. Braucht einen großen, ebenen Bauplatz',
