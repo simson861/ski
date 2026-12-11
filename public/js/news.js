@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.52.2', items: [
+    '☁️ Keine bunten Pixel mehr in den Wolken auf dem Handy – die Wolken werden jetzt so berechnet, dass sie auf jedem Gerät rein weiß bleiben',
+  ] },
   { v: '2.52.1', items: [
     '🧊 Mittel gegen „eingefrorene“ Knöpfe: Ein unerwarteter Fehler hält das Spiel nicht mehr an – Bild, Uhr und Knöpfe laufen weiter, und es erscheint ein Hinweis zum Neuladen. Der Fehler wird gemeldet, damit er behoben werden kann',
     '🎟️ Nach dem Ziehen am Ticketpreis reagieren die Reiter im Menü wieder sofort (vor allem auf dem iPhone)',

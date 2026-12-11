@@ -121,6 +121,34 @@ function radialTexture(stops, size = 128) {
   return t;
 }
 
+// Wolkentextur aus weichen Kreisen, Pixel für Pixel selbst gerechnet: Farbe überall reines Weiß, nur die Deckkraft
+// ändert sich (wie Canvas-„source-over“: 1 − Π(1 − a·(1 − d/r))). Früher ein Canvas-Verlauf: Auf Handys rastert der
+// Browser solche Verläufe mit Rauschen je Farbkanal, und das Aufheben der Vormultiplikation an fast durchsichtigen
+// Rändern macht daraus kräftig bunte Pixel; dazu rechnen manche Handy-Grafiktreiber die Mipmaps von sRGB-Texturen
+// falsch (bunte Punkte bei fernen, verkleinerten Wolken). Hier: einfache RGBA8-Textur ohne Farbraum (Weiß bleibt Weiß).
+function cloudTexture(w, h, blobs) {
+  const a = new Float32Array(w * h).fill(1);
+  for (const b of blobs) {
+    const x0 = Math.max(0, Math.floor(b.x - b.r)), x1 = Math.min(w - 1, Math.ceil(b.x + b.r));
+    const y0 = Math.max(0, Math.floor(b.y - b.r)), y1 = Math.min(h - 1, Math.ceil(b.y + b.r));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const d = Math.hypot(x + 0.5 - b.x, y + 0.5 - b.y);
+      if (d < b.r) a[y * w + x] *= 1 - b.a * (1 - d / b.r);
+    }
+  }
+  const data = new Uint8Array(w * h * 4);
+  // Zeilen gespiegelt ablegen: oben im Bild = oben auf dem Sprite (wie bei der Canvas-Textur mit flipY)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = ((h - 1 - y) * w + x) * 4;
+    data[o] = data[o + 1] = data[o + 2] = 255;
+    data[o + 3] = Math.round((1 - a[y * w + x]) * 255);
+  }
+  const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
 const S3 = {
   G: null, quality: 'hoch',
   cam: { x: 3200, z: 4600, y: 1100, dist: 900, yaw: 0, pitch: 0.62, follow: null },
@@ -2779,10 +2807,9 @@ const S3 = {
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
     this.stars.scale.setScalar(19000); this.stars.frustumCulled = false; this.scene.add(this.stars);
     // Wolken
-    const cc = document.createElement('canvas'); cc.width = cc.height = 128;
-    const cx = cc.getContext('2d');
-    for (let i = 0; i < 14; i++) { const x = 30 + Math.random() * 68, y = 45 + Math.random() * 38, r = 18 + Math.random() * 22; const g = cx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.8)'); g.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = g; cx.fillRect(0, 0, 128, 128); }
-    const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace;
+    const blobs = [];
+    for (let i = 0; i < 14; i++) blobs.push({ x: 30 + Math.random() * 68, y: 45 + Math.random() * 38, r: 18 + Math.random() * 22, a: 0.8 });
+    const ct = cloudTexture(128, 128, blobs);
     this.clouds = [];
     for (let i = 0; i < 16; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, opacity: 0.8, fog: false }));
@@ -2923,15 +2950,9 @@ const S3 = {
     if (this.cloudBanks) { this.root.remove(this.cloudBanks); this.cloudBanks = null; }
     if (!this.Q.std) return;
     if (!this.cloudTex) {
-      const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-      const x = c.getContext('2d'), r = mulberry32(5);
-      for (let i = 0; i < 26; i++) {
-        const cx = 30 + r() * 196, cy = 64 + (r() - 0.5) * 34, rad = 18 + r() * 34;
-        const g = x.createRadialGradient(cx, cy, 0, cx, cy, rad);
-        g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-        x.fillStyle = g; x.beginPath(); x.arc(cx, cy, rad, 0, Math.PI * 2); x.fill();
-      }
-      this.cloudTex = new THREE.CanvasTexture(c); this.cloudTex.colorSpace = THREE.SRGBColorSpace;
+      const r = mulberry32(5), blobs = [];
+      for (let i = 0; i < 26; i++) { const x = 30 + r() * 196, y = 64 + (r() - 0.5) * 34, rad = 18 + r() * 34; blobs.push({ x, y, r: rad, a: 0.55 }); }
+      this.cloudTex = cloudTexture(256, 128, blobs);
     }
     const grp = new THREE.Group(), r = mulberry32(G.seed + 77);
     for (let i = 0; i < 18; i++) {
