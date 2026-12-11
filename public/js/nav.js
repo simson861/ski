@@ -18,6 +18,15 @@ class MinHeap {
   get size() { return this.a.length; }
 }
 
+// Heimweg: Aufschlag für eine Kante auf eine Piste, die für das Können (0–2) zu schwer ist – eine Stufe zu schwer
+// zählt wie die 2,5-fache Strecke, zwei Stufen wie die 6-fache. So nehmen Anfänger lieber den Umweg oder die Kabinenbahn
+function homePenalty(G, skill, e) {
+  if (e.k === 2) return 1;
+  const p = G.byId.get(e.id);
+  if (!p || p.type !== 'piste') return 1;
+  const over = p.diff - 1 - skill;
+  return over >= 2 ? 6 : over === 1 ? 2.5 : 1;
+}
 // Bahnen mit Kabinen fahren auch talwärts
 function canRideDown(l) { const g = LIFTS[l.type].group; return g === 'kabine' || g === 'pendel'; }
 function buildNav(G) {
@@ -126,7 +135,8 @@ function buildNav(G) {
   const rev = Array.from({ length: N }, () => []);
   for (let i = 0; i < N; i++) for (const e of out[i]) rev[e.to].push({ from: i, len: e.len, k: e.k, id: e.id });
   const okType = (types, e) => { if (e.k === 2) return true; const p = G.byId.get(e.id); return p && types.includes(p.type); };
-  const run = (types, useLifts) => {
+  // pen: Aufschlag je Kante (z. B. für Pisten, die für das Können zu schwer sind)
+  const run = (types, useLifts, pen) => {
     const d = new Float64Array(N).fill(Infinity), h = new MinHeap();
     nodes.forEach((n, i) => { const v = n.valley ? 0 : downAt.has(i) ? downAt.get(i).cost : Infinity; if (isFinite(v)) { d[i] = v; h.push(v, i); } });
     while (h.size) {
@@ -135,7 +145,7 @@ function buildNav(G) {
       for (const r of rev[t]) {
         if (!useLifts && r.k === 2) continue;
         if (!okType(types, r)) continue;
-        const nd = dv + r.len;
+        const nd = dv + (pen ? r.len * pen(r) : r.len);
         if (nd < d[r.from]) { d[r.from] = nd; h.push(nd, r.from); }
       }
     }
@@ -146,6 +156,12 @@ function buildNav(G) {
   };
   const dist = {}, distDown = {};
   for (const m in modes) { dist[m] = run(modes[m], true); distDown[m] = run(modes[m], false); }
+  // Heimweg der Skifahrer je Können: zu schwere Pisten zählen als Umweg (Profis: wie oben, ohne Aufschlag)
+  const skiDist = [], skiDistDown = [];
+  for (let sk = 0; sk < 3; sk++) {
+    const pen = (e) => homePenalty(G, sk, e);
+    skiDist.push(sk === 2 ? dist.ski : run(modes.ski, true, pen)); skiDistDown.push(sk === 2 ? distDown.ski : run(modes.ski, false, pen));
+  }
 
   // Gastronomie in Reichweite
   const nearB = Array.from({ length: N }, () => null);
@@ -176,7 +192,15 @@ function buildNav(G) {
       if (!p) continue;
       for (let s = 0; s < 3; s++) pref[s] = Math.max(pref[s], p.type === 'piste' ? PREF[s][p.diff] : 0.6);
     }
-    l.topPref = pref; l.deadEnd = !any;
+    // Wanderern und Bikern ist die Pistenfarbe egal: ihnen reicht ein Weg hinunter (Biker am liebsten ein Trail)
+    const foot = { hike: 0.05, bike: 0.05 };
+    for (const e of out[from]) {
+      const p = e.k === 2 ? null : G.byId.get(e.id);
+      if (e.k !== 2 && !p) continue;
+      foot.hike = Math.max(foot.hike, p ? 1 : 0.5);
+      foot.bike = Math.max(foot.bike, !p ? 0.5 : p.type === 'trail' ? 1 : 0.6);
+    }
+    l.topPref = pref; l.topPrefFoot = foot; l.deadEnd = !any;
     l.noReturn = !isFinite(dist.ski[from]) && !isFinite(dist.hike[from]);
   }
   // Freeride-Varianten ab Bergstationen und Gipfeln der Tourenrouten
@@ -198,7 +222,7 @@ function buildNav(G) {
     else p.deadEnd = !out[last].length && !nodes[last].valley && !downAt.has(last);
   }
   REAL.nightLifts = nightLifts;
-  REAL.nav = { nodes, out, dist, distDown, nearB, lit, pathBase, liftTop, valleyLifts, free, downAt };
+  REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, lit, pathBase, liftTop, valleyLifts, free, downAt };
 }
 
 // Abfahrt im freien Gelände: der Falllinie folgen, Pisten ausweichen, bis eine Piste oder das Tal erreicht ist

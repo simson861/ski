@@ -11,6 +11,8 @@
 //   - alte Spielstände: ohne die später hinzugekommenen Felder lädt der Stand und läuft weiter
 //   - echtes Gebiet mit Zubringerliften: Speichern und Laden samt Karte; Bergbäche sperren keine Pisten, Flüsse im Tal
 //     und Seen schon, Gebäude bleiben aus dem Wasser
+//   - Bewegungsmuster: kurzer Weg zum ersten Lift, niemand ohne Liftfahrt, Langläufer rechtzeitig zurück, Heimweg nicht über
+//     viel zu schwere Pisten, Wanderer wählen den Lift nicht nach Pistenfarbe
 //   - gleicher Zufall → gleiches Ergebnis (Benchmark-Gebiet zweimal; sonst wären die Tests nicht wiederholbar)
 // Aufruf: node tools/sim-test.js     Code 1, wenn eine Prüfung fehlschlägt.
 // SIM_DIR=/pfad/zu/js prüft Spieldateien aus einem anderen Ordner (z. B. absichtlich kaputte Kopie).
@@ -147,6 +149,48 @@ const HARNESS = String.raw`(() => {
   }
   R.jumps = { n: jn, max: +jMax.toFixed(1), bad: jBad };
 
+  // 7) Bewegungsmuster (2.42.0): Vorführgebiet mit einer 5-km-Loipenrunde, ein Winter- und ein Sommertag.
+  //    Vorher: Gäste liefen im Mittel 1,2 km zum Lift (erste Liftfahrt nach 220 min), wer vor Liftöffnung kam, ging sofort
+  //    wieder heim, Langläufer drehten bis in die Nacht Runden, Anfänger nahmen als Heimweg schwarze Pisten und
+  //    Wanderer mieden Bahnen, an denen oben keine blaue Piste beginnt.
+  const moveDay = (season) => {
+    setWorld(null); __reseed(777);
+    const V = newGame('sandbox', 20261207); buildDemo(V);
+    let loipe = 0;
+    for (const [x0, x1, z0, z1] of [[3500, 5500, 5000, 5600], [3600, 5600, 5150, 5650], [800, 2900, 4900, 5300], [3400, 5600, 4850, 5250]]) {
+      const pl = planPath(V, 'loipe', [[x0, z0], [(x0 + x1) / 2, z0 - 30], [x1, z0], [x1 + 40, (z0 + z1) / 2], [x1, z1], [(x0 + x1) / 2, z1 + 20], [x0, z1], [x0 - 40, (z0 + z1) / 2], [x0, z0]], 5);
+      if (pl.ok) { loipe = Math.round(buildPath(V, pl).len); break; }
+    }
+    V.season = season; buildNav(V); updatePathStatus(V); V.reputation = 0.8;
+    startDay(V, false, false);
+    if (season === 'winter') { V.snowBase = Math.max(V.snowBase, 60); snowTabReset(V); updatePathStatus(V); }
+    computePlan(V); V.speed = 1; V.tutorial = -1;
+    const seen = new Map(), first = {}, o = { loipe, xc: 0, xcLate: 0, homeHard2: 0, home: 0 };
+    const take0 = takeEdge, pick0 = pickValleyLift;
+    takeEdge = (G_, g, e) => {
+      if (e.k !== 2 && g.pid !== e.id && g.mode === 'ski' && g.wantsHome) { const q = G_.byId.get(e.id); if (q.type === 'piste') { o.home++; if (q.diff - 1 - g.skill >= 2) o.homeHard2++; } }
+      return take0(G_, g, e);
+    };
+    // erste Liftwahl der Wanderer mit Können 0 (bei der Ankunft)
+    pickValleyLift = (G_, g, near) => { const l = pick0(G_, g, near); if (l && !near && g.mode === 'hike' && g.skill === 0) first[l.id] = (first[l.id] || 0) + 1; return l; };
+    const d0 = V.history.length; let late = false;
+    while (V.history.length === d0) {
+      step(V, 0.25);
+      for (const g of V.skiers) {
+        if (!seen.has(g)) { seen.set(g, { t0: V.time, ride: -1, lift: g.type !== 'xc' && g.type !== 'family' }); if (g.type === 'xc') o.xc++; }
+        const I = seen.get(g); if (I.ride < 0 && g.st === 'ride') I.ride = V.time - I.t0;
+      }
+      if (!late && V.time >= LIFT_CLOSE + 90) { late = true; o.xcLate = V.skiers.filter((g) => g.st === 'xc').length; }
+    }
+    takeEdge = take0; pickValleyLift = pick0;
+    const lifters = [...seen.values()].filter((I) => I.lift), rides = lifters.filter((I) => I.ride >= 0).map((I) => I.ride).sort((a, b) => a - b);
+    o.guests = lifters.length; o.noRide = lifters.length - rides.length; o.firstRide = rides.length ? Math.round(rides[rides.length >> 1]) : -1;
+    const fc = V.nav.valleyLifts.map((l) => first[l.id] || 0), fs = fc.reduce((a, b) => a + b, 0);
+    o.hikeMin = fs ? +(Math.min(...fc) / fs).toFixed(2) : -1; o.valleyLifts = fc.length;
+    return o;
+  };
+  R.move = { winter: moveDay('winter'), summer: moveDay('summer') };
+
   // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
   const o = JSON.parse(rt.text);
   const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab'];
@@ -232,6 +276,13 @@ check('Fluss im Tal und See sperren weiter', (W.valleyMsg === null || /Fluss im 
 check('Piste quer über einen Bergbach baubar', !!W.pisteOk, W.pisteOk ? 'bei ' + W.pisteOk.x + ',' + W.pisteOk.z : 'keine gefunden (' + W.tries + ' Versuche)');
 check('Gebäude dürfen nicht in einen Bergbach', W.buildingBlocked === true, W.buildingBlocked ? 'gesperrt' : 'erlaubt');
 check('Gäste springen nicht über die Piste', R.jumps.bad === 0 && R.jumps.max < 8, R.jumps.bad + ' Sprünge > 8 m bei ' + R.jumps.n + ' Schritten, größter ' + R.jumps.max + ' m');
+const mw = R.move.winter, ms = R.move.summer;
+check('Bewegung: Loipe gebaut, Langläufer kommen', mw.loipe > 4000 && mw.xc > 0, mw.loipe + ' m Runde, ' + mw.xc + ' Langläufer');
+check('Bewegung: Langläufer sind 90 min nach Liftschluss von der Loipe', mw.xcLate === 0, mw.xcLate + ' noch unterwegs');
+check('Bewegung: kurzer Weg zum ersten Lift', mw.firstRide >= 0 && mw.firstRide <= 60, 'erste Liftfahrt im Median nach ' + mw.firstRide + ' min');
+check('Bewegung: niemand geht ohne Liftfahrt heim', mw.noRide === 0 && ms.noRide === 0, 'Winter ' + mw.noRide + ' von ' + mw.guests + ', Sommer ' + ms.noRide + ' von ' + ms.guests);
+check('Bewegung: Heimweg nicht über viel zu schwere Pisten', mw.home > 50 && mw.homeHard2 === 0, mw.homeHard2 + ' von ' + mw.home + ' Pisten zwei Stufen zu schwer');
+check('Bewegung: Wanderer wählen den Lift nicht nach Pistenfarbe', ms.valleyLifts >= 2 && ms.hikeMin >= 0.15, 'seltenster Tallift: ' + Math.round(ms.hikeMin * 100) + ' % der ersten Wahl (Können 0)');
 check('Gleicher Zufall, gleiches Ergebnis', R.fingerprint === R2.fingerprint, R.fingerprint === R2.fingerprint ? 'wiederholbar' : R.fingerprint + ' / ' + R2.fingerprint);
 console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 rep.finish();

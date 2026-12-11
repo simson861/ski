@@ -119,6 +119,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
   - edges are along paths (`k:0`), junctions (`k:1`) and lifts (`k:2`)
   - `dist`/`distDown` give the distance to the valley with or without lifts
   - `downAt` marks where cabin/aerial lifts carry guests down
+  - `skiDist`/`skiDistDown` are the same distances per ski skill, with too-hard pistes counted as detours (`homePenalty`); `l.topPref` (by ski skill) and `l.topPrefFoot` (hikers/bikers) rate what waits at a lift's top
 
   Rerun `buildNav` (and usually `updatePathStatus`) after any change to lifts, paths or buildings. Guest decisions live in `decide()` in `sim.js`.
 - **Economy:** All balancing constants sit together in `data.js` (`LIFT_STAFF`, `GOODS`, `TAX`/`seasonTax`, `LAND_GROWTH`/`LAND_MAX`, `WEAR_*`, `VILLAGE_UPGRADES`, `BLEVELS`, `GASTRO_PEAK` in sim). Tune them with `tools/economy-sim.js`, not by guessing.

@@ -596,11 +596,12 @@ function spawnGuest(G, night) {
   const begF = (countB(G, 'verleih') || countB(G, 'skischule')) ? 0.42 : 0.33;
   const skill = r < begF ? 0 : r < begF + 0.45 ? 1 : 2;
   // Ankunft: fiktiv am Dorfplatz, auf echten Karten (große Täler) direkt bei einer Talstation bzw. am Start der Tour
-  let ax = SPAWN.x, az = SPAWN.z;
-  if (CURMAP) {
-    const vl = G.nav.valleyLifts.filter((l) => liftRunning(G, l) && (!night || l.night));
-    if (tourStart >= 0) { const n = G.nav.nodes[tourStart]; ax = n.x; az = n.z; }
-    else if (vl.length) { const l = pick(vl); ax = l.a.x - l.g.dx * 45; az = l.a.z - l.g.dz * 45; }
+  // Fiktive Karte: wer zu einem Lift weit weg vom Dorfplatz will, kommt ebenfalls dort an (Skibus) statt stundenlang zu laufen
+  let ax = SPAWN.x, az = SPAWN.z, firstLift = null;
+  if (CURMAP && tourStart >= 0) { const n = G.nav.nodes[tourStart]; ax = n.x; az = n.z; }
+  else if (type !== 'tour' && type !== 'family') {
+    firstLift = pickValleyLift(G, { mode: type === 'bike' ? 'bike' : type === 'ski' ? 'ski' : 'hike', skill, night }, false);
+    if (firstLift && (CURMAP || Math.hypot(firstLift.a.x - SPAWN.x, firstLift.a.z - SPAWN.z) > BUS_MIN)) { ax = firstLift.a.x - firstLift.g.dx * 45; az = firstLift.a.z - firstLift.g.dz * 45; }
   }
   const s = {
     id: skierSeq++, name: pick(FIRST), type, mode: type === 'bike' ? 'bike' : type === 'ski' ? 'ski' : type === 'tour' ? 'tour' : 'hike', skill: type === 'tour' ? Math.max(1, skill) : skill,
@@ -632,7 +633,7 @@ function spawnGuest(G, night) {
   else if (pm > 4) think(s, 'Super Preis für so ein Gebiet! 👍');
   if (W && G.newSnow >= 20) think(s, 'Juhu, Neuschnee! ❄️');
   G.skiers.push(s);
-  if (type === 'family') goFamily(G, s); else goToValleyLift(G, s);
+  if (type === 'family') goFamily(G, s); else goToValleyLift(G, s, firstLift);
   return s;
 }
 
@@ -649,7 +650,7 @@ function spawnXc(G, loipes) {
     id: skierSeq++, name: pick(FIRST), type: 'xc', mode: 'xc', skill,
     x: ax + (rnd() - 0.5) * 8, z: az + (rnd() - 0.5) * 8, hx: ax, hz: az, st: 'walk', node: -1,
     ci: Math.floor(rnd() * SKIER_COLORS.length), k, hunger: 0.05 + rnd() * 0.2, cold: 0, energy: 0.8 + rnd() * 0.4,
-    mood: 64, leaveAt: 840 + rnd() * 150, wantsHome: false,
+    mood: 64, leaveAt: Math.min(LIFT_CLOSE + 20, Math.max(840 + rnd() * 150, G.time + 120 + rnd() * 60)), wantsHome: false,
     phase: rnd() * 6, amp: 0.3, lane: 0, laneT: 0, head: 0, lean: 0,
     pid: 0, lastPid: 0, runs: 0, night: false, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(),
   };
@@ -663,7 +664,7 @@ function spawnXc(G, loipes) {
 function startXc(G, s, p) {
   if (!p || !pathUsable(p)) { goExit(G, s); return; }
   if (!p.cum) { p.cum = [0]; for (let k = 1; k < p.pts.length; k++) p.cum.push(p.cum[k - 1] + Math.hypot(p.pts[k].x - p.pts[k - 1].x, p.pts[k].z - p.pts[k - 1].z)); }
-  s.st = 'xc'; s.pid = p.id; s.ld = 0; s.dir = 1; s.done = 0;
+  s.st = 'xc'; s.pid = p.id; s.ld = 0; s.dir = 1; s.done = 0; s.xk = 0; s.back = false;
   s.goal = clamp(3000 + rnd() * 9000 + s.skill * 2000, p.len, p.len * 6);
   s.loop = Math.hypot(p.pts[0].x - p.pts[p.pts.length - 1].x, p.pts[0].z - p.pts[p.pts.length - 1].z) < 8;
   p.runsToday += s.k;
@@ -674,7 +675,7 @@ function endXc(G, s, p) {
   const snowy = p && p.pts.every((q, k) => k % 4 || snowAt(G, p, k) >= 15);
   s.mood += snowy ? 8 : 3;
   think(s, snowy ? 'Was für eine herrliche Loipe! 😊' : 'Etwas dünn mit Schnee, aber schön war\'s.');
-  if (G.time < s.leaveAt - 60 && tryXcHut(G, s)) return;
+  if (G.time < LIFT_CLOSE && tryXcHut(G, s)) return;
   goExit(G, s);
 }
 // danach eine Hütte in der Nähe?
@@ -691,12 +692,28 @@ function tryXcHut(G, s) {
   walkTo(s, door.x, door.z, { type: 'enter', b: best.id });
   return true;
 }
-function goToValleyLift(G, s) {
-  const opts = G.nav.valleyLifts.filter((l) => liftRunning(G, l) && (!s.night || l.night));
-  if (!opts.length) { s.wantsHome = true; goExit(G, s); return; }
-  let sum = 0; const w = opts.map((l) => { const v = (l.topPref ? l.topPref[s.skill] : 0.5) / (1 + l.queue.length / 15) + 0.02; sum += v; return v; });
+// Was erwartet den Gast oben? Skifahrer achten auf die Pistenfarbe, Wanderer und Biker nur darauf, dass ein Weg hinunterführt
+function liftPref(l, s) {
+  if (s.mode === 'ski' || s.mode === 'tour') return l.topPref ? l.topPref[s.skill] : 0.5;
+  return l.topPrefFoot ? l.topPrefFoot[s.mode] ?? 0.5 : 0.5;
+}
+// Lange Fußwege schrecken ab: 700 m Weg halbieren die Lust auf einen Lift etwa zweieinhalbmal
+const walkWeight = (s, x, z) => Math.exp(-Math.hypot(x - s.x, z - s.z) / WALK_FAR);
+const WALK_FAR = 700, BUS_MIN = 400; // ab BUS_MIN m zum Dorfplatz kommen und gehen Gäste an der Talstation (Skibus)
+// Frühe Gäste (vor Liftöffnung) stellen sich schon an: der Lift ist bereit und öffnet gleich
+const liftOpensSoon = (G, l) => G.time < LIFT_OPEN && !l.build && l.open && !(l.broken > 0) && liftSeasonOk(G, l) && liftWindOk(G, l);
+// Tallift auswählen; near: Fußweg vom jetzigen Standort mitbewerten
+function pickValleyLift(G, s, near) {
+  const opts = G.nav.valleyLifts.filter((l) => (liftRunning(G, l) || liftOpensSoon(G, l)) && (!s.night || l.night));
+  if (!opts.length) return null;
+  let sum = 0; const w = opts.map((l) => { const v = (liftPref(l, s) / (1 + l.queue.length / 15) + 0.02) * (near ? walkWeight(s, l.a.x, l.a.z) : 1); sum += v; return v; });
   let r = rnd() * sum, ch = opts[0];
   for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) { ch = opts[i]; break; } }
+  return ch;
+}
+function goToValleyLift(G, s, lift) {
+  const ch = lift || pickValleyLift(G, s, true);
+  if (!ch) { s.wantsHome = true; goExit(G, s); return; }
   walkTo(s, ch.a.x - ch.g.dx * 14, ch.a.z - ch.g.dz * 14, { type: 'queue', lift: ch.id });
 }
 function goFamily(G, s) {
@@ -705,7 +722,10 @@ function goFamily(G, s) {
   for (const p of G.paths) if (p.type === 'rodel' && p.open) opts.push({ kind: 'rodel', p, x: p.pts[p.pts.length - 1].x, z: p.pts[p.pts.length - 1].z });
   for (const b of G.buildings) if (b.type === 'spielplatz' || (BUILDINGS[b.type].cat === 'gastro' && inValley(G, b.x, b.z))) opts.push({ kind: 'b', b, ...bDoor(b) });
   if (!opts.length || s.runs > 4 || G.time > s.leaveAt) { if (G.nav.valleyLifts.length && rnd() < 0.3 && G.time < s.leaveAt) { s.type = 'hike'; s.mode = 'hike'; goToValleyLift(G, s); return; } goExit(G, s); return; }
-  const o = pick(opts);
+  // nahe Ziele bevorzugen
+  let sum = 0; const w = opts.map((q) => { const v = walkWeight(s, q.x, q.z) + 0.02; sum += v; return v; });
+  let r = rnd() * sum, o = opts[0];
+  for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) { o = opts[i]; break; } }
   s.runs++;
   if (o.kind === 'rodel') walkTo(s, o.x, o.z, { type: 'rodel', path: o.p.id });
   else walkTo(s, o.x, o.z, { type: 'enter', b: o.b.id, back: 'family' });
@@ -716,7 +736,8 @@ function goExit(G, s) {
   s.wantsHome = true;
   // echte Karte: zur nächsten Talstation bzw. zum Ankunftsort zurück
   let hx = s.hx ?? SPAWN.x, hz = s.hz ?? SPAWN.z;
-  if (CURMAP && G.nav.valleyLifts.length) {
+  // weit weg vom Ankunftsort: zur nächsten Talstation (Skibus); auf echten Karten immer, wenn sie näher liegt
+  if (G.nav.valleyLifts.length && (CURMAP || Math.hypot(hx - s.x, hz - s.z) > BUS_MIN)) {
     let bd = Math.hypot(hx - s.x, hz - s.z);
     for (const l of G.nav.valleyLifts) { const d = Math.hypot(l.a.x - s.x, l.a.z - s.z); if (d + 45 < bd) { bd = d; hx = l.a.x - l.g.dx * 45; hz = l.a.z - l.g.dz * 45; } }
   }
@@ -782,15 +803,18 @@ function decide(G, s) {
   }
   const all = nav.out[n] || [];
   const opts = all.filter((e) => edgeUsable(G, s, e));
-  const dD = nav.distDown[s.mode], dA = nav.dist[s.mode];
+  const ski = s.mode === 'ski';
+  const dD = ski ? nav.skiDistDown[s.skill] : nav.distDown[s.mode], dA = ski ? nav.skiDist[s.skill] : nav.dist[s.mode];
   if (s.wantsHome) {
+    // zu schwere Pisten zählen als Umweg (siehe homePenalty)
+    const cost = (e) => e.len * (ski ? homePenalty(G, s.skill, e) : 1);
     // Talfahrt mit der Bahn, wenn das der kürzeste Weg ins Tal ist
     const dn = nav.downAt && nav.downAt.get(n);
     if (dn && !node.valley && dD[n] >= dn.cost - 1 && G.byId.get(dn.l.id) && !dn.l.broken) { rideDown(G, s, dn.l); return; }
     let best = null, bd = Infinity;
-    for (const e of opts) { if (e.k === 2) continue; const d = dD[e.to] + e.len; if (d < bd) { bd = d; best = e; } }
+    for (const e of opts) { if (e.k === 2) continue; const d = dD[e.to] + cost(e); if (d < bd) { bd = d; best = e; } }
     // ohne Abfahrt bis ins Tal: kürzester Weg mit Liften – auch erst eine Piste hinunter zu einem Lift (z. B. zur Kabinenbahn)
-    if (!best) for (const e of opts) { const d = dA[e.to] + e.len; if (d < bd) { bd = d; best = e; } }
+    if (!best) for (const e of opts) { const d = dA[e.to] + cost(e); if (d < bd) { bd = d; best = e; } }
     if (best && isFinite(bd)) { takeEdge(G, s, best); return; }
     if (node.valley) { goExit(G, s); return; }
     if (dn && !dn.l.broken) { rideDown(G, s, dn.l); return; }
@@ -825,7 +849,7 @@ function decide(G, s) {
     } else {
       const l = G.byId.get(e.id);
       sc = s.type === 'tour' ? 0.01 : 1.4 / (1 + l.queue.length / (LIFTS[l.type].seats * 6));
-      sc *= l.topPref ? l.topPref[s.skill] : 0.5;
+      sc *= liftPref(l, s) * walkWeight(s, l.a.x, l.a.z);
       if (l.type === 'teppich') sc *= s.skill === 0 && s.mode === 'ski' ? 2 : 0.08;
       sc *= 0.8 + liftComfort(l) * 0.4;
       if (s.mode !== 'ski' && LIFTS[l.type].group === 'schlepp') sc = 0;
@@ -973,7 +997,7 @@ function updateSkier(G, s, dt, dm) {
       break;
     }
     case 'queue': {
-      s.wait += dm;
+      if (G.time >= LIFT_OPEN || s.night) s.wait += dm; // Warten vor der Öffnung zählt nicht als Anstehen
       if (s.wait > 12) { s.mood -= dm * 0.08; G.today.cmp.queue += dm * 0.05 * s.k; if (!s.saidQueue && s.wait > 20) { s.saidQueue = true; const l0 = G.byId.get(s.lid); think(s, 'Ewig warten am ' + (l0 ? l0.name : 'Lift') + ' … ⏳'); } }
       const l = G.byId.get(s.lid);
       if (!l) { s.st = 'idle'; s.timer = 0.1; break; }
@@ -1058,19 +1082,30 @@ function updateSkier(G, s, dt, dm) {
     case 'xc': {
       const p = G.byId.get(s.pid);
       if (!p || !p.cum || !pathUsable(p)) { s.st = 'walk'; goExit(G, s); break; }
-      const L = p.cum[p.cum.length - 1];
+      const L = p.cum[p.cum.length - 1], last = p.pts.length - 2;
+      // Abschnitt, auf dem der Läufer gerade ist (vom letzten Schritt aus weitersuchen)
+      const seg = () => { let k = Math.max(0, Math.min(last, s.xk || 0)); while (k < last && p.cum[k + 1] <= s.ld) k++; while (k > 0 && p.cum[k] > s.ld) k--; s.xk = k; return k; };
       // Tempo: in der Ebene zügig, bergauf langsamer, bergab schneller
-      const k0 = Math.max(0, Math.min(p.pts.length - 2, p.cum.findIndex((c) => c > s.ld) - 1));
-      const A = p.pts[k0], B = p.pts[k0 + 1], seg = p.cum[k0 + 1] - p.cum[k0] || 1;
-      const up = (B.y - A.y) / seg * s.dir;
-      const sp = (10 + s.skill * 2.5) * clamp(1 - up * 4, 0.45, 1.6) * dt;
+      const k0 = seg(), A = p.pts[k0], B = p.pts[k0 + 1];
+      const up = (B.y - A.y) / (p.cum[k0 + 1] - p.cum[k0] || 1) * s.dir;
+      const flat = 10 + s.skill * 2.5;
+      const sp = flat * clamp(1 - up * 4, 0.45, 1.6) * dt;
       s.ld += sp * s.dir; s.done += sp;
-      const tired = s.done >= s.goal || G.time >= s.leaveAt || G.time >= LIFT_CLOSE + 30;
-      if (s.loop) {
-        if (s.ld >= L) { s.ld -= L; if (tired) { s.x = p.pts[0].x; s.z = p.pts[0].z; endXc(G, s, p); break; } }
-      } else if (s.ld >= L) { s.ld = L; s.dir = -1; }
-      else if (s.ld <= 0) { s.ld = 0; s.dir = 1; if (tired) { endXc(G, s, p); break; } }
-      const kk = Math.max(0, Math.min(p.pts.length - 2, p.cum.findIndex((c) => c > s.ld) - 1));
+      // Rechtzeitig umkehren: der Rückweg zum Start muss bis zur Heimgehzeit zu schaffen sein (auf einer Runde der kürzere Weg)
+      if (!s.back) {
+        const cur = s.loop ? (s.dir > 0 ? L - s.ld : s.ld) : (s.dir > 0 ? 2 * L - s.ld : s.ld);
+        const rev = s.dir > 0 ? s.ld : (s.loop ? L - s.ld : 2 * L - s.ld);
+        const left = (Math.min(s.leaveAt, LIFT_CLOSE + 30) - G.time) * flat * 0.85 / MIN_PER_SEC; // Meter, die noch zu schaffen sind
+        if (s.done >= s.goal || Math.min(cur, rev) >= left) { s.back = true; if (rev < cur) s.dir = -s.dir; }
+      }
+      if (s.ld >= L) {
+        if (s.loop) { if (s.back) { s.x = p.pts[0].x; s.z = p.pts[0].z; endXc(G, s, p); break; } s.ld -= L; }
+        else { s.ld = L; s.dir = -1; }
+      } else if (s.ld <= 0) {
+        if (s.back) { s.x = p.pts[0].x; s.z = p.pts[0].z; endXc(G, s, p); break; }
+        if (s.loop) s.ld += L; else { s.ld = 0; s.dir = 1; }
+      }
+      const kk = seg();
       const P0 = p.pts[kk], P1 = p.pts[kk + 1], sg = p.cum[kk + 1] - p.cum[kk] || 1, u = clamp((s.ld - p.cum[kk]) / sg, 0, 1);
       const ex = (P1.x - P0.x) / sg * s.dir, ez = (P1.z - P0.z) / sg * s.dir;
       const lane = 1.1; // rechts in der Spur, Gegenverkehr links
@@ -1139,7 +1174,7 @@ function arrive(G, s, th2) {
   switch (th2.type) {
     case 'queue': {
       const l = G.byId.get(th2.lift);
-      if (l && liftRunning(G, l)) { s.st = 'queue'; s.lid = l.id; s.wait = 0; l.queue.push(s); }
+      if (l && (liftRunning(G, l) || liftOpensSoon(G, l))) { s.st = 'queue'; s.lid = l.id; s.wait = 0; l.queue.push(s); }
       else if (G.time >= LIFT_CLOSE) goExit(G, s);
       else { s.node = -1; const n = nearestNode(G, s.x, s.z); if (n >= 0) { s.node = n; decide(G, s); } else goExit(G, s); }
       break;
@@ -1194,7 +1229,7 @@ function updateLift(G, l, dt, dm) {
   if (homeRun) for (const q of l.queue) q.wantsHome = true;
   const running = liftRunning(G, l) || homeRun;
   if (l.broken > 0) { l.broken -= dm; if (l.broken <= 0) { l.broken = 0; msg(G, '✅ ' + l.name + ' läuft wieder.', 'good'); } }
-  if (!running && l.queue.length && l.broken <= 0) {
+  if (!running && l.queue.length && l.broken <= 0 && !liftOpensSoon(G, l)) {
     const q = l.queue; l.queue = [];
     for (const s of q) { s.st = 'idle'; s.timer = 0.01; s.node = -1; s.afterIdle = null; s.node = nearestNode(G, s.x, s.z); if (G.time >= LIFT_CLOSE) s.wantsHome = true; if (s.node < 0) goExit(G, s); }
   } else if (l.broken > 0) for (const s of l.queue) s.mood -= dm * 0.05;
