@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.52.3', items: [
+    '⛷️ Selbst fahren am Handy: Die Leiste oben passt jetzt aufs Display – der ✕-Knopf zum Beenden ist wieder erreichbar und bringt dich zurück in die normale Ansicht',
+  ] },
   { v: '2.52.2', items: [
     '☁️ Keine bunten Pixel mehr in den Wolken auf dem Handy – die Wolken werden jetzt so berechnet, dass sie auf jedem Gerät rein weiß bleiben',
   ] },

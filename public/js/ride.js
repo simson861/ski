@@ -139,8 +139,8 @@ const Ride = {
   buildBar() {
     const bar = el('div', '', '');
     bar.id = 'ridebar';
-    bar.innerHTML = '<div class="rd-row"><b class="rd-v">0 km/h</b><span class="rd-t">0:00</span><span class="rd-h">0 Hm</span>' +
-      (this.tiltCan ? '<button class="btn rd-tilt" aria-label="Lenken durch Neigen">' + ICON('tilt') + '</button>' : '') + '<button class="btn rd-view" aria-label="Ansicht wechseln">' + ICON('camera') + '</button><button class="btn rd-again" aria-label="Neu starten">↻</button><button class="btn rd-close" aria-label="Beenden">' + ICON('close') + '</button></div>' +
+    bar.innerHTML = '<div class="rd-row"><span class="rd-stats"><b class="rd-v">0 km/h</b><span class="rd-t">0:00</span><span class="rd-h">0 Hm</span></span><span class="rd-btns">' +
+      (this.tiltCan ? '<button class="btn rd-tilt" aria-label="Lenken durch Neigen">' + ICON('tilt') + '</button>' : '') + '<button class="btn rd-view" aria-label="Ansicht wechseln">' + ICON('camera') + '</button><button class="btn rd-again" aria-label="Neu starten">↻</button><button class="btn rd-close" aria-label="Beenden">' + ICON('close') + '</button></span></div>' +
       '<div class="rd-res" hidden></div>' +
       '<div class="rd-tip">' + (matchMedia('(pointer: coarse)').matches
         ? '◀ ▶ lenken (oder Handy neigen: Knopf oben) · ▲ beschleunigen · ▼ bremsen'
@@ -213,6 +213,9 @@ const Ride = {
     const r = this.r, now = performance.now();
     if (!this.bar || !r || (!force && now - (this.hudAt || 0) < 120)) return;
     this.hudAt = now;
+    // Höhe der Leiste (ein- oder zweizeilig, mit oder ohne Hinweis) für die Lage der Meldungen darunter
+    const bh = this.bar.offsetHeight;
+    if (bh && bh !== this.barH) { this.barH = bh; document.documentElement.style.setProperty('--rideh', bh + 'px'); }
     const q = (c) => this.bar.querySelector(c);
     q('.rd-v').textContent = Math.round(r.v * 3.6 * RIDE.show) + ' km/h';
     q('.rd-t').textContent = this.fmt(r.t);

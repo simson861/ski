@@ -339,7 +339,18 @@ body.photo #hud, body.photo #bottom, body.photo #sheet, body.photo #labels, body
 body.ride #hud, body.ride #bottom, body.ride #sheet, body.ride #labels, body.ride #b-compass, body.ride #b-tilt, body.ride #tut, body.ride #viewbar { display: none !important; }
 body.ride #toasts { top: calc(96px + var(--sat)); }
 #ridebar { position: fixed; left: 50%; transform: translateX(-50%); top: calc(10px + var(--sat)); z-index: 8; padding: 8px 10px 8px 16px; border-radius: 26px; width: max-content; max-width: calc(100% - 20px); }
-#ridebar .rd-row { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Werte und Knöpfe als zwei Gruppen: Passt beides nicht in eine Zeile (Handy), rutschen die Knöpfe darunter – der
+   Beenden-Knopf bleibt immer erreichbar */
+#ridebar .rd-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#ridebar .rd-stats { display: flex; align-items: center; gap: 12px; }
+#ridebar .rd-btns { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 480px) {
+  #ridebar { padding: 8px 10px; }
+  #ridebar .rd-v { font-size: 18px; min-width: 84px; }
+  #ridebar .rd-btns { gap: 10px; }
+  #ridebar .rd-btns .btn { padding: 7px 14px; } /* größere Ziele für den Finger */
+  body.ride #toasts { top: calc(var(--rideh, 120px) + 18px + var(--sat)); } /* Meldungen unter der zweizeiligen Leiste */
+}
 #ridebar .rd-v { font-size: 20px; min-width: 96px; }
 #ridebar .rd-v.off { color: #ff9f0a; }
 #ridebar .rd-t { min-width: 40px; }
