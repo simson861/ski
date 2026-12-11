@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.43.0', items: [
+    '🌲 Der Wald ist aus der Nähe dichter: Jeder Baum steht jetzt in einer kleinen Gruppe gleicher Bäume in verschiedenen Größen, und der Waldboden ist dunkler (ab Grafikstufe „Mittel“)',
+    '🅿️ Parkplätze haben Randsteine, Fahrpfeile, Schranke, Kassenhäuschen und richtige Autos; das Parkhaus offene Decks mit Brüstungen, Rampen und einen Treppenturm; Asphalt und Sand haben aus der Nähe eine eigene Körnung',
+    '🛝 Der Spielplatz ist neu gebaut: Schaukel mit Sitzen, Spielturm mit geschwungener Rutsche und Kletterwand, Sandkasten, Wippe, Karussell und Balancierstämme – und er kostet nur noch halb so viel Rechenleistung',
+    '🍻 Die Schirmbar ist neu gebaut und wächst mit jeder Ausbaustufe: erst Theke mit Flaschenregal, Barhockern und Fasstischen unter dem großen Schirm, als Après-Ski-Alm mit Doppelschirm, Glas-Windschutz, DJ-Pult und Feuerschalen, als Partystadl ein Rundbau mit Stufendach, Lichtband, Portal und Discokugel',
+  ] },
   { v: '2.42.1', items: [
     '👀 Selbst fahren jetzt aus der Ich-Sicht: Du schaust durch die Augen des Skifahrers, am Bildrand siehst du deine Hände mit den Stöcken – lenkst du nach links, geht die rechte Hand vor und umgekehrt. Mit dem Kamera-Knopf (oder V) wechselst du zurück zur Verfolgersicht',
     '⛷️ Skifahrer stehen aus der Nähe richtig auf dem Schnee, statt stellenweise darin zu versinken – auch die eigene Figur beim Selbstfahren',
