@@ -1815,6 +1815,15 @@ const S3 = {
     const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L;
     return { x: lerp(a[0], b[0], u) - tz * off, z: lerp(a[1], b[1], u) + tx * off, tx, tz };
   },
+  // Liegt der Punkt in einer Galerie (zwischen den Portalen unter einer Piste)? Fahrzeuge werden dort nicht gezeichnet.
+  // pad: halbe Fahrzeuglänge – erst ausblenden, wenn es ganz hinter dem Portal ist
+  inGallery(x, z, pad) {
+    for (const g of this.galList || []) {
+      const dx = x - g.x, dz = z - g.z;
+      if (Math.abs(dx * g.dx + dz * g.dz) < g.half - pad && Math.abs(dx * g.dz - dz * g.dx) < g.hw + 6) return true;
+    }
+    return false;
+  },
   updateTraffic(dt) {
     const G = this.G, V = G.village;
     if (!this.carMesh || !V) return;
@@ -1841,13 +1850,15 @@ const S3 = {
       const dx = o.dir > 0 ? -p.tx : p.tx, dz = o.dir > 0 ? -p.tz : p.tz;
       e.set(0, -Math.atan2(dz, dx), 0); q.setFromEuler(e);
       m.compose(v.set(p.x, th(G, clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD)) + 0.1, p.z), q, sc);
+      hid = this.inGallery(p.x, p.z, lane < -2.3 ? 6 : 2.5);
       return r.len;
     };
-    let n = 0;
+    let n = 0, hid = false;
     for (const a of this.cars) {
       a.d += a.sp * move * dt;
       const L = place(a, -2.2);
       if (a.d >= L) a.dead = true;
+      if (hid) continue;
       c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
     }
     this.cars = this.cars.filter((a) => !a.dead);
@@ -1862,7 +1873,7 @@ const S3 = {
         else if (b.dir < 0 && b.d >= L) b.dead = true;
       }
       place(b, -2.4);
-      this.busMesh.setMatrixAt(n++, m);
+      if (!hid) this.busMesh.setMatrixAt(n++, m);
     }
     this.buses = this.buses.filter((b) => !b.dead);
     this.flushInst(this.busMesh, n);
@@ -1878,7 +1889,7 @@ const S3 = {
         } else if (T.wait > 0) T.wait -= dt * move;
         else { T.sp = Math.min(28, (T.sp || 2) + dt * move * 3); T.s += T.sp * move * dt; if (T.s > RT.rail.len) this.trainSt = null; }
         const p = this.routeAt(RT.rail, T.s, 0);
-        this.train.visible = true;
+        this.train.visible = !this.inGallery(p.x, p.z, -4);
         this.train.position.set(p.x, th(G, clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD)) + 0.5, p.z);
         this.train.rotation.y = -Math.atan2(p.tz, p.tx);
       } else this.train.visible = false;
@@ -2305,9 +2316,11 @@ const S3 = {
   // Galerie-Portale, wo Pisten und Wege auf echten Karten Hauptstraße oder Bahn queren (pathGalleries)
   buildGalleries() {
     if (this.galGroup) { this.root.remove(this.galGroup); this.galGroup = null; }
+    this.galList = [];
     if (!CURMAP) return;
     const G = this.G, grp = new THREE.Group();
-    for (const p of G.paths) for (const g of pathGalleries(p.pts, p.width).list) for (const s of [-1, 1]) {
+    for (const p of G.paths) for (const g of pathGalleries(p.pts, p.width).list) this.galList.push(g);
+    for (const g of this.galList) for (const s of [-1, 1]) {
       const m = this.model('galerie-' + g.hw, () => makeGalleryPortal(g.hw)), x = g.x + g.dx * g.half * s, z = g.z + g.dz * g.half * s;
       const o = this.instModel(m, x, th(G, x, z), z, 0);
       o.rotation.y = Math.atan2(g.dx * s, g.dz * s);

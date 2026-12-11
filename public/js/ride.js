@@ -5,7 +5,7 @@
 
 const RIDE = {
   g: 9.81,
-  liftH: 9, liftV: 45, liftMin: 6, liftMax: 22, // Liftfahrt: Flughöhe über Grund (m), Tempo (m/s), kürzeste und längste Dauer (s)
+  liftDrop: 1.5, liftMinH: 2.5, liftRail: 3.5, liftV: 45, liftMin: 6, liftMax: 22, // Liftfahrt: Augen unter dem Seil, Mindesthöhe über Grund, Höhe über dem Gleis (m), Tempo (m/s), kürzeste und längste Dauer (s)
   steepTouch: 0.8,                       // am Handy (Touch-Knöpfe sichtbar) auf roten und schwarzen Pisten zusätzlich gedrosselt
   steep: 0.7,                            // rote und schwarze Pisten: Tempo auf diesen Anteil gedrosselt (mehr Widerstand, weniger Hocke)
   time: 2,                               // Zeitraffer der Fahrt: alles läuft doppelt so schnell ab (gleiche Linien, doppeltes Tempo)
@@ -385,10 +385,16 @@ const Ride = {
     const r = this.r, L = r.lift, e = L.e;
     L.f = Math.min(1, L.f + rt / L.dur * (c.push ? 3 : 1));
     r.x = lerp(e.a.x, e.b.x, L.f) + L.ox; r.z = lerp(e.a.z, e.b.z, L.f) + L.oz;
-    // auf Seilhöhe dem Gelände folgen (die gerade Linie zwischen den Stationen läge über Mulden viel zu hoch)
-    const y = this.groundY(r.x, r.z) + RIDE.liftH;
-    r.y = snap ? y : r.y + (y - r.y) * Math.min(1, rt * 2);
+    // auf Höhe des Seils mitfahren: es hängt immer über dem Gelände, auch über Kuppen und Gegenhängen
+    const y = this.liftY(L.f, r.x, r.z);
+    r.y = Math.max(snap ? y : r.y + (y - r.y) * Math.min(1, rt * 14), this.groundY(r.x, r.z) + RIDE.liftMinH);
     if (L.f >= 1) this.unboard();
+  },
+  // Augenhöhe bei Anteil f der Fahrt: knapp unter dem Seil (Schienenbahnen: über dem Gleis), nie unter dem Boden daneben
+  liftY(f, x, z) {
+    const e = this.r.lift.e, l = e.l, g = this.groundY(x, z);
+    if (LIFTS[l.type].rail || !l.supports || l.supports.length < 2) return g + RIDE.liftRail;
+    return Math.max(cableY(l, e.a === l.a ? f : 1 - f) - RIDE.liftDrop, g + RIDE.liftMinH);
   },
   // oben aussteigen: freie Stelle neben der Bergstation suchen, Ski in die Falllinie
   unboard() {
@@ -424,7 +430,7 @@ const Ride = {
       const L = r.lift;
       r.camH = r.h = L.ang;
       c.follow = null; c.x = r.x; c.z = r.z; c.y = r.y; c.yaw = r.camH + Math.PI / 2; c.dist = RIDE.dist; c.pitch = RIDE.pitch;
-      const look = this.groundY(r.x + Math.cos(L.ang) * 12, r.z + Math.sin(L.ang) * 12) + RIDE.liftH - 2.5;
+      const look = this.liftY(Math.min(1, L.f + 12 / L.len), r.x + Math.cos(L.ang) * 12, r.z + Math.sin(L.ang) * 12) - 1.5;
       r.eyeY = r.y; r.lookY = k >= 1 ? look : r.lookY + (look - r.lookY) * Math.min(1, k);
       S3.camera.fov = RIDE.fov;
       return;

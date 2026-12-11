@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.51.1', items: [
+    '🌲 Unter Sessel- und Kabinenbahnen wird jetzt eine Schneise gerodet – auch bei schon gebauten Bahnen. Bei der Liftfahrt im „Selbst fahren“ sitzt du auf Höhe des Seils und fährst nicht mehr durch Kuppen',
+    '🚪 Die Glaswand am Ausgang der Bergstationen reicht nur noch bis zur halben Höhe – die Gäste fahren darunter hinaus statt durch die Scheibe',
+    '🚗 Wo eine Piste über die Straße führt, verschwinden Autos, Busse und Züge jetzt in der Galerie, statt über die Piste zu fahren',
+  ] },
   { v: '2.51.0', items: [
     '💾 Ein neues Spiel wird erst gespeichert, wenn du etwas baust oder Land kaufst. Nur mal eine Karte anschauen belegt keinen Spielstand-Platz mehr – und überschreibt auch keinen alten, wenn alle fünf Plätze voll sind',
   ] },

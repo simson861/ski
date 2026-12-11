@@ -1774,11 +1774,12 @@ function makeStation(type, top, color) {
     B.box(L - 1, 0.12, 0.14, 0, eave - 1.6, sg * (span / 2 - 0.25), 0x3b3b44);
     B.mt(MT.CONCRETE).box(L, 0.9, 0.3, 0, 0.7, sg * (span / 2 - 0.25), 0xd6d2cb);
   }
-  // Talstation: Die Wand ist nur in der oberen Hälfte zu, darunter gehen die Gäste vom Anstellbereich hinein
-  const wy0 = top ? 1.6 : Math.max(4.0, eave * 0.5);
+  // Die Wand ist nur in der oberen Hälfte zu: Im Tal gehen die Gäste darunter vom Anstellbereich hinein,
+  // am Berg fahren sie darunter hinaus
+  const wy0 = Math.max(4.0, eave * 0.5);
   B.mt(MT.PLAIN).box(0.06, eave - wy0, span - 1, N * (L / 2 - 0.4), wy0, 0, 0x7f97ab);
   for (let k = 0; k < 5; k++) B.box(0.14, eave - wy0, 0.1, N * (L / 2 - 0.4), wy0, -span / 2 + 0.5 + k * (span - 1) / 4, 0x3b3b44);
-  if (!top) B.box(0.16, 0.16, span - 1, N * (L / 2 - 0.4), wy0 - 0.08, 0, 0x3b3b44);
+  B.box(0.16, 0.16, span - 1, N * (L / 2 - 0.4), wy0 - 0.08, 0, 0x3b3b44);
   // Schriftband in Liftfarbe an der Stirn
   B.mt(MT.PLAIN).box(0.2, 1.0, span * 0.6, -N * (L / 2 + 0.3), eave + 0.2, 0, col);
   B.box(0.06, 0.14, span * 0.5, -N * (L / 2 + 0.42), eave + 0.55, 0, 0xffffff);

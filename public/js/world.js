@@ -663,13 +663,17 @@ function buildLift(G, plan, editOf) {
     applyLevel(G, op, true); G.levels.push(op);
     for (const t of treesInRect(G, s.x, s.z, s.w, s.d, s.rot, 4)) cutTree(G, t);
   }
-  if (def.ground) {
-    const ang = Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x);
-    for (const t of treesInRect(G, (l.a.x + l.b.x) / 2, (l.a.z + l.b.z) / 2, Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), def.rail ? 14 : 10, ang, 2)) cutTree(G, t);
-  }
+  for (const t of liftTrees(G, l)) cutTree(G, t);
   pay(G, plan.cost, 'build');
   initLiftRuntime(G, l);
   return l;
+}
+
+// Schneise unter der Bahn: Bäume sind meist höher als das Seil, deshalb wird die ganze Trasse gerodet
+// (beide Seile plus Abstand für Sessel und Kabinen). Rückgabe: Baumnummern, auch schon gefällte.
+function liftWidth(type) { const d = LIFTS[type]; return d.rail ? 14 : d.ground ? 10 : liftTrack(type) * 2 + 9; }
+function liftTrees(G, l) {
+  return treesInRect(G, (l.a.x + l.b.x) / 2, (l.a.z + l.b.z) / 2, Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), liftWidth(l.type), Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x), 2);
 }
 
 function initLiftRuntime(G, l) {
@@ -849,6 +853,7 @@ function plantTree(G, x, z) {
   if (!isOwned(G, x, z) || inVillage(x, z) || inLake(x, z, 5) || tslope(G, x, z) > 1) return false;
   for (const p of G.paths) { const [d] = distToPath(p, x, z); if (d < p.width / 2 + 2) return false; }
   for (const o of obstacles(G, null, { x, z, r: 20 })) if (pointInRect(o, x, z, 3)) return false;
+  for (const l of G.lifts) if (pointInRect({ x: (l.a.x + l.b.x) / 2, z: (l.a.z + l.b.z) / 2, w: Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), d: liftWidth(l.type), rot: Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x) }, x, z, 2)) return false;
   if (treesNear(G, x, z, 7).length) return false;
   // in das Raster einfügen
   const k = G.treeCount;
@@ -966,6 +971,8 @@ function deserialize(str) {
   clearVillageTrees(G);
   rebuildIndex(G);
   for (const l of G.lifts) initLiftRuntime(G, l);
+  // ältere Spielstände: Schneisen unter Sessel- und Kabinenbahnen nachträglich roden
+  for (const l of G.lifts) for (const k of liftTrees(G, l)) G.treeAlive[k] = 0;
   startDay(G, true, true);
   return G;
 }
