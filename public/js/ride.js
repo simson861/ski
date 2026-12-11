@@ -10,6 +10,7 @@ const RIDE = {
   carve: 0.32,                           // Tempoverlust beim Kanten (mal Lenkeinschlag mal v)
   turn: 1.9, turnV: 22,                  // Drehrate im Stand (rad/s) und Tempo, bei dem sie sich halbiert
   brake: 8, push: 3.5, pushMax: 8,       // Schneepflug (m/s²), Anschieben (m/s²) bis zu diesem Tempo
+  cruise: 22, cruiseK: 0.5, cruiseA: 2.5, // Schuss in der Hocke: auf flachen Pisten zieht es bis zu diesem Tempo (m/s) von selbst
   dist: 10, eye: 1.4, pitch: 0.17, fov: 64, fovV: 0.4, head: 1.7, // Verfolgerkamera
   tree: 1.3, fallT: 1.6,                 // Abstand, ab dem ein Baum trifft; Dauer eines Sturzes
 };
@@ -219,6 +220,9 @@ const Ride = {
     const mu = on ? RIDE.mu + (1 - on[1]) * RIDE.muRough : RIDE.muOff, drag = on ? RIDE.drag : RIDE.dragOff;
     let a = RIDE.g * sl / Math.sqrt(1 + sl * sl) - mu * RIDE.g / Math.sqrt(1 + gm * gm) - drag * r.v * r.v - Math.abs(r.steer) * RIDE.carve * r.v;
     if (c.brake) a -= RIDE.brake;
+    // Flache Pisten und Ziehwege: Wer rollt, geht in die Hocke und hält Tempo – das Gefälle allein reicht dort nur für Schritttempo.
+    // Wirkt nur auf der Piste, nicht bergauf und nicht aus dem Stand (dafür ist das Anschieben da).
+    else if (on && r.v > 1.5 && r.v < RIDE.cruise && sl > -0.04) a += Math.min(RIDE.cruiseA, (RIDE.cruise - r.v) * RIDE.cruiseK);
     if (c.push && r.v < RIDE.pushMax) a += RIDE.push + mu * RIDE.g;
     r.v = Math.max(0, r.v + a * dt);
     if (r.v > 0.3 && !r.done) { r.run = true; }

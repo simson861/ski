@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.43.1', items: [
+    '💨 Selbst fahren: Auf flachen Pisten und Ziehwegen geht dein Skifahrer jetzt in die Hocke und hält gut 70 km/h, statt im Schritttempo auszurollen. Steile Pisten bleiben wie bisher',
+  ] },
   { v: '2.43.0', items: [
     '🌲 Der Wald ist aus der Nähe dichter: Jeder Baum steht jetzt in einer kleinen Gruppe gleicher Bäume in verschiedenen Größen, und der Waldboden ist dunkler (ab Grafikstufe „Mittel“)',
     '🅿️ Parkplätze haben Randsteine, Fahrpfeile, Schranke, Kassenhäuschen und richtige Autos; das Parkhaus offene Decks mit Brüstungen, Rampen und einen Treppenturm; Asphalt und Sand haben aus der Nähe eine eigene Körnung',
