@@ -3,6 +3,21 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.40.0', items: [
+    '🏘️ Auch die Orte mit echten Häusern sind detailreicher: Haustüren, Giebelfenster, Dachfenster und Kamine auf den Dächern',
+    '🏔️ Alle Gebäude haben mehr Details – Hütten und Restaurants mit Laternen, Sitzbänken, Pflanzkübeln, Gauben und Kartenständern, Hotels mit Freitreppe und Dachterrasse, Geschäfte mit Eingangsmatte und Dachfenster',
+    '🚜 Die Pisten-Garage hat zwei Rolltore mit Lamellen, Wandlampen, Fässer und Werkstattschaufenster; Schneekanonen haben Schlauch, Steuerkasten und Warnschild, Flutlichtmasten eine Leiter und Abspannung',
+    '💧 Speicherteich mit Geländer, Pegellatte, Bojen und Schneestangen, Sprengmast mit Warnschild und Gasflaschen, Spielplatz mit Zaun und Wippe, Aussichtskanzel mit Bank und Fernrohr, Parkplatz mit Automat und Schildern',
+    '🪑 Jede Ausbaustufe bringt sichtbar mehr: Schlauchtrommel und Warnleuchte an der Kanone, Verteilerkasten und zweiter Mast beim Flutlicht, Dachterrasse beim Hotel, zweiter Steg am Teich',
+    '🚡 Liftstationen und Fahrzeuge sind feiner: Stationsschilder in Liftfarbe, Bänke, Mülleimer, Pistenplan und Schneestangen, Sessel mit Armlehnenpolstern und Skihalter, Kabinen mit Dachlüftung, Türgriffen und Trittblech',
+    '🎿 Keine Sprünge mehr auf der Piste: An Knoten und Pistenschultern gleiten die Gäste jetzt weich weiter, statt zur Seite zu versetzen',
+    '⛷️ Skifahrer, Langläufer, Fußgänger und Biker sind detaillierter: Skistiefel mit Bindung, aufgebogene Schaufeln, Stockgriffe und Körbe, Schal, Rucksack mit Reflektor, Helmband – und der Schlitten hat Kufen, Sitzleisten und Zugseil',
+  ] },
+  { v: '2.39.0', items: [
+    '🏘️ Die Dorfhäuser haben mehr Details: Gauben mit Fenster, ein Fenster im Giebel, ein Vordach über der Haustür, Stufen, Fallrohre, Holzstöße und Skiständer',
+    '🪑 Jedes Haus hat sein eigenes Detail: Bank, Gartenzaun, Dachantenne mit Satellitenschüssel oder Blumentöpfe am Eingang',
+    '🏨 Die Pensions- und Ferienhäuser bekommen einen Hauseingang mit Vordach und Steinterrasse, Fenster im Giebel, Gauben und Sitzplätze mit Sonnenschirm',
+  ] },
   { v: '2.38.0', items: [
     '🌱 Schneeschmelze nach Höhe: An warmen Tagen schmilzt der Schnee im Tal schnell und oben kaum – im März apern Talböden und tiefe Orte aus, während oben noch Winter ist. Neuschnee bleibt auch auf aperem Boden liegen',
     '🏠 Dächer und Wald sind nur noch verschneit, wo in ihrer Höhe Schnee liegt',

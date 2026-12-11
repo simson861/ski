@@ -201,6 +201,12 @@ function makeBuilding(type, level = 1) {
       [PAL.red, 0x2f74e0, 0xffffff, PAL.yellow, 0x3b3b4a, 0x2f9d6a].forEach((c, i) => B.box(0.08, 1.7, 0.1, -w / 2 - 0.95, 0, -0.8 + i * 0.5, c, 0, 0, 0.18));
       B.mt(MT.BOARD).box(2.4, 1.2, 0.9, -1.5, 0, -fz - 0.5, 0x7a4a2a); R.mt(MT.SNOW).box(2.6, 0.2, 1.0, -1.5, 1.2, -fz - 0.5, PAL.snow);
       B.mt(MT.PLAIN); R.mt(MT.PLAIN);
+      // Laternen, Pflanzkübel, Fußmatte und Dachflächenfenster
+      laterne(B, -3.2, fz + 2.05, 2.4, 1.0); laterne(B, 3.2, fz + 2.05, 2.4, 1.0);
+      kuebel(B, R, -4.7, fz + 0.7, 0.34, 1.0); kuebel(B, R, 4.7, fz + 0.7, 0.34, 1.0);
+      B.mt(MT.PLAIN).box(1.5, 0.04, 0.75, 0, 1.0, fz + 0.42, 0x5a4a3a);
+      W.mt(MT.PLAIN).box(1.5, 0.12, 1.3, -2.3, 7.28, 0.5, PAL.glassD, 0, 0, 0.47);
+      B.mt(MT.PLAIN); W.mt(MT.PLAIN);
       h = 9.2; break;
     }
     case 'restaurant': {
@@ -222,6 +228,14 @@ function makeBuilding(type, level = 1) {
       for (let k = 0; k < 3; k++) B.mt(MT.STONE).box(2, 0.25 * (k + 1), 0.5, w / 2 + 2, 0, tz0 + 0.3 + k * 0.5, PAL.stone);
       [[-6.5, PAL.red], [0, 0xf2f2f2], [6.5, PAL.red]].forEach(([x, c]) => tableSet(B, x, (tz0 + tz1) / 2 + 0.3, 0, c, 0.97));
       tableSet(B, -3.2, tz1 - 1.1, 0, null, 0.97); tableSet(B, 3.2, tz1 - 1.1, 0, null, 0.97);
+      // Eingang auf der Terrasse, Karte, Laternen und Gauben
+      doorF(B, W, 6.4, 0.97, fz + 0.24, 1.6, 2.4, 0, 0x3b3b44);
+      B.mt(MT.PLAIN).box(2.4, 0.05, 0.9, 6.4, 0.97, fz + 0.75, 0x4a4a52);
+      tafel(B, 4.6, 0.97, fz + 1.0, 1.5, 1.0, 0, 0x4a3a2a);
+      for (const x of [-8, -3, 3, 8]) laterne(B, x, tz1 - 0.35, 2.2, 0.97);
+      kuebel(B, R, 8.6, tz0 + 0.9, 0.36, 0.97); kuebel(B, R, -8.6, tz0 + 0.9, 0.36, 0.97);
+      gaubeZ(B, R, W, 1, 0.9, 6.7, 2.2, 1.9, -6.2);
+      gaubeZ(B, R, W, 1, 0.9, 6.7, 2.2, 1.9, 6.2);
       // Schild und Kamin
       B.mt(MT.BOARD).box(6, 0.8, 0.12, 0, 6.65, fz + 1.3, 0x5a3620); B.mt(MT.PLAIN).box(5.2, 0.12, 0.05, 0, 7.0, fz + 1.38, 0xe8d6a8);
       B.mt(MT.STONE).box(1.0, 3.2, 1.0, -5.5, 7.6, zc - 1.8, PAL.stoneD); R.mt(MT.SNOW).box(1.2, 0.25, 1.2, -5.5, 10.8, zc - 1.8, PAL.snow);
@@ -237,6 +251,10 @@ function makeBuilding(type, level = 1) {
       for (let i = 0; i < 6; i++) B.mt(MT.PLAIN).box(0.62, 0.06, 1.1, -1.55 + i * 0.62, 2.35, 1.65, i % 2 ? 0xffffff : PAL.red, 0, 0.42);
       for (const x of [-1.2, 1.2]) { B.cyl(0.05, 0.05, 1.05, 6, x, 0, 2.9, PAL.metalD); B.cyl(0.35, 0.35, 0.05, 12, x, 1.05, 2.9, PAL.woodL); }
       B.mt(MT.BOARD).box(1.6, 0.4, 0.08, 0, 2.15, 1.25, 0x5a3620);
+      // Sitzbank, Mülleimer, Laterne und Karte
+      bank(B, 2.9, 0.9, -0.5); laterne(B, -2.4, 1.9, 2.6);
+      B.mt(MT.PLAIN).cyl(0.22, 0.2, 0.85, 8, 2.4, 0, 2.5, 0x3b4a3a); B.box(0.5, 0.08, 0.5, 2.4, 0.85, 2.5, 0x2b2b33);
+      tafel(B, -2.0, 0, 1.9, 1.1, 0.85, 0.3);
       B.mt(MT.PLAIN); R.mt(MT.PLAIN);
       h = 4; break;
     }
@@ -252,12 +270,21 @@ function makeBuilding(type, level = 1) {
       for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; W.sphere(0.18, Math.cos(a) * 7, 6.8, Math.sin(a) * 7, [0xffd84a, 0xff7aa8, 0x7ad0ff][k % 3], 1, 5); }
       for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; B.cyl(0.4, 0.4, 0.9, 6, Math.cos(a) * 6.6, 0, Math.sin(a) * 6.6, PAL.woodL); }
       B.box(1, 1.5, 1, 4, 0, -5, PAL.dark); B.box(1, 1.5, 1, -4, 0, -5, PAL.dark);
+      // Barhocker, Laternen und Pflanzkübel an der Theke
+      for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * Math.PI * 2; B.mt(MT.PLAIN).cyl(0.16, 0.16, 1.05, 6, Math.cos(a) * 3.0, 0, Math.sin(a) * 3.0, PAL.metalD); B.mt(MT.BOARD).cyl(0.32, 0.32, 0.16, 8, Math.cos(a) * 3.0, 1.05, Math.sin(a) * 3.0, PAL.woodL); }
+      for (let k = 0; k < 6; k++) { const a = (k + 0.5) / 6 * Math.PI * 2; laterne(B, Math.cos(a) * 7.7, Math.sin(a) * 7.7, 2.4, 0.3); }
+      for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + 0.4; kuebel(B, R, Math.cos(a) * 7.4, Math.sin(a) * 7.4, 0.34, 0.3); }
       lights.push([0, 5, 0, 18]);
       h = 9; break;
     }
     case 'parkplatz': {
       B.box(40, 0.25, 30, 0, 0, 0, PAL.asphalt);
       for (let i = 0; i <= 9; i++) { B.box(0.25, 0.05, 6, -18 + i * 4, 0.25, -10, 0xffffff); B.box(0.25, 0.05, 6, -18 + i * 4, 0.25, 10, 0xffffff); }
+      // Parkscheinautomat, Mülleimer, Schild und Schneestangen an den Rändern
+      B.mt(MT.PLAIN).box(0.8, 2.0, 0.6, 19.2, 0.25, 5, 0x3b4a5a); B.box(0.6, 0.45, 0.04, 19.2, 1.5, 5.32, 0xf2f2f2);
+      B.cyl(0.24, 0.22, 0.9, 8, 19.2, 0.25, 7.4, 0x2f4a3a); B.box(0.55, 0.08, 0.55, 19.2, 1.15, 7.4, 0x2b2b33);
+      B.cyl(0.05, 0.05, 2.4, 4, -20, 0.25, -14, PAL.metalD); B.box(0.9, 0.6, 0.05, -20, 2.4, -14, 0x2f74e0);
+      for (let k = 0; k < 8; k++) { B.cyl(0.05, 0.05, 1.8, 4, -20 + k * 5.6, 0.25, 14.5, 0xf2c230); B.box(0.09, 0.2, 0.09, -20 + k * 5.6, 1.95, 14.5, PAL.red); }
       const cars = [PAL.red, 0x2f74e0, PAL.yellow, 0xe8e8e8, PAL.dark, 0x2f9d6a, 0x9b59d0, 0xe8e8e8, 0xf07c28, 0x18a0b8, 0x7a7a7a, PAL.red];
       cars.forEach((c, i) => {
         const x = -16 + (i % 6) * 4 + (i >= 6 ? 4 : 0), z = i < 6 ? -10 : 10;
@@ -278,6 +305,14 @@ function makeBuilding(type, level = 1) {
       B.mt(MT.PLAIN); for (const x of [-1.8, 1.8]) B.box(0.22, 3.0, 0.22, x, 0, fz + 2.6, PAL.woodD);
       R.mt(MT.ROOF).box(4.6, 0.3, 3.0, 0, 3.0, fz + 1.5, PAL.snow); B.mt(MT.BOARD).box(4.4, 0.25, 2.9, 0, 2.75, fz + 1.5, PAL.woodD);
       B.mt(MT.PLAIN).box(6.5, 0.9, 0.12, 0, 3.4, fz + 3.0, 0x7a1f24); B.box(5.8, 0.14, 0.05, 0, 3.75, fz + 3.07, 0xe8c66a);
+      // Freitreppe, Fußmatte, Laternen am Eingang, Gauben und Lüftung auf dem Dach
+      for (let k = 0; k < 2; k++) B.mt(MT.STONE).box(5.2 - k * 0.4, 0.16 * (k + 1), 0.9, 0, 0, fz + 3.4 + k * 0.9, PAL.stoneD);
+      B.mt(MT.PLAIN).box(2.6, 0.05, 0.9, 0, 0.3, fz + 0.9, 0x4a4a52);
+      for (const x of [-3.4, 3.4]) laterne(B, x, fz + 1.6, 2.6);
+      gaubeZ(B, R, W, 1, 4.6, top + 4.1, 2.4, 2.0, -8.5);
+      gaubeZ(B, R, W, 1, 4.6, top + 4.1, 2.4, 2.0, 8.5);
+      R.mt(MT.METAL).box(1.4, 0.8, 1.4, 0, top + 6.6, -3.6, 0xb8bcc2);
+      R.mt(MT.PLAIN);
       for (const x of [-11, -8, -5, 5, 8, 11]) winF(B, W, lights, x, 1.0, fz + 0.2, 1.8, 1.6, 0, { light: x % 2 !== 0 });
       // Obergeschosse mit durchgehenden Balkonen
       for (let f = 0; f <= fl; f++) {
@@ -310,6 +345,10 @@ function makeBuilding(type, level = 1) {
       if (type === 'rettung') { B.box(1.8, 0.45, 0.1, 4.5, 2.4, fz + 0.14, PAL.red); B.box(0.45, 1.8, 0.1, 4.5, 1.72, fz + 0.14, PAL.red); B.box(3, 0.6, 1, -3, 0, fz + 2, PAL.red); }
       if (type === 'verleih') { B.box(9, 0.12, 0.3, 0, 1.3, fz + 1.3, PAL.woodD); [PAL.red, 0x2f74e0, PAL.yellow, 0x2f9d6a, 0x9b59d0, 0x18a0b8, 0xffffff, 0x3b3b4a].forEach((c, i) => B.box(0.1, 1.75, 0.12, -3.8 + i * 1.1, 0, fz + 1.42, c, 0, 0.12)); }
       if (type === 'skischule') [PAL.red, PAL.yellow, 0x2f74e0, 0x2f9d6a].forEach((c, i) => { B.cyl(0.05, 0.05, 3.2, 4, -6 + i * 4, 0, fz + 3, PAL.dark); B.box(1.2, 0.7, 0.05, -5.4 + i * 4, 2.4, fz + 3, c); });
+      bank(B, -2.2, fz + 2.4, Math.PI); laterne(B, 5.6, fz + 1.5, 2.4);
+      B.mt(MT.PLAIN).box(1.8, 0.04, 0.8, 0, 0.6, fz + 0.55, 0x4a4a52);
+      W.mt(MT.PLAIN).box(1.4, 0.12, 1.1, 2.2, 5.15, 1.9, PAL.glassD, 0, 0, 0.42);
+      B.mt(MT.PLAIN); W.mt(MT.PLAIN);
       if (type === 'bikeshop') for (let i = 0; i < 3; i++) { hcyl(B, 0.5, 0.08, -3 + i * 2.5, 0.5, fz + 1.6, PAL.dark, 'z', 12); hcyl(B, 0.5, 0.08, -3 + i * 2.5 + 1.1, 0.5, fz + 1.6, PAL.dark, 'z', 12); B.box(1.1, 0.1, 0.1, -2.45 + i * 2.5, 0.9, fz + 1.6, [PAL.red, 0x2f74e0, PAL.yellow][i]); }
       B.mt(MT.PLAIN); R.mt(MT.PLAIN);
       h = 7.6; break;
@@ -319,12 +358,24 @@ function makeBuilding(type, level = 1) {
       ramp(-6, -10, 6, 3, PAL.yellow); ramp(6, 2, 8, 4.5, PAL.red); ramp(-5, 10, 5, 2.4, 0x2f74e0);
       B.box(0.2, 0.2, 9, 7, 1.1, -10, PAL.metal); B.box(0.2, 1.1, 0.2, 7, 0, -14, PAL.metalD); B.box(0.2, 1.1, 0.2, 7, 0, -6, PAL.metalD);
       for (const [x, z, c] of [[-13, -18, 0x9b59d0], [13, -18, 0x18a0b8], [-13, 18, PAL.yellow], [13, 18, PAL.red]]) { B.cyl(0.06, 0.06, 4, 4, x, 0, z, PAL.dark); B.box(1.6, 1, 0.05, x + 0.8, 2.8, z, c); }
+      // Starttor mit Banner, zwei Boxen und ein Rail
+      for (const s2 of [-1, 1]) B.box(0.18, 3.4, 0.18, s2 * 3.2, 0, 14.5, PAL.woodD);
+      B.mt(MT.BOARD).box(6.8, 1.0, 0.14, 0, 3.4, 14.5, 0xd6453a); B.mt(MT.PLAIN).box(6.0, 0.14, 0.05, 0, 3.85, 14.58, 0xf2f2f2);
+      B.box(4, 1.4, 3, -9, 0, 6, 0xf4f7fb, 0.4); B.box(3.2, 1.1, 2.4, 10, 0, 8, 0xf4f7fb, -0.3);
+      B.box(0.16, 0.16, 10, 2, 1.2, -3, PAL.metal); for (const z of [-8, 2]) B.box(0.16, 1.2, 0.16, 2, 0, z, PAL.metalD);
       h = 5; break;
     }
     case 'kanone': {
       B.box(1.6, 0.5, 1.6, 0, 0, 0, PAL.metalD); B.cyl(0.18, 0.22, 7, 6, 0, 0.5, 0, PAL.metal);
       B.cyl(0.9, 0.9, 1.7, 12, 0.6, 7.2, 0, PAL.yellow, 0, -1.2); B.cyl(0.75, 0.75, 0.2, 12, -0.25, 6.8, 0, PAL.dark, 0, -1.2);
-      lights.push([1.4, 8, 0, 0]);
+      // Düsenring, Schlauch, Steuerkasten und Warnschild
+      B.mt(MT.PLAIN).cyl(0.075, 0.075, 6.2, 5, 1.0, 0.5, 0.55, 0x22242a);
+      B.cyl(0.075, 0.075, 1.6, 5, 1.0, 6.4, 0.55, 0x22242a, 0.8);
+      B.box(0.6, 0.9, 0.4, 1.15, 0.5, 0.5, 0x3b4a5a); B.box(0.5, 0.28, 0.05, 1.15, 1.0, 0.72, PAL.snow);
+      for (let k = 0; k < 3; k++) B.box(0.46, 0.06, 0.02, 1.15, 1.06 + k * 0.14, 0.75, k % 2 ? 0x2f74e0 : 0xf2f2f2);
+      B.cyl(0.05, 0.05, 1.4, 4, -1.1, 0.2, 1.0, PAL.metalD); B.box(0.5, 0.4, 0.05, -1.1, 1.4, 1.0, 0xf2c230);
+      B.mt(MT.SNOW).sphere(1.1, -1.4, 0, -0.9, PAL.snow, 0.4, 8);
+      B.mt(MT.PLAIN); lights.push([1.4, 8, 0, 0]);
       h = 9; break;
     }
     case 'teich': {
@@ -342,6 +393,14 @@ function makeBuilding(type, level = 1) {
       B.box(4, 2.8, 3.4, rx * 0.97, 1.2, 0, PAL.stone); R.roof(4, 3.4, 1.2, rx * 0.97, 4, 0, PAL.snow, Math.PI / 2, 0.4);
       B.box(6, 0.25, 1.2, rx * 0.72, 2.2, 0, PAL.metal);
       B.cyl(0.35, 0.35, 8, 8, rx * 0.97 + 4, 0.3, 0, PAL.metalD, 0, Math.PI / 2);
+      // Geländer am Steg, Pegellatte, Bank und Schneestangen auf dem Damm
+      B.mt(MT.PLAIN);
+      for (const s2 of [-1, 1]) { B.box(6, 0.08, 0.06, rx * 0.72, 3.0, s2 * 0.58, PAL.metal); for (let k = 0; k <= 4; k++) B.box(0.08, 1.05, 0.08, rx * 0.72 - 2.8 + k * 1.4, 2.45, s2 * 0.58, PAL.metal); }
+      B.box(0.35, 1.6, 0.12, rx * 0.95, 1.4, rz * 0.55, 0xf2f2f2);
+      for (let k = 0; k < 6; k++) B.box(0.3, 0.06, 0.02, rx * 0.95, 1.5 + k * 0.25, rz * 0.55 + 0.08, 0x2b2b33);
+      bank(B, rx * 0.86, rz * 0.62, 1.4);
+      for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; B.cyl(0.05, 0.05, 2.2, 4, Math.cos(a) * rx * 1.03, 2.4, Math.sin(a) * rz * 1.03, 0xf2c230); B.box(0.09, 0.18, 0.09, Math.cos(a) * rx * 1.03, 4.4, Math.sin(a) * rz * 1.03, PAL.red, 0, 0, 0.1); }
+      B.mt(MT.PLAIN);
       h = 5; break;
     }
     case 'sprengmast': {
@@ -352,20 +411,45 @@ function makeBuilding(type, level = 1) {
       B.box(1.3, 1, 0.9, 0.9, 2.4, 0, PAL.yellow); B.box(1.3, 0.1, 0.95, 0.9, 3.4, 0, PAL.metalD);
       B.box(1.5, 0.06, 1.1, -0.7, 7.3, -0.4, 0x24344f, 0, 0.55); B.cyl(0.03, 0.03, 2.2, 3, -0.2, 7.3, -0.2, PAL.dark);
       W.box(0.25, 0.25, 0.25, 0.9, 3.5, 0.3, 0xff4a3a); lights.push([0.9, 3.7, 0.3, 2.5]);
+      // Warnschild, Kabel zum Mast und Gasflaschen neben dem Sockel
+      B.mt(MT.PLAIN).cyl(0.05, 0.05, 1.7, 4, -1.6, 0, 1.5, PAL.metalD); B.box(0.6, 0.5, 0.05, -1.6, 1.6, 1.5, 0xf2c230);
+      B.box(0.42, 0.06, 0.02, -1.6, 1.85, 1.53, 0x2b2b33); B.box(0.42, 0.06, 0.02, -1.6, 1.72, 1.53, 0x2b2b33);
+      B.cyl(0.06, 0.06, 2.6, 5, -0.9, 0, 1.1, 0x22242a, 0.5, 0, 0.6);
+      for (let k = 0; k < 3; k++) { B.cyl(0.17, 0.17, 1.0, 8, 1.4 + k * 0.36, 0.2, -0.9, [0x2f6a9a, 0xc8443a, 0x2f6a9a][k]); B.cyl(0.07, 0.07, 0.2, 6, 1.4 + k * 0.36, 1.2, -0.9, PAL.metalD); }
       h = 9; break;
     }
     case 'pistenraupe': {
-      B.box(15, 6, 10, 0, 0, -1.5, 0x9aa4ae); W.box(0.1, 0, 0, 0, 0, 0, PAL.win);
-      B.box(9, 4.6, 0.2, -1.5, 0, 3.55, 0x5f6873);
-      for (let k = 1; k < 5; k++) B.box(9, 0.08, 0.25, -1.5, k * 0.9, 3.6, 0x7d8794);
-      R.box(16, 0.4, 11, 0, 6, -1.5, PAL.snow);
-      W.box(1.6, 1, 0.2, 5, 3.5, 3.55, PAL.win); lights.push([5, 4, 4.5, 6]);
+      B.mt(MT.CONCRETE).box(15, 6, 10, 0, 0, -1.5, 0x9aa4ae);
+      // zwei Rolltore mit Lamellen, Nebentür und Fenster
+      B.mt(MT.PLAIN);
+      for (const tx of [-4.6, 3.4]) {
+        B.box(4.6, 4.6, 0.22, tx, 0, 3.55, 0x5f6873);
+        for (let k = 1; k < 8; k++) B.box(4.5, 0.07, 0.26, tx, k * 0.56, 3.6, 0x7d8794);
+        B.box(5.2, 0.3, 0.3, tx, 4.7, 3.58, 0x3b3b44);
+      }
+      doorF(B, W, 0.2, 0, 3.62, 1.2, 2.2, 0, 0x3b3b44);
+      W.box(1.8, 1.1, 0.2, -4.6, 4.9, 3.58, PAL.win); W.box(1.8, 1.1, 0.2, 3.4, 4.9, 3.58, PAL.win);
+      lights.push([-4.6, 5.4, 4.2, 7], [3.4, 5.4, 4.2, 7]);
+      // Wandlampen, Werkstattfenster an der Seite, Dachlüfter, Schild
+      for (const x of [-7.2, 0.2, 7.2]) { B.box(0.4, 0.28, 0.5, x, 4.5, 3.66, 0x2b2b33); B.box(0.3, 0.4, 0.12, x, 4.45, 3.9, 0xffe9a8); }
+      for (const z of [-4.2, -0.6]) winF(B, W, null, 7.55, 3.4, z, 1.2, 1.0, 2, { frame: 0xf1ede4 });
+      R.mt(MT.METAL).box(2.2, 1.1, 2.2, -4.5, 6, -3.2, 0xb8bcc2); R.mt(MT.METAL).box(1.4, 0.7, 1.4, 3.2, 6, -4.4, 0xb8bcc2);
+      R.box(16, 0.4, 11, 0, 6, -1.5, PAL.snow); R.mt(MT.PLAIN);
+      B.mt(MT.PLAIN).box(4.4, 0.8, 0.12, 0, 5.1, 3.66, 0x2f6a9a); B.box(3.6, 0.14, 0.05, 0, 5.45, 3.74, 0xf2f2f2);
+      // Fässer, Reifenstapel und Schild neben dem Tor
+      for (let k = 0; k < 3; k++) { B.cyl(0.32, 0.32, 0.95, 10, 7.9, 0, 5.0 - k * 0.75, [0x2f6a9a, 0xc8443a, 0x4a4a52][k]); B.cyl(0.33, 0.33, 0.06, 10, 7.9, 0.6, 5.0 - k * 0.75, 0x2b2b33); }
+      B.cyl(0.05, 0.05, 1.6, 4, -6.6, 0, 4.4, PAL.metalD); B.box(0.6, 0.45, 0.05, -6.6, 1.5, 4.4, 0xf2c230);
       addCat(B, 3, 0, 6.5, 0);
       h = 7; break;
     }
     case 'flutlicht': {
       B.box(1.4, 0.4, 1.4, 0, 0, 0, PAL.metalD); B.cyl(0.18, 0.28, 17, 6, 0, 0.4, 0, PAL.metal);
       B.box(3.4, 1.2, 0.6, 0, 17.2, 0, 0xdddddd);
+      // Steuerkasten mit Kabel, Leiter am Mast und Abspannung
+      B.mt(MT.PLAIN).box(0.9, 1.1, 0.6, 1.35, 0, 0.2, 0x8a939e); B.box(0.7, 0.06, 0.02, 1.35, 0.85, 0.52, 0x2b2b33);
+      B.cyl(0.06, 0.06, 1.6, 5, 1.05, 0, 0.35, 0x22242a, 0, 1.1);
+      leiter(B, -0.34, 2.4, 0, 13.5);
+      B.cyl(0.03, 0.03, 8, 3, 0.5, 8.5, 0.3, PAL.metalD, 0, 0.12);
       for (let i = 0; i < 3; i++) W.box(0.9, 0.8, 0.15, -1.1 + i * 1.1, 17.4, 0.32, 0xfff6cc);
       lights.push([0, 17.8, 0.8, 16]);
       h = 19; break;
@@ -376,6 +460,12 @@ function makeBuilding(type, level = 1) {
       B.box(5.4, 0.2, 0.2, -4.5, 3.4, -1, PAL.woodD); B.box(0.8, 0.1, 0.4, -5.7, 1, -1, PAL.red); B.box(0.8, 0.1, 0.4, -3.3, 1, -1, 0x2f74e0);
       B.box(3, 3, 3, 5, 0, -3, PAL.woodL); B.prism(3.4, 3.4, 1.8, 5, 3, -3, PAL.red); B.box(1.2, 0.2, 5, 5, 1.4, 1.5, PAL.yellow, 0, -0.5);
       B.box(4, 0.5, 4, -4, 0, 5, 0xe8d79a); B.sphere(1.2, 6, 0.6, 5, 0x2f9d6a, 0.6);
+      // Einfriedung, Bank, Wippe und Sandspielzeug
+      for (const [x, z, ry] of [[0, 9.6, 0], [0, -9.6, 0], [-11.6, 0, Math.PI / 2], [11.6, 0, Math.PI / 2]]) gartenzaun(B, x, z, 19, ry);
+      bank(B, 8.2, 8.0, 2.4);
+      B.mt(MT.PLAIN).cyl(0.1, 0.1, 0.7, 6, -8.4, 0, 6.4, PAL.metalD); B.box(3.2, 0.12, 0.5, -8.4, 0.65, 6.4, PAL.red, 0, 0, 0.14);
+      B.box(0.9, 0.16, 0.7, -5.4, 0.5, 3.2, PAL.yellow); B.cyl(0.07, 0.07, 0.5, 6, -5.0, 0.5, 3.5, PAL.red); B.sphere(0.16, -5.0, 1.0, 3.5, 0xf2c230, 1, 6);
+      B.box(0.6, 0.12, 0.4, -3.4, 0.5, 6.2, 0x2f74e0);
       h = 5; break;
     }
     case 'aussicht': {
@@ -384,6 +474,11 @@ function makeBuilding(type, level = 1) {
       for (const s of [-1, 1]) { B.box(9, 1.1, 0.15, 0, 5.4, s * 4.4, PAL.wood); B.box(0.15, 1.1, 9, s * 4.4, 5.4, 0, PAL.wood); }
       B.box(1.4, 0.15, 6, 0, 2.5, 5.5, PAL.woodL, 0, -0.75);
       B.cyl(0.06, 0.06, 2.4, 4, 3.5, 5.4, -3.5, PAL.dark); B.box(1.4, 0.9, 0.05, 4.2, 7, -3.5, PAL.red);
+      // Bank, Fernrohr auf Münzautomat und Infotafel
+      bank(B, -1.6, 2.6, Math.PI, 5.4);
+      B.mt(MT.PLAIN).cyl(0.12, 0.14, 1.3, 8, 2.6, 5.4, 2.6, PAL.metalD); B.cyl(0.1, 0.17, 0.7, 8, 2.6, 6.7, 2.6, 0x3b4a5a, 1.2);
+      B.box(0.5, 0.5, 0.4, 2.1, 5.4, 2.6, 0x2b2b33);
+      B.mt(MT.BOARD).box(1.8, 0.8, 0.1, -3.4, 6.2, -4.3, 0x6b4229, 1.0); B.mt(MT.PLAIN).box(1.5, 0.55, 0.03, -3.4, 6.32, -4.24, 0xf2ede0, 1.0);
       h = 8; break;
     }
   }
@@ -448,7 +543,11 @@ function levelExtras(type, lv, B, R, W, lights) {
       } else for (let k = 0; k < 5; k++) B.box(1.9, 1.1, 4.2, -14 + k * 4, 0.3, 0, [0xf07c28, 0x18a0b8, 0xe8e8e8, PAL.red, 0x2f74e0][k]);
       h = lv >= 4 ? 19 : lv >= 3 ? 12 : 7; break;
     case 'hotel':
-      // zusätzliche Geschosse sind im Grundmodell (je Stufe); Stufe 3: Wellnessbereich mit Außenpool
+      // zusätzliche Geschosse sind im Grundmodell (je Stufe); Stufe 2: Dachterrasse mit Liegen, Stufe 3: Wellness mit Außenpool
+      B.mt(MT.DECK).box(9, 0.12, 5, -7.5, 3.0, 9.0, PAL.woodL);
+      for (let k = 0; k < 3; k++) { B.box(0.9, 0.35, 2.0, -10.5 + k * 2.4, 3.12, 9.2, PAL.woodL); B.box(0.9, 0.45, 0.16, -10.5 + k * 2.4, 3.5, 8.24, PAL.wood); }
+      B.cyl(1.5, 1.5, 0.12, 14, -3.0, 3.12, 9.2, 0x2f74e0);
+      B.mt(MT.PLAIN);
       if (lv >= 3) {
         B.mt(MT.STONE).box(9, 0.8, 7, -8.5, 0, 11, PAL.stone); W.box(8, 0.2, 6, -8.5, 0.6, 11, 0x4fb4e6);
         B.mt(MT.PLAIN); for (let k = 0; k < 4; k++) B.box(0.5, 0.3, 1.8, -11.5 + k * 1.8, 0.8, 15, 0xffffff);
@@ -470,27 +569,56 @@ function levelExtras(type, lv, B, R, W, lights) {
       }
       h = 9; break;
     case 'kanone':
+      // Stufe 2: Schlauchtrommel und zweiter Anschluss; Stufe 3: beheizter Steuerkasten und Warnleuchte
       B.cyl(1.1, 1.1, 1.8, 14, 0.6, 7.2, 0, 0xd9a51f, 0, -1.2);
-      if (lv >= 3) { B.cyl(0.06, 0.06, 3, 4, -0.4, 7.5, 0.4, PAL.metal); B.sphere(0.2, -0.4, 10.6, 0.4, PAL.red); }
+      B.mt(MT.PLAIN).cyl(0.55, 0.55, 0.5, 10, 1.35, 0.35, -0.9, 0xd9a51f, 0, Math.PI / 2);
+      B.box(0.5, 0.45, 0.4, -1.35, 0.5, -0.7, 0x3b4a5a);
+      if (lv >= 3) {
+        B.cyl(0.06, 0.06, 3, 4, -0.4, 7.5, 0.4, PAL.metal); B.sphere(0.2, -0.4, 10.6, 0.4, PAL.red);
+        B.box(0.8, 1.0, 0.6, -1.35, 0.1, 0.9, 0x4a5a6a); B.box(0.6, 0.08, 0.02, -1.35, 0.85, 1.22, 0x9fe8ff);
+        B.box(0.9, 0.1, 0.6, -1.35, 1.1, 0.9, PAL.snow);
+      }
       h = 11; break;
     case 'pistenraupe':
       B.box(5, 5.4, 10, -9.8, 0, -1.5, 0x9aa4ae); R.box(5.6, 0.4, 10.6, -9.8, 5.4, -1.5, PAL.snow);
       if (lv >= 3) { B.cyl(1.2, 1.2, 4, 12, 9, 0, -5, 0xd6453a, Math.PI / 2); addCat(B, -9.8, 0, 6.5, 0.3); }
       h = 8; break;
     case 'flutlicht':
+      // Stufe 2: zwei weitere Scheinwerfer und Verteilerkasten; Stufe 3: zweiter Mast
       for (let i = 0; i < 2; i++) W.box(0.9, 0.8, 0.15, -1.1 + i * 2.2, 18.6, 0.32, 0xfff6cc);
       B.box(3.4, 1.2, 0.6, 0, 18.4, 0, 0xdddddd);
+      B.mt(MT.PLAIN).box(1.0, 1.4, 0.7, -2.2, 0, 0.6, 0x8a939e); B.box(0.7, 0.1, 0.02, -2.2, 1.0, 0.96, 0x2b2b33);
+      B.mt(MT.PLAIN);
+      if (lv >= 3) {
+        B.cyl(0.14, 0.22, 14, 6, 4.2, 0.2, -1.2, PAL.metal); B.box(2.6, 0.9, 0.5, 4.2, 13.6, -1.2, 0xdddddd);
+        for (let i = 0; i < 2; i++) W.box(0.8, 0.7, 0.12, 3.5 + i * 1.4, 13.75, -0.92, 0xfff6cc);
+        lights.push([4.2, 14.4, -0.6, 10]);
+      }
       h = 20; break;
     case 'teich':
+      // Stufe 2: zweiter Steg mit Geländer, Bojen und Tretboot
       for (let k = 0; k < 5; k++) B.box(0.8, 0.8, 0.8, -12 + k * 6, 0, -16.5, PAL.stoneD);
       B.box(3, 0.5, 1.3, -6, 1.3, 4, PAL.red); // Boot
+      B.mt(MT.DECK).box(1.4, 0.2, 9, -14, 2.3, -6, PAL.woodL);
+      for (const s2 of [-1, 1]) { B.box(0.07, 0.95, 9, -14 + s2 * 0.62, 2.5, -6, PAL.wood); B.box(0.11, 0.09, 9, -14 + s2 * 0.62, 3.42, -6, PAL.woodD); }
+      for (let k = 0; k < 5; k++) B.cyl(0.22, 0.22, 0.5, 8, -14 + (k % 2) * 0.8, 2.5, 8.5 - k * 0.05, [PAL.red, 0xf2c230][k % 2]);
+      for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.3; B.sphere(0.3, Math.cos(a) * 13, 2.35, Math.sin(a) * 9.5, k % 2 ? PAL.red : 0xf2f2f2, 1, 6); }
+      B.mt(MT.PLAIN);
       if (lv >= 3) {
         B.box(9, 4.5, 7, 0, 0, 20.5, PAL.cream); R.roof(9, 7, 2, 0, 4.5, 20.5, PAL.snow, 0, 0.5); W.box(5, 1.2, 0.2, 0, 2.5, 24.05, PAL.win);
         B.cyl(0.45, 0.45, 12, 8, 0, 0.6, 13, PAL.metalD, Math.PI / 2); lights.push([0, 3, 25, 6]);
       }
       h = 6; break;
     case 'sprengmast':
+      // Stufe 2: Druckflasche und Kabelkanal; Stufe 3: zweiter Mast mit Schutznetz
       B.box(1.4, 1.8, 1, -1.1, 0.8, 0.9, 0x5f6873); B.cyl(0.05, 0.05, 3.5, 3, -1.1, 2.6, 0.9, PAL.dark);
+      B.mt(MT.PLAIN).cyl(0.3, 0.3, 1.5, 10, 1.5, 0, 1.1, 0x2f6a9a); B.cyl(0.1, 0.1, 0.25, 8, 1.5, 1.5, 1.1, PAL.metalD);
+      B.box(0.3, 0.12, 3.0, 0.9, 0.1, -0.8, 0x3b4a5a, 0.5);
+      if (lv >= 3) {
+        B.cyl(0.3, 0.4, 6.4, 8, -4.4, 0, -0.6, PAL.metalD);
+        B.mt(MT.PLAIN).box(3.6, 2.4, 0.06, -4.4, 3.4, 1.4, 0xd0d4da, 0.2); B.box(0.06, 2.4, 3.6, -3.0, 3.4, -0.6, 0xd0d4da);
+        B.mt(MT.PLAIN);
+      }
       h = 9; break;
     case 'funpark':
       B.prism(5, 7, 3.4, 8, 0, -14, 0xffffff, Math.PI / 2, 3.5); B.box(0.2, 0.2, 8, -9, 1.3, 2, PAL.metal);
@@ -544,6 +672,102 @@ function addCat(B, x, y, z, ry) {
 }
 function makeCat() { const B = new GB(); addCat(B, 0, 0, 0, 0); return B.build(); }
 
+// ---------- Details am Wohnhaus ----------
+// Fallrohr an der Fassade: lotrechtes Rohr mit Bogen zur Traufe
+function fallrohr(B, x, z, y0, y1) {
+  B.mt(MT.PLAIN).cyl(0.09, 0.09, y1 - y0, 5, x, y0, z, PAL.metal);
+  hcyl(B, 0.09, 0.45, x, y1, z + 0.22, PAL.metal, 'z');
+}
+// Holzstoß auf einer Palette mit Bretterabdeckung (b = Breite entlang x)
+function holzstoss(B, R, x, z, b) {
+  B.mt(MT.BOARD).box(b + 0.2, 0.12, 0.92, x, 0, z, PAL.woodD);
+  B.mt(MT.LOG);
+  for (let r = 0; r < 3; r++) {
+    const n = r === 1 ? Math.max(2, Math.round(b / 0.31) - 1) : Math.max(2, Math.round(b / 0.31));
+    for (let i = 0; i < n; i++) hcyl(B, 0.15, 0.8, x + (i - (n - 1) / 2) * 0.31, 0.23 + r * 0.27, z, [PAL.wood, PAL.woodL, PAL.woodD][(i + r) % 3], 'z', 5);
+  }
+  B.mt(MT.BOARD).box(b + 0.3, 0.14, 0.96, x, 1.06, z, PAL.woodD);
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN);
+}
+// Skiständer: zwei Pfosten, zwei Traversen, fünf geneigte Paare
+function skiStaender(B, x, z, ry = 0) {
+  const c = Math.cos(ry), s = Math.sin(ry), P = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  B.mt(MT.BOARD);
+  for (const lx of [-1.15, 1.15]) { const [a, b] = P(lx, 0); B.box(0.14, 1.5, 0.14, a, 0, b, PAL.woodD, ry); }
+  for (const dy of [0.25, 1.3]) { const [a, b] = P(0, 0); B.box(2.44, 0.12, 0.1, a, dy, b, PAL.woodD, ry); }
+  [PAL.red, 0x2f74e0, PAL.yellow, 0x2f9d6a, 0xf4f4f4].forEach((col, i) => {
+    const [a, b] = P(-0.95 + i * 0.475, 0.12);
+    B.box(0.11, 1.75, 0.05, a, 0, b, col, ry, 0.16);
+  });
+  B.mt(MT.PLAIN);
+}
+// Holzbank, ry = Blickrichtung, y0 = Bodenhöhe
+function bank(B, x, z, ry = 0, y0 = 0) {
+  const c = Math.cos(ry), s = Math.sin(ry), P = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  B.mt(MT.DECK);
+  { const [a, b] = P(0, 0); B.box(1.7, 0.08, 0.48, a, y0 + 0.42, b, PAL.woodL, ry); }
+  { const [a, b] = P(0, -0.24); B.box(1.7, 0.42, 0.08, a, y0 + 0.46, b, PAL.wood, ry); }
+  B.mt(MT.BOARD);
+  for (const lx of [-0.72, 0.72]) for (const lz of [-0.2, 0.2]) { const [a, b] = P(lx, lz); B.box(0.1, 0.42, 0.1, a, y0, b, PAL.woodD, ry); }
+  B.mt(MT.PLAIN);
+}
+// Dachgaube auf einer Dachfläche, die nach ±z zeigt (First entlang x) – Spiegelbild von gaube()
+function gaubeZ(B, R, W, sz, gz, gy, len = 1.9, wid = 1.7, x0 = 0) {
+  const z0 = sz * gz;
+  B.mt(MT.BOARD).box(wid, 1.3, len, x0, gy, z0, PAL.woodL);
+  B.mt(MT.BOARD).prism(len, wid, 0.5, x0, gy + 1.3, z0, PAL.woodD, Math.PI / 2);
+  winF(B, W, null, x0, gy + 0.26, z0 + sz * len / 2, 0.95, 0.85, sz > 0 ? 0 : 1, { frame: 0x5a3620, cross: false });
+  R.mt(MT.ROOF).roof(len, wid, 0.5, x0, gy + 1.3, z0, PAL.snow, Math.PI / 2, 0.18, 0.16);
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN);
+}
+// Laterne: Pfosten mit kastenförmiger Leuchte, y0 = Standfläche
+function laterne(B, x, z, h = 2.8, y0 = 0) {
+  B.mt(MT.PLAIN).cyl(0.07, 0.1, h, 6, x, y0, z, PAL.metalD);
+  B.box(0.32, 0.1, 0.32, x, y0 + h, z, 0x2b2b33);
+  for (const [dx, dz] of [[-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12], [0.12, 0.12]]) B.box(0.05, 0.34, 0.05, x + dx, y0 + h + 0.1, z + dz, 0x2b2b33);
+  B.box(0.24, 0.34, 0.24, x, y0 + h + 0.1, z, 0xffe9a8);
+  B.box(0.42, 0.09, 0.42, x, y0 + h + 0.44, z, PAL.metalD);
+}
+// Aufsteller/Werbetafel mit Rahmen und hellem Feld
+function tafel(B, x, y0, z, w2, h2, ry = 0, col = 0x4a3a2a) {
+  B.mt(MT.BOARD).box(w2, h2, 0.1, x, y0 + 0.55, z, col, ry);
+  B.mt(MT.PLAIN).box(w2 - 0.24, h2 - 0.3, 0.04, x, y0 + 0.7, z + 0.07, 0xf2ede0, ry);
+  B.box(0.09, 0.55, 0.09, x - w2 / 3, y0, z, col, ry); B.box(0.09, 0.55, 0.09, x + w2 / 3, y0, z, col, ry);
+}
+// Pflanzkübel mit Schneehaube
+function kuebel(B, R, x, z, r = 0.34, y0 = 0) {
+  B.mt(MT.BOARD).cyl(r, r * 0.8, r * 1.3, 8, x, y0, z, 0x7a5a3e);
+  B.mt(MT.PLAIN);
+  B.sphere(r * 0.85, x, y0 + r * 1.5, z, 0x2f7a44, 0.75, 6);
+  R.mt(MT.SNOW).sphere(r * 0.7, x, y0 + r * 2.0, z, PAL.snow, 0.5, 6);
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN);
+}
+// Leiter (z. B. am Mast oder Kamin), ry = Ausrichtung
+function leiter(B, x, y0, z, h, ry = 0) {
+  const c = Math.cos(ry), s = Math.sin(ry), P = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  B.mt(MT.PLAIN);
+  for (const lx of [-0.22, 0.22]) { const [a, b] = P(lx, 0); B.box(0.06, h, 0.06, a, y0, b, PAL.metal); }
+  for (let k = 0; k < Math.floor(h / 0.35); k++) { const [a, b] = P(0, 0); B.box(0.5, 0.045, 0.045, a, y0 + 0.3 + k * 0.35, b, PAL.metal); }
+}
+// Lattenzaun entlang x, len = Länge
+function gartenzaun(B, x, z, len, ry = 0) {
+  const c = Math.cos(ry), s = Math.sin(ry), P = (lx) => [x + lx * c, z - lx * s];
+  B.mt(MT.BOARD);
+  for (const dy of [0.32, 0.78]) { const [a, b] = P(0); B.box(len, 0.09, 0.05, a, dy, b, PAL.woodD, ry); }
+  const n = Math.max(2, Math.round(len / 0.24));
+  for (let i = 0; i <= n; i++) { const [a, b] = P(-len / 2 + i * len / n); B.box(0.07, 1.0, 0.035, a, 0, b, PAL.woodL, ry); }
+  B.mt(MT.PLAIN);
+}
+// Dachgaube auf der Dachfläche bei x = sx * gx, Unterkante gy; Giebel zeigt nach außen
+function gaube(B, R, W, sx, gx, gy, len = 1.9, wid = 1.7) {
+  const x0 = sx * gx, fx = x0 + sx * len / 2;
+  B.mt(MT.BOARD).box(len, 1.3, wid, x0, gy, 0, PAL.woodL);
+  B.mt(MT.BOARD).prism(len, wid, 0.5, x0, gy + 1.3, 0, PAL.woodD);
+  winF(B, W, null, fx, gy + 0.26, 0, 0.95, 0.85, sx > 0 ? 2 : 3, { frame: 0x5a3620, cross: false });
+  R.mt(MT.ROOF).roof(len, wid, 0.5, x0, gy + 1.3, 0, PAL.snow, 0, 0.18, 0.16);
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN);
+}
+
 // Dorf
 function makeHouse(v) {
   if (v >= 4) return makeChalet(v);
@@ -562,6 +786,31 @@ function makeHouse(v) {
   for (const sd of [2, 3]) for (const z of [-1.8, 1.8]) winF(B, W, null, sd === 2 ? w / 2 : -w / 2, 1.5, z, 1.0, 1.1, sd, { shutter: shut });
   B.mt(MT.STONE).box(0.7, 2.0, 0.7, 2.0, 6.6, -1.2, PAL.stoneD); R.mt(MT.SNOW).box(0.9, 0.22, 0.9, 2.0, 8.6, -1.2, PAL.snow);
   lights.push([2.0, 9.0, -1.2, 0]);
+  // Vordach über dem Eingang, zwei Stufen mit Fußmatte
+  B.mt(MT.BOARD).box(2.3, 0.1, 1.05, 0, 2.82, fz + 0.5, PAL.woodD, 0, 0.22);
+  R.mt(MT.ROOF).box(2.4, 0.1, 1.1, 0, 2.96, fz + 0.5, PAL.snow, 0, 0.22);
+  B.mt(MT.STONE).box(2.0, 0.46, 0.55, 0, 0, fz + 0.42, PAL.stoneD);
+  B.mt(MT.STONE).box(2.0, 0.23, 0.6, 0, 0, fz + 0.98, PAL.stoneD);
+  B.mt(MT.PLAIN).box(1.2, 0.03, 0.55, 0, 0.69, fz + 0.3, 0x6b5a48);
+  // Dachfenster im Giebel, Gauben beidseits, Fallrohre an der Rückseite
+  winF(B, W, null, 0, 6.3, 4.0, 1.05, 0.95, 0, { frame: 0x5a3620, cross: false });
+  gaube(B, R, W, 1, 3.5, 5.8);
+  gaube(B, R, W, -1, 3.5, 5.8);
+  for (const sx of [-1, 1]) fallrohr(B, sx * (w / 2 + 0.06), 3.4, 0.15, 5.1);
+  // Holzstoß und Skiständer unter dem Balkon
+  holzstoss(B, R, 3.55, fz + 0.7, 1.05);
+  skiStaender(B, -3.5, fz + 0.7, 0);
+  // je Variante ein zusätzliches Detail
+  if (v % 4 === 0) bank(B, 3.2, fz + 2.0, 0);
+  else if (v % 4 === 1) gartenzaun(B, -3.3, fz + 1.7, 2.4);
+  else if (v % 4 === 2) {
+    // Antenne am Kamin, Satellitenschüssel am Balkon
+    B.mt(MT.PLAIN).cyl(0.05, 0.05, 2.2, 4, 2.0, 8.4, -1.2, PAL.metalD);
+    for (let i = 0; i < 3; i++) B.box(1.1 - i * 0.15, 0.05, 0.05, 2.0, 9.2 + i * 0.45, -1.2, PAL.metalD);
+    B.cyl(0.42, 0.06, 0.2, 10, 2.9, 4.1, fz + 1.0, 0xdddddd, 1.1, 0, 0);
+  } else {
+    for (const x of [-1.35, 1.35]) { B.mt(MT.PLAIN).cyl(0.24, 0.18, 0.34, 8, x, 0, fz + 0.78, 0xa2603c); B.sphere(0.26, x, 0.34, fz + 0.78, 0x2f8a4a, 0.75, 6); }
+  }
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
 function makeChalet(v) {
@@ -576,10 +825,27 @@ function makeChalet(v) {
   for (const y of [3.0, 6.0]) { balconyF(B, 0, y + 0.1, fz + 0.06, w + 0.4, 1.4, 0); for (let i = 0; i < 4; i++) winF(B, W, lights, -5.1 + i * 3.4, y + 0.4, fz + 0.06, 1.1, 1.8, 0, { frame: 0x5a3620, cross: false, light: (i + y) % 3 === 0, flowers: y === 3.0 }); }
   for (const sd of [2, 3]) for (const z of [-2.5, 2.5]) for (const y of [0.9, 3.6]) winF(B, W, null, sd === 2 ? w / 2 + 0.15 : -w / 2 - 0.15, y, z, 1.1, 1.3, sd, { shutter: 0x2f5d3a });
   if (v === 5) { B.mt(MT.PLAIN).box(6, 0.8, 0.14, 0, 2.3, fz + 0.3, 0x2f5d3a); B.box(5.2, 0.12, 0.05, 0, 2.62, fz + 0.38, 0xe8d6a8); }
+  // Hauseingang in der Mitte: Tür, Steinplatte, Vordach unter dem Balkon
+  doorF(B, W, 0, 0.12, fz + 0.16, 1.4, 2.25, 0, 0x4a2f1e);
+  B.mt(MT.STONE).box(3.4, 0.22, 1.7, 0, 0, fz + 0.95, PAL.stoneD);
+  B.mt(MT.BOARD).box(2.8, 0.1, 1.1, 0, 2.66, fz + 0.7, PAL.woodD, 0, 0.2);
+  R.mt(MT.ROOF).box(2.9, 0.1, 1.15, 0, 2.8, fz + 0.7, PAL.snow, 0, 0.2);
+  // Fenster im Giebel, Gauben, Fallrohre
+  winF(B, W, null, 0, 9.5, 5.0, 1.7, 1.4, 0, { frame: 0x5a3620, cross: false });
+  for (const x of [-2.6, 2.6]) winF(B, W, null, x, 9.35, 5.0, 0.9, 0.95, 0, { frame: 0x5a3620, cross: false });
+  for (const sx of [-1, 1]) { gaube(B, R, W, sx, 4.6, 9.3, 2.2, 1.9); for (const sz of [-1, 1]) fallrohr(B, sx * (w / 2 + 0.07), sz * 3.2, 0.15, 7.9); }
+  // Vorplatz: Holzstoß, Skiständer, Terrasse, Bank
+  holzstoss(B, R, 5.6, fz + 0.65, 1.3);
+  skiStaender(B, -5.4, fz + 0.65, 0);
+  tableSet(B, -4.4, fz + 2.4, 0, 0xd6453a);
+  tableSet(B, 4.4, fz + 2.4, 0, 0x2f74e0);
+  bank(B, 0.2, fz + 3.4, Math.PI);
+  if (v === 4) { B.mt(MT.BOARD).box(1.9, 0.55, 0.12, 0, 2.34, fz + 0.22, 0x6b4229); B.box(1.5, 0.1, 0.04, 0, 2.57, fz + 0.3, 0xe8d6a8); }
   B.mt(MT.STONE).box(0.9, 2.4, 0.9, 3, 10.5, -2, PAL.stoneD); R.mt(MT.SNOW).box(1.1, 0.25, 1.1, 3, 12.9, -2, PAL.snow);
   lights.push([3, 13.3, -2, 0]);
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
+
 // Häuser echter Orte (OpenStreetMap): sehr schlanke Geometrie (Wände, Satteldach, Fensterbänder), direkt in Weltkoordinaten
 // items: [{x, z, w, d, rot, h(Zufall), big}], yAt(o) = Bodenhöhe; liefert {body, roof, win}
 function makeTownBlocks(items, yAt) {
@@ -616,6 +882,25 @@ function makeTownBlocks(items, yAt) {
       const a = y0 + 1.6 + f * 2.9, b = a + 1.15;
       quad(W, P(-fw, a, hd + 0.06), P(fw, a, hd + 0.06), P(fw, b, hd + 0.06), P(-fw, b, hd + 0.06), nV, PAL.glassD, 0);
       quad(W, P(fw, a, -hd - 0.06), P(-fw, a, -hd - 0.06), P(-fw, b, -hd - 0.06), P(fw, b, -hd - 0.06), mV, PAL.glassD, 0);
+    }
+    // Haustür an der Längsseite (immer), dazu sparsam Giebelfenster, Dachfenster und Kamin:
+    // ein Ort kann tausende Häuser haben, darum kostet jedes Detail nur wenige Flächen
+    const du = ((o.h % 7) / 6 - 0.5) * Math.max(0, hw * 2 - 5);
+    quad(B, P(du - 0.75, y0 + 0.6, hd + 0.07), P(du + 0.75, y0 + 0.6, hd + 0.07), P(du + 0.75, y0 + 2.6, hd + 0.07), P(du - 0.75, y0 + 2.6, hd + 0.07), nV, PAL.woodD, MT.BOARD);
+    if (!o.big) {
+      const gw = Math.min(0.9, hd * 0.3), gy = y1 + rise * 0.2;
+      quad(W, P(hw + 0.05, gy, -gw), P(hw + 0.05, gy, gw), P(hw + 0.05, gy + gw * 1.9, gw * 0.6), P(hw + 0.05, gy + gw * 1.9, -gw * 0.6), nU, PAL.glassD, 0);
+      // Dachfenster auf der Süd-/Straßenseite
+      const sk = (t) => ey + (y1 + rise - ey) * t, vz0 = (t) => hd + ov - (hd + ov) * t;
+      const sa = sk(0.32), sb = sk(0.5), za = vz0(0.32) + 0.06, zb = vz0(0.5) + 0.06, su = hw * 0.35, sw = Math.min(1.5, hw * 0.55);
+      const off = (x, y, z) => [x + n1[0] * 0.05, y + n1[1] * 0.05, z + n1[2] * 0.05];
+      quad(W, off(...P(su - sw, sa, za)), off(...P(su + sw, sa, za)), off(...P(su + sw, sb, zb)), off(...P(su - sw, sb, zb)), n1, PAL.glassD, 0);
+      if (o.h % 4 === 0) {
+        const [kx, ky, kz] = P(hw * 0.42, y1 + rise * 0.6 - 0.5, 0);
+        B.mt(MT.STONE).box(0.75, 1.5, 0.75, kx, ky, kz, PAL.stoneD, -o.rot);
+        R.mt(MT.ROOF).box(0.85, 0.12, 0.85, kx, ky + 1.5, kz, PAL.snow, -o.rot);
+        B.mt(MT.PLAIN); R.mt(MT.PLAIN);
+      }
     }
   }
   return { body: B.build(), roof: R.build(), win: W.build() };
@@ -726,6 +1011,12 @@ function makeStation(type, top, color) {
       B.mt(MT.LOG).box(4, 2.6, 3.2, -2.5, 0.4, hz, PAL.wood);
       snowRoof(B, R, -2.5, 3.0, hz, 4, 3.2, 1.2, 0.5, false, PAL.wood);
       winF(B, W, lights, -0.45, 1.4, hz, 1.2, 0.9, 2, { cross: false });
+      // Fensterladen, Stationsschild in Liftfarbe, Bank und Laterne neben der Hütte
+      B.mt(MT.BOARD).box(0.46, 1.05, 0.08, -1.95, 1.32, hz + 1.62, 0x5a3620);
+      B.mt(MT.PLAIN).box(2.0, 0.55, 0.1, -2.5, 2.85, hz + 1.62, col); B.box(1.5, 0.1, 0.04, -2.5, 3.08, hz + 1.68, 0xffffff);
+      bank(B, -5.0, hz, Math.PI / 2);
+      laterne(B, -0.9, hz + 2.0, 2.4);
+      for (const dx of [-1.6, 1.6]) B.cyl(0.06, 0.06, 1.8, 4, dx - 2.5, 0, hz + 2.4, 0xf2c230);
       B.mt(MT.PLAIN).cyl(0.22, 0.3, SH + 1.2, 8, 0, 0, 0, col);
       B.box(0.6, 0.5, tr * 2 + 1.5, 0, SH + 0.8, 0, col);
       B.cyl(tr, tr, 0.3, 18, 0, SH + 0.3, 0, PAL.metalD);
@@ -750,6 +1041,11 @@ function makeStation(type, top, color) {
     snowRoof(B, R, hx, 3.2, hz, 4.6, 3.6, 1.3, 0.6, false, PAL.wood);
     W.mt(MT.PLAIN).box(3.6, 1.0, 0.08, hx, 1.6, hz + 1.84, PAL.win); winF(B, W, lights, hx + (top ? -2.3 : 2.3), 1.5, hz, 1.6, 1.1, top ? 3 : 2, { cross: false });
     lights.push([hx, 2.6, hz + 2.4, 7]);
+    // Schriftband in Liftfarbe am Portal, Mülleimer und Schneestangen am Beton
+    B.mt(MT.PLAIN).box(0.16, 0.62, tr * 2 + 2.2, -1.72, wy + 0.45, 0, col);
+    B.box(0.08, 0.16, tr * 2 + 1.4, -1.8, wy + 0.85, 0, 0xffffff);
+    B.cyl(0.24, 0.22, 0.9, 8, 2.4, 0.5, tr + 2.6, 0x2f4a3a); B.box(0.55, 0.08, 0.55, 2.4, 1.4, tr + 2.6, 0x2b2b33);
+    for (const [x, z] of [[-4.6, -tr - 2.4], [-4.6, tr + 2.4], [4.6, -tr - 2.4], [4.6, tr + 2.4]]) B.cyl(0.06, 0.06, 1.7, 4, x, 0.5, z, 0xf2c230);
     if (!top) { queueMaze(B, -16, -6, tr * 2 + 2, 3); B.mt(MT.PLAIN).box(3.2, 0.05, tr * 2, -2.2, 0.5, 0, 0x30343c); }
     B.mt(MT.PLAIN); R.mt(MT.PLAIN);
     return { body: B.build(), roof: R.build(), win: W.build(), lights };
@@ -833,6 +1129,11 @@ function makeStation(type, top, color) {
     R.mt(MT.ROOF).box(9.6, 0.4, 5.2, N * (L / 2 - 5), 4.2, mz, PAL.snow);
     B.mt(MT.PLAIN).box(4, 0.7, 0.1, N * (L / 2 - 5), 3.4, mz + 2.36, col);
     lights.push([N * (L / 2 - 5), 2.4, mz + 3.2, 8]);
+    // Mülleimer, Pistenplan, Bank und Schneestangen an der Warteschlange
+    B.mt(MT.PLAIN).cyl(0.26, 0.24, 0.95, 8, -L / 2 - 2.2, 0.7, -Wd / 2 + 1.2, 0x2f4a3a); B.box(0.6, 0.08, 0.6, -L / 2 - 2.2, 1.65, -Wd / 2 + 1.2, 0x2b2b33);
+    B.box(1.8, 1.1, 0.1, -L / 2 - 2.2, 1.3, -Wd / 2 + 2.6, 0x3b4a5a); B.box(1.5, 0.8, 0.04, -L / 2 - 2.2, 1.45, -Wd / 2 + 2.67, 0xdde6ee);
+    bank(B, -L / 2 - 5.0, -Wd / 2 + 1.4, Math.PI / 2);
+    for (const [x, z] of [[-L / 2 - 2.4, Wd / 2 + 1.2], [L / 2 + 2.4, Wd / 2 + 1.2], [-L / 2 - 2.4, -Wd / 2 - 1.2], [L / 2 + 2.4, -Wd / 2 - 1.2]]) B.cyl(0.06, 0.06, 1.7, 4, x, 0.7, z, 0xf2c230);
   } else { B.mt(MT.PLAIN); for (const sg of [-1, 1]) B.box(8, 0.8, 0.05, L / 2 + 4, 0.2, sg * (Wd / 2 - 1), 0xd6453a); }
   // Leuchtbänder unter dem Hallendach (leuchten nachts über das Fenstermaterial)
   for (const sg of [-1, 1]) W.mt(MT.PLAIN).box(L - 2, 0.12, 0.35, 0, eave - 0.25, sg * (span / 2 - 1.2), 0xfff2d0);
@@ -951,6 +1252,10 @@ function makeCarrier(type, color, hood) {
       B.box(0.14, 0.72, w / n - 0.06, -0.16, y + 0.06, z, col, 0, 0, 0.12);
     }
     for (const z of [-w / 2, w / 2]) B.box(0.55, 0.06, 0.06, 0.15, y + 0.3, z, PAL.metal);
+    // Sitznummer, Armlehnenpolster und Skihalter hinter der Lehne
+    B.box(0.02, 0.22, 0.3, 0.43, y + 0.34, -w / 2 + 0.3, 0xf2f2f2);
+    for (let i = 0; i < n; i++) B.box(0.16, 0.1, w / n - 0.2, -0.24, y + 1.12, -w / 2 + (i + 0.5) * w / n, 0x22242a);
+    B.box(0.1, 0.1, w * 0.5, -0.42, y + 0.75, 0, PAL.metal); B.box(0.06, 0.3, 0.06, -0.42, y + 0.5, 0, PAL.metal);
     // Schließbügel (oben) mit Fußraste
     B.box(0.06, 0.06, w, 0.62, y + 0.55, 0, PAL.metal);
     for (const z of [-w * 0.3, w * 0.3]) B.box(0.05, 0.95, 0.05, 0.72, y - 0.45, z, PAL.metal);
@@ -974,6 +1279,11 @@ function makeCarrier(type, color, hood) {
     B.box(0.06, H * 0.8, Wd + 0.22, 0, y + 0.1, 0, 0x2a2a30);
     B.box(L * 0.9, 0.14, Wd + 0.2, 0, y + 0.2, 0, 0xf2f2f2);
     B.box(L * 0.6, 0.18, Wd * 0.6, 0, y1 + 0.05, 0, 0x3b3b44);
+    // Dachlüftung, Türgriffe und Trittblech
+    B.box(L * 0.36, 0.12, Wd * 0.42, 0, y1 + 0.23, 0, 0x6f7a86);
+    B.box(L * 0.2, 0.1, Wd * 0.5, 0, y1 + 0.35, 0, 0x3b3b44);
+    for (const sz of [-1, 1]) B.box(0.06, 0.34, 0.06, x0 + 0.32, y + H * 0.45, sz * (Wd / 2 + 0.06), PAL.metal);
+    B.box(L + 0.16, 0.06, Wd + 0.16, 0, y - 0.06, 0, 0x2a2a30);
   };
   switch (def.carrier) {
     case 'chair': chair(def.seats); break;
@@ -1007,9 +1317,19 @@ function makeCarrier(type, color, hood) {
       B.box(9.6, 0.25, 2.9, 0, 3.5 + 0.7, 0, 0xf4f4f4);
       break;
     case 'tbar':
-      B.box(0.08, 3.5, 0.08, 0, -3.5, 0, PAL.dark); B.box(0.15, 0.15, 1.5, 0, -3.6, 0, PAL.dark); break;
+      B.box(0.08, 3.5, 0.08, 0, -3.5, 0, PAL.dark); B.box(0.15, 0.15, 1.5, 0, -3.6, 0, PAL.dark);
+      // Klemme, Federgabel, Griffstück und Schneeschutz am Bügel
+      B.box(0.34, 0.24, 0.28, 0, -0.18, 0, PAL.metalD);
+      B.box(0.1, 0.7, 0.1, 0, -0.9, 0, PAL.metal); B.cyl(0.09, 0.09, 0.45, 8, 0, -1.65, 0, 0x9aa4ae);
+      B.box(0.18, 0.5, 0.18, 0, -3.7, 0, PAL.dark); B.box(0.26, 0.1, 0.26, 0, -3.2, 0, 0x9aa4ae);
+      break;
     case 'plate':
-      B.box(0.06, 3.2, 0.06, 0, -3.3, 0, PAL.dark); B.cyl(0.32, 0.32, 0.1, 10, 0, -3.4, 0, col); break;
+      B.box(0.06, 3.2, 0.06, 0, -3.3, 0, PAL.dark); B.cyl(0.32, 0.32, 0.1, 10, 0, -3.4, 0, col);
+      // Seilklemme, Feder und Tellerrand
+      B.box(0.3, 0.22, 0.25, 0, -0.16, 0, PAL.metalD);
+      B.cyl(0.07, 0.07, 0.6, 8, 0, -0.9, 0, 0x9aa4ae);
+      B.cyl(0.34, 0.3, 0.06, 10, 0, -3.3, 0, col); B.cyl(0.12, 0.12, 0.25, 8, 0, -3.2, 0, PAL.dark);
+      break;
     default: B.box(0.1, 0.1, 0.1, 0, 0, 0, PAL.dark);
   }
   return { body: B.build(), glass: Gl.empty ? null : Gl.build() };
@@ -1178,12 +1498,25 @@ function makeFigure(pose) {
     O.box(0.1, 0.1, 0.1, 0.36, 0.62, 0.42, 0x34343e); O.box(0.1, 0.1, 0.1, -0.36, 0.62, 0.42, 0x34343e);
     O.box(0.035, 1.15, 0.035, 0.4, 0.05, 0.25, 0x666666, 0, 0.35); O.box(0.035, 1.15, 0.035, -0.4, 0.05, 0.25, 0x666666, 0, 0.35);
     O.box(0.2, 0.15, 0.2, 0, 1.38, -0.05, 0xf2b134); // Brille
+    // Stiefel mit Bindung, aufgebogene Schaufeln, Stockgriffe und Körbe, Kragen und Rucksack
+    for (const x of [-0.18, 0.18]) {
+      O.box(0.24, 0.26, 0.34, x, 0.05, 0.16, 0x2f3a46);
+      O.box(0.16, 0.07, 0.4, x, 0.05, 0.22, 0x8d98a4);
+      O.box(0.14, 0.06, 0.34, x, 0.08, 0.95, ski, 0, -0.32);
+    }
+    for (const x of [-0.4, 0.4]) { O.box(0.06, 0.16, 0.06, x, 1.12, 0.6, 0x2a2a30); O.box(0.16, 0.03, 0.16, x, 0.24, 0.31, 0x2a2a30); }
+    O.box(0.3, 0.14, 0.3, 0, 1.26, 0.06, 0x3b4a5a);
+    O.box(0.26, 0.36, 0.16, 0, 0.86, -0.28, 0x2f4a63);
   } else if (pose === 'stand' || pose === 'walk') {
     O.box(0.18, 0.8, 0.2, 0.12, 0, 0, pants); O.box(0.18, 0.8, 0.2, -0.12, 0, 0, pants);
     J.box(0.55, 0.72, 0.32, 0, 0.8, 0, 0xffffff);
     O.sphere(0.17, 0, 1.72, 0, skin); J.sphere(0.18, 0, 1.8, -0.02, 0xffffff, 0.7);
     if (pose === 'stand') { O.box(0.1, 0.05, 1.7, 0.15, 0, 0, ski); O.box(0.1, 0.05, 1.7, -0.15, 0, 0, ski); }
     else J.box(0.3, 0.4, 0.2, 0, 1, -0.25, 0xffffff); // Rucksack
+    // Winterstiefel, Handschuhe und Schal
+    for (const x of [-0.12, 0.12]) O.box(0.22, 0.2, 0.34, x, 0, 0.05, 0x2f3a46);
+    for (const x of [-0.3, 0.3]) O.box(0.11, 0.13, 0.12, x, 0.72, 0.0, 0x2f3a46);
+    O.box(0.3, 0.13, 0.3, 0, 1.56, 0, 0x3b4a5a);
   } else if (pose === 'tour') {
     O.box(0.18, 0.8, 0.2, 0.12, 0.05, 0, pants); O.box(0.18, 0.8, 0.2, -0.12, 0.05, 0, pants);
     J.box(0.55, 0.72, 0.32, 0, 0.85, 0, 0xffffff, 0, 0.15);
@@ -1191,18 +1524,32 @@ function makeFigure(pose) {
     O.box(0.1, 0.05, 1.7, 0.15, 0, 0.1, ski); O.box(0.1, 0.05, 1.7, -0.15, 0, 0.1, ski);
     O.box(0.36, 0.5, 0.25, 0, 1, -0.28, 0xd6453a);
     O.box(0.035, 1.3, 0.035, 0.38, 0.05, 0.35, 0x666666, 0, -0.25); O.box(0.035, 1.3, 0.035, -0.38, 0.05, -0.2, 0x666666, 0, 0.25);
+    // Langlaufschuhe, Schaufeln, Stockgriffe und -körbe, Bommel an der Mütze, Reflektor am Rucksack
+    for (const x of [-0.15, 0.15]) { O.box(0.2, 0.16, 0.3, x, 0.05, 0.14, 0x2f3a46); O.box(0.1, 0.05, 0.3, x, 0.08, 0.9, ski, 0, -0.28); }
+    for (const x of [-0.38, 0.38]) { O.box(0.05, 0.14, 0.05, x, 1.25, x > 0 ? 0.36 : -0.21, 0x2a2a30); O.box(0.14, 0.03, 0.14, x, 0.3, x > 0 ? 0.5 : -0.05, 0x2a2a30); }
+    O.sphere(0.07, 0, 1.98, 0.04, 0xd9d9d9, 1, 5);
+    O.box(0.12, 0.08, 0.03, 0, 1.06, -0.41, 0xf2c230);
   } else if (pose === 'sit') {
     O.box(0.18, 0.2, 0.6, 0.12, 0.45, 0.2, pants); O.box(0.18, 0.2, 0.6, -0.12, 0.45, 0.2, pants);
     O.box(0.16, 0.5, 0.18, 0.12, 0, 0.45, pants); O.box(0.16, 0.5, 0.18, -0.12, 0, 0.45, pants);
     J.box(0.55, 0.7, 0.32, 0, 0.6, -0.1, 0xffffff);
     O.sphere(0.17, 0, 1.5, -0.08, skin); J.sphere(0.18, 0, 1.58, -0.1, 0xffffff, 0.7);
     O.box(0.1, 0.05, 1.6, 0.15, -0.05, 0.7, ski); O.box(0.1, 0.05, 1.6, -0.15, -0.05, 0.7, ski);
+    // Stiefel an der Fußraste und Handschuhe am Schließbügel
+    for (const x of [-0.12, 0.12]) O.box(0.2, 0.22, 0.3, x, -0.05, 0.5, 0x2f3a46);
+    for (const x of [-0.26, 0.26]) O.box(0.11, 0.13, 0.12, x, 0.62, 0.02, 0x2f3a46);
+    O.box(0.28, 0.12, 0.28, 0, 1.42, -0.06, 0x3b4a5a);
   } else if (pose === 'bike') {
     for (const z of [-0.55, 0.55]) O.add(new THREE.TorusGeometry(0.36, 0.05, 4, 10), ski, O.mat(0, 0.38, z, Math.PI / 2));
     O.box(0.06, 0.06, 1.1, 0, 0.62, 0, 0x2f9d6a); O.box(0.06, 0.5, 0.06, 0, 0.4, -0.15, 0x2f9d6a);
     O.box(0.18, 0.5, 0.2, 0, 0.75, -0.15, pants, 0, -0.4);
     J.box(0.5, 0.6, 0.3, 0, 1, -0.05, 0xffffff, 0, 0.6);
     O.sphere(0.16, 0, 1.45, 0.25, skin); J.sphere(0.19, 0, 1.52, 0.25, 0xffffff, 0.7);
+    // Helmband, Trinkflasche, Pedale und Sattelstütze
+    O.box(0.04, 0.16, 0.3, 0.17, 1.36, 0.24, 0x2a2a30);
+    O.box(0.16, 0.2, 0.16, 0.16, 0.36, -0.28, 0x2f74e0);
+    for (const z of [-0.55, 0.55]) { O.box(0.3, 0.04, 0.12, 0, 0.18, z, 0x2a2a30); O.box(0.32, 0.06, 0.06, 0, 0.32, z + 0.18, 0x8d98a4); }
+    O.box(0.06, 0.3, 0.06, 0, 0.42, -0.28, 0x8d98a4);
   } else if (pose === 'fallen') {
     J.box(0.55, 0.35, 0.75, 0, 0, 0, 0xffffff); O.sphere(0.17, 0, 0.18, 0.55, skin);
     O.box(0.1, 0.05, 1.7, 0.4, 0.3, -0.4, ski, 0.7); O.box(0.1, 0.05, 1.7, -0.3, 0.1, -0.5, ski, -0.5);
@@ -1211,6 +1558,16 @@ function makeFigure(pose) {
 }
 function makeSled() {
   const B = new GB();
-  B.box(0.9, 0.35, 1.6, 0, 0, 0, 0xd6453a); B.box(0.8, 0.5, 0.2, 0, 0.3, -0.7, 0xd6453a);
+  // Kufen, Sitzleisten, Lehne und Zugseil
+  for (const x of [-0.42, 0.42]) {
+    B.box(0.09, 0.08, 1.7, x, 0, 0.05, PAL.metalD);
+    B.box(0.09, 0.14, 0.5, x, 0.06, 0.72, PAL.metalD, 0, -0.25);
+    for (const z of [-0.55, 0.5]) B.box(0.1, 0.3, 0.1, x, 0.08, z, PAL.woodD);
+  }
+  B.box(0.86, 0.08, 1.2, 0, 0.38, 0.1, PAL.woodL);
+  for (let k = 0; k < 4; k++) B.box(0.08, 0.09, 1.2, -0.33 + k * 0.22, 0.38, 0.1, PAL.woodD);
+  B.box(0.8, 0.42, 0.1, 0, 0.46, -0.56, 0xd6453a);
+  B.box(0.5, 0.3, 0.06, 0, 0.52, -0.62, 0xc8443a);
+  B.box(0.04, 0.04, 0.7, 0, 0.2, 0.95, 0x8d98a4, 0, 0.5);
   return B.build();
 }
