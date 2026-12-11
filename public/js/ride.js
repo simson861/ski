@@ -5,6 +5,7 @@
 
 const RIDE = {
   g: 9.81,
+  steep: 0.7,                            // rote und schwarze Pisten: Tempo auf diesen Anteil gedrosselt (mehr Widerstand, weniger Hocke)
   time: 2,                               // Zeitraffer der Fahrt: alles läuft doppelt so schnell ab (gleiche Linien, doppeltes Tempo)
   mu: 0.02, muRough: 0.03, muOff: 0.12, // Gleitreibung: präpariert, Zuschlag Buckelpiste, Tiefschnee neben der Piste
   drag: 0.0022, dragOff: 0.012,          // Luft- bzw. Schneewiderstand (mal v²)
@@ -62,7 +63,7 @@ const Ride = {
       pid: p.id, name: p.name, x: a.x, z: a.z, y: 0, h, camH: h, v: 0, steer: 0, lean: 0,
       t: 0, vmax: 0, y0: 0, fall: 0, off: false, done: false, run: false, ci: 0, pitch: 0,
       goal: { x: goal.x, z: goal.z, r: Math.max(12, p.width * 0.8) }, obs: null, obsAt: null,
-      fp: this.fp, eyeY: 0, lookY: 0, brake: 0,
+      fp: this.fp, eyeY: 0, lookY: 0, brake: 0, slow: 1,
     };
     this.r.y = this.r.y0 = this.groundY(this.r.x, this.r.z);
     S3.ride = this.r;
@@ -221,13 +222,15 @@ const Ride = {
     const sl = -(gx * fx + gz * fz); // Gefälle in Fahrtrichtung (> 0 bergab)
     const on = this.pisteAt(r.x, r.z);
     r.off = !on;
-    const mu = on ? RIDE.mu + (1 - on[1]) * RIDE.muRough : RIDE.muOff, drag = on ? RIDE.drag : RIDE.dragOff;
+    // rote und schwarze Pisten bremsen: weich umblenden, damit es am Übergang zwischen zwei Pisten nicht ruckt
+    r.slow += ((on && on[0].diff >= 2 ? RIDE.steep : 1) - r.slow) * Math.min(1, rt * 1.5);
+    const mu = on ? RIDE.mu + (1 - on[1]) * RIDE.muRough : RIDE.muOff, drag = on ? RIDE.drag / (r.slow * r.slow) : RIDE.dragOff;
     let a = RIDE.g * sl / Math.sqrt(1 + sl * sl) - mu * RIDE.g / Math.sqrt(1 + gm * gm) - drag * r.v * r.v - Math.abs(r.steer) * RIDE.carve * r.v;
     if (c.brake) a -= RIDE.brake;
     // Flache Pisten und Ziehwege: Wer rollt, geht in die Hocke und hält Tempo – das Gefälle allein reicht dort nur für Schritttempo.
     // Wirkt nur auf der Piste, auch über leichte Gegenanstiege, aber nicht aus dem Stand (dafür ist das Anschieben da).
     else {
-      const cr = RIDE.cruise + (c.push ? RIDE.boostV : 0);
+      const cr = (RIDE.cruise + (c.push ? RIDE.boostV : 0)) * r.slow;
       if (on && r.v > 1.5 && r.v < cr && sl > -0.12) a += Math.min(RIDE.cruiseA, (cr - r.v) * RIDE.cruiseK);
       // ↑: aus dem Stand kräftig anschieben, in Fahrt etwas zusätzlicher Schub
       if (c.push) a += r.v < RIDE.pushMax ? RIDE.push + mu * RIDE.g : RIDE.boost;
