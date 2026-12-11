@@ -5,12 +5,12 @@
 
 const RIDE = {
   g: 9.81,
-  mu: 0.035, muRough: 0.03, muOff: 0.12, // Gleitreibung: präpariert, Zuschlag Buckelpiste, Tiefschnee neben der Piste
-  drag: 0.0032, dragOff: 0.012,          // Luft- bzw. Schneewiderstand (mal v²)
-  carve: 0.28,                           // Tempoverlust beim Kanten (mal Lenkeinschlag mal v)
-  turn: 1.9, turnV: 18,                  // Drehrate im Stand (rad/s) und Tempo, bei dem sie sich halbiert
-  brake: 7, push: 2.4, pushMax: 5,       // Schneepflug (m/s²), Anschieben (m/s²) bis zu diesem Tempo
-  dist: 13, eye: 1.4, pitch: 0.2, fov: 62, // Verfolgerkamera
+  mu: 0.02, muRough: 0.03, muOff: 0.12, // Gleitreibung: präpariert, Zuschlag Buckelpiste, Tiefschnee neben der Piste
+  drag: 0.0022, dragOff: 0.012,          // Luft- bzw. Schneewiderstand (mal v²)
+  carve: 0.32,                           // Tempoverlust beim Kanten (mal Lenkeinschlag mal v)
+  turn: 1.9, turnV: 22,                  // Drehrate im Stand (rad/s) und Tempo, bei dem sie sich halbiert
+  brake: 8, push: 3.5, pushMax: 8,       // Schneepflug (m/s²), Anschieben (m/s²) bis zu diesem Tempo
+  dist: 10, eye: 1.4, pitch: 0.17, fov: 64, fovV: 0.4, head: 1.7, // Verfolgerkamera
   tree: 1.3, fallT: 1.6,                 // Abstand, ab dem ein Baum trifft; Dauer eines Sturzes
 };
 const RIDE_KEYS = {
@@ -18,7 +18,10 @@ const RIDE_KEYS = {
 };
 
 const Ride = {
-  active: false, r: null, bar: null, keys: new Set(), touch: new Map(),
+  active: false, r: null, bar: null, hands: null, keys: new Set(), touch: new Map(),
+  // Ansicht: Ich-Sicht (Vorgabe) oder Verfolger
+  get fp() { return Store.get('pistengaudi-ride-fp') !== '0'; },
+  set fp(v) { Store.set('pistengaudi-ride-fp', v ? '1' : '0'); },
 
   can(p) { return !!p && p.type === 'piste' && Game.G && Game.G.season === 'winter' && p.pts.length > 2; },
 
@@ -55,6 +58,7 @@ const Ride = {
       pid: p.id, name: p.name, x: a.x, z: a.z, y: 0, h, camH: h, v: 0, steer: 0, lean: 0,
       t: 0, vmax: 0, y0: 0, fall: 0, off: false, done: false, run: false, ci: 0, pitch: 0,
       goal: { x: goal.x, z: goal.z, r: Math.max(12, p.width * 0.8) }, obs: null, obsAt: null,
+      fp: this.fp, eyeY: 0, lookY: 0, brake: 0,
     };
     this.r.y = this.r.y0 = this.groundY(this.r.x, this.r.z);
     S3.ride = this.r;
@@ -71,6 +75,7 @@ const Ride = {
     S3.camera.fov = this.fovSave || 42; S3.camera.updateProjectionMatrix();
     document.body.classList.remove('ride');
     if (this.bar) { this.bar.remove(); this.bar = null; }
+    if (this.hands) { this.hands.remove(); this.hands = null; }
     if (this.camSave) Object.assign(S3.cam, this.camSave);
     S3.cam.follow = null;
     if (G) G.speed = this.speedSave ?? 1;
@@ -83,16 +88,42 @@ const Ride = {
     const bar = el('div', '', '');
     bar.id = 'ridebar';
     bar.innerHTML = '<div class="rd-row"><b class="rd-v">0 km/h</b><span class="rd-t">0:00</span><span class="rd-h">0 Hm</span>' +
-      '<button class="btn rd-again" aria-label="Neu starten">↻</button><button class="btn rd-close" aria-label="Beenden">' + ICON('close') + '</button></div>' +
+      '<button class="btn rd-view" aria-label="Ansicht wechseln">' + ICON('camera') + '</button><button class="btn rd-again" aria-label="Neu starten">↻</button><button class="btn rd-close" aria-label="Beenden">' + ICON('close') + '</button></div>' +
       '<div class="rd-res" hidden></div>' +
       '<div class="rd-tip">' + (matchMedia('(pointer: coarse)').matches
         ? 'Links oder rechts halten lenkt · beide Seiten halten bremst · oben antippen schiebt an'
-        : '← → lenken · ↓ oder Leertaste bremsen · ↑ anschieben · R neu starten · Esc beenden') + '</div>';
+        : '← → lenken · ↓ oder Leertaste bremsen · ↑ anschieben · V Ansicht · R neu starten · Esc beenden') + '</div>';
     document.body.appendChild(bar);
     this.bar = bar;
     bar.querySelector('.rd-close').onclick = () => this.stop();
     bar.querySelector('.rd-again').onclick = () => this.again();
+    bar.querySelector('.rd-view').onclick = () => this.toggleView();
+    // Hände mit Stöcken am unteren Bildrand (nur Ich-Sicht): reine Bildschirmebene, kein 3D-Modell
+    const hand = '<svg viewBox="0 0 200 260" aria-hidden="true"><path d="M104 120 L132 260 L118 260 L92 124 Z" fill="#30343c"/><rect x="84" y="62" width="20" height="40" rx="8" fill="#1d2027"/>' +
+      '<path d="M206 262 L96 262 L66 160 L128 104 L206 176 Z" fill="#e2543f"/><path d="M206 262 L150 262 L108 122 L128 104 L206 176 Z" fill="#c4442f"/><path d="M66 160 L128 104 L140 116 L76 174 Z" fill="#2b2f3a"/>' +
+      '<path d="M58 96 Q60 70 92 68 L122 70 Q142 76 138 104 L130 138 Q118 156 92 152 L70 144 Q54 132 58 96 Z" fill="#262a33"/><path d="M64 100 L132 100 M66 116 L130 118 M70 132 L124 134" stroke="#3b414d" stroke-width="4" stroke-linecap="round" fill="none"/>' +
+      '<path d="M122 84 Q150 86 148 112 Q146 130 128 128 Z" fill="#1d2027"/></svg>';
+    const hands = el('div', '', '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div>');
+    hands.id = 'ridehands';
+    document.body.appendChild(hands);
+    this.hands = hands;
     setTimeout(() => { const t = bar.querySelector('.rd-tip'); if (t) t.classList.add('fade'); }, 9000);
+  },
+  toggleView() {
+    this.fp = !this.fp;
+    if (this.r) { this.r.fp = this.fp; this.camera(1); }
+  },
+  // Hände: beim Lenken geht die kurvenäußere Hand vor (links lenken → rechte Hand), beim Bremsen beide
+  moveHands() {
+    const r = this.r, H = this.hands;
+    if (!H || !r) return;
+    H.hidden = !r.fp || r.fall > 0;
+    if (H.hidden) return;
+    const bob = Math.sin(performance.now() / 160) * 1.2 * Math.min(1, r.v / 10);
+    for (const s of [-1, 1]) {
+      const f = clamp(-s * r.steer + r.brake * 0.6, -1, 1);
+      H.children[s < 0 ? 0 : 1].style.transform = 'translate(' + (-s * f * 14).toFixed(1) + '%,' + (46 - f * 34 + bob * s).toFixed(1) + '%) scale(' + (s * (1 - f * 0.1)).toFixed(3) + ',' + (1 - f * 0.1).toFixed(3) + ') rotate(' + (f * 7).toFixed(1) + 'deg)';
+    }
   },
   again() { const p = this.r && Game.G.byId.get(this.r.pid); if (this.can(p)) this.reset(p); else this.stop(); },
   setResult(html) { const e = this.bar && this.bar.querySelector('.rd-res'); if (e) { e.innerHTML = html; e.hidden = !html; } },
@@ -112,6 +143,7 @@ const Ride = {
   key(e, down) {
     if (e.code === 'Escape') { if (down) this.stop(); return; }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.code === 'KeyV') { if (down && !e.repeat) this.toggleView(); e.preventDefault(); return; }
     if (e.code === 'KeyR') { if (down && !e.repeat) this.again(); e.preventDefault(); return; }
     const a = RIDE_KEYS[e.code];
     if (!a) return;
@@ -133,8 +165,8 @@ const Ride = {
   },
 
   // ---------- Fahrt ----------
-  // Höhe wie das gezeichnete Gelände (ab mittlerer Grafikstufe geglättet), sonst schwebt oder versinkt die Figur
-  groundY(x, z) { return S3.Q && S3.Q.mesh > 1 ? S3.meshHeight(x, z) : th(Game.G, x, z); },
+  // Höhe genau auf den Dreiecken des gezeichneten Geländes (wie die Pistenbänder), sonst schwebt oder versinkt die Figur
+  groundY(x, z) { return S3.terrainGeo ? S3.surfH(x, z) + 0.12 : th(Game.G, x, z); },
   // Piste unter den Skiern: [Piste, Präparierung 0…1] oder null
   pisteAt(x, z) {
     const G = Game.G;
@@ -164,6 +196,7 @@ const Ride = {
     const n = Math.max(1, Math.ceil(dt / 0.02));
     for (let i = 0; i < n; i++) this.step(dt / n);
     this.camera(1 - Math.exp(-dt * 5));
+    this.moveHands();
     this.hud();
   },
   step(dt) {
@@ -171,6 +204,7 @@ const Ride = {
     if (r.fall > 0) { r.fall -= dt; r.v = 0; r.lean = 0; return; }
     const c = r.done ? { steer: 0, brake: 1, push: 0 } : this.controls();
     r.steer += (c.steer - r.steer) * Math.min(1, dt * 7);
+    r.brake += (c.brake - r.brake) * Math.min(1, dt * 7);
     const [gx, gz] = tgrad(G, r.x, r.z), gm = Math.hypot(gx, gz);
     // im Stand drehen die Ski von selbst langsam in die Falllinie
     if (r.v < 3 && !c.brake && gm > 0.04) {
@@ -221,7 +255,14 @@ const Ride = {
     c.follow = null;
     c.x = r.x; c.z = r.z; c.y = r.y + RIDE.eye;
     c.yaw = r.camH + Math.PI / 2;
-    c.dist = RIDE.dist + r.v * 0.12;
+    // Ich-Sicht (S3.syncRideCam): Augenhöhe und Blickpunkt 12 m voraus, weich nachgeführt; im Sturz liegt man im Schnee
+    const k2 = Math.min(1, k * 2.5), eye = r.y + (r.fall > 0 ? 0.5 : RIDE.head);
+    const look = this.groundY(r.x + Math.cos(r.camH) * 12, r.z + Math.sin(r.camH) * 12) + 1.1;
+    r.eyeY = k >= 1 ? eye : r.eyeY + (eye - r.eyeY) * k2;
+    r.lookY = k >= 1 ? look : r.lookY + (look - r.lookY) * k2;
+    c.dist = RIDE.dist + r.v * 0.08;
+    // Blickwinkel weitet sich mit dem Tempo: so fühlt sich schnell auch schnell an
+    S3.camera.fov = RIDE.fov + Math.min(r.v, 45) * RIDE.fovV;
     c.pitch = RIDE.pitch;
   },
 };

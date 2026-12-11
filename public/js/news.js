@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.42.1', items: [
+    '👀 Selbst fahren jetzt aus der Ich-Sicht: Du schaust durch die Augen des Skifahrers, am Bildrand siehst du deine Hände mit den Stöcken – lenkst du nach links, geht die rechte Hand vor und umgekehrt. Mit dem Kamera-Knopf (oder V) wechselst du zurück zur Verfolgersicht',
+    '⛷️ Skifahrer stehen aus der Nähe richtig auf dem Schnee, statt stellenweise darin zu versinken – auch die eigene Figur beim Selbstfahren',
+    '💨 Selbst fahren ist deutlich schneller: Du hältst jetzt mit deinen Gästen mit, schiebst kräftiger an, und die Kamera sitzt näher und weitet den Blick mit dem Tempo',
+  ] },
   { v: '2.42.0', items: [
     '⛷️ Selbst fahren: Tippe im Winter eine Piste an und wähle „Selbst fahren“ – du stehst oben am Start und fährst sie aus der Verfolgersicht selbst hinunter, mitten zwischen deinen Gästen',
     '🎮 Steuerung: am Rechner mit den Pfeiltasten lenken, bremsen und anschieben, am Handy linke oder rechte Bildschirmseite halten (beide Seiten bremsen). Neben der Piste bremst der Tiefschnee, Buckelpisten sind langsamer, und Bäume tun weh',

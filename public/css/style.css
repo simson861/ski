@@ -312,6 +312,11 @@ body.ride #toasts { top: calc(96px + var(--sat)); }
 #ridebar .rd-t { min-width: 40px; }
 #ridebar .rd-h { min-width: 58px; color: var(--muted); }
 #ridebar .btn { display: inline-flex; align-items: center; margin: 0; padding: 6px 10px; }
+#ridehands { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+#ridehands .rh { position: absolute; bottom: 0; width: min(24vw, 34vh, 260px); transform-origin: 50% 100%; will-change: transform; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); }
+#ridehands .rh.l { left: 7%; }
+#ridehands .rh.r { right: 7%; }
+#ridehands svg { display: block; width: 100%; height: auto; }
 #ridebar .rd-res { margin-top: 6px; font-size: 14px; text-align: center; }
 #ridebar .rd-tip { margin-top: 4px; text-align: center; font-size: 12px; color: var(--muted); transition: opacity 1s; }
 #ridebar .rd-tip.fade { opacity: 0; height: 0; margin: 0; overflow: hidden; }
