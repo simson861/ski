@@ -83,7 +83,18 @@ final class App
             return;
         }
         if (str_starts_with($p, '/api/')) {
-            Api::handle($m, substr($p, 4));
+            try {
+                Api::handle($m, substr($p, 4));
+            } catch (\PDOException $e) {
+                // Datenbank gerade von einem anderen Schreibvorgang belegt (länger als busy_timeout): nichts wurde
+                // geschrieben, das Spiel versucht es später noch einmal
+                if (!Db::busy($e) || headers_sent()) {
+                    throw $e;
+                }
+                error_log('Datenbank belegt: ' . $m . ' ' . $p);
+                header('Retry-After: 5');
+                Http::json(503, ['error' => 'busy', 'retry' => 5]);
+            }
             return;
         }
         Http::text(404, 'Nicht gefunden');

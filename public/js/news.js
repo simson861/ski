@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.49.1', items: [
+    '☁️ Speichern auf dem Server ist robuster, wenn viele gleichzeitig spielen: Ist der Server kurz ausgelastet, lädt das Spiel deinen Spielstand nach ein paar Sekunden von selbst noch einmal hoch, statt bis zum nächsten Speichern zu warten',
+  ] },
   { v: '2.49.0', items: [
     '🎶 Hüttenmusik: Fahr mit der Kamera an eine offene Hütte, ein Bergrestaurant oder eine Schirmbar heran – von weitem hörst du die Musik gedämpft, ganz nah klar und laut. Tagsüber gemütliche Stubenmusik, ab 14 Uhr Après-Ski, im Sommer Blasmusik',
     '🎻 Ab und zu ruhige Hintergrundmusik, dazwischen lange Pausen mit Wind, Liften und Gästen. Auf dem Startbildschirm läuft das Pistengaudi-Lied',

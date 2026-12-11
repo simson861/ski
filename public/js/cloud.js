@@ -5,7 +5,7 @@
 // Kontakt auch auf dem Server gelöscht.
 
 const Cloud = {
-  META_KEY: 'pistengaudi-cloud', user: null, online: false, timer: null, busy: false, again: false, conflictOpen: false,
+  META_KEY: 'pistengaudi-cloud', user: null, online: false, timer: null, busy: false, again: false, conflictOpen: false, retryMs: 0, retryTimer: null,
   // Merkzettel je Platz: { rev, dirty, at, del }; ältere Versionen hatten nur { rev, dirty, at } für einen Spielstand
   meta() {
     let m; try { m = JSON.parse(Store.get(this.META_KEY) || '{}'); } catch (e) { m = {}; }
@@ -125,10 +125,21 @@ const Cloud = {
       // Karriere: Bestwerte für die Hall of Fame mitschicken (der Server merkt sich je Gebiet das Maximum)
       const fame = info && info.mode === 'karriere' && info.km !== undefined ? { map: info.map || 'fantasie', km: info.km, lifts: info.lifts, guests: info.guests, rating: info.rating } : undefined;
       const r = await this.api('PUT', '/save', { slot: n, data, base: force || lm.fresh ? 'force' : (lm.rev ?? null), version: GAME_VERSION, info: info ? JSON.stringify(info) : '', fame });
-      if (r.status === 200) this.setSlot(n, { rev: r.data.rev, dirty: Slots.data(n) !== data, at: r.data.updated_at, fresh: false });
+      if (r.status === 200) { this.retryMs = 0; this.setSlot(n, { rev: r.data.rev, dirty: Slots.data(n) !== data, at: r.data.updated_at, fresh: false }); }
       else if (r.status === 409) await this.conflict(n, r.data);
-      else console.warn('Spielstand nicht hochgeladen', r.status, r.data);
-    } catch (e) { /* offline: bleibt markiert und wird später hochgeladen */ }
+      else {
+        console.warn('Spielstand nicht hochgeladen', r.status, r.data);
+        // Server belegt (503) oder gestört: nichts wurde geschrieben, später noch einmal
+        if (r.status >= 500) this.retryLater(r.data && r.data.retry);
+      }
+    } catch (e) { this.retryLater(); /* offline: bleibt markiert und wird später hochgeladen */ }
+  },
+  // Hochladen später wiederholen: Pause wächst bis 1 Minute, mit etwas Zufall, damit nicht alle Geräte zugleich
+  // wiederkommen. Neue Änderungen (queue) laden weiterhin nach 2,5 s hoch.
+  retryLater(sec) {
+    this.retryMs = Math.min(60000, Math.max((sec || 0) * 1000, this.retryMs ? this.retryMs * 2 : 4000));
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => this.flush(), this.retryMs * (0.8 + Math.random() * 0.4));
   },
   // Ein anderes Gerät hat diesen Platz inzwischen neuer gespeichert
   async conflict(n, s) {

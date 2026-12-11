@@ -25,6 +25,13 @@ final class Db
         return self::$pdo;
     }
 
+    /** SQLITE_BUSY/SQLITE_LOCKED: ein anderer Schreibvorgang hält die Sperre länger als busy_timeout */
+    public static function busy(\Throwable $e): bool
+    {
+        $code = $e instanceof \PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;
+        return $code === 5 || $code === 6 || str_contains($e->getMessage(), 'database is locked');
+    }
+
     /** für Tests: andere Datenbank verwenden */
     public static function reset(): void
     {

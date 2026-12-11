@@ -146,8 +146,18 @@ final class Api
         $info = $in['info'] ?? '';
         $r = Saves::store($uid, $slot, $data, $base, (string) ($in['version'] ?? ''), is_string($info) ? $info : '');
         // Bestwerte aus Karriere-Spielen für die Hall of Fame
+        // (der Spielstand ist dann schon gespeichert: eine belegte Datenbank darf hier keinen Fehler mehr melden, sonst
+        // schickt das Spiel den Stand mit alter Revision noch einmal und sieht einen falschen Konflikt; die Bestwerte
+        // kommen mit dem nächsten Speichern wieder mit)
         if ($r['ok'] && isset($in['fame'])) {
-            Fame::record($uid, $in['fame']);
+            try {
+                Fame::record($uid, $in['fame']);
+            } catch (\PDOException $e) {
+                if (!Db::busy($e)) {
+                    throw $e;
+                }
+                error_log('Hall of Fame übersprungen, Datenbank belegt');
+            }
         }
         Http::json($r['ok'] ? 200 : 409, ['rev' => $r['rev'], 'updated_at' => $r['updated_at'], 'conflict' => !$r['ok']]);
     }

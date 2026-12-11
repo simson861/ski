@@ -207,6 +207,32 @@ check('Bericht (Reporting-API) wird gelesen', $rep2 !== null && str_contains($re
 check('unbrauchbarer Bericht wird ignoriert', Http::cspReportLine('kaputt') === null && Http::cspReportLine('{"x":1}') === null);
 check('Steuerzeichen werden entfernt', !str_contains((string) Http::cspReportLine('{"csp-report":{"blocked-uri":"a\nb"}}'), "\n"));
 
+echo "Gleichzeitiges Schreiben\n";
+// ein anderer Vorgang hält die Schreibsperre: Speichern wartet, scheitert dann als „belegt“ und schreibt nichts
+$before = Saves::meta($uid, 1);
+$other = new PDO('sqlite:' . Paths::database(), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$other->exec('BEGIN IMMEDIATE');
+App\Db::pdo()->exec('PRAGMA busy_timeout = 200');
+$busyErr = null;
+try {
+    Saves::store($uid, 1, str_replace('100', '999', $save), $before['rev'], '2.50.0');
+} catch (\PDOException $e) {
+    $busyErr = $e;
+}
+check('belegte Datenbank wird als „belegt“ erkannt', $busyErr !== null && App\Db::busy($busyErr));
+check('andere Fehler sind nicht „belegt“', !App\Db::busy(new \PDOException('no such table: x')) && !App\Db::busy(new \RuntimeException('x')));
+$other->exec('ROLLBACK');
+check('dabei wurde nichts geschrieben', Saves::meta($uid, 1)['rev'] === $before['rev'] && !str_contains(Saves::load($uid, 1)['data'], '999'));
+check('nach dem Freigeben klappt derselbe Versuch', Saves::store($uid, 1, str_replace('100', '999', $save), $before['rev'], '2.50.0')['ok']);
+// Sicherung wird in der Datenbank kopiert (nicht über PHP): Inhalt bleibt lesbar
+App\Db::pdo()->exec("UPDATE save_slot_history SET saved_at = '2000-01-01 00:00:00' WHERE user_id = " . $uid);
+$h0 = (int) App\Db::pdo()->query('SELECT COUNT(*) FROM save_slot_history WHERE user_id = ' . $uid . ' AND slot = 1')->fetchColumn();
+$revH = Saves::meta($uid, 1)['rev'];
+Saves::store($uid, 1, str_replace('100', '777', $save), $revH, '2.50.0');
+$hrow = App\Db::pdo()->query('SELECT rev, data FROM save_slot_history WHERE user_id = ' . $uid . ' AND slot = 1 ORDER BY id DESC LIMIT 1')->fetch();
+check('Sicherung enthält den vorigen Stand', (int) $hrow['rev'] === $revH && str_contains((string) gzdecode($hrow['data']), '999') && (int) App\Db::pdo()->query('SELECT COUNT(*) FROM save_slot_history WHERE user_id = ' . $uid . ' AND slot = 1')->fetchColumn() === min(10, $h0 + 1));
+App\Db::pdo()->exec('PRAGMA busy_timeout = 5000');
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');

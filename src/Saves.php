@@ -68,9 +68,13 @@ final class Saves
     public static function store(int $uid, int $slot, string $data, int|string|null $base, string $version, string $info = ''): array
     {
         $pdo = Db::pdo();
+        // Komprimieren vor der Schreibsperre: die Sperre gilt für alle Spieler, sie soll nur so kurz wie nötig gehalten werden
+        $gz = gzencode($data, 6);
+        // BEGIN IMMEDIATE holt die Schreibsperre sofort: Schreibvorgänge laufen nacheinander (andere warten bis
+        // busy_timeout), und Revisionsprüfung und Schreiben sind ein Schritt – kein Gerät überschreibt ein anderes
         $pdo->exec('BEGIN IMMEDIATE');
         try {
-            $st = $pdo->prepare('SELECT rev, data, game_version, updated_at FROM save_slots WHERE user_id = ? AND slot = ?');
+            $st = $pdo->prepare('SELECT rev, updated_at FROM save_slots WHERE user_id = ? AND slot = ?');
             $st->execute([$uid, $slot]);
             $cur = $st->fetch() ?: null;
             if ($cur && $base !== 'force' && (int) $base !== (int) $cur['rev']) {
@@ -85,13 +89,14 @@ final class Saves
                 $last->execute([$uid, $slot]);
                 $lastAt = $last->fetchColumn();
                 if ($lastAt === false || strtotime($now) - strtotime((string) $lastAt) >= self::HISTORY_EVERY_SECONDS) {
-                    $pdo->prepare('INSERT INTO save_slot_history (user_id, slot, rev, data, game_version, saved_at) VALUES (?, ?, ?, ?, ?, ?)')
-                        ->execute([$uid, $slot, $cur['rev'], $cur['data'], $cur['game_version'], $cur['updated_at']]);
+                    // direkt in der Datenbank kopieren, ohne den alten Stand erst nach PHP zu laden
+                    $pdo->prepare('INSERT INTO save_slot_history (user_id, slot, rev, data, game_version, saved_at)
+                        SELECT user_id, slot, rev, data, game_version, updated_at FROM save_slots WHERE user_id = ? AND slot = ?')
+                        ->execute([$uid, $slot]);
                     $pdo->prepare('DELETE FROM save_slot_history WHERE user_id = ? AND slot = ? AND id NOT IN (SELECT id FROM save_slot_history WHERE user_id = ? AND slot = ? ORDER BY id DESC LIMIT ' . self::KEEP_HISTORY . ')')
                         ->execute([$uid, $slot, $uid, $slot]);
                 }
             }
-            $gz = gzencode($data, 6);
             $up = $pdo->prepare('INSERT INTO save_slots (user_id, slot, rev, data, size, info, game_version, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(user_id, slot) DO UPDATE SET rev = excluded.rev, data = excluded.data, size = excluded.size, info = excluded.info, game_version = excluded.game_version, updated_at = excluded.updated_at');
             $up->bindValue(1, $uid, \PDO::PARAM_INT);

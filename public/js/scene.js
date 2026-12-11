@@ -9,6 +9,8 @@ const QUAL = {
   ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
+// Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
+const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
 // Nahstufe der Ortshäuser echter Karten: Kachelgröße, größte Kameraentfernung, Abstand über dem Radius (QUAL.town) bis zum Wegräumen
 const TOWN_LOD = { cell: 160, dist: 750, keep: 220 };
@@ -264,11 +266,13 @@ const S3 = {
     if (this.terrU) this.terrU.uWinter.value = G.season === 'winter' ? 1 : 0;
     this.buildFigures();
     this.buildTraffic();
+    this.buildPlaceLabels();
     this.syncAll();
     this.seasonShown = G.season;
   },
   clearGame() {
     this.casters = null; this.nightList = null;
+    if (this.placeLabels) { for (const L of this.placeLabels) { L.sp.material.map.dispose(); L.sp.material.dispose(); } this.placeLabels = null; }
     if (this.root) {
       this.scene.remove(this.root);
       this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
@@ -3308,6 +3312,70 @@ const S3 = {
     return ln;
   },
 
+  // ---------- Ortsnamen (echte Karten) ----------
+  // Schwebende Schilder in fester Bildschirmgröße über den Orten aus OpenStreetMap: der Hauptort immer,
+  // Dörfer ab mittlerer Entfernung, Weiler nur aus der Nähe (PLACE_FAR). Hinter Bergen und im Fotomodus ausgeblendet.
+  buildPlaceLabels() {
+    this.placeLabels = null;
+    const M = CURMAP;
+    if (!M || !M.town) return;
+    const list = (M.places || []).filter((p) => p.name && inPlay(p.x, p.z)).map((p) => ({ name: p.name, x: p.x, z: p.z, rank: p.name === M.town.name ? 0 : p.kind === 'town' ? 1 : p.kind === 'village' ? 2 : 3 }));
+    if (M.town.name && !list.some((p) => p.rank === 0)) list.push({ name: M.town.name, x: M.town.x, z: M.town.z, rank: 0 });
+    const FONT = [17, 14, 14, 12], S = 2; // Schrifthöhe in Bildschirmpixeln je Rang; Textur in doppelter Auflösung
+    this.placeLabels = list.map((p) => {
+      const fs = FONT[p.rank], font = (p.rank ? '600 ' : '700 ') + fs * S + 'px -apple-system, system-ui, sans-serif';
+      const c = document.createElement('canvas'), x = c.getContext('2d');
+      x.font = font;
+      const w = Math.ceil(x.measureText(p.name).width / S) + 10, h = fs + 10;
+      c.width = w * S; c.height = h * S;
+      x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+      x.lineWidth = 3.5 * S; x.strokeStyle = 'rgba(20,30,45,0.85)'; x.strokeText(p.name, c.width / 2, c.height / 2 + S);
+      x.fillStyle = p.rank === 3 ? '#e9eef5' : '#ffffff'; x.fillText(p.name, c.width / 2, c.height / 2 + S);
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, opacity: 0, sizeAttenuation: false, fog: false }));
+      sp.center.set(0.5, 0); sp.renderOrder = 998; sp.visible = false;
+      sp.position.set(p.x, th(this.G, p.x, p.z) + 30, p.z);
+      this.root.add(sp);
+      return { ...p, sp, w, h, show: 0, o: 0 };
+    }).sort((a, b) => a.rank - b.rank);
+    this.placeTick = 0;
+  },
+  updatePlaceLabels(dt) {
+    const Ls = this.placeLabels;
+    if (!Ls || !Ls.length) return;
+    const cam = this.camera, cp = cam.position, G = this.G;
+    if (this.photo || this.ride) { for (const L of Ls) L.show = 0; }
+    else if (this.placeTick++ % 6 === 0) {
+      // Kandidaten nach Entfernung und Sichtlinie, dann der Reihe nach (Hauptort, Stadt, Dorf, Weiler; nah vor fern) ohne Überlappung setzen
+      const v = this._plV || (this._plV = new THREE.Vector3()), cand = [];
+      for (const L of Ls) {
+        L.show = 0;
+        const a = L.sp.position, d = Math.hypot(a.x - cp.x, a.y - cp.y, a.z - cp.z);
+        if (d > PLACE_FAR[L.rank]) continue;
+        v.copy(a).project(cam);
+        if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
+        let free = true;
+        for (let i = 1; i < 20 && free; i++) { const t = i / 20, y = cp.y + (a.y - cp.y) * t; if (th(G, cp.x + (a.x - cp.x) * t, cp.z + (a.z - cp.z) * t) > y + 4) free = false; }
+        if (!free) continue;
+        L.d = d; L.sx = (v.x + 1) / 2 * this.W; L.sy = (1 - v.y) / 2 * this.H;
+        cand.push(L);
+      }
+      cand.sort((a, b) => a.rank - b.rank || a.d - b.d);
+      const placed = [];
+      for (const L of cand) {
+        if (placed.some((q) => q.name === L.name || (Math.abs(q.sx - L.sx) < (q.w + L.w) / 2 + 6 && Math.abs(q.sy - q.h / 2 - L.sy + L.h / 2) < (q.h + L.h) / 2 + 2))) continue;
+        L.show = 1; placed.push(L);
+      }
+    }
+    const k = 2 * Math.tan(cam.fov * Math.PI / 360) / Math.max(1, this.H), f = clamp(dt * 7, 0, 1);
+    for (const L of Ls) {
+      L.o += (L.show - L.o) * f;
+      const vis = L.o > 0.02;
+      L.sp.visible = vis;
+      if (vis) { L.sp.material.opacity = L.o * (L.rank === 3 ? 0.9 : 1); L.sp.scale.set(L.w * k, L.h * k, 1); }
+    }
+  },
+
   // ---------- Bild ----------
   frame(dt) {
     if (!this.G) return;
@@ -3323,6 +3391,7 @@ const S3 = {
     this.updateDynamic();
     this.updateTraffic(dt);
     this.updateParticles(dt);
+    this.updatePlaceLabels(dt);
     if (this.tracksDirty && this.lodTick % 60 === 0) { this.tracksDirty = false; this.renderSplat(); }
     this.renderer.render(this.scene, this.camera);
   },
