@@ -10,8 +10,9 @@ const RIDE = {
   carve: 0.32,                           // Tempoverlust beim Kanten (mal Lenkeinschlag mal v)
   turn: 1.9, turnV: 22,                  // Drehrate im Stand (rad/s) und Tempo, bei dem sie sich halbiert
   brake: 8, push: 3.5, pushMax: 8,       // Schneepflug (m/s²), Anschieben (m/s²) bis zu diesem Tempo
-  cruise: 22, cruiseK: 0.5, cruiseA: 2.5, // Schuss in der Hocke: auf flachen Pisten zieht es bis zu diesem Tempo (m/s) von selbst
+  cruise: 27, cruiseK: 0.5, cruiseA: 2.5, // Schuss in der Hocke: auf flachen Pisten zieht es bis zu diesem Tempo (m/s) von selbst
   dist: 10, eye: 1.4, pitch: 0.17, fov: 64, fovV: 0.4, head: 1.7, // Verfolgerkamera
+  show: 0.75,                            // Anzeige: Das Tempo ist fürs Fahrgefühl überhöht, angezeigt wird ein glaubwürdiger Wert
   tree: 1.3, fallT: 1.6,                 // Abstand, ab dem ein Baum trifft; Dauer eines Sturzes
 };
 const RIDE_KEYS = {
@@ -134,7 +135,7 @@ const Ride = {
     if (!this.bar || !r || (!force && now - (this.hudAt || 0) < 120)) return;
     this.hudAt = now;
     const q = (c) => this.bar.querySelector(c);
-    q('.rd-v').textContent = Math.round(r.v * 3.6) + ' km/h';
+    q('.rd-v').textContent = Math.round(r.v * 3.6 * RIDE.show) + ' km/h';
     q('.rd-t').textContent = this.fmt(r.t);
     q('.rd-h').textContent = Math.max(0, Math.round(r.y0 - r.y)) + ' Hm';
     q('.rd-v').classList.toggle('off', r.off);
@@ -248,7 +249,7 @@ const Ride = {
     const r = this.r;
     r.done = true;
     Sound.play('fanfare');
-    this.setResult('🏁 <b>Ziel!</b> ' + escapeHtml(r.name || 'Piste') + ' in <b>' + this.fmt(r.t) + '</b> · Spitze ' + Math.round(r.vmax * 3.6) + ' km/h · ' + Math.max(0, Math.round(r.y0 - r.y)) + ' Hm');
+    this.setResult('🏁 <b>Ziel!</b> ' + escapeHtml(r.name || 'Piste') + ' in <b>' + this.fmt(r.t) + '</b> · Spitze ' + Math.round(r.vmax * 3.6 * RIDE.show) + ' km/h · ' + Math.max(0, Math.round(r.y0 - r.y)) + ' Hm');
     this.hud(true);
   },
   // Verfolgerkamera: hinter der Figur, dreht weich mit (k = Anteil pro Bild)

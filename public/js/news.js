@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.43.2', items: [
+    '💨 Selbst fahren: Auf flachen Pisten geht es noch einmal rund ein Fünftel flotter voran. Der Tacho zeigt dafür jetzt realistischere Werte',
+  ] },
   { v: '2.43.1', items: [
     '💨 Selbst fahren: Auf flachen Pisten und Ziehwegen geht dein Skifahrer jetzt in die Hocke und hält gut 70 km/h, statt im Schritttempo auszurollen. Steile Pisten bleiben wie bisher',
   ] },
