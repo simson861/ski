@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.48.1';
+const GAME_VERSION = '2.49.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -40,7 +40,7 @@ const Game = {
         Ride.tick(dt);
         S3.frame(dt);
         if (!this.demo) { UI.updateHud(); if (!Photo.active && !Ride.active) UI.updateLabels(); }
-        if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); }
+        if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); Music.update(this.demo ? null : G, S3); }
       }
       requestAnimationFrame(frame);
     };
@@ -169,6 +169,9 @@ const Game = {
     $('#s-fame').onclick = () => News.fame();
     $('#s-admin').onclick = () => Admin.open();
     $('#s-news').onclick = () => News.show();
+    const snd = () => { $('#s-sound').textContent = Sound.on ? '🔊 Ton an' : '🔇 Ton aus'; };
+    $('#s-sound').onclick = () => { Sound.toggle(); snd(); UI.updateSoundBtn(); };
+    snd();
   },
   // Gebietsauswahl: fiktiver Berg oder echtes Skigebiet
   async pickArea(mode) {

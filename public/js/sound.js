@@ -7,10 +7,11 @@ const Sound = {
     const v = Store.get('gipfelglueck-sound');
     this.on = v !== '0';
     this.ambOn = Store.get('gipfelglueck-amb') !== '0';
+    Music.init();
     // Browser erlauben Ton erst nach einer Berührung
     window.addEventListener('pointerdown', () => { if (this.on) this.ac(); }, { passive: true });
   },
-  toggle() { this.on = !this.on; Store.set('gipfelglueck-sound', this.on ? '1' : '0'); if (!this.on) this.silence(); },
+  toggle() { this.on = !this.on; Store.set('gipfelglueck-sound', this.on ? '1' : '0'); if (!this.on) { this.silence(); Music.stopAll(); } else this.ac(); },
   toggleAmb() { this.ambOn = !this.ambOn; Store.set('gipfelglueck-amb', this.ambOn ? '1' : '0'); if (!this.ambOn) this.silence(); },
   ac() {
     if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.on = false; } }
@@ -84,14 +85,6 @@ const Sound = {
     let dc = 1e9;
     if (winter && (G.time > 1080 || G.time < 500)) for (const b of G.buildings) if (b.type === 'kanone' && b.snowing !== false) dc = Math.min(dc, near(b.x, b.z));
     set('hiss', 0.03 * clamp(1 - dc / 260, 0, 1));
-    // Après-Ski-Musik
-    let dm = 1e9;
-    if (G.time > 850 && G.time < 1150) for (const b of G.buildings) if (bDef(b).apres && b.inside > 0) dm = Math.min(dm, near(b.x, b.z));
-    if (dm < 320 && G.speed > 0) {
-      const v = 0.07 * (1 - dm / 320) * (0.4 + zoom * 0.6);
-      A.beat = Math.max(A.beat, t + 0.02);
-      while (A.beat < t + 0.6) { const dly = A.beat - t; this.tone(110, 0.16, 'sine', v, dly, 0.45); if ((A.bi = (A.bi || 0) + 1) % 2) this.tone([392, 440, 523, 587][(A.bi >> 1) % 4], 0.22, 'triangle', v * 0.25, dly + 0.24); A.beat += 0.48; }
-    }
     // Vögel im Sommer, Krähe im Winter
     if (day && zoom > 0.2 && Math.random() < (winter ? 0.02 : 0.25) * zoom) {
       if (winter) this.tone(420, 0.25, 'sawtooth', 0.008, 0, 0.7);
@@ -110,5 +103,139 @@ const Sound = {
       case 'shutter': this.noise(0.06, 0.25, 4000); this.tone(1800, 0.03, 'square', 0.03, 0.05); break;
       case 'bell': this.tone(1318, 0.6, 'sine', 0.06); this.tone(1975, 0.4, 'sine', 0.03, 0.02); break;
     }
+  },
+};
+
+// ---------- Musik (MP3s unter audio/) ----------
+// Hüttenmusik wird lauter und klarer, je näher die Kamera einer offenen Hütte kommt (von weitem dumpf wie durch
+// die Wand). Dazwischen ab und zu ruhige Hintergrundmusik mit langen Pausen, auf dem Startbildschirm das Titellied.
+// Die Dateien werden erst bei Bedarf ganz geladen (als Blob: so merkt sie der Service Worker für offline) und über
+// WebAudio geregelt, weil iOS audio.volume nicht beachtet.
+const HUT_MUSIC = { huette: 1, restaurant: 1, schirmbar: 1 };
+const MUSIC_VOL = { hut: 0.55, bg: 0.3, title: 0.35 };
+
+const Music = {
+  on: true, tracks: {}, out: null,
+  hut: { key: '', i: 0, cur: null }, bg: { cur: null, last: '', next: 0 },
+  init() {
+    this.on = Store.get('gipfelglueck-music') !== '0';
+    this.bg.next = performance.now() + 25000; // erstes Hintergrundstück kurz nach dem Start
+    // im Hintergrund (Tab gewechselt, App verlassen) sofort still: die Spielschleife läuft dann nicht mehr
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.stopAll(); });
+  },
+  toggle() { this.on = !this.on; Store.set('gipfelglueck-music', this.on ? '1' : '0'); if (!this.on) this.stopAll(); },
+  // Stück holen bzw. anlegen; das Laden läuft im Hintergrund (t.el ist erst danach da)
+  track(name) {
+    const now = performance.now();
+    let t = this.tracks[name];
+    if (t) { t.used = now; return t; }
+    const ac = Sound.ctx;
+    if (!this.out) { this.out = ac.createGain(); this.out.connect(ac.destination); }
+    t = this.tracks[name] = { name, el: null, g: null, f: null, url: '', used: now, silentAt: 0, fail: false };
+    fetch('audio/' + name + '.mp3', { credentials: 'same-origin' })
+      .then((r) => { if (!r.ok || r.redirected || !/audio|octet/.test(r.headers.get('content-type') || '')) throw new Error('Musik ' + name + ': ' + r.status); return r.blob(); })
+      .then((blob) => {
+        if (this.tracks[name] !== t) return;
+        t.url = URL.createObjectURL(blob);
+        const el = new Audio(); el.preload = 'auto'; el.src = t.url;
+        t.f = ac.createBiquadFilter(); t.f.type = 'lowpass'; t.f.frequency.value = 16000;
+        t.g = ac.createGain(); t.g.gain.value = 0;
+        ac.createMediaElementSource(el).connect(t.f); t.f.connect(t.g); t.g.connect(this.out);
+        el.addEventListener('ended', () => { t.ended = true; });
+        t.el = el;
+      })
+      .catch(() => { t.fail = true; });
+    this.trim();
+    return t;
+  },
+  // höchstens 4 Stücke im Speicher: das am längsten unbenutzte, gerade stille fliegt raus
+  trim() {
+    const list = Object.values(this.tracks);
+    if (list.length <= 4) return;
+    const busy = (t) => t === this.hut.cur || t === this.bg.cur || (t.el && !t.el.paused);
+    const old = list.filter((t) => !busy(t)).sort((a, b) => a.used - b.used)[0];
+    if (!old) return;
+    if (old.el) { old.el.pause(); old.el.removeAttribute('src'); old.el.load(); }
+    if (old.g) old.g.disconnect();
+    if (old.url) URL.revokeObjectURL(old.url);
+    delete this.tracks[old.name];
+  },
+  // Lautstärke und Klangfarbe eines Stücks nachführen; lange still → anhalten (die Stelle bleibt)
+  drive(t, vol, cutoff) {
+    if (!t || !t.el) return;
+    const ac = Sound.ctx, now = ac.currentTime;
+    t.g.gain.setTargetAtTime(vol, now, vol > t.g.gain.value ? 0.6 : 0.35);
+    if (cutoff) t.f.frequency.setTargetAtTime(cutoff, now, 0.3);
+    if (vol > 0.002) {
+      t.silentAt = 0;
+      if (t.el.paused && !t.ended) t.el.play().catch(() => {});
+    } else if (!t.el.paused) {
+      if (!t.silentAt) t.silentAt = performance.now();
+      else if (performance.now() - t.silentAt > 3000) t.el.pause();
+    }
+  },
+  stopAll() {
+    for (const t of Object.values(this.tracks)) if (t.el) { t.g.gain.cancelScheduledValues(0); t.g.gain.value = 0; t.el.pause(); }
+  },
+  // welche Stücke an einer Hütte laufen: tagsüber gemütlich, ab 14 Uhr Après-Ski bzw. im Sommer Blasmusik
+  hutList(G, b) {
+    const pm = G.time >= 840;
+    if (G.season !== 'winter') return pm ? ['almfest', 'stubenlicht'] : ['stubenlicht', 'almfest'];
+    if (b.type === 'schirmbar') return pm ? ['huettengaudi', 'pistengaudi'] : ['pistengaudi'];
+    return pm ? ['huettengaudi', 'stubenlicht'] : ['stubenlicht'];
+  },
+  bgList(G) {
+    const eve = G.time >= 1050 || G.time < DAY_START;
+    if (G.season !== 'winter') return eve ? ['winterabend', 'gipfelblick'] : ['gipfelblick'];
+    return eve ? ['winterabend', 'gipfelblick'] : ['neuschnee', 'gipfelblick'];
+  },
+  // alle ~0,25 s aus der Spielschleife (G = null auf dem Startbildschirm)
+  update(G, S) {
+    const ac = Sound.ctx;
+    if (!this.on || !Sound.on || !ac || ac.state !== 'running' || document.hidden) { this.stopAll(); return; }
+    const cam = S.cam;
+    // --- Hütten (bzw. Titellied auf dem Startbildschirm) ---
+    let list = null, vol = 0, cutoff = 16000;
+    if (!G) { list = ['pistengaudi']; vol = MUSIC_VOL.title; }
+    else {
+      let best = null, bd = 1e9;
+      for (const b of G.buildings) {
+        if (b.build || !HUT_MUSIC[b.type]) continue;
+        const apres = BUILDINGS[b.type].apres;
+        if (G.time < LIFT_OPEN - 30 || (G.time > LIFT_CLOSE + 20 && !(apres && G.time < 1150 && b.inside > 0))) continue;
+        const d = Math.hypot(b.x - cam.x, b.z - cam.z, cam.dist * 0.25);
+        if (d < bd) { bd = d; best = b; }
+      }
+      const c = clamp(1 - bd / 380, 0, 1);
+      if (best && c > 0) { list = this.hutList(G, best); vol = MUSIC_VOL.hut * Math.pow(c, 1.5); cutoff = 450 * Math.pow(2, c * 5.2); }
+    }
+    const H = this.hut, key = list ? list.join() : H.key;
+    if (key !== H.key) { // andere Stücke gefragt: das laufende ausblenden, das neue beginnt von vorn
+      if (H.cur) this.drive(H.cur, 0);
+      H.key = key; H.i = 0; H.cur = null;
+    }
+    if (list && !H.cur && vol > 0.002) { H.cur = this.track(list[0]); if (H.cur.el) { H.cur.el.currentTime = 0; H.cur.ended = false; } }
+    if (H.cur && H.cur.ended && list) { // Stück zu Ende: das nächste der Reihe
+      H.cur.ended = false;
+      H.i = (H.i + 1) % list.length;
+      H.cur = this.track(list[H.i]);
+      if (H.cur.el) { H.cur.el.currentTime = 0; H.cur.ended = false; }
+    }
+    if (H.cur && H.cur.fail) H.cur = null;
+    this.drive(H.cur, vol, cutoff);
+    // laufende, aber nicht mehr gefragte Stücke weiter ausblenden
+    for (const t of Object.values(this.tracks)) if (t !== H.cur && t !== this.bg.cur) this.drive(t, 0);
+    // --- Hintergrundmusik: ein Stück, dann ein paar Minuten Pause ---
+    const B = this.bg, now = performance.now();
+    if (!G) { if (B.cur) { this.drive(B.cur, 0); B.cur = null; } B.next = Math.max(B.next, now + 25000); return; }
+    if (B.cur && (B.cur.ended || B.cur.fail)) { B.cur.ended = false; B.cur = null; B.next = now + 90000 + Math.random() * 150000; }
+    if (!B.cur && now > B.next) {
+      const pool = this.bgList(G), fresh = pool.filter((n) => n !== B.last);
+      const name = pick(fresh.length ? fresh : pool);
+      B.cur = this.track(name); B.last = name; B.cur.ended = false; B.started = false;
+    }
+    if (B.cur && B.cur.el && !B.started) { B.cur.el.currentTime = 0; B.started = true; }
+    // unter der Hüttenmusik leiser
+    if (B.cur) this.drive(B.cur, MUSIC_VOL.bg * clamp(1 - vol / MUSIC_VOL.hut * 2.5, 0, 1), 16000);
   },
 };

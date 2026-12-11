@@ -57,6 +57,8 @@ const UI = {
     $('#b-skip').onclick = () => Game.skipDay();
     $('#skip .btn').onclick = () => Game.stopSkip();
     $('#b-menu').onclick = () => this.openMenu('overview');
+    $('#b-sound').onclick = () => { Sound.toggle(); this.updateSoundBtn(); };
+    this.updateSoundBtn();
     // Kompass: Tippen richtet nach Norden aus, langes Drücken setzt zusätzlich die Standardneigung
     // Die Dauer zählt nach den Zeitstempeln der Ereignisse (nicht nach einem Timer): Hängt der Browser kurz, wird ein
     // kurzes Tippen sonst fälschlich zum Langdruck. Der Timer gibt nur die Rückmeldung (Vibration).
@@ -120,10 +122,18 @@ const UI = {
     if ($('#b-play').dataset.s !== ps) { $('#b-play').dataset.s = ps; $('#b-play').innerHTML = ICON(ps); }
     $('#b-play').classList.toggle('pulse', G.speed === 0);
     $('#b-speed').textContent = (G.speed || this.prevSpeed || 1) + '×';
+    this.updateSoundBtn();
     const hh = $('#hud').offsetHeight;
     if (hh && hh !== this.hudH) { this.hudH = hh; document.documentElement.style.setProperty('--hudh', (hh + 6) + 'px'); }
     if (this.sheet && this.sheet.live && now - (this.sheet.t || 0) > 700) { this.sheet.t = now; this.refreshSheet(false); }
     Tutorial.check(G);
+  },
+  // Stumm-Knopf oben: schaltet allen Ton (Klänge, Umgebung, Musik) aus und wieder ein
+  updateSoundBtn() {
+    const b = $('#b-sound'), s = Sound.on ? 'sound' : 'mute';
+    if (b.dataset.s === s) return;
+    b.dataset.s = s; b.innerHTML = ICON(s);
+    b.setAttribute('aria-label', Sound.on ? 'Ton aus' : 'Ton an'); b.title = Sound.on ? 'Ton aus' : 'Ton an';
   },
   togglePause() {
     const G = this.G; if (!G || Game.viewing) return; // fremdes Skigebiet: Zeit läuft fest mit 1×
@@ -1179,8 +1189,9 @@ const UI = {
       const s2 = sec('🖥️ Grafikqualität' + (S3.autoQ ? ' <small class="muted">(aktuell: ' + QUAL[S3.quality].name + ')</small>' : '')); s2.appendChild(q);
       s2.appendChild(el('p', 'muted small', 'Ultra: weiche Schatten, glitzernder Schnee, weite Sicht – nur für starke Geräte. Auto senkt die Stufe, wenn das Spiel ruckelt.'));
       const r3 = el('div', 'btnrow');
-      r3.appendChild(btn(Sound.on ? '🔊 Ton an' : '🔇 Ton aus', () => { Sound.toggle(); this.refreshSheet(); }));
+      r3.appendChild(btn(Sound.on ? '🔊 Ton an' : '🔇 Ton aus', () => { Sound.toggle(); this.updateSoundBtn(); this.refreshSheet(); }));
       r3.appendChild(btn(Sound.ambOn ? '🌲 Umgebung an' : '🌲 Umgebung aus', () => { Sound.toggleAmb(); this.refreshSheet(); }));
+      r3.appendChild(btn(Music.on ? '🎵 Musik an' : '🎵 Musik aus', () => { Music.toggle(); this.refreshSheet(); }));
       r3.appendChild(btn(Input.inertiaOn ? '🌀 Trägheit an' : '🌀 Trägheit aus', () => { Input.inertiaOn = !Input.inertiaOn; this.refreshSheet(); }));
       r3.appendChild(btn('📷 Fotomodus', () => { this.closeSheet(); Photo.open(); }));
       r3.appendChild(btn('🏆 Hall of Fame', () => { this.closeSheet(); News.fame(); }));

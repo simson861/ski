@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.49.0', items: [
+    '🎶 Hüttenmusik: Fahr mit der Kamera an eine offene Hütte, ein Bergrestaurant oder eine Schirmbar heran – von weitem hörst du die Musik gedämpft, ganz nah klar und laut. Tagsüber gemütliche Stubenmusik, ab 14 Uhr Après-Ski, im Sommer Blasmusik',
+    '🎻 Ab und zu ruhige Hintergrundmusik, dazwischen lange Pausen mit Wind, Liften und Gästen. Auf dem Startbildschirm läuft das Pistengaudi-Lied',
+    '🔇 Neuer Stumm-Knopf oben bei den Knöpfen; Musik lässt sich im Menü unter „Ton, Steuerung & mehr“ auch einzeln ausschalten. Die Lieder werden erst geladen, wenn sie gebraucht werden, und bleiben danach auch offline da',
+  ] },
   { v: '2.48.1', items: [
     '🗺️ Die neuen Gebiete Sölden, Sellaronda & Marmolata und Ski Arlberg erscheinen jetzt sicher in der Gebietsauswahl – vorher zeigte manches Gerät noch die alte Liste',
   ] },

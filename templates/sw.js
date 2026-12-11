@@ -1,5 +1,7 @@
 // Service Worker: Offline-Spielen. Bei neuer Version CACHE erhöhen.
-const CACHE = 'pistengaudi-2.48.1';
+const CACHE = 'pistengaudi-2.49.0';
+// Musik bleibt über Versionen hinweg im eigenen Cache (wird nur bei Bedarf geladen, nicht beim Installieren)
+const AUDIO = 'pistengaudi-audio';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css', './js/vendor/three.min.js',
   './js/util.js', './js/data.js', './js/maps.js', './js/terrain.js', './js/world.js', './js/nav.js', './js/sim.js', './js/models.js',
@@ -17,7 +19,7 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== AUDIO).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -30,10 +32,13 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   // Anmeldung, Server-API und Health-Check nie aus dem Cache
   if (/^\/(api|auth|login|logout|health)(\/|$)/.test(url.pathname)) return;
+  // Teilabfragen (Range) nicht anfassen: der Cache kann nur ganze Antworten speichern
+  if (req.headers.has('range')) return;
+  const audio = url.pathname.startsWith('/audio/');
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
       // Weiterleitungen (z. B. zur Anmeldung) nicht als Spielseite merken
-      if (res.ok && !res.redirected) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      if (res.ok && !res.redirected) { const copy = res.clone(); caches.open(audio ? AUDIO : CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match('./index.html')))
   );

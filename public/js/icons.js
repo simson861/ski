@@ -19,6 +19,8 @@ const ICONS = {
   skip: '<path d="M4.5 6v12l8-6-8-6z" fill="currentColor"/><path d="M12 6v12l7-6-7-6z" fill="currentColor"/><path d="M20 6v12"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="M12 5.5l2.5 6.5h-5L12 5.5z" fill="currentColor"/><path d="M12 18.5L9.5 12h5L12 18.5z"/>',
+  sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   camera: '<path d="M4 8.5h3l1.8-2.5h6.4L17 8.5h3V19H4z"/><circle cx="12" cy="13.3" r="3.4"/>',
 };
