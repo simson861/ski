@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.48.1', items: [
+    '🗺️ Die neuen Gebiete Sölden, Sellaronda & Marmolata und Ski Arlberg erscheinen jetzt sicher in der Gebietsauswahl – vorher zeigte manches Gerät noch die alte Liste',
+  ] },
   { v: '2.48.0', items: [
     '🏔️ Neues echtes Gebiet: Sölden im Ötztal – von Sölden auf Gaislachkogl und Giggijoch, bis hinauf zu den Gletschern am Rettenbach- und Tiefenbachferner (über 3.300 m)',
     '⛰️ Neues echtes Gebiet: Sellaronda & Marmolata in den Dolomiten – von Wolkenstein rund um den Sellastock über Corvara, Arabba und Canazei, im Süden die Marmolata mit dem Fedaiasee. Die Felswände sind so steil wie in echt: Dort geht keine Piste, nur Bahnen darüber',

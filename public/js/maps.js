@@ -5,7 +5,8 @@ const Maps = {
   index: null, cache: {},
   async list() {
     if (this.index) return this.index;
-    try { this.index = await (await fetch('data/maps/index.json')).json(); } catch (e) { this.index = []; }
+    // Version: sonst liefert der Browser-Cache nach einem Update die alte Gebietsliste (ohne neue Gebiete)
+    try { this.index = await (await fetch('data/maps/index.json?v=' + GAME_VERSION)).json(); } catch (e) { this.index = []; }
     return this.index;
   },
   get(id) { return this.cache[id] || null; },
