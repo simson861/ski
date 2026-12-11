@@ -89,6 +89,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
   - `Saves`: 5 slots per user, revision-based conflict detection, history.
   - `Fame`: Hall of Fame and nicknames.
   - `Admin`: user list and blocking.
+  - `Guestbook`: feedback entries of signed-in players (`GET/POST /api/guestbook`, last `SHOW` = 200, at most one entry per `WAIT_SECONDS` and `PER_DAY` per day); only admins may `DELETE /api/guestbook?id=…`. Entries of blocked users are hidden from others, like the Hall of Fame.
 - **Migrations:**
   - `migrations/NNN_name.sql` are append-only. CI rejects modified or deleted migrations, `BEGIN`/`COMMIT`, and duplicate numbers.
   - The server runs `migrate` on deploy.

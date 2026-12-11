@@ -130,7 +130,7 @@ final class Fame
     }
 
     /** Anzeigename: Nickname, sonst (noch nicht gewählt) der gekürzte Name aus dem Google-Konto */
-    private static function display(mixed $nickname, string $name): string
+    public static function display(mixed $nickname, string $name): string
     {
         return is_string($nickname) && $nickname !== '' ? $nickname : self::shortName($name);
     }

@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.52.0', items: [
+    '💬 Gästebuch: Lob, Ideen oder einen Fehler gefunden? Angemeldet findest du das Gästebuch auf dem Startbildschirm und im Menü unter „Ton, Steuerung & mehr“ – alle sehen die letzten 200 Einträge',
+    '🪧 Die farbigen Schilder am Anfang von Pisten, Loipen, Touren und Strecken sind weg – die Pistenmarkierungen am Rand bleiben. Wanderwege behalten ihre gelben Wegweiser',
+  ] },
   { v: '2.51.1', items: [
     '🌲 Unter Sessel- und Kabinenbahnen wird jetzt eine Schneise gerodet – auch bei schon gebauten Bahnen. Bei der Liftfahrt im „Selbst fahren“ sitzt du auf Höhe des Seils und fährst nicht mehr durch Kuppen',
     '🚪 Die Glaswand am Ausgang der Bergstationen reicht nur noch bis zur halben Höhe – die Gäste fahren darunter hinaus statt durch die Scheibe',
@@ -312,6 +316,81 @@ const News = {
       '<details class="news-old"><summary>Ältere Versionen (' + (CHANGELOG.length - SHOW) + ')</summary>' + CHANGELOG.slice(SHOW).map((e) => entry(e, 1)).join('') + '</details>';
     const row = el('div', 'btnrow'); row.appendChild(btn('Schließen', () => { $('#modal').hidden = true; this.badge(); }, 'primary')); card.appendChild(row);
     $('#modal').hidden = false;
+  },
+
+  // ---------- Gästebuch ----------
+  GB_ERR: {
+    leer: 'Schreib erst etwas hinein.', laenge: 'Bitte höchstens 500 Zeichen.', ungueltig: 'Das hat nicht geklappt. Bitte versuche es noch einmal.',
+    zu_schnell: 'Bitte warte einen Moment bis zum nächsten Eintrag.', zu_viele: 'Für heute hast du genug geschrieben – morgen geht es weiter.',
+  },
+  async guestbook() {
+    const card = $('#modal .mcard');
+    const close = () => { $('#modal').hidden = true; };
+    card.innerHTML = '<h2>💬 Gästebuch</h2><p class="muted small">Wird geladen …</p>';
+    $('#modal').hidden = false;
+    let data = null;
+    try { if (Cloud.user) { const r = await Cloud.api('GET', '/guestbook'); if (r.status === 200) data = r.data; } } catch (e) { data = null; }
+    if (!data) {
+      card.innerHTML = '<h2>💬 Gästebuch</h2><p>Das Gästebuch gibt es nur angemeldet und mit Verbindung zum Server.</p>';
+      const row = el('div', 'btnrow'); row.appendChild(btn('Schließen', close, 'primary')); card.appendChild(row);
+      return;
+    }
+    const max = data.max || 500, st = { draft: '', err: '', busy: false };
+    const when = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? '' : d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }); };
+    const render = () => {
+      const me = Cloud.user && Cloud.user.nickname;
+      card.innerHTML = '<h2>💬 Gästebuch</h2><p class="muted small">Lob, Ideen oder einen Fehler gefunden? Schreib es hier hinein – alle angemeldeten Spieler sehen die letzten 200 Einträge' + (me ? '. Du erscheinst als <b>' + escapeHtml(me) + '</b>.' : '.') + '</p>';
+      // Eingabe
+      const form = el('div', 'gb-form');
+      const ta = document.createElement('textarea');
+      ta.className = 'gb-text'; ta.maxLength = max; ta.rows = 3; ta.placeholder = 'Dein Eintrag …'; ta.value = st.draft;
+      const foot = el('div', 'gb-foot');
+      const cnt = el('span', 'muted small', st.draft.length + ' / ' + max);
+      const send = btn(st.busy ? '⏳ Wird eingetragen …' : 'Eintragen', async () => {
+        if (st.busy) return;
+        st.draft = ta.value; st.err = '';
+        if (!st.draft.trim()) { st.err = this.GB_ERR.leer; render(); return; }
+        st.busy = true; render();
+        let r = null;
+        try { r = await Cloud.api('POST', '/guestbook', { text: st.draft }); } catch (e) { r = null; }
+        st.busy = false;
+        if (r && r.status === 201 && r.data && r.data.entry) { data.entries.unshift(r.data.entry); st.draft = ''; }
+        else st.err = r && r.data && this.GB_ERR[r.data.error] ? this.GB_ERR[r.data.error] : 'Das hat nicht geklappt – bist du online?';
+        render();
+      }, 'primary');
+      ta.oninput = () => { st.draft = ta.value; cnt.textContent = ta.value.length + ' / ' + max; };
+      foot.appendChild(cnt); foot.appendChild(send);
+      form.appendChild(ta); form.appendChild(foot);
+      if (st.err) form.appendChild(el('p', 'negt small gb-err', escapeHtml(st.err)));
+      card.appendChild(form);
+      // Einträge, neueste zuerst
+      const list = el('div', 'gb-list');
+      if (!data.entries.length) list.appendChild(el('p', 'muted', 'Noch keine Einträge – schreib den ersten!'));
+      for (const e of data.entries) {
+        const it = el('div', 'gb-entry' + (e.mine ? ' mine' : ''));
+        it.innerHTML = '<div class="gb-head"><b>' + escapeHtml(e.name) + '</b>' + (e.mine ? ' <span class="slot-tag">du</span>' : '') + '<small class="muted">' + escapeHtml(when(e.at)) + '</small></div><div class="gb-body">' + escapeHtml(e.text) + '</div>';
+        if (data.admin) {
+          const del = btn('🗑', async () => {
+            const ok = await UI.confirmDlg('Eintrag löschen', 'Diesen Eintrag von <b>' + escapeHtml(e.name) + '</b> löschen? Das lässt sich nicht rückgängig machen.', 'Löschen');
+            $('#modal').hidden = false;
+            if (ok) {
+              let r = null;
+              try { r = await Cloud.api('DELETE', '/guestbook?id=' + e.id, {}); } catch (x) { r = null; }
+              if (r && r.status === 200) data.entries = data.entries.filter((q) => q.id !== e.id);
+              else UI.toast('Löschen hat nicht geklappt.', 'warn');
+            }
+            render();
+          }, 'sec gb-del');
+          del.title = 'Eintrag löschen'; del.setAttribute('aria-label', 'Eintrag von ' + e.name + ' löschen');
+          it.querySelector('.gb-head').appendChild(del);
+        }
+        list.appendChild(it);
+      }
+      card.appendChild(list);
+      const row = el('div', 'btnrow'); row.appendChild(btn('Schließen', close, 'primary')); card.appendChild(row);
+      if (st.draft && !st.busy) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    };
+    render();
   },
 
   // ---------- Hall of Fame ----------

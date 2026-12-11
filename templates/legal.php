@@ -65,7 +65,8 @@ $title = $page === 'impressum' ? 'Impressum' : 'Datenschutzerklärung';
   <li><b>Kontodaten:</b> Google-Kennung, Name, E-Mail-Adresse, Adresse des Profilbilds, Zeitpunkt der Registrierung und der letzten Anmeldung sowie die IP-Adresse der letzten Anmeldung (zum Schutz vor Missbrauch).</li>
   <li><b>Spielstände:</b> bis zu fünf Spielstände und einige ältere Sicherungen davon, damit du auf allen Geräten weiterspielen kannst.</li>
   <li><b>Nickname</b> für die Hall of Fame.</li>
-  <li><b>Hall of Fame:</b> deine Bestwerte je Gebiet (Pistenkilometer, Lifte, Gäste-Rekord, Bewertung) und deine Einstellung, ob du dort erscheinen möchtest.</li>
+  <li><b>Hall of Fame:</b> deine Bestwerte je Gebiet (Pistenkilometer, Lifte, Gäste-Rekord, Bewertung, höchster Kontostand) und deine Einstellung, ob du dort erscheinen möchtest.</li>
+  <li><b>Gästebuch:</b> die Einträge, die du dort schreibst, mit Zeitpunkt.</li>
   <li>Falls ein Konto wegen Missbrauchs gesperrt wurde: Zeitpunkt und Grund der Sperre.</li>
 </ul>
 <p>Zweck ist der Betrieb des Spiels (Art. 6 Abs. 1 lit. b DSGVO); die IP-Adresse der letzten Anmeldung und Sperrvermerke dienen dem Schutz vor Missbrauch (Art. 6 Abs. 1 lit. f DSGVO). Die Daten bleiben gespeichert, solange dein Konto besteht. Möchtest du dein Konto und alle Spielstände löschen lassen, schreib einfach eine E-Mail an die oben genannte Adresse.</p>
@@ -73,6 +74,7 @@ $title = $page === 'impressum' ? 'Impressum' : 'Datenschutzerklärung';
 
 <h2>5. Hall of Fame und Ansehen von Skigebieten</h2>
 <p>Andere Spieler sehen in der Hall of Fame nur deinen <b>Nickname</b> und deine Bestwerte, nicht deinen Namen oder deine E-Mail-Adresse. Sie können außerdem dein bestes Karriere-Skigebiet je Gebiet ansehen (nur anschauen, nicht verändern). In der Hall of Fame kannst du jederzeit einstellen, dass du dort nicht erscheinst; dann ist auch dein Skigebiet für andere nicht mehr sichtbar.</p>
+<p><b>Gästebuch:</b> Was du ins Gästebuch schreibst, sehen alle angemeldeten Spieler zusammen mit deinem Nickname (ohne Nickname: Vorname und Anfangsbuchstabe des Nachnamens) und dem Zeitpunkt. Angezeigt werden die letzten 200 Einträge. Der Betreiber kann Einträge löschen; möchtest du einen eigenen Eintrag entfernen lassen, schreib uns über die Kontaktangaben im Impressum.</p>
 
 <h2>6. Cookies und Speicher auf deinem Gerät</h2>
 <ul>

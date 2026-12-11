@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.51.1';
+const GAME_VERSION = '2.52.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
@@ -168,6 +168,7 @@ const Game = {
     $('#s-install').onclick = () => this.install();
     $('#s-import').onclick = () => SaveFile.import();
     $('#s-fame').onclick = () => News.fame();
+    $('#s-guestbook').onclick = () => News.guestbook();
     $('#s-admin').onclick = () => Admin.open();
     $('#s-news').onclick = () => News.show();
     const snd = () => { $('#s-sound').textContent = Sound.on ? '🔊 Ton an' : '🔇 Ton aus'; };
@@ -222,6 +223,7 @@ const Game = {
     const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
     $('#s-install').hidden = standalone || location.protocol === 'file:';
     $('#s-admin').hidden = !(Cloud.user && Cloud.user.admin);
+    $('#s-guestbook').hidden = !Cloud.user; // nur angemeldet
     // Knopfraster: bei ungerader Zahl sichtbarer Knöpfe nimmt der letzte die ganze Breite
     const vis = [...document.querySelectorAll('.s-grid .btn')].filter((b) => !b.hidden);
     vis.forEach((b, i) => b.classList.toggle('wide', vis.length % 2 === 1 && i === vis.length - 1));

@@ -10,6 +10,7 @@ require __DIR__ . '/../src/bootstrap.php';
 
 use App\Auth;
 use App\Config;
+use App\Guestbook;
 use App\Http;
 use App\Migrator;
 use App\Paths;
@@ -258,6 +259,31 @@ $tt = App\Fame::top($ta);
 check('höchstens 50 Plätze', count($tt['top']) === App\Fame::TOP && count(App\Fame::top($uid)['top']) === App\Fame::TOP);
 check('eigener Platz außerhalb der Top 50 kommt dazu', $tt['me'] !== null && $tt['me']['uid'] === $ta && $tt['me']['rank'] > App\Fame::TOP && !in_array($ta, array_column($tt['top'], 'uid'), true));
 check('in den Top 50 kein Extraplatz', App\Fame::top($uid)['me'] === null);
+
+echo "Gästebuch\n";
+check('Text wird bereinigt', Guestbook::clean("  Hallo\r\n\r\n\r\n\r\nWelt \x07 ") === "Hallo\n\nWelt" && Guestbook::clean("a\u{202E}b") === 'ab');
+check('leer, zu lang, kein Text', Guestbook::clean(" \n ") === '!leer' && Guestbook::clean(str_repeat('ä', Guestbook::MAX_LEN + 1)) === '!laenge'
+    && Guestbook::clean(str_repeat('ä', Guestbook::MAX_LEN)) === str_repeat('ä', Guestbook::MAX_LEN) && Guestbook::clean(42) === '!ungueltig' && Guestbook::clean("\xff") === '!ungueltig');
+$g1 = Guestbook::add($uid, 'Tolles Spiel! <b>fett</b>');
+check('Eintrag schreiben', $g1['ok'] && $g1['entry']['mine'] && $g1['entry']['text'] === 'Tolles Spiel! <b>fett</b>');
+check('Mindestabstand zwischen zwei Einträgen', Guestbook::add($uid, 'gleich noch einer') === ['ok' => false, 'error' => 'zu_schnell']);
+check('leerer Eintrag abgelehnt', Guestbook::add($uid2, '   ') === ['ok' => false, 'error' => 'leer']);
+$g2 = Guestbook::add($uid2, 'Mehr Lifte bitte');
+$gl = Guestbook::list($uid);
+check('neueste zuerst, mit Anzeigenamen', $g2['ok'] && $gl[0]['id'] === $g2['entry']['id'] && $gl[1]['id'] === $g1['entry']['id'] && !$gl[0]['mine'] && $gl[1]['mine'] && $gl[0]['name'] === App\Fame::display(App\Fame::nickname($uid2), 'Carl'));
+App\Admin::setBlocked($uid, $uid2, true, 'Test');
+check('Einträge gesperrter Spieler sieht nur er selbst', !in_array($g2['entry']['id'], array_column(Guestbook::list($uid), 'id'), true) && in_array($g2['entry']['id'], array_column(Guestbook::list($uid2), 'id'), true));
+App\Admin::setBlocked($uid, $uid2, false);
+App\Db::pdo()->exec("UPDATE guestbook SET created_at = '2000-01-01 00:00:00'");
+for ($i = 0; $i < Guestbook::PER_DAY; $i++) {
+    App\Db::pdo()->prepare('INSERT INTO guestbook (user_id, text, created_at) VALUES (?, ?, ?)')->execute([$ta, 'Nr. ' . $i, date('Y-m-d H:i:s', time() - 3600 - $i * 60)]);
+}
+check('höchstens ' . Guestbook::PER_DAY . ' Einträge am Tag', Guestbook::add($ta, 'noch einer')['error'] === 'zu_viele');
+for ($i = 0; $i < Guestbook::SHOW; $i++) {
+    App\Db::pdo()->prepare('INSERT INTO guestbook (user_id, text, created_at) VALUES (?, ?, ?)')->execute([$uid2, 'Alt ' . $i, '2001-01-01 00:00:00']);
+}
+check('es werden höchstens ' . Guestbook::SHOW . ' gezeigt', count(Guestbook::list($uid)) === Guestbook::SHOW);
+check('löschen', Guestbook::delete($uid, $g1['entry']['id']) && !Guestbook::delete($uid, $g1['entry']['id']) && !in_array($g1['entry']['id'], array_column(Guestbook::list($uid), 'id'), true));
 
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);

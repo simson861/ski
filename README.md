@@ -85,7 +85,8 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Statistik pro Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
 - **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
-- **Hall of Fame** (Startbildschirm und Menü → Spiel): je Gebiet die Bestwerte aus Karriere-Spielen – Pistenkilometer, Gäste-Rekordtag, Bewertung und Lifte. Gezeigt wird der **Nickname**, den jeder Spieler beim ersten Öffnen nach der Anmeldung wählt (änderbar in der Hall of Fame und unter Menü → Spiel; Spieler ohne Nickname erscheinen mit Vorname und Anfangsbuchstabe); wer nicht erscheinen möchte, nimmt dort den Haken heraus. Mit 👀 siehst du dir das Skigebiet eines anderen Spielers an (sein bester Karriere-Spielstand auf diesem Gebiet): Es läuft wie ein normales Spiel, du kannst dich umschauen und alles antippen, aber es gibt keine Bauleiste und nichts wird gespeichert; „Zurück“ führt zum Startbildschirm.
+- **Gästebuch** (nur angemeldet, Startbildschirm und Menü): kurze Einträge (bis 500 Zeichen) mit Lob, Ideen oder Fehlern; alle Angemeldeten sehen die letzten 200. Admins können Einträge löschen.
+- **Hall of Fame** (Startbildschirm und Menü → Spiel): eine Gesamtliste der Top 50 – je Spieler das beste Skigebiet aus Karriere-Spielen mit Pistenkilometern, Gebiet und höchstem Kontostand, Medaillen für Platz 1–3. Gezeigt wird der **Nickname**, den jeder Spieler beim ersten Öffnen nach der Anmeldung wählt (änderbar in der Hall of Fame und unter Menü → Spiel; Spieler ohne Nickname erscheinen mit Vorname und Anfangsbuchstabe); wer nicht erscheinen möchte, nimmt dort den Haken heraus. Mit 👀 siehst du dir das Skigebiet eines anderen Spielers an (sein bester Karriere-Spielstand auf diesem Gebiet): Es läuft wie ein normales Spiel, du kannst dich umschauen und alles antippen, aber es gibt keine Bauleiste und nichts wird gespeichert; „Zurück“ führt zum Startbildschirm.
 - **Neuigkeiten:** Unten auf dem Startbildschirm steht, was in den letzten Versionen neu ist (`public/js/news.js`, bei jeder Version ergänzen).
 - **Speichern:** Bis zu **5 Spielstände**. Ein neues Spiel kommt auf den ersten freien Platz; sind alle belegt, wählst du, welcher überschrieben wird. Laden und Löschen unter „Spielstände“ auf dem Startbildschirm oder unter Menü → Spiel. Angemeldet werden alle Plätze mit dem Server abgeglichen. Das Spiel speichert automatisch im Browser. Unter Menü → Spiel → **Exportieren** wird der Spielstand als kleine Datei (`.pistengaudi`, ältere `.gipfel`-Dateien gehen auch) gespeichert bzw. auf dem Handy über das Teilen-Menü verschickt; auf einem anderen Gerät öffnest du sie mit **Laden** oder direkt auf dem Startbildschirm über „Aus Datei laden“ (sie kommt auf einen freien Platz).
 
@@ -151,7 +152,7 @@ Sind weder `ALLOWED_EMAILS` noch `ALLOWED_DOMAINS` gesetzt, darf jedes Google-Ko
 
 ### Datenschutz
 
-Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie bis zu 5 Spielstände (je Platz mit bis zu 10 älteren Sicherungsständen) sowie der Nickname, für die Hall of Fame je Gebiet die Bestwerte aus Karriere-Spielen und bei gesperrten Konten Zeitpunkt und Grund der Sperre. In der Hall of Fame sehen andere Spieler nur den Nickname und können sich das beste Karriere-Skigebiet je Gebiet ansehen; beides lässt sich dort abschalten. Die öffentliche Datenschutzerklärung und das Impressum stehen in `templates/legal.php` (`/datenschutz`, `/impressum`, ohne Anmeldung erreichbar, verlinkt ganz unten im Hauptmenü und auf der Anmeldeseite).
+Gespeichert werden je Konto: Google-Kennung, E-Mail-Adresse, Name, Profilbild-Adresse, Zeitpunkt und IP der letzten Anmeldung sowie bis zu 5 Spielstände (je Platz mit bis zu 10 älteren Sicherungsständen) sowie der Nickname, die eigenen Gästebuch-Einträge mit Zeitpunkt, für die Hall of Fame je Gebiet die Bestwerte aus Karriere-Spielen und bei gesperrten Konten Zeitpunkt und Grund der Sperre. In der Hall of Fame sehen andere Spieler nur den Nickname und können sich das beste Karriere-Skigebiet je Gebiet ansehen; beides lässt sich dort abschalten. Die öffentliche Datenschutzerklärung und das Impressum stehen in `templates/legal.php` (`/datenschutz`, `/impressum`, ohne Anmeldung erreichbar, verlinkt ganz unten im Hauptmenü und auf der Anmeldeseite).
 
 ## Neue Version veröffentlichen
 
@@ -180,6 +181,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `src/bootstrap.php` | Zeitzone Europe/Berlin, Fehlerbehandlung (immer ins Container-Log), Autoloader, Datenverzeichnis anlegen |
 | `src/App.php` | Routen: `/` (Spiel, nur angemeldet), `/login`, `/auth/google`, `/auth/callback`, `/logout`, `/impressum`, `/datenschutz`, `/health`, `/version`, `/sw.js`, `/csp-report`, `/api/…` |
 | `src/Auth.php` | Google-Anmeldung (OpenID Connect) und Sitzung im Datenverzeichnis; gesperrte Konten werden abgemeldet |
+| `src/Guestbook.php` | Gästebuch: Einträge lesen und schreiben (`GET/POST /api/guestbook`), löschen nur für Admins (`DELETE /api/guestbook?id=…`) |
 | `src/Fame.php` | Hall of Fame: Bestwerte je Spieler und Gebiet, Ranglisten, Ausblenden (`GET/PUT /api/fame`), Skigebiet ansehen (`GET /api/fame/view?user=…&map=…`), Nickname (`PUT /api/nickname`) |
 | `src/Admin.php` | Admin-Bereich (`ADMIN_EMAILS`): Benutzerliste mit Spielständen (`GET /api/admin/users`), Sperren (`PUT /api/admin/block`), Spielstand ansehen (`GET /api/admin/save?user=…&slot=…`) |
 | `src/Api.php`, `src/Saves.php` | Spielstand-API (`GET /api/saves`, `GET/PUT/DELETE /api/save?slot=1…5`, `GET /api/me`) und Speicherung mit Revision und Sicherungen je Platz |
@@ -208,7 +210,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/photo.js` | Fotomodus |
 | `js/savefile.js` | Spielstand-Plätze (`Slots`) sowie Spielstand als Datei exportieren und importieren |
 | `js/tutorial.js` | Geführter Einstieg |
-| `js/news.js` | Neuigkeiten (Changelog) und Hall of Fame |
+| `js/news.js` | Neuigkeiten (Changelog), Gästebuch und Hall of Fame |
 | `js/cloud.js` | Spielstände mit dem Server abgleichen (je Platz: Hochladen, Löschen, Konflikte zwischen Geräten) |
 | `js/bench.js` | Benchmark-Modus (`?bench=1`) |
 | `js/demo.js` | Vorführ-Skigebiet im Hintergrund des Startbildschirms (voll ausgebaut, Gäste unterwegs, Uhr steht auf 11:30) |

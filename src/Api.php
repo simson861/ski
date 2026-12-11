@@ -53,6 +53,10 @@ final class Api
                 return;
             }
         }
+        if ($path === '/guestbook') {
+            self::guestbook($user, $method);
+            return;
+        }
         if ($path === '/saves' && $method === 'GET') {
             Http::json(200, ['slots' => Saves::list($user['id']), 'max' => Saves::SLOTS]);
             return;
@@ -79,6 +83,32 @@ final class Api
             }
         }
         Http::json(404, ['error' => 'not_found']);
+    }
+
+    /** Gästebuch: lesen und schreiben für alle Angemeldeten, löschen nur für Admins */
+    private static function guestbook(array $user, string $method): void
+    {
+        if ($method === 'GET') {
+            Http::json(200, ['entries' => Guestbook::list($user['id']), 'admin' => !empty($user['admin']), 'max' => Guestbook::MAX_LEN]);
+            return;
+        }
+        if ($method === 'POST') {
+            $in = json_decode((string) Http::body(8192), true);
+            $r = Guestbook::add($user['id'], is_array($in) ? ($in['text'] ?? null) : null);
+            $status = $r['ok'] ? 201 : (in_array($r['error'], ['zu_schnell', 'zu_viele'], true) ? 429 : 422);
+            Http::json($status, $r);
+            return;
+        }
+        if ($method === 'DELETE') {
+            if (empty($user['admin'])) {
+                Http::json(403, ['error' => 'kein_admin']);
+                return;
+            }
+            $id = ctype_digit((string) ($_GET['id'] ?? '')) ? (int) $_GET['id'] : 0;
+            Http::json(200, ['deleted' => $id > 0 && Guestbook::delete($user['id'], $id)]);
+            return;
+        }
+        Http::json(405, ['error' => 'methode']);
     }
 
     /** Admin-Bereich: nur für Konten aus ADMIN_EMAILS */

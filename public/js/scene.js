@@ -2151,15 +2151,13 @@ const S3 = {
       B.box(6, 3, 5, s1.x, s1.y, s1.z, 0xd6453a); B.box(6.6, 0.4, 5.6, s1.x, s1.y + 3, s1.z, 0xf3f6fb);
       grp.add(new THREE.Mesh(B.build(), this.matBody));
     } else {
-      // Startschild
-      const B = new GB();
-      const L = p.pts.length, tour = p.type === 'tour';
-      const s0 = tour ? p.pts[L - 1] : p.pts[0], s1 = tour ? p.pts[Math.max(0, L - 4)] : p.pts[Math.min(3, L - 1)];
-      const ang = Math.atan2(s1.z - s0.z, s1.x - s0.x);
-      const ox = -Math.sin(ang) * (p.width / 2 + 3), oz = Math.cos(ang) * (p.width / 2 + 3);
-      const col = p.type === 'piste' ? DIFF[p.diff].hex : tour ? 0xf07c28 : p.type === 'loipe' ? 0x2f74e0 : p.type === 'schlitten' ? 0x9b59d0 : p.type === 'wander' ? 0xf2c230 : 0x8a5a33;
-      B.cyl(0.15, 0.15, 4.5, 5, s0.x + ox, s0.y, s0.z + oz, 0x5a3a22);
+      // Wanderwege: gelbe Wegweiser an Start und Ziel (die farbigen Startschilder der übrigen Wege gibt es nicht mehr)
       if (p.type === 'wander') {
+        const B = new GB();
+        const L = p.pts.length, s0 = p.pts[0], s1 = p.pts[Math.min(3, L - 1)];
+        const ang = Math.atan2(s1.z - s0.z, s1.x - s0.x);
+        const ox = -Math.sin(ang) * (p.width / 2 + 3), oz = Math.cos(ang) * (p.width / 2 + 3), col = 0xf2c230;
+        B.cyl(0.15, 0.15, 4.5, 5, s0.x + ox, s0.y, s0.z + oz, 0x5a3a22);
         // gelbe Wegweiser an Start und Ziel (zwei Pfeiltafeln am Pfosten)
         const e0 = p.pts[L - 1], e1 = p.pts[Math.max(0, L - 4)], ea = Math.atan2(e0.z - e1.z, e0.x - e1.x);
         const ex = -Math.sin(ea) * (p.width / 2 + 3), ez = Math.cos(ea) * (p.width / 2 + 3);
@@ -2168,8 +2166,8 @@ const S3 = {
           B.box(2.6, 0.55, 0.14, q.x + qx + Math.cos(a) * 1.1, q.y + 3.7, q.z + qz + Math.sin(a) * 1.1, col, -a);
           B.box(2.0, 0.5, 0.14, q.x + qx - Math.cos(a) * 0.8, q.y + 3.0, q.z + qz - Math.sin(a) * 0.8, col, -a);
         }
-      } else B.box(3.2, 2.2, 0.2, s0.x + ox, s0.y + 3.6, s0.z + oz, col, -ang + Math.PI / 2);
-      grp.add(new THREE.Mesh(B.build(), this.matBody));
+        grp.add(new THREE.Mesh(B.build(), this.matBody));
+      }
       const winter = this.G.season === 'winter';
       if ((winter && (p.type === 'piste' || p.type === 'tour' || p.type === 'loipe' || p.type === 'schlitten')) || (!winter && (p.type === 'trail' || p.type === 'wander'))) {
         const rb = this.buildRibbon(p);
