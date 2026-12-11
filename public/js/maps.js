@@ -80,6 +80,14 @@ const Maps = {
     if (c) for (const [ax, az, bx, bz, hw] of c) if (hw * 2 >= minW && distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
     return false;
   },
+  // nächstes Straßen- oder Gleisstück an (x, z): [ax, az, bx, bz, halbe Breite] oder null (Parameter wie onRoad)
+  roadSeg(M, x, z, pad = 0, minW = 0) {
+    const g = M.segGrid, i = Math.floor(x / g.GS), j = Math.floor(z / g.GS);
+    if (i < 0 || j < 0 || i >= g.gn || j >= g.gn) return null;
+    let best = null, bd = Infinity;
+    for (const sg of g.cells.get(j * g.gn + i) || []) { const d = distSeg(x, z, sg[0], sg[1], sg[2], sg[3])[0]; if (sg[4] * 2 >= minW && d < sg[4] + pad && d < bd) { bd = d; best = sg; } }
+    return best;
+  },
   // Geländehöhe der Kartendaten (bilinear)
   hAt(M, x, z) {
     const n = M.hn, fx = clamp(x / M.world * (n - 1), 0, n - 1.001), fz = clamp(z / M.world * (n - 1), 0, n - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, H = M.H;

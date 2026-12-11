@@ -450,10 +450,13 @@ const S3 = {
             float roofSnow = uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy));
             if (roofSnow > 0.5) { float n = bNoise(uv * 0.45) * 0.7 + bNoise(uv * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; }
             else {
-              if (uWinter > 0.5) diffuseColor.rgb *= vec3(0.254, 0.069, 0.044); // Dachfarbe (im Winter ist das Material weiß)
+              if (uWinter > 0.5) diffuseColor.rgb *= vec3(0.33, 0.259, 0.17); // Dachfarbe (im Winter ist das Material weiß)
               vec2 q = uv / vec2(0.32, 0.2); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
               vec2 f = fract(q); float e = min(min(f.x, 1.0 - f.x) * 0.32, f.y * 0.2);
               k = (0.72 + 0.35 * bHash(floor(q))) * mix(0.55, 1.0, smoothstep(0.0, 0.025, e)); bH = f.y * 0.6;
+              // Dachplatten zwischen Ocker und Schiefergrau, in weichen Flecken (verwittert)
+              float rt = bNoise(uv * 0.9 + 5.3) * 0.65 + bNoise(uv * 3.1 + 1.7) * 0.35;
+              diffuseColor.rgb *= mix(vec3(1.16, 0.98, 0.68), vec3(0.84, 0.88, 0.95), smoothstep(0.3, 0.7, rt));
             }
           } else if (bm == 6) { // Blech mit Stehfalz
             float f = fract(uv.x / 0.55);
@@ -838,6 +841,10 @@ const S3 = {
         line(5, winter ? 'rgba(200,205,215,0.8)' : 'rgba(120,110,95,0.7)');
       } else if (p.type === 'loipe') {
         line(p.width, winter ? 'rgba(244,247,252,0.95)' : 'rgba(150,170,120,0.35)');
+      } else if (p.type === 'schlitten') {
+        line(p.width, winter ? 'rgba(244,247,252,0.95)' : 'rgba(150,170,120,0.3)');
+      } else if (p.type === 'wander') {
+        line(p.width, winter ? 'rgba(215,220,228,0.45)' : 'rgba(176,160,128,0.95)');
       } else if (p.type === 'tour') {
         x.save(); x.setLineDash([4 * k, 3 * k]);
         line(3, winter ? 'rgba(120,140,180,0.85)' : 'rgba(140,120,90,0.5)');
@@ -1864,6 +1871,7 @@ const S3 = {
     }
     this.flushBuildingCells();
     this.buildPoles();
+    this.buildGalleries();
     this.syncVillage();
     this.updateLiftLod(true);
     this.castersDirty = true; this.nightList = null;
@@ -2110,11 +2118,21 @@ const S3 = {
       const s0 = tour ? p.pts[L - 1] : p.pts[0], s1 = tour ? p.pts[Math.max(0, L - 4)] : p.pts[Math.min(3, L - 1)];
       const ang = Math.atan2(s1.z - s0.z, s1.x - s0.x);
       const ox = -Math.sin(ang) * (p.width / 2 + 3), oz = Math.cos(ang) * (p.width / 2 + 3);
-      const col = p.type === 'piste' ? DIFF[p.diff].hex : tour ? 0xf07c28 : p.type === 'loipe' ? 0x2f74e0 : 0x8a5a33;
-      B.cyl(0.15, 0.15, 4.5, 5, s0.x + ox, s0.y, s0.z + oz, 0x5a3a22); B.box(3.2, 2.2, 0.2, s0.x + ox, s0.y + 3.6, s0.z + oz, col, -ang + Math.PI / 2);
+      const col = p.type === 'piste' ? DIFF[p.diff].hex : tour ? 0xf07c28 : p.type === 'loipe' ? 0x2f74e0 : p.type === 'schlitten' ? 0x9b59d0 : p.type === 'wander' ? 0xf2c230 : 0x8a5a33;
+      B.cyl(0.15, 0.15, 4.5, 5, s0.x + ox, s0.y, s0.z + oz, 0x5a3a22);
+      if (p.type === 'wander') {
+        // gelbe Wegweiser an Start und Ziel (zwei Pfeiltafeln am Pfosten)
+        const e0 = p.pts[L - 1], e1 = p.pts[Math.max(0, L - 4)], ea = Math.atan2(e0.z - e1.z, e0.x - e1.x);
+        const ex = -Math.sin(ea) * (p.width / 2 + 3), ez = Math.cos(ea) * (p.width / 2 + 3);
+        B.cyl(0.15, 0.15, 4.5, 5, e0.x + ex, e0.y, e0.z + ez, 0x5a3a22);
+        for (const [q, qx, qz, a] of [[s0, ox, oz, ang], [e0, ex, ez, ea + Math.PI]]) {
+          B.box(2.6, 0.55, 0.14, q.x + qx + Math.cos(a) * 1.1, q.y + 3.7, q.z + qz + Math.sin(a) * 1.1, col, -a);
+          B.box(2.0, 0.5, 0.14, q.x + qx - Math.cos(a) * 0.8, q.y + 3.0, q.z + qz - Math.sin(a) * 0.8, col, -a);
+        }
+      } else B.box(3.2, 2.2, 0.2, s0.x + ox, s0.y + 3.6, s0.z + oz, col, -ang + Math.PI / 2);
       grp.add(new THREE.Mesh(B.build(), this.matBody));
       const winter = this.G.season === 'winter';
-      if ((winter && (p.type === 'piste' || p.type === 'tour' || p.type === 'loipe')) || (!winter && p.type === 'trail')) {
+      if ((winter && (p.type === 'piste' || p.type === 'tour' || p.type === 'loipe' || p.type === 'schlitten')) || (!winter && (p.type === 'trail' || p.type === 'wander'))) {
         const rb = this.buildRibbon(p);
         grp.add(rb); grp.userData.ribbon = rb;
       }
@@ -2229,7 +2247,7 @@ const S3 = {
     for (let i = 0; i < bY.length; i++) pos[i * 3 + 1] = bY[i] - (lower[i] ? 0.09 : 0);
     m.geometry.attributes.position.needsUpdate = true;
     // Loipe: weiße Spur mit blauem Rand (Loipen-Markierung)
-    const edgeCol = p.type === 'piste' ? [[0, 0, 0], [0.3, 0.52, 0.95], [0.9, 0.3, 0.27], [0.3, 0.3, 0.35]][p.diff] : p.type === 'tour' ? [0.95, 0.55, 0.2] : p.type === 'loipe' ? [0.2, 0.5, 0.95] : [0.42, 0.31, 0.21];
+    const edgeCol = p.type === 'piste' ? [[0, 0, 0], [0.3, 0.52, 0.95], [0.9, 0.3, 0.27], [0.3, 0.3, 0.35]][p.diff] : p.type === 'tour' ? [0.95, 0.55, 0.2] : p.type === 'loipe' ? [0.2, 0.5, 0.95] : p.type === 'schlitten' ? [0.62, 0.36, 0.82] : p.type === 'wander' ? [0.6, 0.53, 0.42] : [0.42, 0.31, 0.21];
     for (let r = 0; r < rowK.length; r++) {
       const k = Math.min(rowK[r], p.pts.length - 1); // Band kann nach Bearbeiten kurz veraltet sein
       let base;
@@ -2243,6 +2261,8 @@ const S3 = {
         if (!p.open || p.closed) mix([0.85, 0.85, 0.88], 0.35);
       } else if (p.type === 'tour') base = [0.86, 0.89, 0.95];
       else if (p.type === 'loipe') base = !p.open || p.closed ? [0.8, 0.8, 0.84] : [0.7, 0.81, 0.98]; // gespurte Loipe: hellblau
+      else if (p.type === 'schlitten') base = !p.open || p.closed ? [0.8, 0.8, 0.84] : [0.84, 0.8, 0.97]; // festgefahrene Rodelbahn: zartes Lila (Rodelbahn-Markierung)
+      else if (p.type === 'wander') base = [0.72, 0.65, 0.53]; // heller Schotter
       else base = [0.56, 0.43, 0.3];
       for (let c = 0; c < C; c++) {
         const edge = C > 3 && (c < 2 || c > C - 3) && !ins[r * C + c];
@@ -2254,6 +2274,19 @@ const S3 = {
   },
   recolorRibbons() { for (const o of this.objs.values()) if (o.group.userData.ribbon) this.colorRibbon(o.group.userData.ribbon); },
   // Pistenmarkierungen: Stange mit runder Tafel in der Farbe der Piste (abwechselnd links/rechts)
+  // Galerie-Portale, wo Pisten und Wege auf echten Karten Hauptstraße oder Bahn queren (pathGalleries)
+  buildGalleries() {
+    if (this.galGroup) { this.root.remove(this.galGroup); this.galGroup = null; }
+    if (!CURMAP) return;
+    const G = this.G, grp = new THREE.Group();
+    for (const p of G.paths) for (const g of pathGalleries(p.pts, p.width).list) for (const s of [-1, 1]) {
+      const m = this.model('galerie-' + g.hw, () => makeGalleryPortal(g.hw)), x = g.x + g.dx * g.half * s, z = g.z + g.dz * g.half * s;
+      const o = this.instModel(m, x, th(G, x, z), z, 0);
+      o.rotation.y = Math.atan2(g.dx * s, g.dz * s);
+      grp.add(o);
+    }
+    if (grp.children.length) { this.galGroup = grp; this.root.add(grp); }
+  },
   buildPoles() {
     const G = this.G;
     for (const k of ['poles', 'discs']) if (this[k]) { this.root.remove(this[k]); this[k].geometry.dispose(); this[k] = null; }
@@ -2301,7 +2334,7 @@ const S3 = {
     this.seasonShown = this.G.season;
     this.buildBaseColors(); this.renderSplat(); this.buildTrees(); this.buildPoles(); this.buildPanorama(); this.buildLake();
     const winter = this.G.season === 'winter';
-    this.matRoof.color.set(winter ? 0xffffff : 0x8a4a3a); this.matRoofM.color.copy(this.matRoof.color);
+    this.matRoof.color.set(winter ? 0xffffff : 0x9a8a72); this.matRoofM.color.copy(this.matRoof.color);
     if (this.terrU) this.terrU.uWinter.value = winter ? 1 : 0;
   },
 
@@ -2418,11 +2451,26 @@ const S3 = {
       }
     }
     // Gäste
+    let nSled = 0; // Schlitten: zuerst die der Rodler im Winter, danach die Wagen der Sommerrodelbahn
     for (const s of G.skiers) {
       if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel' || s.st === 'down') continue;
       let pose = 'stand', pitch = 0, roll = 0;
       // Höhe auf den Dreiecken des gezeichneten Netzes: th() glättet anders, aus der Nähe versinken Figuren sonst im Schnee
       const y = this.terrainGeo ? this.surfH(s.x, s.z) + 0.12 : th(G, s.x, s.z);
+      if (s.st === 'sled') {
+        // Rodler: bergab sitzend auf dem Schlitten, bergauf zu Fuß mit dem Schlitten im Schlepp
+        const down = s.dir > 0, fx = Math.cos(s.head), fz = Math.sin(s.head);
+        const sx = down ? s.x : s.x - fx * 1.6, sz = down ? s.z : s.z - fz * 1.6;
+        if (nSled < 80) {
+          const sy = down ? y : (this.terrainGeo ? this.surfH(sx, sz) + 0.12 : y);
+          this._e.set(0, Math.PI / 2 - s.head, 0); this._q.setFromEuler(this._e);
+          this._m.compose(this._v.set(sx, sy, sz), this._q, this._s.set(1.1, 1.1, 1.1));
+          this.sledMesh.setMatrixAt(nSled++, this._m);
+        }
+        if (down) this.putFig('sit', s.x, y + 0.15, s.z, Math.PI / 2 - s.head, 0, s.lean || 0, s.ci, MAN * 0.85);
+        else this.putFig('walk', s.x, y + Math.abs(Math.sin(s.phase * 1.3)) * 0.2, s.z, Math.PI / 2 - s.head, 0, 0, s.ci, MAN);
+        continue;
+      }
       if (s.st === 'move' || s.st === 'free' || s.st === 'xc') {
         const fr = s.st === 'free';
         if (s.mode === 'ski') pose = 'ski'; else if (s.mode === 'bike') pose = 'bike'; else if (s.mode === 'tour' || s.mode === 'xc') pose = 'tour'; else pose = 'walk';
@@ -2464,7 +2512,7 @@ const S3 = {
     this.flushInst(this.catMesh, n);
     for (let i = n; i < 12; i++) { this.headlights[i].material.opacity = 0; this.headlights[i].visible = false; }
     // Rodel
-    n = 0;
+    n = nSled;
     for (const s of G.sleds) {
       if (n >= 80 || s.x === undefined) continue;
       this._e.set(0, Math.PI / 2 - s.head, 0); this._q.setFromEuler(this._e);

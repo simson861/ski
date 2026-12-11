@@ -400,8 +400,9 @@ function makeBuilding(type, level = 1) {
       });
       h = 3; break;
     }
-    case 'hotel': {
-      const w = 26, d = 14, fz = d / 2, fl = Math.min(3, level);
+    case 'hotel': case 'resort': {
+      // Resorthotel: gleicher Baustil, aber doppelt so lang, ein Geschoss mehr und mit hohem Mittelbau
+      const big = type === 'resort', w = big ? 54 : 26, d = 14, fz = d / 2, fl = Math.min(3, level) + (big ? 1 : 0);
       B.mt(MT.STONE).box(w + 0.4, 3.0, d + 0.4, 0, 0, 0, PAL.stone);
       B.mt(MT.PLASTER).box(w, 3.1 * fl, d, 0, 3.0, 0, 0xf3ede2);
       const top = 3.0 + 3.1 * fl;
@@ -416,22 +417,29 @@ function makeBuilding(type, level = 1) {
       for (let k = 0; k < 2; k++) B.mt(MT.STONE).box(5.2 - k * 0.4, 0.16 * (k + 1), 0.9, 0, 0, fz + 3.4 + k * 0.9, PAL.stoneD);
       B.mt(MT.PLAIN).box(2.6, 0.05, 0.9, 0, 0.3, fz + 0.9, 0x4a4a52);
       for (const x of [-3.4, 3.4]) laterne(B, x, fz + 1.6, 2.6);
-      gaubeZ(B, R, W, 1, 4.6, top + 4.1, 2.4, 2.0, -8.5);
-      gaubeZ(B, R, W, 1, 4.6, top + 4.1, 2.4, 2.0, 8.5);
+      for (const gx of big ? [-21, -13, 13, 21] : [-8.5, 8.5]) gaubeZ(B, R, W, 1, 4.6, top + 4.1, 2.4, 2.0, gx);
+      if (big) {
+        // Mittelbau: ein Geschoss höher, mit eigenem Giebel zur Vorderseite
+        B.mt(MT.PLASTER).box(13, 3.1, d + 0.2, 0, top, 0, 0xf3ede2);
+        B.mt(MT.LOG).box(13.1, 3.0, d + 0.3, 0, top + 3.1, 0, PAL.wood);
+        snowRoof(B, R, 0, top + 6.1, 0, 13, d + 0.2, 4.4, 1.6, true, PAL.wood);
+        for (const x of [-3.6, 0, 3.6]) { winF(B, W, lights, x, top + 0.5, fz + 0.1, 1.4, 1.9, 0, { frame: 0xf1ede4, cross: false, light: x === 0, glow: 4 }); winF(B, W, lights, x, top + 3.5, fz + 0.16, 1.2, 1.7, 0, { frame: 0x5a3620, cross: false, light: x !== 0, glow: 4 }); }
+        balconyF(B, 0, top + 0.1, fz + 0.1, 12, 1.4, 0);
+      }
       R.mt(MT.METAL).box(1.4, 0.8, 1.4, 0, top + 6.6, -3.6, 0xb8bcc2);
       R.mt(MT.PLAIN);
-      for (const x of [-11, -8, -5, 5, 8, 11]) winF(B, W, lights, x, 1.0, fz + 0.2, 1.8, 1.6, 0, { light: x % 2 !== 0 });
+      for (const x of big ? [-25, -22, -19, -16, -13, -10, 10, 13, 16, 19, 22, 25] : [-11, -8, -5, 5, 8, 11]) winF(B, W, lights, x, 1.0, fz + 0.2, 1.8, 1.6, 0, { light: x % 2 !== 0 });
       // Obergeschosse mit durchgehenden Balkonen
       for (let f = 0; f <= fl; f++) {
         const y = 3.0 + f * 3.1, wood = f === fl;
-        for (let i = 0; i < 8; i++) winF(B, W, lights, -10.5 + i * 3, y + 0.45, fz + (wood ? 0.06 : 0), 1.2, 1.9, 0, { frame: wood ? 0x5a3620 : 0xf1ede4, shutter: wood ? null : 0x2f5d3a, cross: false, light: (i + f) % 3 === 0, glow: 4 });
+        for (let i = 0; i < (big ? 17 : 8); i++) winF(B, W, lights, (big ? -24 : -10.5) + i * 3, y + 0.45, fz + (wood ? 0.06 : 0), 1.2, 1.9, 0, { frame: wood ? 0x5a3620 : 0xf1ede4, shutter: wood ? null : 0x2f5d3a, cross: false, light: (i + f) % 3 === 0, glow: 4 });
         balconyF(B, 0, y + 0.1, fz + (wood ? 0.06 : 0), w - 1, 1.4, 0);
         for (const sd of [2, 3]) for (const z of [-3.5, 0, 3.5]) winF(B, W, null, sd === 2 ? w / 2 + (wood ? 0.06 : 0) : -w / 2 - (wood ? 0.06 : 0), y + 0.6, z, 1.1, 1.4, sd, { frame: wood ? 0x5a3620 : 0xf1ede4, shutter: wood ? null : 0x2f5d3a });
       }
-      for (const x of [-7, 7]) { B.mt(MT.STONE).box(1.1, 3.6, 1.1, x, top + 4.0, -2.5, PAL.stoneD); R.mt(MT.SNOW).box(1.3, 0.25, 1.3, x, top + 7.6, -2.5, PAL.snow); }
+      for (const x of big ? [-18, 18] : [-7, 7]) { B.mt(MT.STONE).box(1.1, 3.6, 1.1, x, top + 4.0, -2.5, PAL.stoneD); R.mt(MT.SNOW).box(1.3, 0.25, 1.3, x, top + 7.6, -2.5, PAL.snow); }
       lights.push([0, 3.6, fz + 2, 10]);
       B.mt(MT.PLAIN); R.mt(MT.PLAIN);
-      h = top + 7.6; break;
+      h = top + (big ? 10.6 : 7.6); break;
     }
     case 'verleih': case 'skischule': case 'rettung': case 'bikeshop': {
       const w = 11, d = 8, fz = d / 2;
@@ -459,6 +467,42 @@ function makeBuilding(type, level = 1) {
       if (type === 'bikeshop') for (let i = 0; i < 3; i++) { hcyl(B, 0.5, 0.08, -3 + i * 2.5, 0.5, fz + 1.6, PAL.dark, 'z', 12); hcyl(B, 0.5, 0.08, -3 + i * 2.5 + 1.1, 0.5, fz + 1.6, PAL.dark, 'z', 12); B.box(1.1, 0.1, 0.1, -2.45 + i * 2.5, 0.9, fz + 1.6, [PAL.red, 0x2f74e0, PAL.yellow][i]); }
       B.mt(MT.PLAIN); R.mt(MT.PLAIN);
       h = 7.6; break;
+    }
+    case 'zeitmessung': {
+      // Rennstrecke: Starthaus auf Stelzen, Torstangen, Zielbogen mit Lichtschranke und Anzeigetafel.
+      // Steht auf der geneigten Piste – alle Pfosten reichen deshalb tief in den Boden.
+      const U = -4;
+      // Starthaus (bergseitig, z < 0)
+      for (const sx of [-1.4, 1.4]) for (const sz of [-8.2, -6.0]) B.mt(MT.BOARD).box(0.24, 2.4 - U, 0.24, sx, U, sz, PAL.woodD);
+      B.mt(MT.DECK).box(3.4, 0.2, 2.8, 0, 2.3, -7.1, PAL.woodL);
+      B.mt(MT.BOARD).box(3.2, 2.2, 0.14, 0, 2.5, -8.4, PAL.wood);
+      for (const sx of [-1, 1]) B.box(0.14, 2.2, 2.6, sx * 1.6, 2.5, -7.1, PAL.wood);
+      R.box(3.9, 0.3, 3.3, 0, 4.7, -7.0, PAL.snow);
+      B.mt(MT.PLAIN).box(3.2, 0.5, 0.08, 0, 4.15, -5.76, 0xd6453a); B.box(2.2, 0.12, 0.05, 0, 4.34, -5.7, 0xf4f4f4);
+      // Startstab und Rampe aus Schnee
+      B.box(1.5, 0.06, 0.06, 0.2, 2.95, -5.7, 0xf2c230); B.box(0.1, 0.5, 0.1, -0.6, 2.5, -5.7, PAL.metalD);
+      B.mt(MT.SNOW).ext([[-5.8, 2.4], [-3.2, U], [-5.8, U]], 3.0, 0xffffff, 'x', 0, 0, 0); B.mt(MT.PLAIN);
+      // Tore: abwechselnd rot und blau, je zwei Stangen mit Flagge
+      [[-2.6, -2.2, 0xd6453a], [2.0, 0.8, 0x2f74e0], [-2.4, 3.6, 0xd6453a]].forEach(([gx, gz, c]) => {
+        for (const dx of [0, 1.1]) B.cyl(0.05, 0.05, 1.9 - U, 5, gx + dx, U, gz, c);
+        B.box(1.1, 0.55, 0.04, gx + 0.55, 1.2, gz, c); B.box(1.1, 0.12, 0.05, gx + 0.55, 1.42, gz, 0xf4f4f4);
+      });
+      // Zielbogen
+      for (const sx of [-1, 1]) { B.cyl(0.22, 0.26, 5.2 - U, 8, sx * 4.6, U, 6.4, 0xd6453a); B.cyl(0.3, 0.3, 0.25, 8, sx * 4.6, 5.2, 6.4, 0xf4f4f4); }
+      B.box(9.8, 1.1, 0.5, 0, 4.3, 6.4, 0xd6453a); B.box(9.0, 0.16, 0.54, 0, 5.05, 6.4, 0xf4f4f4);
+      for (let k = 0; k < 8; k++) B.box(0.55, 0.5, 0.56, -1.95 + k * 0.56, 4.4 + (k % 2) * 0.5 - 0.0, 6.4, k % 2 ? 0xf4f4f4 : 0x22252b);
+      // Lichtschranke und Ziellinie
+      for (const sx of [-1, 1]) { B.box(0.16, 0.9 - U, 0.16, sx * 3.9, U, 6.4, PAL.metalD); B.box(0.2, 0.2, 0.26, sx * 3.9, 0.9, 6.4, 0x22252b); }
+      // Anzeigetafel mit leuchtender Zeit, daneben Lautsprecher
+      B.cyl(0.14, 0.16, 3.0 - U, 6, 4.9, U, 8.3, PAL.metalD);
+      B.box(3.0, 1.7, 0.3, 4.9, 3.0, 8.3, 0x1e2126, 0.35);
+      for (let k = 0; k < 4; k++) W.box(0.42, 0.8, 0.06, 4.9 + (k - 1.5) * 0.6 + (k > 1 ? 0.12 : 0), 3.6, 8.3, 0xffd23f, 0.35, 0, 0);
+      W.box(1.6, 0.22, 0.06, 4.9, 3.2, 8.3, 0xff5a4a, 0.35);
+      lights.push([4.6, 3.6, 7.2, 5]);
+      B.cyl(0.07, 0.07, 3.4 - U, 4, -5.2, U, 8.0, PAL.dark); B.box(0.5, 0.7, 0.4, -5.2, 3.2, 8.0, 0x3b4a5a, -0.4);
+      // Fahnen am Ziel
+      for (const [fx, c] of [[-5.6, 0x2f74e0], [5.6, PAL.yellow]]) { B.cyl(0.05, 0.05, 4.2 - U, 4, fx, U, 5.2, PAL.dark); B.box(1.3, 0.8, 0.05, fx + 0.65, 3.3, 5.2, c); }
+      h = 6.5; break;
     }
     case 'funpark': {
       // Kicker mit runder Anfahrt, Tisch und Landung (Profil in z-y), farbige Absprungkante und Linien
@@ -788,7 +832,7 @@ function levelExtras(type, lv, B, R, W, lights) {
         for (let k = 0; k < 5; k++) parkAuto(B, R, -14 + k * 8 - (k % 2) * 4, 0.25, 0.2, [0xf07c28, 0x18a0b8, 0xe8e8e8, PAL.red, 0x2f74e0][k], k % 2 ? Math.PI : 0, k === 2);
       }
       h = lv >= 4 ? 21 : lv >= 3 ? 13 : 7; break;
-    case 'hotel':
+    case 'hotel': case 'resort':
       // zusätzliche Geschosse sind im Grundmodell (je Stufe); Stufe 2: Dachterrasse mit Liegen, Stufe 3: Wellness mit Außenpool
       B.mt(MT.DECK).box(9, 0.12, 5, -7.5, 3.0, 9.0, PAL.woodL);
       for (let k = 0; k < 3; k++) { B.box(0.9, 0.35, 2.0, -10.5 + k * 2.4, 3.12, 9.2, PAL.woodL); B.box(0.9, 0.45, 0.16, -10.5 + k * 2.4, 3.5, 8.24, PAL.wood); }
@@ -1047,6 +1091,21 @@ function leiter(B, x, y0, z, h, ry = 0) {
   B.mt(MT.PLAIN);
   for (const lx of [-0.22, 0.22]) { const [a, b] = P(lx, 0); B.box(0.06, h, 0.06, a, y0, b, PAL.metal); }
   for (let k = 0; k < Math.floor(h / 0.35); k++) { const [a, b] = P(0, 0); B.box(0.5, 0.045, 0.045, a, y0 + 0.3 + k * 0.35, b, PAL.metal); }
+}
+// Galerie-Portal: Straße (halbe Breite hw) läuft entlang z und verschwindet bei z = 0 im Portal; Öffnung zeigt nach +z,
+// dahinter fällt eine Steinrampe zum Gelände ab (dort liegt die Piste). Ursprung = Straßenmitte am Boden.
+function makeGalleryPortal(hw) {
+  const B = new GB(), W = new GB(), rw = hw * 2 + 1.2, hh = 4.6;
+  B.mt(MT.CONCRETE);
+  for (const s of [-1, 1]) B.box(0.8, hh + 0.4, 1.6, s * (rw / 2 + 0.4), -0.4, 0, 0xa9a7a2);
+  B.box(rw + 2.6, 1.0, 1.8, 0, hh, 0.1, 0xb6b4ae); B.box(rw + 3.0, 0.2, 2.1, 0, hh + 1.0, 0.1, 0x8f8d88);
+  B.mt(MT.PLAIN).box(rw, hh, 0.2, 0, 0, -0.55, 0x121418);
+  for (let k = 0; k < 6; k++) B.box(rw / 6, 0.32, 0.05, -rw / 2 + (k + 0.5) * rw / 6, hh + 0.1, 1.02, k % 2 ? 0x1c1c20 : 0xf2c230);
+  for (const s of [-1, 1]) W.box(0.3, 0.14, 0.06, s * (rw / 2 - 0.7), hh - 0.5, -0.4, 0xffe2a0);
+  // Rampe hinter dem Portal und schräge Flügelmauern aus Bruchstein
+  B.mt(MT.STONE).ext([[-0.8, hh + 1.2], [-10, -1.5], [-0.8, -1.5]], rw + 2.4, 0x8e8c88, 'x', 0, 0, 0);
+  for (const s of [-1, 1]) B.ext([[0, hh + 0.9], [4.2, -0.6], [0, -0.6]], 0.6, 0x9a9792, 'z', s * (rw / 2 + 0.8), 0, 0.4, s > 0 ? 0 : Math.PI);
+  return { body: B.build(), win: W.build(), lights: [] };
 }
 // Geparktes Auto (Parkplatz/Parkhaus): Karosserie als Seitenprofil, Kabine aus Glas, Räder als durchgehende Walzen.
 // kombi: langes Dach; einfach: ohne Räder und Leuchten (im Parkhaus hinter der Brüstung)
@@ -1675,17 +1734,23 @@ function makeStation(type, top, color) {
     const xs = N * 0.2, xe = -N * TL, mid = (xs + xe) / 2, len = Math.abs(xe - xs);
     B.mt(MT.METAL).box(len, hh, hw * 2, mid, hy, 0, 0xf2f3f5);
     B.add(new THREE.CylinderGeometry(hw, hw, hh, 20, 1, false, N > 0 ? 0 : Math.PI, Math.PI), 0xf2f3f5, B.mat(xs, hy + hh / 2, 0));
-    B.mt(MT.PLAIN).box(len, 0.7, hw * 2 + 0.04, mid, hy, 0, col);
-    B.add(new THREE.CylinderGeometry(hw + 0.02, hw + 0.02, 0.7, 20, 1, false, N > 0 ? 0 : Math.PI, Math.PI), col, B.mat(xs, hy + 0.35, 0));
-    B.box(len * 0.7, 0.12, 0.05, mid, hy + 1.5, hw + 0.03, 0x2a2a30); B.box(len * 0.7, 0.12, 0.05, mid, hy + 1.5, -hw - 0.03, 0x2a2a30);
+    // Farbband: rundum 5 cm größer als die Haube (auch an Stirn und Unterseite), sonst flimmern die deckungsgleichen Flächen
+    B.mt(MT.PLAIN).box(len + 0.1, 0.75, hw * 2 + 0.1, mid, hy - 0.05, 0, col);
+    B.add(new THREE.CylinderGeometry(hw + 0.05, hw + 0.05, 0.75, 20, 1, false, N > 0 ? 0 : Math.PI, Math.PI), col, B.mat(xs, hy + 0.325, 0));
+    B.box(len * 0.7, 0.12, 0.1, mid, hy + 1.5, hw, 0x2a2a30); B.box(len * 0.7, 0.12, 0.1, mid, hy + 1.5, -hw, 0x2a2a30);
     // Laufschienen unter der Haube, Mittelstützen
     for (const sz of [-tr, tr]) B.box(len, 0.3, 0.3, mid, SH + 0.1, sz, 0x4f5864);
     for (const fx of [0.15, 0.55, 0.9]) B.cyl(0.35, 0.4, hy - 0.7, 10, xs + (xe - xs) * fx, 0.7, 0, 0x8f99a5);
     B.cyl(tr, tr, 0.4, 28, 0, SH - 0.2, 0, PAL.metalD);
   } else {
-    B.mt(MT.CONCRETE).box(7, eave + 3, Wd * 0.8, N * (L / 2 + 3), 0, 0, 0xc9c5be);
+    if (top) B.mt(MT.CONCRETE).box(7, eave + 3, Wd * 0.8, N * (L / 2 + 3), 0, 0, 0xc9c5be);
+    else { // Talstation: Durchgang für die Gäste unter dem Maschinenhaus
+      const pw = Wd * 0.8 * 0.2; B.mt(MT.CONCRETE);
+      for (const sg of [-1, 1]) B.box(7, 4.4, pw, N * (L / 2 + 3), 0, sg * (Wd * 0.4 - pw / 2), 0xc9c5be);
+      B.box(7, eave + 3 - 4.4, Wd * 0.8, N * (L / 2 + 3), 4.4, 0, 0xc9c5be);
+    }
     R.mt(MT.ROOF).box(7.6, 0.4, Wd * 0.8 + 0.6, N * (L / 2 + 3), eave + 3, 0, PAL.snow);
-    W.mt(MT.PLAIN).box(0.08, 2, Wd * 0.6, N * (L / 2 + 6.55), eave, 0, PAL.win);
+    W.mt(MT.PLAIN).box(0.08, 2, Wd * 0.6, N * (L / 2 + 6.55), Math.max(eave, 5.2), 0, PAL.win);
   }
   // Einstiegsband (Tal) bzw. Ausstiegsrampe (Berg) auf der Bergfahrtseite
   if (!tram) {
@@ -1709,8 +1774,11 @@ function makeStation(type, top, color) {
     B.box(L - 1, 0.12, 0.14, 0, eave - 1.6, sg * (span / 2 - 0.25), 0x3b3b44);
     B.mt(MT.CONCRETE).box(L, 0.9, 0.3, 0, 0.7, sg * (span / 2 - 0.25), 0xd6d2cb);
   }
-  B.mt(MT.PLAIN).box(0.06, eave - 1.6, span - 1, N * (L / 2 - 0.4), 1.6, 0, 0x7f97ab);
-  for (let k = 0; k < 5; k++) B.box(0.14, eave - 1.6, 0.1, N * (L / 2 - 0.4), 1.6, -span / 2 + 0.5 + k * (span - 1) / 4, 0x3b3b44);
+  // Talstation: Die Wand ist nur in der oberen Hälfte zu, darunter gehen die Gäste vom Anstellbereich hinein
+  const wy0 = top ? 1.6 : Math.max(4.0, eave * 0.5);
+  B.mt(MT.PLAIN).box(0.06, eave - wy0, span - 1, N * (L / 2 - 0.4), wy0, 0, 0x7f97ab);
+  for (let k = 0; k < 5; k++) B.box(0.14, eave - wy0, 0.1, N * (L / 2 - 0.4), wy0, -span / 2 + 0.5 + k * (span - 1) / 4, 0x3b3b44);
+  if (!top) B.box(0.16, 0.16, span - 1, N * (L / 2 - 0.4), wy0 - 0.08, 0, 0x3b3b44);
   // Schriftband in Liftfarbe an der Stirn
   B.mt(MT.PLAIN).box(0.2, 1.0, span * 0.6, -N * (L / 2 + 0.3), eave + 0.2, 0, col);
   B.box(0.06, 0.14, span * 0.5, -N * (L / 2 + 0.42), eave + 0.55, 0, 0xffffff);

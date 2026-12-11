@@ -47,12 +47,12 @@ function genWeather(G, prev, day) {
     const baseT = { 11: -4, 0: -7, 1: -5, 2: 0, 3: 3 }[m] ?? 0;
     let t = baseT + (rnd() - 0.5) * 8;
     if (w === 'sonne') t += 1.5; if (w === 'schnee') t = Math.min(t, -1) - 1; if (w === 'foehn') t = 4 + rnd() * 6;
-    o.temp = Math.round(t + climate().dt) + 0; // +0: kein „-0 °C“
+    o.temp = Math.round(t + climate().dt + (G.warm || 0)) + 0; // +0: kein „-0 °C“
     o.wind = Math.round(w === 'sturm' ? 70 + rnd() * 45 : w === 'foehn' ? 35 + rnd() * 35 : 4 + rnd() * 28);
-    o.newSnow = Math.round((w === 'schnee' ? 10 + rnd() * 35 : w === 'sturm' ? rnd() * 18 : 0) * climate().snow);
+    o.newSnow = Math.round((w === 'schnee' ? 10 + rnd() * 35 : w === 'sturm' ? rnd() * 18 : 0) * climate().snow * warmSnow(G));
   } else {
     const baseT = { 5: 17, 6: 21, 7: 22, 8: 17 }[m] ?? 18;
-    o.temp = Math.round(baseT + (rnd() - 0.5) * 6 + (w === 'sonne' ? 3 : w === 'regen' ? -4 : 0) + climate().dt);
+    o.temp = Math.round(baseT + (rnd() - 0.5) * 6 + (w === 'sonne' ? 3 : w === 'regen' ? -4 : 0) + climate().dt + (G.warm || 0) * 0.5);
     o.wind = Math.round(w === 'gewitter' ? 60 + rnd() * 40 : 4 + rnd() * 22);
     o.newSnow = 0;
   }
@@ -202,14 +202,19 @@ function updatePathStatus(G) {
       let ok = 0; for (let k = 0; k < p.pts.length; k++) if (snowAt(G, p, k) >= 15) ok++;
       if (ok < p.pts.length * 0.7) p.closed = 'Zu wenig Schnee';
     }
-    if ((p.type === 'trail' || p.type === 'rodel') && isWinter(G)) p.closed = 'Nur im Sommer';
+    if ((p.type === 'trail' || p.type === 'rodel' || p.type === 'wander') && isWinter(G)) p.closed = 'Nur im Sommer';
+    if (p.type === 'schlitten') {
+      // Naturrodelbahn: wie die Loipe ab etwa 10 cm Schnee
+      let ok = 0; if (isWinter(G)) for (let k = 0; k < p.pts.length; k++) if (snowAt(G, p, k) >= 10) ok++;
+      p.closed = !isWinter(G) ? 'Nur im Winter' : ok < p.pts.length * 0.8 ? 'Zu wenig Schnee' : '';
+    }
     if (p.type === 'tour') p.closed = !isWinter(G) ? 'Nur im Winter' : snowDepth(G, p.pts[0].y) < 12 ? 'Zu wenig Schnee' : '';
     if (p.type === 'loipe') {
       // Langlauf geht schon ab etwa 10 cm Naturschnee (die Spur wird gelegt, nicht präpariert wie eine Piste)
       let ok = 0; if (isWinter(G)) for (let k = 0; k < p.pts.length; k++) if (snowAt(G, p, k) >= 10) ok++;
       p.closed = !isWinter(G) ? 'Nur im Winter' : ok < p.pts.length * 0.8 ? 'Zu wenig Schnee' : '';
     }
-    if (p.closed && !was && G.day > 0 && p.closed === 'Zu wenig Schnee') msg(G, '⚠️ ' + p.name + ' ist gesperrt: zu wenig Schnee. Schneekanonen helfen!', 'warn');
+    if (p.closed && !was && G.day > 0 && p.closed === 'Zu wenig Schnee') msg(G, '⚠️ ' + p.name + ' ist gesperrt: zu wenig Schnee.' + (p.type === 'schlitten' ? '' : ' Schneekanonen helfen!'), 'warn');
   }
 }
 const pathUsable = (p) => p && p.open && !p.closed;
@@ -237,13 +242,18 @@ function liftRunning(G, l) {
 function computeDemand(G) {
   const W = isWinter(G);
   const r = { total: 0, hotel: 0, night: 0, reason: '', f: {}, limits: {} };
-  const usable = G.paths.filter((p) => pathUsable(p) && p.type !== 'rodel' && p.type !== 'loipe');
+  const tm = trendM(G); // Faktoren des laufenden Gästetrends (1 = kein Einfluss)
+  const usable = G.paths.filter((p) => pathUsable(p) && p.type !== 'rodel' && p.type !== 'loipe' && p.type !== 'schlitten');
   // Langläufer: kommen auch ohne Lifte, je nach Loipenlänge, Ruf, Wetter und Ferien
   const loipeKm = W ? G.paths.filter((p) => p.type === 'loipe' && pathUsable(p)).reduce((s, p) => s + p.len, 0) / 1000 : 0;
-  r.xc = loipeKm > 0.5 ? Math.round((20 + Math.min(loipeKm, 40) * 14) * (0.45 + G.reputation) * WEATHER[G.weather].guests * holidayFactor(seasonDate(G)) * (0.9 + rnd() * 0.2)) : 0;
-  r.total = r.xc;
+  r.xc = loipeKm > 0.5 ? Math.round((20 + Math.min(loipeKm, 40) * 14) * (0.45 + G.reputation) * WEATHER[G.weather].guests * holidayFactor(seasonDate(G)) * (0.9 + rnd() * 0.2) * tm('xc')) : 0;
+  // Rodler: kommen ebenfalls ohne Lift, je nach Länge der Rodelbahnen
+  const sledKm = W ? G.paths.filter((p) => p.type === 'schlitten' && pathUsable(p)).reduce((s, p) => s + p.len, 0) / 1000 : 0;
+  r.sled = sledKm > 0.15 ? Math.round((15 + Math.min(sledKm, 8) * 30) * (0.45 + G.reputation) * WEATHER[G.weather].guests * holidayFactor(seasonDate(G)) * (0.9 + rnd() * 0.2) * tm('sled')) : 0;
+  r.total = r.xc + r.sled;
   const pisteKm = usable.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) / 1000;
   const trailKm = usable.filter((p) => p.type === 'trail').reduce((s, p) => s + p.len, 0) / 1000;
+  const wanderKm = usable.filter((p) => p.type === 'wander').reduce((s, p) => s + p.len, 0) / 1000;
   const rodel = G.paths.filter((p) => p.type === 'rodel' && p.open).length;
   const runLifts = G.lifts.filter((l) => !l.build && l.open && liftSeasonOk(G, l) && liftWindOk(G, l));
   const valley = runLifts.filter((l) => liftValley(G, l));
@@ -253,10 +263,12 @@ function computeDemand(G) {
   const seats = gastro.reduce((s, b) => s + bDef(b).cap, 0);
   const freeN = W && G.nav && G.nav.free ? G.nav.free.size : 0;
   const tourKm = W ? usable.filter((p) => p.type === 'tour').reduce((s, p) => s + p.len, 0) / 1000 : 0;
-  const attractions = (W ? freeN * 0.35 * (G.newSnow >= 15 ? 1.8 : 1) + Math.min(4, tourKm * 0.6) + Math.min(3, loipeKm * 0.15) : 0) + sumB(G, 'funpark', 'attract', 1) * (W ? 1 : 0) + (W ? 0 : rodel * 1.5 + sumB(G, 'spielplatz', 'attract', 1) + sumB(G, 'aussicht', 'attract', 1) * 0.8 + countB(G, 'bikeshop') * 0.5);
+  const family = tm('family') > 1 ? (countB(G, 'skischule') + G.lifts.filter((l) => l.type === 'teppich' && !l.build).length) * 0.6 : 0;
+  const attractions = (W ? freeN * 0.35 * (G.newSnow >= 15 ? 1.8 : 1) * tm('free') + Math.min(4, tourKm * 0.6) * tm('tour') + Math.min(3, loipeKm * 0.15) + Math.min(2, sledKm * 0.8) + Math.min(3, countB(G, 'zeitmessung')) * 0.4 * tm('park') + sumB(G, 'funpark', 'attract', 1) * tm('park')
+    : rodel * 1.5 * tm('rodel') + sumB(G, 'spielplatz', 'attract', 1) * tm('family') + sumB(G, 'aussicht', 'attract', 1) * 0.8 * tm('wander') + countB(G, 'bikeshop') * 0.5 * tm('bike')) + family;
   if (!G.lifts.length) { r.reason = 'Noch kein Lift gebaut.'; return r; }
   if (!valley.length) { r.reason = W ? 'Kein Lift fährt vom Tal ab – Gäste kommen nicht auf den Berg.' : 'Kein sommertauglicher Lift (Sessel/Gondel) fährt vom Tal ab.'; if (!W && !rodel) return r; }
-  const km = W ? pisteKm : pisteKm * 0.6 + trailKm * 1.2;
+  const km = W ? pisteKm : pisteKm * 0.6 + trailKm * 1.2 * tm('bike') + wanderKm * tm('wander');
   if (W && !pisteKm) { r.reason = 'Keine offene Piste.'; return r; }
   // Faktoren (1 = durchschnittlich)
   const offer = Math.pow(km, 0.85) * 260 + diffs.size * 80 + attractions * 140 + 80;
@@ -270,32 +282,42 @@ function computeDemand(G) {
     f.snow = 0.55 + 0.45 * (n ? q / n : 0);
   } else f.snow = 1;
   f.rep = 0.35 + G.reputation * 1.3;
-  const fair = (W ? 24 : 18) + km * 1.6 + diffs.size * 2.5 + (G.lifts.some((l) => LIFTS[l.type].group === 'kabine' || LIFTS[l.type].group === 'pendel') ? 5 : 0) + G.lifts.reduce((m, l) => Math.max(m, liftComfort(l)), 0) * 4 + Math.min(8, gastro.length * 1.2) + attractions * 2 + (freeN ? 2 : 0);
+  const fair = (W ? 24 : 18) + km * 1.6 + diffs.size * 2.5 + (G.lifts.some((l) => LIFTS[l.type].group === 'kabine' || LIFTS[l.type].group === 'pendel') ? 5 : 0) + G.lifts.reduce((m, l) => Math.max(m, liftComfort(l)), 0) * 4 + Math.min(8, gastro.length * 1.2) + attractions * 2 + (freeN ? 2 : 0) + (G.seals ? G.seals.length * 1.5 : 0);
   r.fair = Math.round(fair);
-  f.price = clamp(1.35 - (G.price / fair - 1) * 1.4, 0.1, 1.6);
+  // Konkurrenz: Angebot und Preis im Vergleich zum Nachbargebiet (1 = gleichauf)
+  // Im Skiverbund (gemeinsamer Skipass über die Verbindungsbahn) bringt das Nachbargebiet stattdessen Gäste – je größer es ist, desto mehr
+  let fairV = fair;
+  if (G.rival) {
+    r.rivalS = Math.sqrt(fair / rivalFair(G.rival, W)) * Math.sqrt(G.rival.pf / Math.max(0.3, G.price / fair));
+    if (lateOn(G) && verbundOn(G)) { r.verbund = true; f.rival = 1 + verbundBonus(G.rival); fairV = fair + Math.min(12, G.rival.km * 0.15); r.fair = Math.round(fairV); }
+    else if (lateOn(G)) f.rival = clamp(1 + (r.rivalS - 1) * 0.5, 0.75, 1.15);
+  }
+  // Prestige: Rang und Gütesiegel
+  f.prestige = 1 + (G.seals ? G.seals.length * SEAL_DEMAND : 0) + prestigeRank(G.prestige || 0).i * 0.02;
+  f.price = clamp(1.35 - (G.price / fairV - 1) * 1.4, 0.1, 1.6);
   f.weather = WEATHER[G.weather].guests * (G.newSnow >= 20 && G.weather !== 'sturm' ? 1.25 : 1);
   f.holiday = holidayFactor(seasonDate(G));
   f.event = G.activeEvent ? 1 + EVENTS[G.activeEvent.id].boost : 1;
   const rent = (W ? countB(G, 'verleih') : countB(G, 'bikeshop') + countB(G, 'verleih') * 0.5) ? 1.08 : 1;
-  let demand = offer * f.rep * f.gastro * f.snow * f.price * f.weather * f.holiday * f.event * rent * (W ? 1 : 0.7) * (0.92 + rnd() * 0.16);
+  let demand = offer * f.rep * f.gastro * f.snow * f.price * f.weather * f.holiday * f.event * (f.rival || 1) * f.prestige * rent * (W ? 1 : 0.7) * (0.92 + rnd() * 0.16);
   // Grenzen
   const arrive = arriveCap(G);
   const liftLim = Math.round(liftCap * 0.75);
   const occ = clamp(0.25 + G.reputation * 0.9, 0.2, 1) * clamp(f.price, 0.5, 1) * Math.min(1.1, f.holiday);
-  r.hotel = Math.round(sumB(G, 'hotel', 'beds') * occ);
+  r.hotel = Math.round((sumB(G, 'hotel', 'beds') + sumB(G, 'resort', 'beds')) * occ);
   // Ferienwohnungen im Dorf
   r.vill = G.village ? Math.round(G.village.houses * VILLAGE_BEDS * occ * 0.9) : 0;
   r.limits = { arrive, lifts: liftLim, demand: Math.round(demand) };
   let day = Math.min(demand, arrive);
   if (demand > arrive) r.reason = 'Engpass: Anreise (' + fmtNum(arrive) + ' Gäste). Parkplätze, Skibus oder Bahn helfen.';
   if (valley.length && day + r.hotel + r.vill > liftLim) { day = Math.max(0, liftLim - r.hotel - r.vill); r.reason = 'Engpass: Liftkapazität.'; }
-  r.total = Math.round(day + r.hotel + r.vill) + r.xc;
+  r.total = Math.round(day + r.hotel + r.vill) + r.xc + r.sled;
   r.comfort = Math.round(Math.max(1, km) * 330);
   // Nacht
   const nightV = valley.filter((l) => l.night);
   if (W && nightV.length) {
     const litKm = usable.filter((p) => p.night && p.type === 'piste').reduce((s, p) => s + p.len, 0) / 1000;
-    r.night = Math.round(Math.min(liftLim * 0.4, (30 + litKm * 90) * f.rep * Math.min(f.weather, 1.1) * clamp(f.price, 0.4, 1.2) * (G.activeEvent && G.activeEvent.id === 'fackel' ? 2 : 1)));
+    r.night = Math.round(Math.min(liftLim * 0.4, (30 + litKm * 90) * f.rep * Math.min(f.weather, 1.1) * clamp(f.price, 0.4, 1.2) * (G.activeEvent && G.activeEvent.id === 'fackel' ? 2 : 1) * tm('night')));
   }
   r.rodel = rodel;
   return r;
@@ -390,7 +412,8 @@ function endDay(G) {
   if (G.nightLifts && T.night > 0) pay(G, countB(G, 'flutlicht') * 40, 'costLight');
   if (G.loan > 0) pay(G, G.loan * 0.0012, 'costInterest');
   if (G.village && G.village.done.includes('bus')) pay(G, busDaily(G), 'costVillage');
-  const hotels = G.buildings.filter((b) => b.type === 'hotel' && !b.build);
+  if (G.rival && G.rival.link) pay(G, VERBUND.daily, 'costVillage');
+  const hotels = G.buildings.filter((b) => BUILDINGS[b.type].beds && !b.build);
   const beds = hotels.reduce((s, h) => s + bDef(h).beds, 0);
   if (hotels.length && G.plan) {
     for (const h of hotels) { const per = G.plan.hotel * bDef(h).beds / beds; const r = per * bDef(h).night; if (bDef(h).rep) G.reputation = Math.min(1, G.reputation + bDef(h).rep * 0.1); earn(G, r, 'hotel'); h.revenueToday += r; h.revenueTotal += r; h.visitsToday = Math.round(per); }
@@ -398,7 +421,7 @@ function endDay(G) {
   // Wareneinsatz: Essen, Zimmer, Leihgeräte und das Personal dort gehen vom Umsatz ab
   const goods = T.gastro * GOODS.gastro + T.hotel * GOODS.hotel + T.service * GOODS.service;
   if (goods > 0) pay(G, Math.round(goods), 'costGoods');
-  const income = T.tickets + T.gastro + T.hotel + T.service + T.night + T.parking + T.rodel + (T.tour || 0) + (T.loipe || 0);
+  const income = T.tickets + T.gastro + T.hotel + T.service + T.night + T.parking + T.rodel + (T.tour || 0) + (T.loipe || 0) + (T.schlitten || 0);
   const costs = T.costLift + T.costMaint + T.costStaff + T.costSnow + T.costGroom + T.costInterest + T.costLight + T.costEvents + (T.costVillage || 0) + (T.costGoods || 0);
   const sat = T.satN ? T.satSum / T.satN : null;
   if (sat !== null) G.reputation = clamp(G.reputation * 0.8 + (sat / 100) * 0.2 + (G.activeEvent ? EVENTS[G.activeEvent.id].rep : 0), 0, 1);
@@ -506,6 +529,7 @@ function endSeason(G) {
   rep.taxBase = Math.max(0, rep.income - rep.costs - pause - rep.build);
   rep.tax = isSandbox(G) ? 0 : seasonTax(rep.taxBase);
   if (rep.tax) G.money -= rep.tax;
+  settleTasks(G, h, rep);
   // Verschleiß: alles Fertige wird eine Saison älter
   for (const o of [...G.lifts, ...G.buildings]) if (!o.build) o.age = (o.age || 0) + 1;
   G.seasonLog.push(rep);
@@ -513,7 +537,7 @@ function endSeason(G) {
   G.prices = G.prices || {};
   G.prices[G.season] = G.price;
   if (G.season === 'winter') { G.season = 'summer'; G.weather = 'sonne'; G.temp = 18; G.wind = 8; G.snowBase = 0; }
-  else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = Math.round((22 + rnd() * 22) * climate().snow); }
+  else { G.season = 'winter'; G.year++; G.weather = 'sonne'; G.temp = -4; G.snowBase = Math.round((22 + rnd() * 22) * climate().snow * warmSnow(G)); }
   snowTabReset(G);
   G.price = G.prices[G.season] || (G.season === 'summer' ? 24 : 39);
   G.day = 0; G.newSnow = 0; G.avalancheRisk = 0; G.wq = [];
@@ -522,7 +546,78 @@ function endSeason(G) {
   growVillage(G, rep);
   for (const p of G.paths) { p.cannon.fill(0); p.groom.fill(1); }
   checkGoals(G);
+  lateSeason(G, rep);
   Bus.emit('seasonEnd', rep);
+}
+
+// ---------- Spätes Spiel: Saisonaufträge, Prestige, Gütesiegel, Klima, Konkurrenz, Trends (Karriere ab Jahr LATE_YEAR) ----------
+const lateOn = (G) => !isSandbox(G) && G.year >= LATE_YEAR;
+function trendM(G) { const m = lateOn(G) && G.trend && TRENDS[G.trend.id] ? TRENDS[G.trend.id].m : null; return (k) => (m && m[k]) || 1; }
+// Nachbargebiet anlegen (auch für ältere Spielstände, die schon weiter sind): fester Startwert aus dem Seed, ohne Zufall
+function ensureLate(G) {
+  if (!lateOn(G)) return;
+  if (!G.rival) G.rival = { name: RIVAL_NAMES[Math.abs(G.seed || 0) % RIVAL_NAMES.length], km: Math.min(RIVAL_MAX, RIVAL_KM0 + (G.year - LATE_YEAR) * 3), pf: 1 };
+}
+// Skiverbund: was noch fehlt (leer = Vertrag möglich) und Abschluss
+function verbundMissing(G) {
+  const m = [];
+  if (!G.rival || !lateOn(G)) return ['Das Nachbargebiet gibt es erst ab Winter ' + LATE_YEAR + '.'];
+  if (!verbundLifts(G).length) m.push('Eine fertige Kabinen- oder Pendelbahn, deren Bergstation höchstens ' + VERBUND.edge + ' m vom Rand deines bebaubaren Gebiets und mindestens ' + VERBUND.rise + ' m über dem Tal liegt.');
+  if (G.reputation * 5 < VERBUND.minStars - 0.05) m.push(String(VERBUND.minStars).replace('.', ',') + ' Sterne Bewertung.');
+  if (!canAfford(G, VERBUND.cost)) m.push(fmtMoney(VERBUND.cost) + ' für den Vertrag.');
+  return m;
+}
+function startVerbund(G) {
+  if (!G.rival || G.rival.link || verbundMissing(G).length) return false;
+  pay(G, VERBUND.cost, 'build'); G.rival.link = true;
+  msg(G, '🤝 Skiverbund mit ' + G.rival.name + ': Ab morgen gilt der gemeinsame Skipass!', 'good');
+  computePlan(G);
+  return true;
+}
+// Aufträge der abgelaufenen Saison abrechnen (vor dem Saisonwechsel)
+function settleTasks(G, h, rep) {
+  if (!G.tasks || !G.tasks.length || isSandbox(G)) { G.tasks = []; return; }
+  rep.tasks = [];
+  let all = true;
+  for (const t of G.tasks) {
+    if (!TASKS[t.id]) continue;
+    const st = taskState(G, t, h);
+    rep.tasks.push({ icon: st.D.icon, text: st.text, ok: st.ok, reward: st.D.reward, prestige: st.D.prestige });
+    if (st.ok) { earn(G, st.D.reward, 'reward'); G.prestige = (G.prestige || 0) + st.D.prestige; } else all = false;
+  }
+  if (all && rep.tasks.length >= 3) { G.prestige = (G.prestige || 0) + TASKS_ALL; rep.tasksAll = TASKS_ALL; }
+  G.tasks = [];
+}
+// Nach dem Saisonwechsel: Gütesiegel prüfen, Jahreswechsel (Klima, Konkurrenz, Trend), neue Aufträge ziehen
+function lateSeason(G, rep) {
+  if (isSandbox(G)) return;
+  G.seals = G.seals || [];
+  rep.seals = [];
+  for (const id in SEALS) if (!G.seals.includes(id) && SEALS[id].check(G)) { G.seals.push(id); rep.seals.push(id); G.prestige = (G.prestige || 0) + SEAL_PRESTIGE; }
+  if (!lateOn(G)) return;
+  const first = !G.rival;
+  ensureLate(G);
+  if (G.season === 'winter') {
+    // Klimawandel
+    if (G.year >= WARM_FROM && (G.warm || 0) < WARM_MAX) { G.warm = Math.min(WARM_MAX, Math.round(((G.warm || 0) + WARM_STEP) * 10) / 10); rep.warm = G.warm; }
+    // Konkurrenz baut aus und setzt ihre Preise neu
+    const R = G.rival;
+    if (!first) { const add = RIVAL_GROW[0] + rnd() * (RIVAL_GROW[1] - RIVAL_GROW[0]); R.km = Math.min(RIVAL_MAX, Math.round((R.km + add) * 10) / 10); }
+    R.pf = Math.round((rnd() < 0.2 ? 0.84 : 0.94 + rnd() * 0.14) * 100) / 100;
+    rep.rival = { name: R.name, km: R.km, price: rivalPrice(R, true), first, sale: R.pf < 0.9 };
+    // Trend
+    if (!G.trend || G.year > G.trend.until) {
+      const ids = Object.keys(TRENDS).filter((k) => !G.trend || k !== G.trend.id);
+      G.trend = { id: ids[Math.floor(rnd() * ids.length)], until: G.year + TREND_YEARS - 1 };
+      rep.trend = G.trend.id;
+    }
+  }
+  // drei neue Aufträge für die neue Saison
+  const pool = Object.keys(TASKS).filter((id) => !TASKS[id].can || TASKS[id].can(G));
+  G.tasks = [];
+  while (G.tasks.length < 3 && pool.length) { const id = pool.splice(Math.floor(rnd() * pool.length), 1)[0]; G.tasks.push({ id, ...TASKS[id].init(G) }); }
+  rep.newTasks = G.tasks.map((t) => ({ icon: TASKS[t.id].icon, text: TASKS[t.id].text(t, G) }));
+  rep.prestige = G.prestige || 0;
 }
 
 function growVillage(G, rep) {
@@ -582,9 +677,16 @@ function spawnGuest(G, night) {
     type = r < (hasTrail ? 0.28 : 0) ? 'bike' : r < (hasTrail ? 0.28 : 0) + (fam ? 0.25 : 0.05) ? 'family' : 'hike';
   }
   // Langläufer: Anteil nach der Langlauf-Nachfrage des Tages; sie parken am Start einer offenen Loipe
-  if (W && !night && G.plan.xc && rnd() < G.plan.xc / Math.max(1, G.plan.total)) {
-    const loipes = G.paths.filter((p) => p.type === 'loipe' && pathUsable(p));
-    if (loipes.length) return spawnXc(G, loipes);
+  // Rodler ebenso: sie parken unten an einer offenen Rodelbahn
+  if (W && !night && (G.plan.xc || G.plan.sled)) {
+    const r = rnd() * Math.max(1, G.plan.total), xc = G.plan.xc || 0;
+    if (r < xc) {
+      const loipes = G.paths.filter((p) => p.type === 'loipe' && pathUsable(p));
+      if (loipes.length) return spawnXc(G, loipes);
+    } else if (r < xc + (G.plan.sled || 0)) {
+      const runs = G.paths.filter((p) => p.type === 'schlitten' && pathUsable(p));
+      if (runs.length) return spawnSled(G, runs);
+    }
   }
   // Tourengeher: brauchen eine offene Route, die im Tal beginnt
   let tourStart = -1;
@@ -659,6 +761,53 @@ function spawnXc(G, loipes) {
   G.skiers.push(s);
   walkTo(s, a.x, a.z, { type: 'xc', path: p.id });
   return s;
+}
+// Rodler: parken unten an der Bahn, ziehen den Schlitten zu Fuß hinauf und fahren hinunter (ein paar Mal)
+const SLED_UP = 12, SLED_DOWN = 30; // Tempo bergauf zu Fuß / bergab auf dem Schlitten (wie Wanderer und gemütliche Skifahrer)
+function spawnSled(G, runs) {
+  const k = G.plan.k;
+  let sum = 0; for (const p of runs) sum += p.len;
+  let r = rnd() * sum, p = runs[0];
+  for (const q of runs) { r -= q.len; if (r <= 0) { p = q; break; } }
+  const n = p.pts.length, a = p.pts[n - 1], b = p.pts[Math.max(0, n - 3)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  // Parkplatz neben dem unteren Ende
+  const ax = a.x - (b.z - a.z) / L * 16, az = a.z + (b.x - a.x) / L * 16;
+  const s = {
+    id: skierSeq++, name: pick(FIRST), type: 'sled', mode: 'sled', skill: rnd() < 0.5 ? 0 : 1,
+    x: ax + (rnd() - 0.5) * 8, z: az + (rnd() - 0.5) * 8, hx: ax, hz: az, st: 'walk', node: -1,
+    ci: Math.floor(rnd() * SKIER_COLORS.length), k, hunger: 0.05 + rnd() * 0.2, cold: 0, energy: 0.8 + rnd() * 0.4,
+    mood: 64, leaveAt: Math.min(LIFT_CLOSE + 20, Math.max(840 + rnd() * 150, G.time + 120 + rnd() * 60)), wantsHome: false,
+    phase: rnd() * 6, amp: 0.3, lane: 0, laneT: 0, head: 0, lean: 0,
+    pid: 0, lastPid: 0, runs: 0, night: false, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(),
+  };
+  earn(G, 6 * k, 'schlitten'); G.today.guests += k; G.today.rodler = (G.today.rodler || 0) + k;
+  think(s, pick(['Heute wird gerodelt! 🛷', 'Schlitten geschnappt und los 🛷', 'Auf zur ' + p.name + '!']));
+  G.skiers.push(s);
+  walkTo(s, a.x, a.z, { type: 'sled', path: p.id });
+  return s;
+}
+// Wie weit hinauf? So weit, dass Aufstieg und Abfahrt bis zur Heimgehzeit passen – auf langen Bahnen höchstens gut zwei Stunden bergauf.
+// Rückgabe: Strecke ab dem unteren Ende in Metern (0 = es lohnt nicht mehr)
+function sledClimb(G, s, L) {
+  const min = Math.min((Math.min(s.leaveAt, LIFT_CLOSE + 20) - G.time) * 0.9, 190);
+  const d = Math.min(L, min / MIN_PER_SEC / (1 / SLED_UP + 1 / SLED_DOWN));
+  return d >= Math.min(L, 150) ? d : 0;
+}
+function startSled(G, s, p) {
+  if (!p || !pathUsable(p)) { goExit(G, s); return; }
+  if (!p.cum) { p.cum = [0]; for (let k = 1; k < p.pts.length; k++) p.cum.push(p.cum[k - 1] + Math.hypot(p.pts[k].x - p.pts[k - 1].x, p.pts[k].z - p.pts[k - 1].z)); }
+  const L = p.cum[p.cum.length - 1], up = sledClimb(G, s, L);
+  if (!up) { goExit(G, s); return; }
+  s.st = 'sled'; s.pid = p.id; s.ld = L; s.dir = -1; s.xk = p.pts.length - 2; s.upTo = L - up;
+  if (!s.goal) s.goal = 1 + Math.floor(rnd() * 3); // gewünschte Abfahrten
+  p.runsToday += s.k;
+}
+function endSled(G, s, p) {
+  s.st = 'walk'; s.pid = 0;
+  s.mood += 6 + Math.min(3, s.runs) * 2;
+  think(s, pick(['Das war ein Spaß! 🛷', 'Rodeln macht einfach glücklich 😄', 'Die ' + p.name + ' ist toll!']));
+  if (G.time < LIFT_CLOSE && tryXcHut(G, s)) return;
+  goExit(G, s);
 }
 // Langlauf: der Spur folgen – Runden drehen bzw. hin und zurück, bis die Wunschstrecke geschafft ist
 function startXc(G, s, p) {
@@ -770,7 +919,7 @@ function typeOkFor(s, p) {
   if (s.mode === 'tour') return p.type === 'tour';
   if (s.mode === 'ski') return p.type === 'piste';
   if (s.mode === 'bike') return p.type === 'trail' || p.type === 'piste';
-  return p.type === 'piste' || p.type === 'trail';
+  return p.type === 'piste' || p.type === 'trail' || p.type === 'wander';
 }
 function edgeUsable(G, s, e) {
   if (e.k === 2) { const l = G.byId.get(e.id); return l && (liftRunning(G, l) || (s.wantsHome && liftHomeRun(G, l))) && (!s.night || l.night); }
@@ -840,7 +989,7 @@ function decide(G, s) {
     let sc;
     if (e.k !== 2) {
       const p = G.byId.get(e.id);
-      sc = (p.type === 'piste' && s.mode === 'ski' ? PREF[s.skill][p.diff] : s.mode === 'bike' && p.type === 'trail' ? 1.2 : 0.6) + 0.02;
+      sc = (p.type === 'piste' && s.mode === 'ski' ? PREF[s.skill][p.diff] : s.mode === 'bike' && p.type === 'trail' ? 1.2 : s.mode === 'hike' && p.type === 'wander' ? 1.8 : 0.6) + 0.02;
       if (e.id === s.pid) sc *= 6;
       else { if (e.id === s.lastPid) sc *= 0.5; if (!s.seen.has(e.id)) sc *= 1.4; }
       if (e.k === 1 && continues) sc *= 0.3;
@@ -906,10 +1055,13 @@ function onNewPath(G, s, p) {
     else if (d === 1) { s.mood -= 3; G.today.cmp.hard += s.k; think(s, 'Puh, die ' + p.name + ' ist ganz schön schwer.'); }
     else if (d === 0) { s.mood += 3; if (rnd() < 0.3) think(s, 'Die ' + p.name + ' ist genau mein Ding! 😊'); }
     else s.mood += 1;
+    // Zeitmessanlage: kleine Freude an der eigenen Zeit
+    if (p.timing && rnd() < 0.25) { s.mood += 1; if (rnd() < 0.5) think(s, pick(['Neue Bestzeit! ⏱️', 'Mal sehen, was die Uhr sagt ⏱️', 'Schneller als gestern! 🏁'])); }
     // Andrang
     const comfort = G.forecast ? G.forecast.comfort : 1000;
     if (G.today.guests > comfort * 1.1 && rnd() < 0.5) { s.mood -= 2; G.today.cmp.crowd += s.k; if (rnd() < 0.3) think(s, 'So voll hier auf der Piste! 👥'); }
   } else if (s.mode === 'bike' && p.type === 'trail') { s.mood += 3; if (rnd() < 0.3) think(s, 'Geiler Trail! 🤘'); }
+  else if (s.mode === 'hike' && p.type === 'wander') { s.mood += 4; if (rnd() < 0.25) think(s, pick(['Ein richtig schöner Wanderweg! 🥾', 'Hier lässt es sich wandern 🌼', 'Was für eine Aussicht! ⛰️'])); }
   else if (s.mode === 'hike') { s.mood += 1.5; if (rnd() < 0.2) think(s, 'Was für eine Aussicht! ⛰️'); }
 }
 
@@ -1114,6 +1266,37 @@ function updateSkier(G, s, dt, dm) {
       s.phase += sp / 2.2;
       break;
     }
+    case 'sled': {
+      const p = G.byId.get(s.pid);
+      if (!p || !p.cum) { s.st = 'walk'; goExit(G, s); break; }
+      const L = p.cum[p.cum.length - 1], last = p.pts.length - 2;
+      const seg = () => { let k = Math.max(0, Math.min(last, s.xk || 0)); while (k < last && p.cum[k + 1] <= s.ld) k++; while (k > 0 && p.cum[k] > s.ld) k--; s.xk = k; return k; };
+      const k0 = seg(), A = p.pts[k0], B = p.pts[k0 + 1];
+      const slope = Math.max(0, A.y - B.y) / (p.cum[k0 + 1] - p.cum[k0] || 1);
+      const down = s.dir > 0;
+      const sp = (down ? SLED_DOWN * clamp(0.55 + slope * 3.5, 0.6, 1.6) : SLED_UP * clamp(1.15 - slope * 1.5, 0.7, 1.1)) * dt;
+      s.ld += sp * s.dir;
+      // bergauf: bei gesperrter Bahn oder wenn es Zeit wird, gleich von hier aus hinunter
+      if (!down && (!pathUsable(p) || G.time >= Math.min(s.leaveAt, LIFT_CLOSE + 20) - (L - s.ld) / SLED_DOWN * MIN_PER_SEC)) s.dir = 1;
+      if (!down && s.ld <= (s.upTo || 0)) { s.ld = Math.max(0, s.ld); s.dir = 1; }
+      else if (s.ld >= L) {
+        s.ld = L; s.runs++;
+        const e = p.pts[p.pts.length - 1]; s.x = e.x; s.z = e.z;
+        const up = sledClimb(G, s, L);
+        if (s.runs >= s.goal || !pathUsable(p) || !up) { endSled(G, s, p); break; }
+        s.dir = -1; s.upTo = L - up; s.mood += 2; p.runsToday += s.k;
+        if (rnd() < 0.4) think(s, pick(['Gleich nochmal! 🛷', 'Und wieder hinauf …', 'Noch eine Fahrt!']));
+      }
+      const kk = seg();
+      const P0 = p.pts[kk], P1 = p.pts[kk + 1], sg = p.cum[kk + 1] - p.cum[kk] || 1, u = clamp((s.ld - p.cum[kk]) / sg, 0, 1);
+      const ex = (P1.x - P0.x) / sg * s.dir, ez = (P1.z - P0.z) / sg * s.dir;
+      // hinauf am Rand, hinunter in der Mitte mit leichtem Schlingern
+      s.phase += sp / (s.dir > 0 ? 9 : 2.2);
+      const lane = s.dir > 0 ? Math.sin(s.phase) * Math.max(0.3, p.width / 2 - 1.8) : Math.max(1.2, p.width / 2 - 0.8);
+      s.x = lerp(P0.x, P1.x, u) - ez * lane; s.z = lerp(P0.z, P1.z, u) + ex * lane;
+      s.head = Math.atan2(ez, ex); s.lean = s.dir > 0 ? -Math.cos(s.phase) * 0.2 : 0;
+      break;
+    }
     case 'inside': s.timer -= dm; if (s.timer <= 0) leaveBuilding(G, s); break;
     case 'fallen': s.timer -= dt; if (s.timer <= 0) s.st = 'move'; break;
     case 'buried': s.timer -= dm; if (s.timer <= 0) { s.st = 'fade'; s.timer = 1; } break;
@@ -1183,6 +1366,7 @@ function arrive(G, s, th2) {
     case 'enter': { const b = G.byId.get(th2.b); if (th2.back === 'family') s.backFamily = true; if (b) enterBuilding(G, s, b); else resumeFrom(G, s); break; }
     case 'resume': s.node = th2.node; decide(G, s); break;
     case 'xc': startXc(G, s, G.byId.get(th2.path)); break;
+    case 'sled': startSled(G, s, G.byId.get(th2.path)); break;
     case 'rodel': {
       const p = G.byId.get(th2.path);
       if (!p) { goFamily(G, s); break; }

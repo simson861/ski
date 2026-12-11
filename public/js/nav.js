@@ -33,7 +33,7 @@ function buildNav(G) {
   const REAL = G;
   const nodes = []; // {x, z, y, p, k, lift, valley}
   const pathBase = new Map();
-  const navPaths = G.paths.filter((p) => p.type !== 'rodel' && p.type !== 'loipe'); // Rodelbahn und Loipe sind eigene Wege
+  const navPaths = G.paths.filter((p) => p.type !== 'rodel' && p.type !== 'loipe' && p.type !== 'schlitten'); // Rodelbahnen und Loipe sind eigene Wege
   for (const p of navPaths) {
     pathBase.set(p.id, nodes.length);
     p.pts.forEach((pt, k) => nodes.push({ x: pt.x, z: pt.z, y: pt.y, p, k, valley: inValley(G, pt.x, pt.z) }));
@@ -152,7 +152,7 @@ function buildNav(G) {
     return d;
   };
   const modes = {
-    ski: ['piste'], hike: ['piste', 'trail'], bike: ['trail', 'piste'],
+    ski: ['piste'], hike: ['piste', 'trail', 'wander'], bike: ['trail', 'piste'],
   };
   const dist = {}, distDown = {};
   for (const m in modes) { dist[m] = run(modes[m], true); distDown[m] = run(modes[m], false); }
@@ -186,10 +186,12 @@ function buildNav(G) {
     const pref = [0.05, 0.05, 0.05];
     let any = false;
     for (const e of out[from]) {
+      // ein Wanderweg allein ist nur an sommertauglichen Bahnen ein Weg hinunter
+      if (e.k !== 2 && !LIFTS[l.type].summer && (G.byId.get(e.id) || {}).type === 'wander') continue;
       any = true;
       if (e.k === 2) { for (let s = 0; s < 3; s++) pref[s] = Math.max(pref[s], 0.5); continue; }
       const p = G.byId.get(e.id);
-      if (!p) continue;
+      if (!p || p.type === 'wander') continue;
       for (let s = 0; s < 3; s++) pref[s] = Math.max(pref[s], p.type === 'piste' ? PREF[s][p.diff] : 0.6);
     }
     // Wanderern und Bikern ist die Pistenfarbe egal: ihnen reicht ein Weg hinunter (Biker am liebsten ein Trail)
@@ -197,8 +199,8 @@ function buildNav(G) {
     for (const e of out[from]) {
       const p = e.k === 2 ? null : G.byId.get(e.id);
       if (e.k !== 2 && !p) continue;
-      foot.hike = Math.max(foot.hike, p ? 1 : 0.5);
-      foot.bike = Math.max(foot.bike, !p ? 0.5 : p.type === 'trail' ? 1 : 0.6);
+      foot.hike = Math.max(foot.hike, !p ? 0.5 : p.type === 'wander' ? 1.5 : 1);
+      if (!p || p.type !== 'wander') foot.bike = Math.max(foot.bike, !p ? 0.5 : p.type === 'trail' ? 1 : 0.6);
     }
     l.topPref = pref; l.topPrefFoot = foot; l.deadEnd = !any;
     l.noReturn = !isFinite(dist.ski[from]) && !isFinite(dist.hike[from]);
@@ -219,8 +221,12 @@ function buildNav(G) {
     const b = pathBase.get(p.id), last = b + p.pts.length - 1;
     if (p.type === 'tour') p.deadEnd = !nodes[last].valley || (!out[b].some((e) => e.k === 1 && G.byId.get(e.id) && G.byId.get(e.id).type === 'piste') && !free.has(b));
     // keine Sackgasse: der Weg geht weiter, endet im Tal oder an einer Bergstation, deren Bahn Gäste talwärts mitnimmt
-    else p.deadEnd = !out[last].length && !nodes[last].valley && !downAt.has(last);
+    // (ein Wanderweg hilft nur Wanderern weiter, nicht Skifahrern oder Bikern)
+    else p.deadEnd = !out[last].some((e) => e.k === 2 || p.type === 'wander' || (G.byId.get(e.id) || {}).type !== 'wander') && !nodes[last].valley && !downAt.has(last);
   }
+  // Zeitmessanlagen: Pisten mit Rennstrecke (Gäste freuen sich über ihre Zeit)
+  const timers = G.buildings.filter((b) => b.type === 'zeitmessung');
+  for (const p of navPaths) p.timing = p.type === 'piste' && timers.some((b) => distToPath(p, b.x, b.z)[0] < p.width / 2 + 6);
   REAL.nightLifts = nightLifts;
   REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, lit, pathBase, liftTop, valleyLifts, free, downAt };
 }

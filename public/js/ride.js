@@ -15,6 +15,8 @@ const RIDE = {
   cruise: 27, cruiseK: 0.5, cruiseA: 2.5, // Schuss in der Hocke: auf flachen Pisten zieht es bis zu diesem Tempo (m/s) von selbst
   dist: 10, eye: 1.4, pitch: 0.17, fov: 64, fovV: 0.4, head: 1.7, // Verfolgerkamera
   boost: 0.9, boostV: 5,     // ↑ über dem Anschiebetempo: etwas Schub (m/s²) und höheres Hocke-Tempo (m/s)
+  tiltDeg: 26, tiltMax: 0.75, tiltDead: 2, // Neigen: so viele Grad Schräglage geben den größten Einschlag (tiltMax), kleine Totzone um die Mitte
+  touchSteer: 0.38, touchEase: 3.5,      // Finger: nur halber Lenkeinschlag und weicheres Einlenken (Tasten: voll, Ease 7)
   show: 0.75,                            // Anzeige: Das Tempo ist fürs Fahrgefühl überhöht, angezeigt wird ein glaubwürdiger Wert
   tree: 1.3, fallT: 1.6,                 // Abstand, ab dem ein Baum trifft; Dauer eines Sturzes
 };
@@ -23,7 +25,44 @@ const RIDE_KEYS = {
 };
 
 const Ride = {
-  active: false, r: null, bar: null, hands: null, keys: new Set(), touch: new Map(),
+  active: false, r: null, bar: null, hands: null, pad: null, padOn: new Set(), keys: new Set(), touch: new Map(),
+  // Lenken durch Neigen des Geräts (Lagesensor): gemerkte Wahl, aktueller Zustand, letzte Schräglage in Grad, Nullstellung
+  tilt: { on: false, deg: null, zero: null, bound: false },
+  get tiltPref() { return Store.get('pistengaudi-ride-tilt') === '1'; },
+  set tiltPref(v) { Store.set('pistengaudi-ride-tilt', v ? '1' : '0'); },
+  get tiltCan() { return typeof DeviceOrientationEvent !== 'undefined' && matchMedia('(pointer: coarse)').matches; },
+  // Schräglage des Bildschirms (Grad, rechts unten = positiv) aus den Sensorwinkeln. Gerechnet wird über die Richtung
+  // „oben“ im Gerät: Das bleibt stetig, auch wenn das Handy im Querformat aufrecht gehalten wird (dort springen beta/gamma).
+  tiltOf(beta, gamma, angle) {
+    const b = beta * Math.PI / 180, g = gamma * Math.PI / 180;
+    const ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b);
+    const a = ((Math.round(angle / 90) % 4) + 4) % 4; // Bildschirmdrehung in Vierteln
+    const along = a === 0 ? ux : a === 1 ? -uy : a === 2 ? -ux : uy; // Anteil von „oben“ entlang der Bildschirm-Rechtsachse
+    return -Math.asin(clamp(along, -1, 1)) * 180 / Math.PI;
+  },
+  onTilt(e) {
+    const T = this.tilt;
+    if (e.beta === null || e.gamma === null) return;
+    const so = window.screen && window.screen.orientation;
+    T.deg = this.tiltOf(e.beta, e.gamma, so && typeof so.angle === 'number' ? so.angle : +window.orientation || 0);
+    // Nullstellung: die Haltung beim Start, solange sie nicht schon stark schief ist
+    if (T.zero === null) T.zero = Math.abs(T.deg) < 20 ? T.deg : 0;
+  },
+  // Einschalten braucht auf iPhone/iPad eine Erlaubnis, die nur direkt nach einem Fingertipp erfragt werden darf
+  async tiltEnable(on) {
+    const T = this.tilt;
+    if (on && this.tiltCan) {
+      try {
+        if (typeof DeviceOrientationEvent.requestPermission === 'function' && (await DeviceOrientationEvent.requestPermission()) !== 'granted') on = false;
+      } catch (err) { on = false; }
+      if (!on) UI.toast('Der Lagesensor ist nicht freigegeben – gelenkt wird weiter mit den Knöpfen.', 'warn', null, 3500);
+    } else on = false;
+    if (on && !T.bound) { T.bound = true; window.addEventListener('deviceorientation', (e) => { if (this.tilt.on) this.onTilt(e); }); }
+    T.on = on; T.deg = null; T.zero = null;
+    const b = this.bar && this.bar.querySelector('.rd-tilt');
+    if (b) b.classList.toggle('primary', on);
+    if (this.pad) this.pad.classList.toggle('tilt', on);
+  },
   // Ansicht: Ich-Sicht (Vorgabe) oder Verfolger
   get fp() { return Store.get('pistengaudi-ride-fp') !== '0'; },
   set fp(v) { Store.set('pistengaudi-ride-fp', v ? '1' : '0'); },
@@ -65,9 +104,10 @@ const Ride = {
       goal: { x: goal.x, z: goal.z, r: Math.max(12, p.width * 0.8) }, obs: null, obsAt: null,
       fp: this.fp, eyeY: 0, lookY: 0, brake: 0, slow: 1,
     };
+    this.tilt.zero = null; // Neustart: Haltung neu als Mitte nehmen
     this.r.y = this.r.y0 = this.groundY(this.r.x, this.r.z);
     S3.ride = this.r;
-    this.keys.clear(); this.touch.clear();
+    this.keys.clear(); this.touch.clear(); this.padOn.clear();
     this.setResult('');
     this.camera(1);
     this.hud(true);
@@ -81,10 +121,12 @@ const Ride = {
     document.body.classList.remove('ride');
     if (this.bar) { this.bar.remove(); this.bar = null; }
     if (this.hands) { this.hands.remove(); this.hands = null; }
+    if (this.pad) { this.pad.remove(); this.pad = null; }
+    this.tilt.on = false;
     if (this.camSave) Object.assign(S3.cam, this.camSave);
     S3.cam.follow = null;
     if (G) G.speed = this.speedSave ?? 1;
-    this.keys.clear(); this.touch.clear();
+    this.keys.clear(); this.touch.clear(); this.padOn.clear();
     UI.updateHud(true);
   },
 
@@ -93,16 +135,18 @@ const Ride = {
     const bar = el('div', '', '');
     bar.id = 'ridebar';
     bar.innerHTML = '<div class="rd-row"><b class="rd-v">0 km/h</b><span class="rd-t">0:00</span><span class="rd-h">0 Hm</span>' +
-      '<button class="btn rd-view" aria-label="Ansicht wechseln">' + ICON('camera') + '</button><button class="btn rd-again" aria-label="Neu starten">↻</button><button class="btn rd-close" aria-label="Beenden">' + ICON('close') + '</button></div>' +
+      (this.tiltCan ? '<button class="btn rd-tilt" aria-label="Lenken durch Neigen">' + ICON('tilt') + '</button>' : '') + '<button class="btn rd-view" aria-label="Ansicht wechseln">' + ICON('camera') + '</button><button class="btn rd-again" aria-label="Neu starten">↻</button><button class="btn rd-close" aria-label="Beenden">' + ICON('close') + '</button></div>' +
       '<div class="rd-res" hidden></div>' +
       '<div class="rd-tip">' + (matchMedia('(pointer: coarse)').matches
-        ? 'Links oder rechts halten lenkt · beide Seiten halten bremst · oben halten beschleunigt'
+        ? '◀ ▶ lenken (oder Handy neigen: Knopf oben) · ▲ beschleunigen · ▼ bremsen'
         : '← → lenken · ↑ beschleunigen · ↓ oder Leertaste bremsen · V Ansicht · R neu starten · Esc beenden') + '</div>';
     document.body.appendChild(bar);
     this.bar = bar;
     bar.querySelector('.rd-close').onclick = () => this.stop();
     bar.querySelector('.rd-again').onclick = () => this.again();
     bar.querySelector('.rd-view').onclick = () => this.toggleView();
+    const tb = bar.querySelector('.rd-tilt');
+    if (tb) tb.onclick = async () => { await this.tiltEnable(!this.tilt.on); this.tiltPref = this.tilt.on; if (this.tilt.on) UI.toast('Handy wie ein Lenkrad neigen. Die jetzige Haltung ist die Mitte.', 'info', null, 3000); };
     // Hände mit Stöcken am unteren Bildrand (nur Ich-Sicht): reine Bildschirmebene, kein 3D-Modell
     const hand = '<svg viewBox="0 0 200 260" aria-hidden="true"><path d="M104 120 L132 260 L118 260 L92 124 Z" fill="#30343c"/><rect x="84" y="62" width="20" height="40" rx="8" fill="#1d2027"/>' +
       '<path d="M206 262 L96 262 L66 160 L128 104 L206 176 Z" fill="#e2543f"/><path d="M206 262 L150 262 L108 122 L128 104 L206 176 Z" fill="#c4442f"/><path d="M66 160 L128 104 L140 116 L76 174 Z" fill="#2b2f3a"/>' +
@@ -110,6 +154,20 @@ const Ride = {
       '<path d="M122 84 Q150 86 148 112 Q146 130 128 128 Z" fill="#1d2027"/></svg>';
     const hands = el('div', '', '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div>');
     hands.id = 'ridehands';
+    // Knöpfe für den Finger: links lenken, rechts beschleunigen und bremsen. Sichtbar auf Touch-Geräten (und sobald ein Finger tippt).
+    const pad = el('div', '', '<div class="rp-g l"><button class="rp" data-a="l" aria-label="Links lenken">◀</button><button class="rp" data-a="r" aria-label="Rechts lenken">▶</button></div>' +
+      '<div class="rp-g r"><button class="rp" data-a="b" aria-label="Bremsen">▼</button><button class="rp go" data-a="p" aria-label="Beschleunigen">▲</button></div>');
+    pad.id = 'ridepad';
+    pad.hidden = !matchMedia('(pointer: coarse)').matches;
+    for (const b of pad.querySelectorAll('.rp')) {
+      const a = b.dataset.a, set = (on) => { if (on) this.padOn.add(a); else this.padOn.delete(a); b.classList.toggle('on', on); };
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* egal */ } set(true); });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => set(false));
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    document.body.appendChild(pad);
+    this.pad = pad;
+    this.tiltEnable(this.tiltPref); // Start kommt aus einem Fingertipp: Erlaubnis darf hier erfragt werden
     document.body.appendChild(hands);
     this.hands = hands;
     setTimeout(() => { const t = bar.querySelector('.rd-tip'); if (t) t.classList.add('fade'); }, 9000);
@@ -155,18 +213,32 @@ const Ride = {
     e.preventDefault();
     if (down) this.keys.add(e.code); else this.keys.delete(e.code);
   },
-  zone(e) { return { s: e.clientX < window.innerWidth / 2 ? -1 : 1, top: e.clientY < window.innerHeight * 0.3 }; },
-  pdown(e) { this.touch.set(e.pointerId, this.zone(e)); },
+  zone(e) { return { s: e.clientX < window.innerWidth / 2 ? -1 : 1 }; },
+  pdown(e) { if (e.pointerType === 'touch' && this.pad) this.pad.hidden = false; this.touch.set(e.pointerId, this.zone(e)); },
   pmove(e) { if (this.touch.has(e.pointerId)) this.touch.set(e.pointerId, this.zone(e)); },
   pup(e) { this.touch.delete(e.pointerId); },
-  // Lenkung (−1 links … 1 rechts), Bremsen, Anschieben aus Tasten und Fingern
+  // Lenkung (−1 links … 1 rechts), Bremsen, Anschieben aus Tasten, Knöpfen und Fingern.
+  // Finger lenken nur mit halbem Einschlag und weicher (soft): Ein Knopf kennt nur an/aus, voll wäre am Handy viel zu zackig.
   controls() {
     let l = 0, rr = 0, b = 0, p = 0;
     for (const c of this.keys) { const a = RIDE_KEYS[c]; if (a === 'l') l = 1; else if (a === 'r') rr = 1; else if (a === 'b') b = 1; else if (a === 'p') p = 1; }
-    let tl = 0, tr = 0;
-    for (const t of this.touch.values()) { if (t.top) p = 1; else if (t.s < 0) tl = 1; else tr = 1; }
-    if (tl && tr) b = 1; else { l = l || tl; rr = rr || tr; }
-    return { steer: rr - l, brake: b, push: p };
+    const P = this.padOn;
+    let tl = P.has('l') ? 1 : 0, tr = P.has('r') ? 1 : 0;
+    if (P.has('b')) b = 1;
+    if (P.has('p')) p = 1;
+    // neben den Knöpfen: linke oder rechte Bildschirmhälfte halten lenkt ebenfalls, beide Hälften bremsen
+    let hl = 0, hr = 0;
+    for (const t of this.touch.values()) { if (t.s < 0) hl = 1; else hr = 1; }
+    if (hl && hr) b = 1; else { tl = tl || hl; tr = tr || hr; }
+    const key = rr - l, fin = (tr - tl) * RIDE.touchSteer;
+    // Neigen: stufenlos – wenig Schräglage, weite Kurve. Knöpfe und Tasten gehen vor, solange sie gedrückt sind.
+    const T = this.tilt;
+    let tilt = 0;
+    if (T.on && T.deg !== null && T.zero !== null && !key && !fin) {
+      const d = T.deg - T.zero, m = Math.abs(d) - RIDE.tiltDead;
+      if (m > 0) tilt = Math.sign(d) * Math.min(1, m / (RIDE.tiltDeg - RIDE.tiltDead)) * RIDE.tiltMax;
+    }
+    return { steer: key || fin || tilt, brake: b, push: p, soft: !key };
   },
 
   // ---------- Fahrt ----------
@@ -209,7 +281,7 @@ const Ride = {
     const G = Game.G, r = this.r;
     if (r.fall > 0) { r.fall -= rt; r.v = 0; r.lean = 0; return; }
     const c = r.done ? { steer: 0, brake: 1, push: 0 } : this.controls();
-    r.steer += (c.steer - r.steer) * Math.min(1, rt * 7);
+    r.steer += (c.steer - r.steer) * Math.min(1, rt * (c.soft ? RIDE.touchEase : 7));
     r.brake += (c.brake - r.brake) * Math.min(1, rt * 7);
     const [gx, gz] = tgrad(G, r.x, r.z), gm = Math.hypot(gx, gz);
     // im Stand drehen die Ski von selbst langsam in die Falllinie

@@ -3,6 +3,29 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.47.0', items: [
+    '🤝 Skiverbund mit dem Nachbartal (unter „Ziele“): Baue eine Kabinen- oder Pendelbahn bis an den Rand deines Gebiets, schließe den Vertrag – und das Nachbargebiet bringt dir mit dem gemeinsamen Skipass Gäste, statt sie abzuziehen. Je größer es wird, desto mehr',
+    '🏨 Resorthotel (ab Winter 5, unter „Service“): ein langes Ferienhotel mit 280 Betten und hohem Mittelbau, ausbaubar zum „Resort mit Spa“ und zum „Grand Resort“ mit 440 Betten. Braucht einen großen, ebenen Bauplatz',
+    '📱 Selbst fahren am Handy: sichtbare Knöpfe zum Lenken, Beschleunigen und Bremsen, ruhigere Lenkung – und auf Wunsch lenkst du durch Neigen des Handys (Knopf mit dem schrägen Handy oben in der Leiste). Rote und schwarze Pisten sind etwas langsamer, insgesamt ist die Fahrt deutlich flotter',
+  ] },
+  { v: '2.46.0', items: [
+    '📋 Saisonaufträge (Karriere, ab Winter 3): Jede Saison bekommst du drei neue Aufträge – zum Beispiel mehr Gäste als im Vorjahr, wenige Beschwerden über Wartezeiten oder neue Pisten bauen. Am Saisonende gibt es dafür Geld und Prestige. Den Stand siehst du unter „Ziele“',
+    '🎖️ Prestige und Gütesiegel: Mit Prestige steigst du vom „Geheimtipp“ bis zur „Legende der Alpen“ auf. Acht Gütesiegel wie „Familienskigebiet“, „Freeride-Mekka“ oder „Schneesicher“ belohnen ein Gebiet mit klarem Profil – jedes Siegel und jeder Rang lockt mehr Gäste an',
+    '🥊 Konkurrenz im Nachbartal: Ab Winter 3 wächst nebenan ein zweites Skigebiet, das jedes Jahr ausbaut und manchmal die Preise senkt. Die Gäste vergleichen Angebot und Preis – wer stehen bleibt, verliert Gäste',
+    '🔥 Gästetrends: Alle zwei Jahre ist etwas anderes angesagt – Skitouren, Langlauf, Rodeln, Freeride, Freestyle, E-Bike, Wandern, Familienurlaub oder Nachtskilauf. Was gerade im Trend liegt, bringt deutlich mehr Gäste',
+    '🌡️ Das Klima wird wärmer: Ab Winter 4 wird jeder Winter ein wenig milder und es fällt etwas weniger Neuschnee. Hohe Lagen, Speicherteiche und Schneekanonen werden mit den Jahren wichtiger',
+  ] },
+  { v: '2.45.0', items: [
+    '🆕 Nach ein paar Saisons kommen neue Bau-Möglichkeiten dazu – im Baumenü siehst du schon vorher, ab wann (🔒). Der Saisonbericht sagt dir, was gerade neu ist. Im freien Bauen ist alles sofort da',
+    '⏱️ Zeitmessanlage (ab Winter 2, unter „Service“): Starthaus, Tore, Zielbogen und Anzeigetafel mitten auf der Piste. Macht dein Gebiet ein kleines bisschen attraktiver, und die Gäste freuen sich über ihre Bestzeit',
+    '🚶 Wanderwege (ab Sommer 2, unter „Wege“): schmale, günstige Bergwege von der Bergstation ins Tal, zu einem Lift oder zu einer Piste. Wanderer nehmen sie am liebsten und sind dort zufriedener als auf der Skipiste; gelbe Wegweiser zeigen Start und Ziel',
+    '🛷 Rodelbahn für den Winter (ab Winter 3, unter „Wege“): eine Naturrodelbahn bergab, bis 3 km lang. Rodler zahlen 6 €, parken unten, ziehen den Schlitten zu Fuß hinauf und sausen hinunter – ganz ohne Lift, ab etwa 10 cm Schnee',
+  ] },
+  { v: '2.44.0', items: [
+    '🚇 Pisten und Wege dürfen auf echten Karten jetzt Hauptstraße und Bahn queren: An der Kreuzung entsteht eine Galerie, die Straße verschwindet zwischen zwei Portalen unter der Piste. Tunnelbau ist teuer – jede Querung kostet 60.000 € Aufpreis, und sie muss kurz und einigermaßen rechtwinklig sein',
+    '🏠 Im Sommer haben die Dächer Platten in Ocker und Schiefergrau statt einheitlichem Rotbraun',
+    '🚠 Talstationen sind am Einstieg offen: Die Rückwand ist nur noch oben verglast, bei der Pendelbahn führt ein Durchgang unter dem Maschinenhaus hindurch',
+  ] },
   { v: '2.43.2', items: [
     '💨 Selbst fahren: Auf flachen Pisten geht es noch einmal rund ein Fünftel flotter voran. Der Tacho zeigt dafür jetzt realistischere Werte',
   ] },

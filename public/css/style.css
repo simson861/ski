@@ -318,6 +318,14 @@ body.ride #toasts { top: calc(96px + var(--sat)); }
 #ridehands .rh.r { right: 7%; }
 #ridehands svg { display: block; width: 100%; height: auto; }
 #ridebar .rd-res { margin-top: 6px; font-size: 14px; text-align: center; }
+#ridepad { position: fixed; left: 0; right: 0; bottom: calc(18px + var(--sab)); z-index: 8; display: flex; justify-content: space-between; padding: 0 calc(16px + var(--sar)) 0 calc(16px + var(--sal)); pointer-events: none; }
+#ridepad[hidden] { display: none; }
+#ridepad .rp-g { display: flex; gap: 14px; pointer-events: auto; }
+#ridepad .rp { width: 68px; height: 68px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.75); background: rgba(20, 28, 44, 0.38); color: #fff; font-size: 26px; line-height: 1; display: grid; place-items: center; padding: 0;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+#ridepad.tilt .rp-g.l { opacity: 0.45; }
+#ridepad .rp.go { background: rgba(52, 199, 89, 0.5); }
+#ridepad .rp.on { background: rgba(255, 255, 255, 0.55); color: #1d2433; transform: scale(0.94); }
 #ridebar .rd-tip { margin-top: 4px; text-align: center; font-size: 12px; color: var(--muted); transition: opacity 1s; }
 #ridebar .rd-tip.fade { opacity: 0; height: 0; margin: 0; overflow: hidden; }
 #photobar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--sab)); z-index: 8; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
@@ -441,6 +449,7 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 .loan > div { display: flex; flex-direction: column; } .loan b { font-size: 15px; font-variant-numeric: tabular-nums; }
 .box .bar { width: 100%; margin: 4px 0; }
 .box .fac .bar { width: 120px; }
+.goals.tasks li.done, .goals.tasks li { text-decoration: none; color: inherit; } .goals.tasks .bar { width: 120px; margin-left: 10px; } .mcard ul.goals { list-style: none; padding: 0; margin: 0 0 8px; text-align: left; }
 .goalhead { display: flex; align-items: center; gap: 8px; margin: 10px 0; } .goalhead .bar { flex: 1; }
 /* PC: breiteres Menü mit Reiter-Leiste links */
 @media (min-width: 900px) {

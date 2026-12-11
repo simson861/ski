@@ -2,6 +2,7 @@
 // Schlichte Liniensymbole (24×24, Strichfarbe = Textfarbe) für Leiste, HUD und Knöpfe
 
 const ICONS = {
+  tilt: '<rect x="8" y="3.5" width="8" height="15" rx="1.8" transform="rotate(18 12 11)"/><path d="M3.5 19.5c2.5 1.7 5.5 2 8.5 2s6-.3 8.5-2"/>',
   path: '<path d="M4 20c3-1 5-4 6-7s3-6 6-7"/><path d="M8 21c2.5-1.2 4.2-3.6 5.2-6.4S15.5 9 19 8"/><circle cx="17.5" cy="3.5" r="1.5"/>',
   lift: '<path d="M2 5l20-3"/><path d="M12 3.5v4"/><rect x="6" y="7.5" width="12" height="10" rx="2.5"/><path d="M6 12h12"/><path d="M9 21h6"/>',
   build: '<path d="M3 11l9-7 9 7"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/>',

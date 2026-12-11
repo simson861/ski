@@ -3,9 +3,9 @@
 
 function newToday() {
   return {
-    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, land: 0, reward: 0,
+    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, schlitten: 0, land: 0, reward: 0,
     costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0, costGoods: 0,
-    build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0,
+    build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0, rodler: 0,
     cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0 },
   };
 }
@@ -26,6 +26,7 @@ function newGame(mode, seed, opt) {
     eventsHeld: 0, eventCool: {}, nextEvent: null, activeEvent: null,
     nightLifts: 0, plan: null, tutorial: mode === 'karriere' ? 0 : -1,
     water: 0, village: newVillage(),
+    prestige: 0, seals: [], tasks: [], rival: null, trend: null, warm: 0,
   };
   G.map = CURMAP ? CURMAP.id : null;
   if (mode !== 'sandbox' && !CURMAP) { G.owned[parcelIdx(2, 4)] = true; G.owned[parcelIdx(2, 3)] = true; G.owned[parcelIdx(1, 4)] = true; }
@@ -399,12 +400,13 @@ function liftDocks(G) {
 // Einen gesetzten Punkt andocken: Liftstationen haben Vorrang, sonst der nächste Punkt auf einem passenden Weg
 function snapAny(G, x, z, type, r = 45, skip) {
   let best = null, bd = r;
-  if (type !== 'loipe') for (const d of liftDocks(G)) {
+  if (type !== 'loipe' && type !== 'schlitten') for (const d of liftDocks(G)) {
     const dd = Math.hypot(d.x - x, d.z - z);
     if (dd < bd) { bd = dd; best = { x: d.x, z: d.z, what: d.what, lift: true, top: d.top }; }
   }
   if (best) return best;
-  const okType = (p) => p.type === type || (type === 'tour' && p.type === 'piste') || (type === 'trail' && p.type === 'piste') || (type === 'piste' && p.type === 'piste');
+  // Wanderwege docken auch an Pisten und Bike-Trails an (Wanderer gehen dort weiter)
+  const okType = (p) => p.type === type || ((type === 'tour' || type === 'trail' || type === 'wander') && p.type === 'piste') || (type === 'wander' && p.type === 'trail');
   // gesetzte Punkte bestehender Wege haben Vorrang
   for (const p of G.paths) {
     if (p === skip || !okType(p)) continue;
@@ -413,7 +415,7 @@ function snapAny(G, x, z, type, r = 45, skip) {
   if (best) return best;
   bd = Infinity;
   for (const p of G.paths) {
-    if (p === skip || (p.type !== type && !(type === 'tour' && p.type === 'piste') && !(type === 'trail' && p.type === 'piste'))) continue;
+    if (p === skip || !okType(p)) continue;
     const [d, k] = distToPath(p, x, z);
     if (d < Math.max(r * 0.5, p.width / 2 + 10) && d < bd) { bd = d; best = { x: p.pts[k].x, z: p.pts[k].z, what: p.name, path: true }; }
   }
@@ -440,6 +442,7 @@ function snapPoint(G, x, z, end, type) {
 function planPath(G, type, ctrl, width, editOf) {
   const def = PATHS[type];
   const res = { ok: false, err: '', type, ctrl, width, pts: [], len: 0, diff: 1, drop: 0, cost: 0, trees: [], maxSlope: 0, snaps: [] };
+  if (unlockLocked(G, def)) { res.err = def.name + ' gibt es erst ab ' + unlockLabel(def) + '.'; return res; }
   if (ctrl.length < 2) { res.err = 'Setze mindestens zwei Punkte.'; return res; }
   const flat = !!def.flat; // Loipe: kein Gefälle nötig, Richtung wie gezeichnet
   if (flat && ctrl.length >= 3 && Math.hypot(ctrl[0][0] - ctrl[ctrl.length - 1][0], ctrl[0][1] - ctrl[ctrl.length - 1][1]) < 60) {
@@ -474,21 +477,25 @@ function planPath(G, type, ctrl, width, editOf) {
   }
   const si = flat ? { mx: 0, seg: res.slope, diff: 1 } : slopeInfo(pts), mx = si.mx;
   if (!flat) { res.maxSlope = mx; res.slope = si.seg; res.diff = si.diff; }
-  const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : 0.45;
+  const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : type === 'wander' ? 0.65 : type === 'schlitten' ? 0.35 : 0.45;
   if (mx > maxAllowed) { res.err = 'Zu steil' + (type === 'piste' ? ' – dort ist eine Felswand!' : ' für diesen Weg.'); return res; }
   if (type === 'rodel' && len > 1200) { res.err = 'Eine Rodelbahn darf höchstens 1,2 km lang sein.'; return res; }
-  // Mindestgefälle je nach Länge (ca. 2 %), damit auch kurze Übungshänge am Förderband gehen
-  const minDrop = Math.max(2, len * 0.02);
+  if (type === 'schlitten' && len > 3000) { res.err = 'Eine Rodelbahn darf höchstens 3 km lang sein.'; return res; }
+  // Mindestgefälle je nach Länge (ca. 2 %), damit auch kurze Übungshänge am Förderband gehen; Wanderwege dürfen fast eben sein, Schlitten brauchen 5 %
+  const minDrop = type === 'wander' ? 1 : Math.max(2, len * (type === 'schlitten' ? 0.05 : 0.02));
   if (!flat && res.drop < minDrop) { res.err = 'Zu wenig Gefälle: Die Strecke fällt nur ' + Math.max(0, Math.round(res.drop)) + ' m, nötig sind mindestens ' + Math.ceil(minDrop) + ' m.'; return res; }
   // Grundstück
   for (const p of pts) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe das Grundstück unter „Land“.'; return res; }
-    // echte Karten: Pisten dürfen Nebenstraßen und Güterwege queren, aber keine Hauptstraße oder Bahn
-    if (CURMAP ? Maps.onRoad(CURMAP, p.x, p.z, 2, 8) : inVillage(p.x, p.z)) { res.err = CURMAP ? 'Nicht über die Hauptstraße oder die Bahn.' : 'Nicht durch das Dorf.'; return res; }
+    if (!CURMAP && inVillage(p.x, p.z)) { res.err = 'Nicht durch das Dorf.'; return res; }
     const wErr = waterBlocksPath(p.x, p.z);
     if (wErr) { res.err = wErr; return res; }
   }
+  // echte Karten: Nebenstraßen und Güterwege einfach queren; Hauptstraße und Bahn nur kurz, dort entsteht eine Galerie (Aufpreis)
+  const gal = pathGalleries(pts, width);
+  if (gal.err) { res.err = gal.err; return res; }
+  res.gal = gal.list;
   // Hindernisse
   let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
   for (const p of pts) { bx0 = Math.min(bx0, p.x); bx1 = Math.max(bx1, p.x); bz0 = Math.min(bz0, p.z); bz1 = Math.max(bz1, p.z); }
@@ -504,11 +511,37 @@ function planPath(G, type, ctrl, width, editOf) {
   const treeSet = new Set();
   for (let k = 0; k < pts.length; k++) for (const t of treesNear(G, pts[k].x, pts[k].z, width / 2 + 3)) treeSet.add(t);
   res.trees = [...treeSet];
-  let cost = def.attraction ? def.base + def.perM * len : len * width * def.perM2;
+  let cost = (def.attraction ? def.base + def.perM * len : len * width * def.perM2) + res.gal.length * GALLERY_COST;
   if (editOf) cost = Math.max(0, cost - (editOf.cost || 0) * 0.85) + 1500;
   res.cost = Math.round(cost + res.trees.length * TREE_CLEAR);
   res.ok = true;
   return res;
+}
+
+// Galerien einer Strecke: wo sie auf echten Karten Hauptstraße oder Bahn quert. Die Strecke bleibt auf dem Gelände,
+// die Straße verschwindet zwischen zwei Portalen darunter. Rückgabe { list: [{ x, z, dx, dz, hw, half }], err }
+// (x, z = Mitte auf der Straßenachse, dx/dz = Straßenrichtung, hw = halbe Straßenbreite, half = Abstand der Portale von der Mitte).
+// Wird beim Planen (Regeln, Kosten) und beim Zeichnen aufgerufen; im Spielstand steht nichts davon.
+function pathGalleries(pts, width) {
+  const list = [];
+  if (!CURMAP) return { list, err: '' };
+  const on = pts.map((p) => Maps.onRoad(CURMAP, p.x, p.z, 2, 8)), n = pts.length;
+  for (let i = 0; i < n; i++) {
+    if (!on[i]) continue;
+    let j = i; while (j + 1 < n && on[j + 1]) j++;
+    if (i === 0 || j === n - 1) return { list, err: 'Start und Ziel dürfen nicht auf der Hauptstraße oder der Bahn liegen.' };
+    if (j - i + 1 > 4) return { list, err: 'Hauptstraße und Bahn nur kurz queren (dort entsteht eine Galerie), nicht darauf entlang.' };
+    const m = pts[(i + j) >> 1], sg = Maps.roadSeg(CURMAP, m.x, m.z, 2, 8);
+    if (sg) {
+      const L = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]) || 1, dx = (sg[2] - sg[0]) / L, dz = (sg[3] - sg[1]) / L;
+      const a = pts[i - 1], b = pts[j + 1], pl = Math.hypot(b.x - a.x, b.z - a.z) || 1, sin = Math.abs((b.x - a.x) * dz - (b.z - a.z) * dx) / pl;
+      if (sin < 0.5) return { list, err: 'Zu schräg: Quere Hauptstraße oder Bahn möglichst rechtwinklig.' };
+      const t = clamp((m.x - sg[0]) * dx + (m.z - sg[1]) * dz, 0, L);
+      list.push({ x: sg[0] + dx * t, z: sg[1] + dz * t, dx, dz, hw: sg[4], half: width / 2 / sin + 10 });
+    }
+    i = j;
+  }
+  return { list, err: '' };
 }
 
 function buildPath(G, plan, editOf) {
@@ -516,12 +549,13 @@ function buildPath(G, plan, editOf) {
   let p = editOf;
   if (!p) {
     const used = new Set(G.paths.map((q) => q.name));
-    const list = plan.type === 'piste' ? PISTE_NAMES : plan.type === 'trail' ? TRAIL_NAMES : plan.type === 'tour' ? ['Gamsspur', 'Gipfelsteig', 'Fellweg', 'Steinbockroute', 'Morgenrot-Spur', 'Firnweg'] : plan.type === 'loipe' ? ['Donautal-Loipe', 'Albloipe', 'Waldrunde', 'Talloipe', 'Sonnenloipe', 'Höhenloipe', 'Panoramaloipe'] : ['Alpine Coaster', 'Gipfelflitzer', 'Murmelbahn', 'Kurvenrausch'];
+    const list = plan.type === 'piste' ? PISTE_NAMES : plan.type === 'trail' ? TRAIL_NAMES : plan.type === 'tour' ? ['Gamsspur', 'Gipfelsteig', 'Fellweg', 'Steinbockroute', 'Morgenrot-Spur', 'Firnweg'] : plan.type === 'loipe' ? ['Donautal-Loipe', 'Albloipe', 'Waldrunde', 'Talloipe', 'Sonnenloipe', 'Höhenloipe', 'Panoramaloipe'] : plan.type === 'wander' ? ['Panoramaweg', 'Almweg', 'Höhenweg', 'Murmeltiersteig', 'Enzianweg', 'Sonnensteig', 'Jägersteig', 'Wasserfallweg', 'Gratweg', 'Zirbenweg'] : plan.type === 'schlitten' ? ['Hexenritt', 'Mondscheinbahn', 'Almrodelbahn', 'Kufenflitzer', 'Waldrodelbahn', 'Schlittenhang'] : ['Alpine Coaster', 'Gipfelflitzer', 'Murmelbahn', 'Kurvenrausch'];
     const free = list.filter((n) => !used.has(n));
     p = { id: G.nextId++, kind: 'path', type: plan.type, name: free.length ? pick(free) : def.name + ' ' + (G.paths.length + 1), open: true, closed: '', runsToday: 0, cost: 0 };
     G.paths.push(p); G.byId.set(p.id, p);
   }
   Object.assign(p, { ctrl: plan.ctrl, width: plan.width, pts: plan.pts, len: plan.len, diff: plan.diff, drop: plan.drop });
+  delete p.cum; // Streckenmaß der Langläufer und Rodler: nach einer Änderung neu aufbauen
   p.cost = (editOf ? editOf.cost : 0) + plan.cost;
   const n = p.pts.length;
   const oldG = p.groom, oldC = p.cannon;
@@ -708,6 +742,7 @@ function buildDays(days, express) { return express ? Math.max(1, Math.ceil(days 
 function planBuilding(G, type, x, z, rot, moveOf) {
   const def = BUILDINGS[type];
   const res = { ok: false, err: '', type, x, z, rot, cost: moveOf ? 2500 : def.cost, trees: [] };
+  if (unlockLocked(G, def)) { res.err = def.name + ' gibt es erst ab ' + unlockLabel(def) + '.'; return res; }
   res.instant = instantBuild(G, moveOf ? 'move' : 'building', type);
   res.days = res.instant ? 0 : BDAYS[type] || 2;
   const o = { x, z, w: def.w, d: def.d, rot };
@@ -722,6 +757,7 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   for (const [cx, cz] of rectCorners(o).concat([[x, z]])) { const h = th(G, cx, cz); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); }
   if (hmax - hmin > Math.max(8, Math.hypot(def.w, def.d) * 0.45)) { res.err = 'Zu steil zum Bauen.'; return res; }
   for (const ob of obstacles(G, moveOf, { x, z, r: 60 })) if (obbOverlap(o, ob, 2)) { res.err = 'Hier steht schon etwas.'; return res; }
+  if (def.needPiste && !G.paths.some((p) => p.type === 'piste' && distToPath(p, x, z)[0] < p.width / 2)) { res.err = def.name + ' gehört auf eine Piste.'; return res; }
   if (!def.onPiste) {
     for (const p of G.paths) {
       const [d] = distToPath(p, x, z);
@@ -879,6 +915,7 @@ function serialize(G) {
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
     goalsDone: G.goalsDone, log: G.log.slice(-40), eventsHeld: G.eventsHeld, eventCool: G.eventCool, nextEvent: G.nextEvent, tutorial: G.tutorial,
     water: Math.round(G.water || 0), village: G.village, snowTab: G.snowTab ? G.snowTab.map((v) => Math.round(v * 10) / 10) : undefined,
+    prestige: G.prestige || 0, seals: G.seals || [], tasks: G.tasks || [], rival: G.rival || null, trend: G.trend || null, warm: G.warm || 0,
   });
 }
 // Karten-ID eines Spielstands, ohne alles zu lesen
@@ -915,7 +952,9 @@ function deserialize(str) {
     goalsDone: o.goalsDone || [], log: o.log || [], eventsHeld: o.eventsHeld || 0, eventCool: o.eventCool || {}, nextEvent: o.nextEvent || null,
     tutorial: o.tutorial ?? -1, speed: 1, time: DAY_START, activeEvent: null,
     water: o.water ?? 0, village: { ...newVillage(), ...(o.village || {}) }, snowTab: Array.isArray(o.snowTab) && o.snowTab.length === SNOW_N ? o.snowTab.slice() : null,
+    prestige: o.prestige || 0, seals: o.seals || [], tasks: (o.tasks || []).filter((t) => TASKS[t.id]), rival: o.rival || null, trend: o.trend && TRENDS[o.trend.id] ? o.trend : null, warm: o.warm || 0,
   });
+  ensureLate(G); // ältere Stände ab Jahr 3: Nachbargebiet anlegen
   if (!G.snowTab) snowTabReset(G); // ältere Stände: Schneehöhe nach Höhe aus der Bezugsgröße
   clearVillageTrees(G);
   rebuildIndex(G);

@@ -148,7 +148,9 @@ const harness = `
     if (type === 'seasonEnd') {
       seasonsDone++;
       rows.push({ s: (d.season === 'winter' ? 'W' : 'S') + d.year, geld: Math.round(G.money), gewinn: Math.round(d.income - d.costs - d.pause), steuer: Math.round(d.tax || 0),
-        gaeste: d.guests, lifte: G.lifts.length, pisten: G.paths.length, geb: G.buildings.length, grst: G.owned.filter(Boolean).length, schritt: next, gebaut: built.splice(0).join(', ') + (revisions.length ? ' | Revision: ' + revisions.splice(0).length + '×' : '') });
+        gaeste: d.guests, lifte: G.lifts.length, pisten: G.paths.length, geb: G.buildings.length, grst: G.owned.filter(Boolean).length, schritt: next, gebaut: built.splice(0).join(', ') + (revisions.length ? ' | Revision: ' + revisions.splice(0).length + '×' : '') +
+          (d.tasks ? ' | Aufträge ' + d.tasks.filter((t) => t.ok).length + '/' + d.tasks.length : '') + (G.prestige ? ' | Prestige ' + G.prestige : '') + (d.seals && d.seals.length ? ' | Siegel: ' + d.seals.join(',') : '') +
+          (d.rival ? ' | Nachbar ' + d.rival.km + ' km (Faktor ' + ((G.forecast && G.forecast.f.rival) || 1).toFixed(2) + ')' : '') + (d.trend ? ' | Trend ' + d.trend : '') + (d.warm ? ' | +' + d.warm + ' °C' : '') });
     }
   });
   let lastDay = -1, guard = 0;

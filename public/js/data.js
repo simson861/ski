@@ -119,7 +119,24 @@ const PATHS = {
     desc: 'Langlaufspur – braucht kein Gefälle. Punkte nacheinander antippen; endet sie nahe am Start, wird sie eine Runde. Langläufer zahlen 8 € und parken am ersten Punkt.' },
   rodel: { name: 'Sommerrodelbahn', icon: '🛷', perM: 260, base: 40000, width: [4, 4], defW: 4, season: 'summer', attraction: true,
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Punkte bergab antippen (max. 1,2 km).' },
+  wander: { name: 'Wanderweg', icon: '🚶', perM: 4, base: 1000, width: [3, 5], defW: 3, season: 'summer', attraction: true, from: [2, 'summer'],
+    desc: 'Schmaler Bergweg für Wanderer – von einer Bergstation, Piste oder einem anderen Wanderweg hinunter ins Tal oder zu einem Lift. Flache Stücke und kleine Gegenanstiege sind erlaubt. Biker dürfen nicht drauf.' },
+  schlitten: { name: 'Rodelbahn', icon: '🛷', perM: 12, base: 6000, width: [4, 8], defW: 5, season: 'winter', attraction: true, from: [3, 'winter'],
+    desc: 'Naturrodelbahn für den Winter. Punkte bergab antippen (höchstens 3 km). Rodler zahlen 6 €, parken unten, ziehen den Schlitten zu Fuß hinauf und sausen hinunter – Lifte brauchen sie nicht.' },
 };
+// Freischaltung nach Saisons: from = [Jahr, Saison] – ab dann steht der Eintrag im Baumenü zur Verfügung (freies Bauen: sofort)
+function unlockLocked(G, def) {
+  if (!def.from || G.mode === 'sandbox') return false;
+  const [y, s] = def.from;
+  return G.year < y || (G.year === y && s === 'summer' && G.season === 'winter');
+}
+const unlockLabel = (def) => (def.from[1] === 'summer' ? 'Sommer ' : 'Winter ') + def.from[0];
+// Was mit dem Beginn der laufenden Saison neu dazugekommen ist
+function unlockedNow(G) {
+  const out = [];
+  for (const d of [...Object.values(BUILDINGS), ...Object.values(PATHS)]) if (d.from && d.from[0] === G.year && d.from[1] === G.season) out.push(d);
+  return out;
+}
 
 // repeat: kleine Anlagen, die man meist mehrfach hintereinander aufstellt – das Werkzeug bleibt nach dem Bau aktiv
 const BUILDINGS = {
@@ -129,9 +146,11 @@ const BUILDINGS = {
   schirmbar:  { name: 'Schirmbar', cat: 'gastro', w: 16, d: 16, cost: 32000, maint: 220, cap: 16, spend: 19, stay: [40, 90], apres: true, desc: 'Après-Ski! Ab dem Nachmittag wird gefeiert. Im Sommer: Sonnenterrasse.' },
   parkplatz:  { name: 'Parkplatz', cat: 'service', w: 40, d: 30, cost: 18000, maint: 60, valley: true, guests: 180, desc: 'Platz für 180 weitere Tagesgäste. Nur im Tal.' },
   hotel:      { name: 'Hotel', cat: 'service', w: 30, d: 22, cost: 190000, maint: 950, beds: 90, night: 95, desc: '90 Betten. Übernachtungsgäste bringen Geld und kommen jeden Tag.' },
+  resort:     { name: 'Resorthotel', cat: 'service', w: 58, d: 22, cost: 620000, maint: 2700, beds: 280, night: 115, from: [5, 'winter'], desc: 'Ein langes Ferienhotel mit 280 Betten – so viele wie drei Hotels, braucht aber einen großen, ebenen Bauplatz.' },
   verleih:    { name: 'Skiverleih', cat: 'service', w: 16, d: 12, cost: 28000, maint: 160, valley: true, desc: 'Leihausrüstung für 25 €. Es kommen mehr Anfänger (im Sommer: Bike-Verleih).' },
   skischule:  { name: 'Skischule', cat: 'service', w: 14, d: 12, cost: 24000, maint: 220, valley: true, desc: 'Kurse für 40 €. Anfänger lernen schneller und sind zufriedener.' },
   funpark:    { name: 'Funpark', cat: 'service', w: 30, d: 40, cost: 45000, maint: 160, onPiste: true, season: 'winter', desc: 'Schanzen und Rails auf der Piste. Lockt junge Profis an.' },
+  zeitmessung:{ name: 'Zeitmessanlage', cat: 'service', w: 12, d: 18, cost: 18000, maint: 60, onPiste: true, needPiste: true, season: 'winter', from: [2, 'winter'], desc: 'Rennstrecke mit Starthaus, Toren und Zielbogen auf der Piste. Gäste messen sich gern – macht das Gebiet ein wenig attraktiver.' },
   rettung:    { name: 'Pistenrettung', cat: 'technik', w: 14, d: 12, cost: 38000, maint: 260, desc: 'Hilft gestürzten Gästen und sprengt nach Neuschnee Lawinen ab.' },
   kanone:     { name: 'Schneekanone', cat: 'technik', repeat: true, w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht, 400 m³ Wasser).' },
   teich:      { name: 'Speicherteich', cat: 'technik', w: 46, d: 34, cost: 85000, maint: 160, water: 12000, desc: 'Speichert Wasser für die Schneekanonen. Ohne Teich reicht der Bach nur für wenige Kanonen pro Nacht.' },
@@ -143,7 +162,7 @@ const BUILDINGS = {
   bikeshop:   { name: 'Bike-Station', cat: 'sommer', w: 14, d: 12, cost: 30000, maint: 140, valley: true, season: 'summer', desc: 'Bikeverleih und Werkstatt. Mehr Mountainbiker kommen.' },
 };
 // Modellmaßstab: Gebäude in realistischer Größe (Grundfläche wächst mit)
-const BSCALE = { huette: 1.5, restaurant: 1.4, kiosk: 1.25, schirmbar: 1.3, hotel: 1.5, verleih: 1.35, skischule: 1.35, rettung: 1.35, bikeshop: 1.35, pistenraupe: 1.25, aussicht: 1.2, spielplatz: 1.15 };
+const BSCALE = { huette: 1.5, restaurant: 1.4, kiosk: 1.25, schirmbar: 1.3, hotel: 1.5, resort: 1.5, verleih: 1.35, skischule: 1.35, rettung: 1.35, bikeshop: 1.35, pistenraupe: 1.25, aussicht: 1.2, spielplatz: 1.15 };
 for (const k in BSCALE) { const d = BUILDINGS[k]; d.ms = BSCALE[k]; d.w = Math.round(d.w * d.ms); d.d = Math.round(d.d * d.ms); }
 // Ausbaustufen (Stufe 1 = Grundwerte aus BUILDINGS)
 const BLEVELS = {
@@ -153,6 +172,7 @@ const BLEVELS = {
   schirmbar:  [{ name: 'Après-Ski-Alm', up: 45000, cap: 26, spend: 22, maint: 320 }, { name: 'Partystadl', up: 90000, cap: 40, spend: 26, maint: 500 }],
   parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }, { name: 'Großparkhaus', up: 480000, guests: 2000, maint: 900 }],
   hotel:      [{ name: '4-Sterne-Hotel', up: 160000, beds: 130, night: 125, maint: 1400 }, { name: '5-Sterne-Wellnesshotel', up: 300000, beds: 170, night: 190, maint: 2200, rep: 0.01 }],
+  resort:     [{ name: 'Resort mit Spa', up: 420000, beds: 360, night: 150, maint: 3900 }, { name: 'Grand Resort', up: 750000, beds: 440, night: 215, maint: 5600, rep: 0.015 }],
   verleih:    [{ name: 'Sportshop', up: 30000, rent: 0.42, maint: 220 }, { name: 'Testcenter', up: 60000, rent: 0.55, maint: 320 }],
   skischule:  [{ name: 'Kinderland', up: 25000, lesson: 0.65, maint: 300 }, { name: 'Skiakademie', up: 55000, lesson: 0.8, maint: 420 }],
   rettung:    [{ name: 'Bergrettung mit Motorschlitten', up: 40000, maint: 360 }, { name: 'Heliport', up: 140000, maint: 700, heli: true }],
@@ -183,7 +203,7 @@ const wearFactor = (o) => 1 + Math.min(WEAR_MAX, wearAge(o) * WEAR_STEP);
 function wearState(o) { const a = o.age || 0; return a < 3 ? ['neuwertig', 'ok'] : a <= WEAR_FREE ? ['gut', 'ok'] : a <= WEAR_FREE + 4 ? ['abgenutzt', 'warn'] : ['marode', 'bad']; }
 
 // Bauzeit in Spieltagen
-const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, verleih: 2, skischule: 2, funpark: 2, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
+const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
 const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
 const _bdefCache = new Map();
@@ -226,6 +246,7 @@ const BCATS = [
 ];
 
 const TREE_COST = 30, TREE_CUT = 25, TREE_CLEAR = 45;
+const GALLERY_COST = 60000; // Galerie über Hauptstraße oder Bahn, je Querung einer Piste oder eines Wegs (echte Karten)
 
 const WEATHER = {
   sonne:   { name: 'Sonnig', icon: '☀️', guests: 1.2 },
@@ -306,7 +327,7 @@ const GOALS = [
   { id: 'sommer', text: 'Starte in die erste Sommersaison', reward: 15000, check: (G) => G.season === 'summer' },
   { id: 'nacht', text: 'Biete Nachtskilauf an', reward: 15000, check: (G) => G.nightLifts > 0 },
   { id: 'g1000', text: '1.000 Gäste an einem Tag', reward: 50000, check: (G) => G.record >= 1000 },
-  { id: 'hotel', text: 'Baue ein Hotel', reward: 30000, check: (G) => G.buildings.some((b) => b.type === 'hotel') },
+  { id: 'hotel', text: 'Baue ein Hotel', reward: 30000, check: (G) => G.buildings.some((b) => BUILDINGS[b.type].beds) },
   { id: 'km20', text: '20 km Pisten', reward: 40000, check: (G) => G.paths.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) >= 20000 },
   { id: 'g3000', text: '3.000 Gäste an einem Tag', reward: 100000, check: (G) => G.record >= 3000 },
   { id: 'teich', text: 'Baue einen Speicherteich', reward: 15000, check: (G) => G.buildings.some((b) => b.type === 'teich') },
@@ -315,6 +336,120 @@ const GOALS = [
   { id: 'bahn', text: 'Hol den Bahnanschluss ins Dorf', reward: 80000, check: (G) => G.village && G.village.done.includes('rail') },
   { id: 'mio', text: '1 Million € auf dem Konto', reward: 0, check: (G) => G.money >= 1e6 },
 ];
+
+// ---------- Spätes Spiel (Karriere ab Jahr LATE_YEAR): Saisonaufträge, Prestige, Gütesiegel, Klima, Konkurrenz, Trends ----------
+const LATE_YEAR = 3;
+// Klimawandel: ab Jahr WARM_FROM wird jeder Winter WARM_STEP °C wärmer (höchstens WARM_MAX), je Grad fällt WARM_SNOW weniger Neuschnee
+const WARM_FROM = 4, WARM_STEP = 0.2, WARM_MAX = 3, WARM_SNOW = 0.08;
+const warmSnow = (G) => 1 - (G.warm || 0) * WARM_SNOW;
+// Prestige: Punkte aus Saisonaufträgen und Gütesiegeln; der Rang bringt etwas mehr Nachfrage
+const PRESTIGE_RANKS = [[0, 'Geheimtipp'], [60, 'Regional bekannt'], [150, 'Alpen-Klassiker'], [300, 'Weltklasse'], [500, 'Legende der Alpen']];
+function prestigeRank(p) { let i = 0; while (i + 1 < PRESTIGE_RANKS.length && p >= PRESTIGE_RANKS[i + 1][0]) i++; return { i, name: PRESTIGE_RANKS[i][1], from: PRESTIGE_RANKS[i][0], next: PRESTIGE_RANKS[i + 1] ? PRESTIGE_RANKS[i + 1][0] : null }; }
+const SEAL_PRESTIGE = 25, SEAL_DEMAND = 0.03, TASKS_ALL = 10; // Punkte je Siegel, Nachfrage je Siegel, Zusatzpunkte für alle drei Aufträge
+const bLevelN = (G, type, lv) => G.buildings.filter((b) => b.type === type && !b.build && (b.level || 1) >= lv).length;
+// Gütesiegel: werden am Saisonende geprüft und bleiben für immer
+const SEALS = {
+  familie: { name: 'Familienskigebiet', icon: '👨‍👩‍👧', need: 'Förderband, Kinderland (Skischule Stufe 2), 3 blaue Pisten und eine Rodelbahn oder ein Spielplatz.',
+    check: (G) => G.lifts.some((l) => l.type === 'teppich' && !l.build) && bLevelN(G, 'skischule', 2) > 0 && G.paths.filter((p) => p.type === 'piste' && p.diff === 1).length >= 3 &&
+      (G.paths.some((p) => p.type === 'schlitten' || p.type === 'rodel') || bLevelN(G, 'spielplatz', 1) > 0) },
+  freeride: { name: 'Freeride-Mekka', icon: '🏔️', need: '3 Freeride-Hänge, Lawinensprengmast, Skitourenroute und ein Heliport (Pistenrettung Stufe 3).',
+    check: (G) => !!(G.nav && G.nav.free && G.nav.free.size >= 3) && bLevelN(G, 'sprengmast', 1) > 0 && G.paths.some((p) => p.type === 'tour') && bLevelN(G, 'rettung', 3) > 0 },
+  genuss: { name: 'Genussregion', icon: '🍷', need: '3 Gastro-Betriebe auf höchster Stufe und ein 5-Sterne-Wellnesshotel oder Grand Resort.',
+    check: (G) => G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && (b.level || 1) >= maxLevel(b.type)).length >= 3 && bLevelN(G, 'hotel', 3) + bLevelN(G, 'resort', 3) > 0 },
+  sport: { name: 'Rennsport-Zentrum', icon: '🏁', need: 'Zeitmessanlage, Snowpark (Funpark Stufe 2), eine schwarze Piste ab 800 m und 5 veranstaltete Events.',
+    check: (G) => bLevelN(G, 'zeitmessung', 1) > 0 && bLevelN(G, 'funpark', 2) > 0 && G.paths.some((p) => p.type === 'piste' && p.diff === 3 && p.len >= 800) && G.eventsHeld >= 5 },
+  anreise: { name: 'Sanfte Anreise', icon: '🚆', need: 'Bahnanschluss und das regionale Skibus-Netz (Skibus Stufe 3).',
+    check: (G) => !!G.village && G.village.done.includes('rail') && G.village.done.includes('bus') && ((G.village.lv && G.village.lv.bus) || 0) >= 2 },
+  schnee: { name: 'Schneesicher', icon: '❄️', need: '15 Schneekanonen, ein großer Speicherteich (Stufe 2) und ein Pistenzentrum (Pistenraupen Stufe 3).',
+    check: (G) => bLevelN(G, 'kanone', 1) >= 15 && bLevelN(G, 'teich', 2) > 0 && bLevelN(G, 'pistenraupe', 3) > 0 },
+  ganzjahr: { name: 'Ganzjahresziel', icon: '🌄', need: 'Ein Sommer mit mindestens 90 % der Gäste des Winters davor (bei mindestens 25.000 Wintergästen).',
+    check: (G) => { const L = G.seasonLog, s = L[L.length - 1], w = L[L.length - 2]; return !!(s && w && s.season === 'summer' && w.season === 'winter' && w.guests >= 25000 && s.guests >= w.guests * 0.9); } },
+  spitze: { name: 'Spitzengebiet', icon: '🌟', need: 'Zwei Saisons hintereinander mit mindestens 4,5 Sternen beenden.',
+    check: (G) => { const L = G.seasonLog; return L.length >= 2 && L[L.length - 1].rating >= 0.9 && L[L.length - 2].rating >= 0.9; } },
+};
+// Gästetrends: wechseln alle TREND_YEARS Jahre; m = Faktoren in computeDemand
+const TREND_YEARS = 2;
+const TRENDS = {
+  tour:     { name: 'Skitouren-Boom', icon: '🥾', desc: 'Skitourenrouten locken im Winter viel mehr Gäste an.', m: { tour: 2.5 } },
+  langlauf: { name: 'Langlauf-Welle', icon: '🎿', desc: 'Auf deine Loipen kommen deutlich mehr Langläufer.', m: { xc: 1.7 } },
+  rodel:    { name: 'Rodel-Fieber', icon: '🛷', desc: 'Rodelbahnen sind gefragt – im Winter und im Sommer.', m: { sled: 1.7, rodel: 1.6 } },
+  freeride: { name: 'Powder-Hype', icon: '🏔️', desc: 'Freeride-Hänge ziehen im Winter fast doppelt so stark.', m: { free: 1.9 } },
+  park:     { name: 'Freestyle-Szene', icon: '🤸', desc: 'Funparks und Zeitmessanlagen sind doppelt so beliebt.', m: { park: 2 } },
+  bike:     { name: 'E-Bike-Welle', icon: '🚵', desc: 'Bike-Trails und Bike-Stationen bringen im Sommer viel mehr Gäste.', m: { bike: 1.5 } },
+  wander:   { name: 'Wander-Lust', icon: '🥾', desc: 'Wanderwege und Aussichtsplattformen sind im Sommer besonders gefragt.', m: { wander: 1.6 } },
+  familie:  { name: 'Familienurlaub', icon: '👨‍👩‍👧', desc: 'Spielplätze, Skischulen und Förderbänder locken mehr Familien an.', m: { family: 2 } },
+  nacht:    { name: 'Nachtschwärmer', icon: '🌙', desc: 'Nachtskilauf ist angesagt: deutlich mehr Gäste am Abend.', m: { night: 1.6 } },
+};
+// Konkurrenz: Namen des Nachbargebiets, Wachstum der Pistenkilometer je Jahr, Obergrenze
+const RIVAL_NAMES = ['Kaiserjoch', 'Silbertal', 'Hochfirst', 'Almkogel', 'Zirbenkar', 'Gamsleiten', 'Sonnwendjoch', 'Weißhorn'];
+const RIVAL_KM0 = 12, RIVAL_GROW = [3, 5], RIVAL_MAX = 70;
+const rivalFair = (R, winter) => (winter ? 42 + R.km * 1.6 : 30 + R.km * 0.9);
+const rivalPrice = (R, winter) => Math.round(rivalFair(R, winter) * R.pf);
+// Skiverbund mit dem Nachbargebiet: Vertrag (cost) plus tägliche Abgabe; braucht eine Kabinen- oder Pendelbahn, deren Bergstation
+// höchstens edge m vom Rand des bebaubaren Gebiets und mindestens rise m über dem Tal liegt. Danach bringt das Nachbargebiet Gäste statt sie abzuziehen.
+const VERBUND = { cost: 1800000, daily: 2000, minStars: 3.5, edge: 350, rise: 300 };
+const edgeDist = (x, z) => Math.min(x - PLAY_MIN, PLAY_MAX - x, z - PLAY_MIN, PLAY_MAX - z);
+const verbundLifts = (G) => G.lifts.filter((l) => !l.build && l.g && (LIFTS[l.type].group === 'kabine' || LIFTS[l.type].group === 'pendel') && edgeDist(l.b.x, l.b.z) <= VERBUND.edge && l.g.by - BASE_ALT >= VERBUND.rise);
+const verbundOn = (G) => !!(G.rival && G.rival.link) && verbundLifts(G).length > 0;
+const verbundBonus = (R) => clamp(R.km / 180, 0.08, 0.35);
+// Saisonaufträge: jede Saison drei aus diesem Vorrat. init legt Zielwerte fest, prog liefert [Stand, Ziel]; max = „höchstens“
+const seasonName = (s) => (s === 'summer' ? 'Sommer' : 'Winter');
+const lastSeasonLog = (G, season) => { for (let i = G.seasonLog.length - 1; i >= 0; i--) if (G.seasonLog[i].season === season) return G.seasonLog[i]; return null; };
+const taskKm = (G, types) => G.paths.reduce((s, p) => s + (types.includes(p.type) ? p.len : 0), 0) / 1000;
+const taskCmp = (id, n, what) => ({ icon: COMPLAINTS[id].icon, reward: 40000, prestige: 8, max: true,
+  can: (G) => G.season === 'winter' || id !== 'snow',
+  init: () => ({ n }), text: (t) => 'An höchstens ' + t.n + ' Tagen Beschwerden über ' + what,
+  prog: (G, h, t) => [h.filter((e) => (e.cmp || []).includes(id)).length, t.n] });
+const TASKS = {
+  sat: { icon: '😊', reward: 50000, prestige: 10,
+    init: (G) => ({ th: clamp(Math.round(G.reputation * 100) + 2, 70, 90), n: G.season === 'winter' ? 12 : 8 }),
+    text: (t) => 'Zufriedenheit von mindestens ' + t.th + ' % an ' + t.n + ' Tagen',
+    prog: (G, h, t) => [h.filter((e) => e.sat !== null && e.sat >= t.th).length, t.n] },
+  guests: { icon: '👥', reward: 60000, prestige: 10,
+    can: (G) => !!lastSeasonLog(G, G.season),
+    init: (G) => ({ n: Math.ceil(lastSeasonLog(G, G.season).guests * 1.08 / 100) * 100 }),
+    text: (t, G) => 'Mindestens ' + fmtNum(t.n) + ' Gäste in diesem ' + seasonName(G.season) + ' (8 % mehr als zuletzt)',
+    prog: (G, h, t) => [h.reduce((s, e) => s + e.guests, 0), t.n] },
+  record: { icon: '📈', reward: 50000, prestige: 8,
+    can: (G) => G.season === 'winter' && G.record > 0,
+    init: (G) => ({ n: Math.ceil(G.record * 1.05 / 10) * 10 }),
+    text: (t) => 'Neuer Tagesrekord: mindestens ' + fmtNum(t.n) + ' Gäste an einem Tag',
+    prog: (G, h, t) => [h.reduce((m, e) => Math.max(m, e.guests), 0), t.n] },
+  events: { icon: '🎪', reward: 30000, prestige: 6,
+    init: (G) => ({ base: G.eventsHeld, n: 2 }), text: (t) => 'Veranstalte ' + t.n + ' Events',
+    prog: (G, h, t) => [G.eventsHeld - t.base, t.n] },
+  build: { icon: '🏗️', reward: 40000, prestige: 8, dec: 1,
+    init: (G) => ({ types: G.season === 'winter' ? ['piste'] : ['trail', 'wander'], base: taskKm(G, G.season === 'winter' ? ['piste'] : ['trail', 'wander']), n: 1.5 }),
+    text: (t) => 'Baue ' + String(t.n).replace('.', ',') + ' km neue ' + (t.types[0] === 'piste' ? 'Pisten' : 'Bike-Trails oder Wanderwege'),
+    prog: (G, h, t) => [Math.round((taskKm(G, t.types) - t.base) * 10) / 10, t.n] },
+  profit: { icon: '💶', reward: 60000, prestige: 10, money: true,
+    can: (G) => { const l = lastSeasonLog(G, G.season); return !!l && l.income - l.costs > 50000; },
+    init: (G) => { const l = lastSeasonLog(G, G.season); return { n: Math.ceil((l.income - l.costs) * 1.1 / 10000) * 10000 }; },
+    text: (t) => 'Betriebsergebnis der Saison von mindestens ' + fmtMoney(t.n),
+    prog: (G, h, t) => [h.reduce((s, e) => s + e.income - e.costs, 0), t.n] },
+  stars: { icon: '⭐', reward: 50000, prestige: 12, dec: 1,
+    init: (G) => ({ n: Math.min(4.8, Math.round((G.reputation * 5 + 0.2) * 10) / 10) }),
+    text: (t) => 'Beende die Saison mit mindestens ' + String(t.n).replace('.', ',') + ' Sternen',
+    prog: (G, h, t) => [Math.round(G.reputation * 50) / 10, t.n] },
+  wear: { icon: '🔧', reward: 40000, prestige: 8, max: true,
+    can: (G) => [...G.lifts, ...G.buildings].some((o) => (o.age || 0) > WEAR_FREE),
+    init: () => ({ n: 0 }), text: () => 'Am Saisonende ist keine Anlage „abgenutzt“ oder „marode“ (Generalrevision)',
+    prog: (G) => [[...G.lifts, ...G.buildings].filter((o) => !o.build && (o.age || 0) > WEAR_FREE).length, 0] },
+  rival: { icon: '🥊', reward: 60000, prestige: 12,
+    can: (G) => !!G.rival, init: () => ({ n: 100 }),
+    text: (t, G) => 'Sei am Saisonende attraktiver als ' + (G.rival ? G.rival.name : 'das Nachbargebiet'),
+    prog: (G, h, t) => [Math.round(((G.forecast && G.forecast.rivalS) || 0) * 100), t.n] },
+  queue: taskCmp('queue', 3, 'Wartezeiten'),
+  snow: taskCmp('snow', 2, 'zu wenig Schnee'),
+  hunger: taskCmp('hunger', 2, 'Hunger'),
+  crowd: taskCmp('crowd', 2, 'überfüllte Pisten'),
+};
+function taskState(G, t, h) {
+  const D = TASKS[t.id];
+  h = h || G.history.filter((e) => e.s === G.season && e.y === G.year);
+  const [cur, goal] = D.prog(G, h, t);
+  return { D, cur, goal, ok: D.max ? cur <= goal : cur >= goal, text: D.text(t, G) };
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 // Kalenderjahr des ersten Winters: heute, oder was die Karte vorgibt (Skiarena Donautal: Winter 2040)

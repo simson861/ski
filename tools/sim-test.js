@@ -191,9 +191,73 @@ const HARNESS = String.raw`(() => {
   };
   R.move = { winter: moveDay('winter'), summer: moveDay('summer') };
 
+  // 8) Erweiterung 2.45.0: Freischaltung nach Saisons, Winter-Rodelbahn (Rodler zu Fuß hinauf, per Schlitten hinunter),
+  //    Wanderwege (Wanderer bevorzugen sie, niemand strandet) und Zeitmessanlage (nur auf einer Piste).
+  const extDay = (season) => {
+    setWorld(null); __reseed(4242);
+    const V = newGame('sandbox', 20261207); buildDemo(V);
+    const o = { sled: 0, wander: 0, timing: null, timingOff: null };
+    // Rodelbahn: irgendwo dem Gefälle nach hinunter, bis die Regeln (5–35 %) passen
+    search: for (let x = PLAY_MIN + 300; x < PLAY_MAX - 300; x += 250) for (let z = PLAY_MIN + 300; z < PLAY_MAX - 300; z += 250) {
+      const c = [[x, z]]; let cx = x, cz = z;
+      for (let i = 0; i < 9; i++) {
+        const gx = th(V, cx + 8, cz) - th(V, cx - 8, cz), gz = th(V, cx, cz + 8) - th(V, cx, cz - 8), L = Math.hypot(gx, gz);
+        if (L < 0.5) break;
+        cx -= gx / L * 70; cz -= gz / L * 70; c.push([cx, cz]);
+      }
+      if (c.length < 6) continue;
+      const pl = planPath(V, 'schlitten', c, 5);
+      if (pl.ok) { o.sled = Math.round(buildPath(V, pl).len); break search; }
+    }
+    // Wanderweg: auf der Linie einer Piste, die an einem sommertauglichen Lift beginnt
+    for (const q of V.paths.filter((p) => p.type === 'piste').sort((a, b) => b.len - a.len)) {
+      if (!V.lifts.some((l) => LIFTS[l.type].summer && Math.hypot(l.b.x - q.pts[0].x, l.b.z - q.pts[0].z) < 80)) continue;
+      const pl = planPath(V, 'wander', q.ctrl.map((c) => c.slice()), 3);
+      if (pl.ok) { const w = buildPath(V, pl); o.wander = Math.round(w.len); o.wanderId = w.id; break; }
+    }
+    // Zeitmessanlage: mitten auf einer Piste erlaubt, im Gelände daneben nicht
+    const ps = V.paths.find((p) => p.type === 'piste' && p.width >= 24), mid = ps.pts[ps.pts.length >> 1];
+    const on = planBuilding(V, 'zeitmessung', mid.x, mid.z, 0);
+    o.timing = on.ok || on.err;
+    if (on.ok) placeBuilding(V, on);
+    let off = null;
+    for (let x = PLAY_MIN + 200; x < PLAY_MAX && !off; x += 150) for (let z = PLAY_MIN + 200; z < PLAY_MAX && !off; z += 150) if (!V.paths.some((p) => distToPath(p, x, z)[0] < 80)) off = planBuilding(V, 'zeitmessung', x, z, 0);
+    o.timingOff = off ? off.err : 'kein Platz gefunden';
+    V.season = season; buildNav(V); updatePathStatus(V); V.reputation = 0.8;
+    startDay(V, false, false);
+    if (season === 'winter') { V.snowBase = Math.max(V.snowBase, 60); snowTabReset(V); updatePathStatus(V); }
+    computePlan(V); V.speed = 1; V.tutorial = -1;
+    o.timingPiste = V.paths.filter((p) => p.timing).length;
+    o.planSled = V.plan.sled || 0;
+    const sledders = new Set(); let late = false; o.sledLate = 0; o.maxRuns = 0; o.wanderRuns = 0; o.sawUp = false; o.sawDown = false;
+    const d0 = V.history.length;
+    while (V.history.length === d0) {
+      step(V, 0.25);
+      for (const g of V.skiers) if (g.type === 'sled') { sledders.add(g); if (g.st === 'sled') { if (g.dir > 0) o.sawDown = true; else o.sawUp = true; } }
+      const w = V.byId.get(o.wanderId); if (w) o.wanderRuns = Math.max(o.wanderRuns, w.runsToday);
+      if (!late && V.time >= LIFT_CLOSE + 90) { late = true; o.sledLate = V.skiers.filter((g) => g.st === 'sled').length; }
+    }
+    for (const g of sledders) o.maxRuns = Math.max(o.maxRuns, g.runs);
+    const T = V.history[V.history.length - 1].T;
+    o.rodler = T.rodler || 0; o.income = T.schlitten || 0; o.stranded = T.stranded; o.sledders = sledders.size;
+    o.bad = Object.keys(T).filter((k) => typeof T[k] === 'number' && !isFinite(T[k]));
+    return o;
+  };
+  R.ext = { winter: extDay('winter'), summer: extDay('summer') };
+  {
+    setWorld(null); __reseed(5);
+    const V = newGame('karriere', 5);
+    const c = [[3000, 3000], [3100, 3100]];
+    const L = (type) => planPath(V, type, c, PATHS[type].defW).err;
+    const e = R.ext.lock = { y1: [L('schlitten'), L('wander'), planBuilding(V, 'zeitmessung', 3000, 3000, 0).err] };
+    V.year = 2; e.y2w = [L('schlitten'), L('wander'), planBuilding(V, 'zeitmessung', 3000, 3000, 0).err];
+    V.season = 'summer'; e.y2s = [L('wander')]; e.fresh2s = unlockedNow(V).map((d) => d.name);
+    V.year = 3; V.season = 'winter'; e.y3 = [L('schlitten')]; e.fresh3w = unlockedNow(V).map((d) => d.name);
+  }
+
   // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
   const o = JSON.parse(rt.text);
-  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab'];
+  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm'];
   for (const k of dropped) delete o[k];
   for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
   for (const b of o.buildings) { delete b.level; delete b.age; }
@@ -283,6 +347,16 @@ check('Bewegung: kurzer Weg zum ersten Lift', mw.firstRide >= 0 && mw.firstRide 
 check('Bewegung: niemand geht ohne Liftfahrt heim', mw.noRide === 0 && ms.noRide === 0, 'Winter ' + mw.noRide + ' von ' + mw.guests + ', Sommer ' + ms.noRide + ' von ' + ms.guests);
 check('Bewegung: Heimweg nicht über viel zu schwere Pisten', mw.home > 50 && mw.homeHard2 === 0, mw.homeHard2 + ' von ' + mw.home + ' Pisten zwei Stufen zu schwer');
 check('Bewegung: Wanderer wählen den Lift nicht nach Pistenfarbe', ms.valleyLifts >= 2 && ms.hikeMin >= 0.15, 'seltenster Tallift: ' + Math.round(ms.hikeMin * 100) + ' % der ersten Wahl (Können 0)');
+const ew = R.ext.winter, es = R.ext.summer, lk = R.ext.lock, isLock = (t) => /gibt es erst ab/.test(t);
+check('Freischaltung: im ersten Jahr gesperrt', lk.y1.every(isLock) && /Winter 3/.test(lk.y1[0]) && /Sommer 2/.test(lk.y1[1]) && /Winter 2/.test(lk.y1[2]), lk.y1.join(' | '));
+check('Freischaltung: Zeitmessung ab Winter 2, Wanderweg ab Sommer 2, Rodelbahn ab Winter 3', isLock(lk.y2w[0]) && isLock(lk.y2w[1]) && !isLock(lk.y2w[2]) && !isLock(lk.y2s[0]) && !isLock(lk.y3[0]) && lk.fresh2s.join() === 'Wanderweg' && lk.fresh3w.join() === 'Rodelbahn', 'neu im Sommer 2: ' + list(lk.fresh2s) + ', neu im Winter 3: ' + list(lk.fresh3w));
+check('Rodelbahn: gebaut, Rodler kommen und zahlen', ew.sled > 300 && ew.rodler > 0 && ew.income > 0 && ew.sledders > 0, ew.sled + ' m, ' + ew.rodler + ' Rodler (' + ew.sledders + ' Gruppen), ' + ew.income + ' €');
+check('Rodelbahn: zu Fuß hinauf, mit dem Schlitten hinunter', ew.sawUp && ew.sawDown && ew.maxRuns >= 1, 'bis zu ' + ew.maxRuns + ' Abfahrten');
+check('Rodelbahn: 90 min nach Liftschluss leer, niemand gestrandet', ew.sledLate === 0 && ew.stranded === 0 && ew.bad.length === 0, ew.sledLate + ' noch unterwegs, ' + ew.stranded + ' geborgen');
+check('Rodelbahn: im Sommer zu, keine Rodler', es.planSled === 0 && es.rodler === 0, es.rodler + ' Rodler im Sommer');
+check('Wanderweg: gebaut und im Sommer begangen', es.wander > 200 && es.wanderRuns > 0, es.wander + ' m, ' + es.wanderRuns + ' Wanderer');
+check('Wanderweg: im Winter zu, niemand strandet', ew.wanderRuns === 0 && es.stranded === 0 && es.bad.length === 0, 'Winter ' + ew.wanderRuns + ' Wanderer, Sommer ' + es.stranded + ' geborgen');
+check('Zeitmessanlage: nur auf einer Piste', ew.timing === true && /gehört auf eine Piste/.test(ew.timingOff) && ew.timingPiste >= 1, 'auf der Piste: ' + ew.timing + ', daneben: ' + ew.timingOff);
 check('Gleicher Zufall, gleiches Ergebnis', R.fingerprint === R2.fingerprint, R.fingerprint === R2.fingerprint ? 'wiederholbar' : R.fingerprint + ' / ' + R2.fingerprint);
 console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 rep.finish();
