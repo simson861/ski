@@ -233,6 +233,32 @@ $hrow = App\Db::pdo()->query('SELECT rev, data FROM save_slot_history WHERE user
 check('Sicherung enthält den vorigen Stand', (int) $hrow['rev'] === $revH && str_contains((string) gzdecode($hrow['data']), '999') && (int) App\Db::pdo()->query('SELECT COUNT(*) FROM save_slot_history WHERE user_id = ' . $uid . ' AND slot = 1')->fetchColumn() === min(10, $h0 + 1));
 App\Db::pdo()->exec('PRAGMA busy_timeout = 5000');
 
+echo "Hall of Fame: Gesamtliste\n";
+$ta = Auth::login('top-a', 'top-a@x.de', 'Toni Alpin', '');
+App\Fame::record($ta, ['map' => 'soelden', 'km' => 30, 'lifts' => 4, 'money' => 500000]);
+App\Fame::record($ta, ['map' => 'ischgl', 'km' => 45, 'lifts' => 5, 'money' => 100000]);
+App\Fame::record($ta, ['map' => 'ischgl', 'km' => 40, 'lifts' => 5, 'money' => 2000000]);
+App\Fame::record($ta, ['map' => 'sellaronda', 'km' => 10, 'lifts' => 2, 'money' => -50000]);
+$mine = array_values(array_filter(App\Fame::top($ta)['top'], static fn ($e) => $e['uid'] === $ta));
+check('je Spieler eine Zeile mit dem besten Gebiet', count($mine) === 1 && $mine[0]['map'] === 'ischgl' && $mine[0]['km'] === 45.0 && $mine[0]['me']);
+check('Geld ist der höchste Kontostand', $mine[0]['money'] === 2000000);
+check('Schulden zählen als 0', (int) App\Db::pdo()->query("SELECT money FROM fame WHERE user_id = $ta AND map = 'sellaronda'")->fetchColumn() === 0);
+$t = App\Fame::top($uid)['top'];
+$sorted = array_map(static fn ($e) => $e['km'], $t);
+$desc = $sorted; rsort($desc);
+check('sortiert nach Pistenkilometern, Plätze fortlaufend', $sorted === $desc && array_column($t, 'rank') === range(1, count($t)) && $t[0]['km'] === 1000.0 && $t[0]['me']);
+App\Fame::setHidden($ta, true);
+check('ausgeblendet: nur für sich selbst in der Gesamtliste', !in_array($ta, array_column(App\Fame::top($uid)['top'], 'uid'), true) && in_array($ta, array_column(App\Fame::top($ta)['top'], 'uid'), true));
+App\Fame::setHidden($ta, false);
+for ($i = 0; $i < 55; $i++) {
+    $u = Auth::login('top-x' . $i, 'x' . $i . '@x.de', 'Spieler ' . $i, '');
+    App\Fame::record($u, ['map' => 'arlberg', 'km' => 100 + $i, 'lifts' => 3, 'money' => 1000 * $i]);
+}
+$tt = App\Fame::top($ta);
+check('höchstens 50 Plätze', count($tt['top']) === App\Fame::TOP && count(App\Fame::top($uid)['top']) === App\Fame::TOP);
+check('eigener Platz außerhalb der Top 50 kommt dazu', $tt['me'] !== null && $tt['me']['uid'] === $ta && $tt['me']['rank'] > App\Fame::TOP && !in_array($ta, array_column($tt['top'], 'uid'), true));
+check('in den Top 50 kein Extraplatz', App\Fame::top($uid)['me'] === null);
+
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);
 @rmdir($tmp . '/sessions');

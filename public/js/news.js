@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.50.0', items: [
+    '🏆 Neue Hall of Fame: eine Gesamtliste der Top 50 statt vieler Gebiets-Reiter – je Spieler das beste Skigebiet mit Pistenkilometern, Gebiet und höchstem Kontostand, Medaillen für die ersten drei. Stehst du nicht unter den besten 50, siehst du deinen Platz darunter. Das Geld erscheint, sobald der Spielstand das nächste Mal gespeichert wird',
+  ] },
   { v: '2.49.1', items: [
     '☁️ Speichern auf dem Server ist robuster, wenn viele gleichzeitig spielen: Ist der Server kurz ausgelastet, lädt das Spiel deinen Spielstand nach ein paar Sekunden von selbst noch einmal hoch, statt bis zum nächsten Speichern zu warten',
   ] },
@@ -304,8 +307,9 @@ const News = {
   },
 
   // ---------- Hall of Fame ----------
-  CATS: [['km', 'Pistenkilometer', (e) => String(e.km.toFixed(1)).replace('.', ',') + ' km'], ['guests', 'Gäste-Rekord', (e) => fmtNum(e.guests) + ' / Tag'],
-    ['rating', 'Bewertung', (e) => (Math.round(e.rating * 50) / 10).toFixed(1).replace('.', ',') + ' ★'], ['lifts', 'Lifte', (e) => fmtNum(e.lifts)]],
+  // Gesamtliste: je Spieler sein bestes Gebiet nach Pistenkilometern (der Server liefert die besten 50)
+  fameKm: (e) => String(e.km.toFixed(1)).replace('.', ',') + ' km',
+  fameMoney: (e) => (e.money > 0 ? fmtMoney(e.money) : '–'),
   // Skigebiet eines anderen Spielers laden (nur ansehen, wird nicht gespeichert)
   async view(uid, map, name) {
     let r = null;
@@ -328,29 +332,29 @@ const News = {
       return;
     }
     await Maps.list();
-    const maps = Object.keys(data.maps).sort((a, b) => data.maps[b].length - data.maps[a].length);
-    const st = { map: maps.includes(this.lastMap) ? this.lastMap : maps[0], cat: this.lastCat || 'km' };
+    const mapName = (m) => (m === 'fantasie' ? 'Fantasieberg' : Slots.mapName(m));
+    const medal = ['🥇', '🥈', '🥉'];
+    const top = data.top || [];
     const render = () => {
-      this.lastMap = st.map; this.lastCat = st.cat;
-      card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Bestwerte aus Karriere-Spielen je Gebiet (Freies Bauen zählt nicht). Mit 👀 siehst du dir ein Skigebiet an.</p>';
-      if (!maps.length) card.insertAdjacentHTML('beforeend', '<p>Noch keine Einträge. Spiele eine Karriere – deine Bestwerte erscheinen hier, sobald dein Spielstand auf dem Server gespeichert ist.</p>');
+      card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Die Top ' + top.length + ' nach Pistenkilometern, je Spieler das beste Skigebiet aus Karriere-Spielen (Freies Bauen zählt nicht). Geld ist der höchste Kontostand. Mit 👀 siehst du dir ein Skigebiet an.</p>';
+      if (!top.length) card.insertAdjacentHTML('beforeend', '<p>Noch keine Einträge. Spiele eine Karriere – deine Bestwerte erscheinen hier, sobald dein Spielstand auf dem Server gespeichert ist.</p>');
       else {
-        const mt = el('div', 'tabs fame-maps');
-        for (const m of maps) { const b2 = el('button', m === st.map ? 'on' : '', escapeHtml(m === 'fantasie' ? 'Fantasieberg' : Slots.mapName(m))); b2.onclick = () => { st.map = m; render(); }; mt.appendChild(b2); }
-        card.appendChild(mt);
-        const ct = el('div', 'tabs fame-cats');
-        for (const [k, n] of this.CATS) { const b2 = el('button', k === st.cat ? 'on' : '', n); b2.onclick = () => { st.cat = k; render(); }; ct.appendChild(b2); }
-        card.appendChild(ct);
-        const cat = this.CATS.find((c) => c[0] === st.cat), list = data.maps[st.map].slice().sort((a, b) => b[st.cat] - a[st.cat]).slice(0, 10);
-        const medal = ['🥇', '🥈', '🥉'];
         const tbl = el('div', 'fame-list');
-        list.forEach((e, i) => {
-          const row = el('div', 'fame-row' + (e.me ? ' me' : ''));
-          row.innerHTML = '<span class="fr">' + (medal[i] || i + 1 + '.') + '</span><span class="fn">' + escapeHtml(e.name) + (e.me ? ' <span class="slot-tag">du' + (e.hidden ? ', verborgen' : '') + '</span>' : '') + '</span><b>' + cat[2](e) + '</b>';
+        tbl.innerHTML = '<div class="fame-row fame-head"><span class="fr">#</span><span class="fn">Spieler</span><span class="fm">Gebiet</span><span class="fk">Pisten</span><span class="fg">Geld</span><span class="fv"></span></div>';
+        const addRow = (e, gap) => {
+          if (gap) tbl.insertAdjacentHTML('beforeend', '<div class="fame-gap">⋯</div>');
+          const row = el('div', 'fame-row' + (e.me ? ' me' : '') + (e.rank <= 3 ? ' podium' : ''));
+          row.innerHTML = '<span class="fr">' + (medal[e.rank - 1] || e.rank + '.') + '</span><span class="fn">' + escapeHtml(e.name) + (e.me ? ' <span class="slot-tag">du' + (e.hidden ? ', verborgen' : '') + '</span>' : '') +
+            '</span><span class="fm">' + escapeHtml(mapName(e.map)) + '</span><b class="fk">' + this.fameKm(e) + '</b><span class="fg">' + this.fameMoney(e) + '</span>';
+          const cell = el('span', 'fv');
           // fremdes Skigebiet ansehen
-          if (!e.me && e.uid) { const v = btn('👀', () => this.view(e.uid, st.map, e.name), 'sec fame-view'); v.title = 'Skigebiet ansehen'; v.setAttribute('aria-label', 'Skigebiet von ' + e.name + ' ansehen'); row.appendChild(v); }
+          if (!e.me && e.uid) { const v = btn('👀', () => this.view(e.uid, e.map, e.name), 'sec fame-view'); v.title = 'Skigebiet ansehen'; v.setAttribute('aria-label', 'Skigebiet von ' + e.name + ' ansehen'); cell.appendChild(v); }
+          row.appendChild(cell);
           tbl.appendChild(row);
-        });
+        };
+        top.forEach((e) => addRow(e));
+        // eigener Platz außerhalb der Top 50
+        if (data.me) addRow(data.me, true);
         card.appendChild(tbl);
       }
       const opt = el('label', 'fame-opt');

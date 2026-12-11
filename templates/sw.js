@@ -1,5 +1,5 @@
 // Service Worker: Offline-Spielen. Bei neuer Version CACHE erhöhen.
-const CACHE = 'pistengaudi-2.49.1';
+const CACHE = 'pistengaudi-2.50.0';
 // Musik bleibt über Versionen hinweg im eigenen Cache (wird nur bei Bedarf geladen, nicht beim Installieren)
 const AUDIO = 'pistengaudi-audio';
 const FILES = [

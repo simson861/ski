@@ -42,7 +42,8 @@ final class Api
         }
         if ($path === '/fame') {
             if ($method === 'GET') {
-                Http::json(200, ['maps' => Fame::board($user['id']), 'hidden' => Fame::hidden($user['id'])]);
+                // maps: Listen je Gebiet (ältere Spielversionen), top/me: Gesamtliste
+                Http::json(200, ['maps' => Fame::board($user['id'])] + Fame::top($user['id']) + ['hidden' => Fame::hidden($user['id'])]);
                 return;
             }
             if ($method === 'PUT') {

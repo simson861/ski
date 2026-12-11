@@ -8,6 +8,7 @@ namespace App;
 final class Fame
 {
     private const PER_MAP = 50;
+    public const TOP = 50;     // Gesamtliste
 
     /** Bestwerte übernehmen (je Wert das Maximum). Ungültige Angaben werden ignoriert. */
     public static function record(int $uid, mixed $f): bool
@@ -20,13 +21,14 @@ final class Fame
         $lifts = (int) $num($f['lifts'] ?? 0, 500);
         $guests = (int) $num($f['guests'] ?? 0, 200000);
         $rating = round($num($f['rating'] ?? 0, 1), 3);
+        $money = (int) $num($f['money'] ?? 0, 1e12); // höchster Kontostand (Schulden zählen als 0)
         if ($km <= 0 && $lifts <= 0) {
             return false;
         }
-        $st = Db::pdo()->prepare('INSERT INTO fame (user_id, map, piste_km, lifts, guests, rating, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        $st = Db::pdo()->prepare('INSERT INTO fame (user_id, map, piste_km, lifts, guests, rating, money, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id, map) DO UPDATE SET piste_km = MAX(piste_km, excluded.piste_km), lifts = MAX(lifts, excluded.lifts),
-              guests = MAX(guests, excluded.guests), rating = MAX(rating, excluded.rating), updated_at = excluded.updated_at');
-        $st->execute([$uid, $f['map'], $km, $lifts, $guests, $rating, Db::now()]);
+              guests = MAX(guests, excluded.guests), rating = MAX(rating, excluded.rating), money = MAX(money, excluded.money), updated_at = excluded.updated_at');
+        $st->execute([$uid, $f['map'], $km, $lifts, $guests, $rating, $money, Db::now()]);
         return true;
     }
 
@@ -48,6 +50,44 @@ final class Fame
             ];
         }
         return $maps;
+    }
+
+    /**
+     * Gesamtliste über alle Gebiete: je Spieler sein bestes Gebiet (meiste Pistenkilometer), die besten TOP.
+     * Ausgeblendete Spieler nur für sich selbst. Steht man selbst nicht unter den besten, kommt der eigene Platz als 'me'.
+     * @return array{top: list<array>, me: ?array}
+     */
+    public static function top(int $uid): array
+    {
+        $st = Db::pdo()->prepare('SELECT * FROM (
+              SELECT f.user_id, f.map, f.piste_km, f.lifts, f.guests, f.rating, f.money, u.name, n.nickname, COALESCE(p.hidden, 0) AS hidden,
+                ROW_NUMBER() OVER (PARTITION BY f.user_id ORDER BY f.piste_km DESC, f.money DESC, f.updated_at DESC) AS best
+              FROM fame f JOIN users u ON u.id = f.user_id LEFT JOIN fame_prefs p ON p.user_id = f.user_id LEFT JOIN nicknames n ON n.user_id = f.user_id
+              WHERE (COALESCE(p.hidden, 0) = 0 AND f.user_id NOT IN (SELECT user_id FROM user_blocks)) OR f.user_id = ?
+            ) WHERE best = 1 ORDER BY piste_km DESC, money DESC, user_id');
+        $st->execute([$uid]);
+        $top = [];
+        $me = null;
+        $meInTop = false;
+        foreach ($st->fetchAll() as $i => $r) {
+            $isMe = (int) $r['user_id'] === $uid;
+            $meInTop = $meInTop || ($isMe && $i < self::TOP);
+            $e = [
+                'rank' => $i + 1, 'uid' => (int) $r['user_id'], 'name' => self::display($r['nickname'], (string) $r['name']), 'map' => $r['map'],
+                'km' => (float) $r['piste_km'], 'money' => (int) $r['money'], 'lifts' => (int) $r['lifts'], 'guests' => (int) $r['guests'],
+                'rating' => (float) $r['rating'], 'me' => $isMe, 'hidden' => (bool) $r['hidden'],
+            ];
+            if ($i < self::TOP) {
+                $top[] = $e;
+            } elseif ($isMe) {
+                $me = $e;
+                break;
+            }
+            if ($i >= self::TOP - 1 && $meInTop) {
+                break;
+            }
+        }
+        return ['top' => $top, 'me' => $me];
     }
 
     /**
