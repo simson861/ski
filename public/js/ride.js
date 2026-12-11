@@ -5,6 +5,7 @@
 
 const RIDE = {
   g: 9.81,
+  time: 2,                               // Zeitraffer der Fahrt: alles läuft doppelt so schnell ab (gleiche Linien, doppeltes Tempo)
   mu: 0.02, muRough: 0.03, muOff: 0.12, // Gleitreibung: präpariert, Zuschlag Buckelpiste, Tiefschnee neben der Piste
   drag: 0.0022, dragOff: 0.012,          // Luft- bzw. Schneewiderstand (mal v²)
   carve: 0.32,                           // Tempoverlust beim Kanten (mal Lenkeinschlag mal v)
@@ -12,6 +13,7 @@ const RIDE = {
   brake: 8, push: 3.5, pushMax: 8,       // Schneepflug (m/s²), Anschieben (m/s²) bis zu diesem Tempo
   cruise: 27, cruiseK: 0.5, cruiseA: 2.5, // Schuss in der Hocke: auf flachen Pisten zieht es bis zu diesem Tempo (m/s) von selbst
   dist: 10, eye: 1.4, pitch: 0.17, fov: 64, fovV: 0.4, head: 1.7, // Verfolgerkamera
+  boost: 0.9, boostV: 5,     // ↑ über dem Anschiebetempo: etwas Schub (m/s²) und höheres Hocke-Tempo (m/s)
   show: 0.75,                            // Anzeige: Das Tempo ist fürs Fahrgefühl überhöht, angezeigt wird ein glaubwürdiger Wert
   tree: 1.3, fallT: 1.6,                 // Abstand, ab dem ein Baum trifft; Dauer eines Sturzes
 };
@@ -93,8 +95,8 @@ const Ride = {
       '<button class="btn rd-view" aria-label="Ansicht wechseln">' + ICON('camera') + '</button><button class="btn rd-again" aria-label="Neu starten">↻</button><button class="btn rd-close" aria-label="Beenden">' + ICON('close') + '</button></div>' +
       '<div class="rd-res" hidden></div>' +
       '<div class="rd-tip">' + (matchMedia('(pointer: coarse)').matches
-        ? 'Links oder rechts halten lenkt · beide Seiten halten bremst · oben antippen schiebt an'
-        : '← → lenken · ↓ oder Leertaste bremsen · ↑ anschieben · V Ansicht · R neu starten · Esc beenden') + '</div>';
+        ? 'Links oder rechts halten lenkt · beide Seiten halten bremst · oben halten beschleunigt'
+        : '← → lenken · ↑ beschleunigen · ↓ oder Leertaste bremsen · V Ansicht · R neu starten · Esc beenden') + '</div>';
     document.body.appendChild(bar);
     this.bar = bar;
     bar.querySelector('.rd-close').onclick = () => this.stop();
@@ -195,18 +197,19 @@ const Ride = {
     if (!this.active || !r || !G) return;
     if (G.season !== 'winter') { this.stop(); return; }
     if (!$('#modal').hidden) return; // Tagesbericht o. Ä. offen: Fahrt steht
-    const n = Math.max(1, Math.ceil(dt / 0.02));
-    for (let i = 0; i < n; i++) this.step(dt / n);
+    const n = Math.max(1, Math.ceil(dt * RIDE.time / 0.02));
+    for (let i = 0; i < n; i++) this.step(dt * RIDE.time / n, dt / n);
     this.camera(1 - Math.exp(-dt * 5));
     this.moveHands();
     this.hud();
   },
-  step(dt) {
+  // dt: Fahrzeit (gerafft), rt: echte Zeit für Stoppuhr, Sturzdauer und das Einschwingen der Eingaben
+  step(dt, rt) {
     const G = Game.G, r = this.r;
-    if (r.fall > 0) { r.fall -= dt; r.v = 0; r.lean = 0; return; }
+    if (r.fall > 0) { r.fall -= rt; r.v = 0; r.lean = 0; return; }
     const c = r.done ? { steer: 0, brake: 1, push: 0 } : this.controls();
-    r.steer += (c.steer - r.steer) * Math.min(1, dt * 7);
-    r.brake += (c.brake - r.brake) * Math.min(1, dt * 7);
+    r.steer += (c.steer - r.steer) * Math.min(1, rt * 7);
+    r.brake += (c.brake - r.brake) * Math.min(1, rt * 7);
     const [gx, gz] = tgrad(G, r.x, r.z), gm = Math.hypot(gx, gz);
     // im Stand drehen die Ski von selbst langsam in die Falllinie
     if (r.v < 3 && !c.brake && gm > 0.04) {
@@ -222,12 +225,16 @@ const Ride = {
     let a = RIDE.g * sl / Math.sqrt(1 + sl * sl) - mu * RIDE.g / Math.sqrt(1 + gm * gm) - drag * r.v * r.v - Math.abs(r.steer) * RIDE.carve * r.v;
     if (c.brake) a -= RIDE.brake;
     // Flache Pisten und Ziehwege: Wer rollt, geht in die Hocke und hält Tempo – das Gefälle allein reicht dort nur für Schritttempo.
-    // Wirkt nur auf der Piste, nicht bergauf und nicht aus dem Stand (dafür ist das Anschieben da).
-    else if (on && r.v > 1.5 && r.v < RIDE.cruise && sl > -0.04) a += Math.min(RIDE.cruiseA, (RIDE.cruise - r.v) * RIDE.cruiseK);
-    if (c.push && r.v < RIDE.pushMax) a += RIDE.push + mu * RIDE.g;
+    // Wirkt nur auf der Piste, auch über leichte Gegenanstiege, aber nicht aus dem Stand (dafür ist das Anschieben da).
+    else {
+      const cr = RIDE.cruise + (c.push ? RIDE.boostV : 0);
+      if (on && r.v > 1.5 && r.v < cr && sl > -0.12) a += Math.min(RIDE.cruiseA, (cr - r.v) * RIDE.cruiseK);
+      // ↑: aus dem Stand kräftig anschieben, in Fahrt etwas zusätzlicher Schub
+      if (c.push) a += r.v < RIDE.pushMax ? RIDE.push + mu * RIDE.g : RIDE.boost;
+    }
     r.v = Math.max(0, r.v + a * dt);
     if (r.v > 0.3 && !r.done) { r.run = true; }
-    if (r.run && !r.done) r.t += dt;
+    if (r.run && !r.done) r.t += rt;
     const nx = r.x + fx * r.v * dt, nz = r.z + fz * r.v * dt;
     const edge = nx < 220 || nz < 220 || nx > WORLD - 220 || nz > WORLD - 220;
     const tree = !edge && treesNear(G, nx, nz, RIDE.tree).length > 0;
