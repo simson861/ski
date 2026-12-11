@@ -3,6 +3,26 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.42.0', items: [
+    '⛷️ Selbst fahren: Tippe im Winter eine Piste an und wähle „Selbst fahren“ – du stehst oben am Start und fährst sie aus der Verfolgersicht selbst hinunter, mitten zwischen deinen Gästen',
+    '🎮 Steuerung: am Rechner mit den Pfeiltasten lenken, bremsen und anschieben, am Handy linke oder rechte Bildschirmseite halten (beide Seiten bremsen). Neben der Piste bremst der Tiefschnee, Buckelpisten sind langsamer, und Bäume tun weh',
+    '🏁 Im Ziel siehst du deine Zeit, die Spitzengeschwindigkeit und die Höhenmeter',
+    '🚌 Gäste laufen nicht mehr stundenlang durchs Tal: Wer zu einem Lift weit weg vom Dorfplatz will, kommt mit dem Skibus direkt an der Talstation an und fährt abends von dort heim',
+    '🚶 Im Tal nehmen Gäste lieber einen Lift in der Nähe, Familien suchen sich nahe Ziele',
+    '⏰ Frühaufsteher stellen sich schon vor Liftöffnung an, statt gleich wieder heimzugehen',
+    '🎿 Langläufer kehren rechtzeitig um und sind zum Feierabend zurück am Parkplatz – auch auf langen Runden',
+    '🥾 Wanderern und Bikern ist die Pistenfarbe egal: Sie fahren mit jeder Bahn hinauf, von der ein Weg hinunterführt',
+    '🏠 Auf dem Heimweg meiden Anfänger zu schwere Pisten und nehmen lieber einen Umweg oder die Kabinenbahn ins Tal',
+  ] },
+  { v: '2.41.0', items: [
+    '🚗 Neue Fahrzeuge zum Heranzoomen: Autos mit Scheiben, Rädern, Scheinwerfern und Skibox auf dem Dach, der Skibus mit Türen, Fensterreihe und Skikorb am Heck, der Zug mit Führerstand, Drehgestellen, Türen und Stromabnehmer',
+    '🚜 Die Pistenraupe hat jetzt Ketten mit Stegen und Laufrädern, eine verglaste Kabine mit Arbeitsscheinwerfern, ein gewölbtes Räumschild und eine Fräse mit Glättbrett; die Standseilbahn fährt mit gestuften Abteilen, Türen und Rädern',
+    '⛪ Die Kirche ist neu gebaut: Bogenfenster, Chor, Sakristei, Portal mit Vordach, Turm mit Uhren und Schallfenstern unter einer richtigen Zwiebelhaube',
+    '🚉 Der Bahnhof hat ein Empfangsgebäude mit Holzgeschoss und Uhrtürmchen, einen Güterschuppen, ein Bahnsteigdach auf Stützen, Bänke, Bahnsteiguhr und Gepäckkarren; die Bushaltestelle ein gläsernes Wartehäuschen mit Bank und Haltestellenschild',
+    '🏘️ In Orten mit echten Häusern erscheinen aus der Nähe einzelne Fenster mit Rahmen und Läden, Haustüren mit Stufen und Vordach, Balkone, Dachkanten, Kamine und Gauben (ab Grafikstufe „Mittel“)',
+    '❄️ Schneekanonen haben Lüfter mit Schutzgitter, Düsenkranz, Schwenkgabel, Leiter und Arbeitsbühne; der Funpark runde Kicker mit Landung, Rails auf Stützen, Butter-Boxen, Fangzäune und eine Shaper-Hütte; die Aussichtskanzel Kreuzstreben, ein richtiges Geländer und eine Treppe mit Stufen',
+    '🪨 Felsen sind kantige Blöcke statt glatter Brocken; stehende und gehende Gäste haben Arme, Biker einen Lenker – und weit herausgezoomt rechnet das Spiel mit einfacheren Figuren',
+  ] },
   { v: '2.40.0', items: [
     '🏘️ Auch die Orte mit echten Häusern sind detailreicher: Haustüren, Giebelfenster, Dachfenster und Kamine auf den Dächern',
     '🏔️ Alle Gebäude haben mehr Details – Hütten und Restaurants mit Laternen, Sitzbänken, Pflanzkübeln, Gauben und Kartenständern, Hotels mit Freitreppe und Dachterrasse, Geschäfte mit Eingangsmatte und Dachfenster',

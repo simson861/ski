@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.40.0';
+const GAME_VERSION = '2.42.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1,
@@ -37,8 +37,9 @@ const Game = {
         else if (this.skipping) this.skipTick();
         else if ($('#modal').hidden) simStep(G, dt);
         Input.tick(dt);
+        Ride.tick(dt);
         S3.frame(dt);
-        if (!this.demo) { UI.updateHud(); if (!Photo.active) UI.updateLabels(); }
+        if (!this.demo) { UI.updateHud(); if (!Photo.active && !Ride.active) UI.updateLabels(); }
         if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); }
       }
       requestAnimationFrame(frame);
@@ -109,7 +110,7 @@ const Game = {
   // Leerlauf: Spiel pausiert (oder Fenster offen), keine Eingabe seit gut einer Sekunde, Kamera steht,
   // keine Partikel, kein Niederschlag – dann ändert sich das Bild nicht und muss nicht jedes Mal neu gezeichnet werden
   isIdle(G, now) {
-    if (this.demo || this.skipping || Bench.on || Photo.active || document.hidden) return false;
+    if (this.demo || this.skipping || Bench.on || Photo.active || Ride.active || document.hidden) return false;
     if (G.speed > 0 && $('#modal').hidden) return false;
     if (now - this.lastInput < 1200) return false;
     const c = S3.cam, snap = [c.x, c.z, c.y, c.dist, c.pitch, c.yaw], prev = this.camSnap;

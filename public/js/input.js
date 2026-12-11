@@ -54,7 +54,7 @@ const Input = {
     window.addEventListener('keyup', (e) => this.keyup(e));
     // iOS Safari: Seitenzoom per Pinch abseits der Karte verhindern (user-scalable=no wird dort ignoriert)
     for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
-    const release = () => { this.keys.clear(); this.shift = this.mod = false; };
+    const release = () => { this.keys.clear(); this.shift = this.mod = false; Ride.keys.clear(); Ride.touch.clear(); };
     window.addEventListener('blur', release);
     document.addEventListener('visibilitychange', release);
   },
@@ -70,6 +70,7 @@ const Input = {
   keydown(e) {
     this.shift = e.shiftKey; this.mod = e.ctrlKey || e.altKey || e.metaKey;
     if (this.typing(e)) return;
+    if (Ride.active) { Ride.key(e, true); return; }
     if (e.code === 'Escape') { if (Photo.active) Photo.close(); else UI.cancelTool(); return; }
     if (this.mod) return; // Strg/Alt/Cmd-Kombinationen gehören dem Browser
     if (e.code === 'Space') { if (!e.repeat) UI.togglePause(); e.preventDefault(); return; }
@@ -84,6 +85,7 @@ const Input = {
   keyup(e) {
     this.shift = e.shiftKey; this.mod = e.ctrlKey || e.altKey || e.metaKey;
     this.keys.delete(e.code);
+    if (Ride.active) Ride.key(e, false);
   },
   // Norden oben: weich zurückdrehen (um die Bildmitte)
   north(pitch) {
@@ -95,7 +97,7 @@ const Input = {
 
   // ---------- Spielschleife ----------
   tick(dt) {
-    if (!S3.G) return;
+    if (!S3.G || Ride.active) return;
     const c = S3.cam;
     // Tasten: Zielgeschwindigkeit, weich angefahren und abgebremst
     const on = (a) => { for (const v of this.keys.values()) if (v === a) return 1; return 0; };
@@ -244,6 +246,7 @@ const Input = {
   },
   down(e) {
     this.lastType = e.pointerType;
+    if (Ride.active) { Ride.pdown(e); e.preventDefault(); return; }
     if (e.pointerType === 'touch') { this.tDown(e); return; }
     this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (e.target.setPointerCapture) try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
@@ -274,6 +277,7 @@ const Input = {
     }
   },
   move(e) {
+    if (Ride.active) { Ride.pmove(e); return; }
     if (e.pointerType === 'touch') { this.tMove(e); return; }
     if (!this.pts.has(e.pointerId)) {
       // Schweben: Hand zeigt, dass man das Gelände greifen kann (nicht mit aktivem Werkzeug)
@@ -315,6 +319,7 @@ const Input = {
     this.last = { x: e.clientX, y: e.clientY };
   },
   up(e, cancel) {
+    if (Ride.active) { Ride.pup(e); return; }
     if (e.pointerType === 'touch') { this.tUp(e, cancel); return; }
     if (!this.pts.has(e.pointerId)) return;
     this.pts.delete(e.pointerId);

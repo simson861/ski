@@ -3,13 +3,16 @@
 
 const TEX = 2048;
 const QUAL = {
-  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, treePx: 18, sparkle: false, powder: false },
-  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, treePx: 12, sparkle: false, powder: true },
-  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, treePx: 12, sparkle: false, powder: true },
-  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, treePx: 8, sparkle: true, powder: true },
+  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, treePx: 18, sparkle: false, powder: false },
+  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, treePx: 12, sparkle: false, powder: true },
+  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, treePx: 12, sparkle: false, powder: true },
+  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, treePx: 8, sparkle: true, powder: true },
 };
 const CARRIER_S = CARRIER_SCALE;
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
+// Nahstufe der Ortshäuser echter Karten: Kachelgröße, größte Kameraentfernung, Abstand über dem Radius (QUAL.town) bis zum Wegräumen
+const TOWN_LOD = { cell: 160, dist: 750, keep: 220 };
+const FIG_LOD = 520; // ab dieser Kameraentfernung die einfachen Figuren
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
 const TREE_CHUNK = 320;  // Wald-Chunks in Metern
@@ -250,7 +253,7 @@ const S3 = {
       this.scene.remove(this.root);
       this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
     }
-    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null;
+    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null;
   },
 
   // ---------- Gelände ----------
@@ -1551,6 +1554,7 @@ const S3 = {
   },
   buildDecor() {
     const G = this.G;
+    this.townCells = null;
     if (CURMAP) return this.buildTown();
     const parts = [];
     for (const d of G.decor) {
@@ -1582,6 +1586,32 @@ const S3 = {
       const body = new THREE.Mesh(m.body, this.matBody), roof = new THREE.Mesh(m.roof, this.matRoof), win = new THREE.Mesh(m.win, this.matWin);
       body.castShadow = roof.castShadow = true; body.receiveShadow = roof.receiveShadow = true;
       this.root.add(body, roof, win);
+    }
+    // Kacheln für die Nahstufe (Zusätze erst bauen, wenn die Kamera in der Nähe ist)
+    const TC = TOWN_LOD.cell, cells = new Map();
+    for (const d of G.decor) {
+      if (d.kind === 'kirche') continue;
+      const k = Math.floor(d.z / TC) * 4096 + Math.floor(d.x / TC);
+      let cl = cells.get(k); if (!cl) cells.set(k, (cl = { items: [], cx: 0, cz: 0, meshes: null }));
+      cl.items.push(d); cl.cx += d.x; cl.cz += d.z;
+    }
+    for (const cl of cells.values()) { cl.cx /= cl.items.length; cl.cz /= cl.items.length; }
+    this.townCells = { list: [...cells.values()], yAt };
+  },
+  // Nahstufe der Ortshäuser: Fenster, Läden, Türen, Balkone, Dachkanten … nur für Kacheln nahe am Blickpunkt, je Aufruf höchstens eine neue
+  updateTownDetail(force) {
+    const T = this.townCells;
+    if (!T || (!force && (this.lodTick || 0) % 6)) return;
+    const c = this.cam, R = this.Q.town, on = R > 0 && (this.photo || c.dist < TOWN_LOD.dist);
+    let built = 0;
+    for (const cl of T.list) {
+      const d = on ? Math.hypot(cl.cx - c.x, cl.cz - c.z) : Infinity;
+      if (cl.meshes && d > R + TOWN_LOD.keep) { for (const me of cl.meshes) { this.root.remove(me); me.geometry.dispose(); } cl.meshes = null; }
+      else if (!cl.meshes && d < R && !built) {
+        const m = makeTownBlocks(cl.items, T.yAt, true); built++;
+        cl.meshes = [new THREE.Mesh(m.body, this.matBody), new THREE.Mesh(m.roof, this.matRoof), new THREE.Mesh(m.win, this.matWin)];
+        for (const me of cl.meshes) { me.receiveShadow = true; this.root.add(me); }
+      }
     }
   },
 
@@ -1634,7 +1664,9 @@ const S3 = {
   },
   buildTraffic() {
     const mk = (geo, n) => { const im = new THREE.InstancedMesh(geo, this.matBody, n); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.root.add(im); return im; };
-    this.carMesh = mk(makeCar(), 60);
+    const car = makeCar();
+    this.carMesh = mk(car.paint, 60); // Lack: je Auto eingefärbt
+    this.carRest = mk(car.rest, 60); this.carRest.castShadow = false; // Scheiben, Räder, Lichter: feste Farben
     this.busMesh = mk(makeBus(), 8);
     const t = makeTrain();
     this.train = new THREE.Group();
@@ -1734,10 +1766,10 @@ const S3 = {
       a.d += a.sp * move * dt;
       const L = place(a, -2.2);
       if (a.d >= L) a.dead = true;
-      c.set(a.col); this.carMesh.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
+      c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
     }
     this.cars = this.cars.filter((a) => !a.dead);
-    this.flushInst(this.carMesh, n);
+    this.flushInst(this.carMesh, n); this.flushInst(this.carRest, n);
     n = 0;
     for (const b of this.buses) {
       const L = (RT.roads[b.h] || RT.roads[0]).len;
@@ -2227,7 +2259,7 @@ const S3 = {
   // ---------- Figuren ----------
   buildFigures() {
     const poses = ['ski', 'stand', 'walk', 'sit', 'bike', 'fallen', 'tour'];
-    this.fig = {};
+    this.fig = {}; this.figLow = undefined;
     for (const p of poses) {
       const f = this.model('fig-' + p, () => { const r = makeFigure(p); return { body: r.other, roof: r.jacket }; });
       const cap = 1600;
@@ -2235,7 +2267,9 @@ const S3 = {
       o.frustumCulled = j.frustumCulled = false; o.castShadow = j.castShadow = true;
       j.setColorAt(0, new THREE.Color(1, 1, 1));
       this.root.add(o, j);
-      this.fig[p] = { o, j, n: 0 };
+      // Fernstufe: bei weit herausgezoomter Kamera genügen wenige Flächen je Figur (siehe updateDynamic)
+      const lo = this.model('figfern-' + p, () => { const r = makeFigureLow(p); return { body: r.other, roof: r.jacket }; });
+      this.fig[p] = { o, j, n: 0, hi: f, lo };
     }
     const cat = makeCat();
     this.catMesh = new THREE.InstancedMesh(cat, this.matBody, 12); this.catMesh.frustumCulled = false; this.catMesh.castShadow = true; this.root.add(this.catMesh);
@@ -2277,6 +2311,8 @@ const S3 = {
     for (const k in this.fig) this.fig[k].n = 0;
     // nah: echte Größe; weit weg werden Gäste vergrößert, damit man sie noch sieht
     this.figBoost = this.photo ? 1 : clamp(1 + (this.cam.dist - 280) / 420, 1, 3);
+    const figLow = !this.photo && this.cam.dist > FIG_LOD;
+    if (figLow !== this.figLow) { this.figLow = figLow; for (const k in this.fig) { const f = this.fig[k], m = figLow ? f.lo : f.hi; f.o.geometry = m.body; f.j.geometry = m.roof; } }
     const winter = G.season === 'winter';
     // Lifte
     for (const l of G.lifts) {
@@ -2354,6 +2390,14 @@ const S3 = {
       const bob = pose === 'walk' ? Math.abs(Math.sin((s.walkPhase || 0) * 1.3)) * 0.25 : 0;
       const sc = s.st === 'fade' ? MAN * Math.max(0.05, s.alpha) : MAN;
       this.putFig(pose, s.x, y + bob - (s.st === 'buried' ? 1.6 : 0), s.z, Math.PI / 2 - (s.head || 0), pitch, roll, s.ci, sc);
+    }
+    // Selbst fahren: die eigene Figur (ride.js)
+    const rd = this.ride;
+    if (rd) {
+      this.putFig(rd.fall > 0 ? 'fallen' : 'ski', rd.x, rd.y, rd.z, Math.PI / 2 - rd.h, rd.fall > 0 ? 0 : rd.pitch, rd.lean, rd.ci, MAN, true);
+      if (this.Q.powder && rd.v > 4 && Math.random() < clamp(rd.v / 60 + Math.abs(rd.steer) * 0.4 + (rd.off ? 0.3 : 0), 0, 0.7)) {
+        this.emit('soft', { x: rd.x - Math.cos(rd.h) * 1.5, y: rd.y + 0.4, z: rd.z - Math.sin(rd.h) * 1.5, vx: (Math.random() - 0.5) * 5, vy: 1.5 + Math.random() * (rd.off ? 5 : 2.5), vz: (Math.random() - 0.5) * 5, life: rd.off ? 1.2 : 0.7, max: rd.off ? 1.2 : 0.7, size: rd.off ? 1.6 : 0.9, grow: 1.2, col: [1, 1, 1], g: -3 });
+      }
     }
     // Pistenraupen
     let n = 0;
@@ -2897,6 +2941,7 @@ const S3 = {
   pitchMax() { return 1.45; },
   updateCamera() {
     const c = this.cam;
+    if (this.ride) { this.syncCamera(); return; } // Selbst fahren: Ride.camera() setzt die Kamera
     if (c.follow) {
       const s = c.follow;
       if (s.st === 'gone') c.follow = null;
@@ -3139,6 +3184,7 @@ const S3 = {
     this.updateCamera();
     this.updateTreeLod();
     this.updateLiftLod();
+    this.updateTownDetail();
     this.updateLighting(dt);
     this.updateShadowCasters();
     this.updateDynamic();

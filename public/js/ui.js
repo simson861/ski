@@ -908,6 +908,7 @@ const UI = {
       row.appendChild(btn('✥ Punkte bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'lift', type: o.type, a: { ...o.a }, b: { ...o.b }, editOf: o, opts: { color: o.opts.color, extras: [...o.opts.extras] } }); this.tool.plan = planLift(G, o.type, o.a, o.b, o, this.tool.opts); S3.showGhost({ kind: 'lift', a: o.a, b: o.b, plan: this.tool.plan }); this.hint(); }));
       if (!o.build) row.appendChild(btn('🔧 Modernisieren', () => this.modernizeDlg(o), 'primary'));
     } else if (o.kind === 'path') {
+      if (Ride.can(o)) row.appendChild(btn('⛷️ Selbst fahren', () => Ride.start(o), 'primary view-ok'));
       row.appendChild(btn(o.open ? '⏸ Sperren' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
       row.appendChild(btn('✥ Punkte bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), snaps: o.ctrl.map(() => ''), editOf: o }); this.replan(); }));
     } else {
