@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.51.0', items: [
+    '💾 Ein neues Spiel wird erst gespeichert, wenn du etwas baust oder Land kaufst. Nur mal eine Karte anschauen belegt keinen Spielstand-Platz mehr – und überschreibt auch keinen alten, wenn alle fünf Plätze voll sind',
+  ] },
   { v: '2.50.0', items: [
     '🏆 Neue Hall of Fame: eine Gesamtliste der Top 50 statt vieler Gebiets-Reiter – je Spieler das beste Skigebiet mit Pistenkilometern, Gebiet und höchstem Kontostand, Medaillen für die ersten drei. Stehst du nicht unter den besten 50, siehst du deinen Platz darunter. Das Geld erscheint, sobald der Spielstand das nächste Mal gespeichert wird',
   ] },

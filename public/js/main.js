@@ -1,10 +1,10 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.50.0';
+const GAME_VERSION = '2.51.0';
 
 const Game = {
-  G: null, demo: false, installEvt: null, slot: 1,
+  G: null, demo: false, installEvt: null, slot: 1, fresh: null,
 
   init() {
     Sound.init();
@@ -94,7 +94,8 @@ const Game = {
   reloadForContext() {
     try {
       window.sessionStorage.setItem('pg-ctx-reload', String(Date.now()));
-      if (this.G && !this.demo && !this.viewing && !Bench.on) window.sessionStorage.setItem('pg-resume', JSON.stringify({ slot: this.slot, cam: { ...S3.cam, follow: null } }));
+      // unberührtes neues Spiel: nicht wieder öffnen (auf dem Platz liegt noch nichts oder ein alter Stand)
+      if (this.G && !this.demo && !this.viewing && !Bench.on && !this.pristine()) window.sessionStorage.setItem('pg-resume', JSON.stringify({ slot: this.slot, cam: { ...S3.cam, follow: null } }));
     } catch (e) { /* egal */ }
     location.reload();
   },
@@ -255,10 +256,11 @@ const Game = {
     setTimeout(() => {
       const G = newGame(mode, 0, { map, feeders });
       G.speed = mode === 'sandbox' ? 1 : 0;
-      this.slot = slot || Slots.firstFree() || Slots.cur; Slots.cur = this.slot;
+      this.slot = slot || Slots.firstFree() || Slots.cur;
       this.use(G);
-      this.save();
-      Cloud.queue(this.slot, true); // neuer Spielstand ersetzt einen alten Stand dieses Platzes auch auf dem Server
+      // noch nicht speichern: erst wenn gebaut wurde (siehe save) – nur Anschauen belegt keinen Platz und
+      // überschreibt keinen alten Spielstand
+      this.fresh = buildSig(G);
       this.loading(false);
       if (mode === 'karriere') Tutorial.start(G);
       else UI.toast('🏗️ Freies Bauen: Das ganze Gebiet gehört dir, Geld spielt keine Rolle.', 'good', null, 7000);
@@ -294,11 +296,19 @@ const Game = {
     c.x = clamp(VILLAGE.x + dx * 900, 300, WORLD - 300); c.z = clamp(VILLAGE.z + dz * 900, 300, WORLD - 300);
     c.yaw = Math.atan2(dx, -dz); c.dist = S3.W < 600 ? 2600 : 2200; c.pitch = 0.42;
   },
+  // neues Spiel, in dem seit dem Start nichts gebaut wurde
+  pristine() { return !!(this.fresh && this.G && !this.demo && buildSig(this.G) === this.fresh); },
   save(manual) {
     if (!this.G || this.demo || Bench.on || this.viewing) return; // Benchmark und fremde Skigebiete werden nie gespeichert
+    if (this.pristine()) {
+      if (manual) UI.toast('Noch nichts gebaut – gespeichert wird ab dem ersten Bauwerk.', 'info');
+      return;
+    }
+    const first = !!this.fresh;
     let ok = false;
     try { ok = Slots.write(this.slot, serialize(this.G), Slots.infoOf(this.G)); } catch (e) { ok = false; }
-    if (ok) Cloud.queue(this.slot);
+    // erstes Speichern eines neuen Spiels: ersetzt einen alten Stand dieses Platzes auch auf dem Server
+    if (ok) { if (first) { this.fresh = null; Slots.cur = this.slot; } Cloud.queue(this.slot, first); }
     if (manual) UI.toast(ok ? '💾 Gespeichert.' : '⚠️ Speichern ist hier nicht möglich.', ok ? 'good' : 'warn');
   },
   // Spielstand eines Platzes laden (Standard: der zuletzt gespielte)
@@ -333,6 +343,7 @@ const Game = {
   },
   // view: fremdes Skigebiet ansehen ({ name, map }) – läuft, wird aber nie gespeichert
   async loadString(s, view) {
+    this.fresh = null; // geladener Stand ist kein neues Spiel mehr
     $('#start').hidden = true;
     this.loading(true, view ? 'Skigebiet von ' + view.name + ' wird geladen …' : 'Spielstand wird geladen …');
     const mapId = saveMapId(s);

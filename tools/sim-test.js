@@ -296,6 +296,17 @@ const HARNESS = String.raw`(() => {
     pisteOk, tries, buildingBlocked: b0 ? !planBuilding(Gs, 'huette', b0[0], b0[1], 0).ok : null };
   setWorld(M);
   R.real = { map: Rg.map, lifts: Rg.lifts.length, feeders: Rg.lifts.filter((l) => l.feeder).length, same: rr.same, diff: rr.diff, run: runDays(deserialize(rr.text), 1) };
+  // neues Spiel wird erst nach dem ersten Bauen gespeichert (buildSig): Tage allein ändern nichts, Bauen und Kaufen schon
+  const Gn = deserialize(rr.text), sig0 = buildSig(Gn); runDays(Gn, 2);
+  const sigDays = buildSig(Gn); let built = false; Gn.money = 1e9;
+  for (let k = 0; k < 600 && !built; k++) {
+    const x = PLAY_MIN + Math.random() * (PLAY_MAX - PLAY_MIN), z = PLAY_MIN + Math.random() * (PLAY_MAX - PLAY_MIN);
+    if (!isOwned(Gn, x, z)) continue;
+    const pl = planBuilding(Gn, 'huette', x, z, 0); if (pl.ok) { placeBuilding(Gn, pl); built = true; }
+  }
+  const sigBuilt = buildSig(Gn); let bought = false;
+  for (let i = 0; i < PARCELS * PARCELS && !bought; i++) if (parcelBuyable(Gn, i)) bought = buyParcel(Gn, i) !== false;
+  R.sig = { days: sig0 === sigDays, built: built && sigBuilt !== sigDays, bought: bought && buildSig(Gn) !== sigBuilt };
   setWorld(null);
   return JSON.stringify(R);
 })()`;
@@ -333,6 +344,8 @@ if (R.old.ok) check('Alter Spielstand läuft weiter', R.old.run.days === 1 && R.
 check('Echtes Gebiet (' + MAP + ') mit Zubringer', R.real.map === MAP && R.real.feeders > 0, R.real.lifts + ' Lifte, davon ' + R.real.feeders + ' Zubringer');
 check('Echtes Gebiet: Speichern und Laden', R.real.same, R.real.same ? 'gleich' : R.real.diff);
 check('Echtes Gebiet: ein Tag läuft', R.real.run.days === 1 && R.real.run.badNumbers.length === 0, 'Zahlen: ' + list(R.real.run.badNumbers));
+check('Neues Spiel: nur Tage vergehen – gilt als unberührt (wird nicht gespeichert)', R.sig.days, R.sig.days ? '2 Tage ohne Bauen' : 'Fingerabdruck hat sich ohne Bauen geändert');
+check('Neues Spiel: Bauen und Grundstückskauf gelten als gebaut', R.sig.built && R.sig.bought, 'Hütte ' + R.sig.built + ', Grundstück ' + R.sig.bought);
 const W = R.water;
 check('Gewässer gefunden (' + MAP_WATER + ': Bergbäche, Talfluss, Seen)', W.counts.mtn > 0 && W.counts.valley > W.counts.mtn && W.counts.lake > 0 && W.illValley >= 5, JSON.stringify(W.counts) + ', Talfluss-Abschnitte ' + W.illValley);
 check('Bergbäche sperren keine Wege', W.mtnFree, W.mtnFree ? 'frei' : 'gesperrt');

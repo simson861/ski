@@ -873,6 +873,13 @@ function buyParcel(G, p) {
   return true;
 }
 // Nachbarschaft: nur angrenzende Grundstücke können gekauft werden
+// Fingerabdruck dessen, was der Spieler gebaut hat (Lifte, Wege, Gebäude, Grundstücke, Bäume, Planierungen, Dorf).
+// Ein neues Spiel wird erst gespeichert, wenn er sich ändert (Game.save): nur Anschauen belegt keinen Spielstand-Platz
+function buildSig(G) {
+  const V = G.village || {};
+  return [G.lifts.length, G.paths.length, G.buildings.length, G.owned.filter(Boolean).length, (G.treePlanted || []).length,
+    (G.levels || []).length, (V.done || []).length, V.proj ? 1 : 0].join(',');
+}
 function parcelBuyable(G, p) {
   if (G.owned[p]) return false;
   const px = p % PARCELS, pz = Math.floor(p / PARCELS);
