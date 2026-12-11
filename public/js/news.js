@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.48.0', items: [
+    '🏔️ Neues echtes Gebiet: Sölden im Ötztal – von Sölden auf Gaislachkogl und Giggijoch, bis hinauf zu den Gletschern am Rettenbach- und Tiefenbachferner (über 3.300 m)',
+    '⛰️ Neues echtes Gebiet: Sellaronda & Marmolata in den Dolomiten – von Wolkenstein rund um den Sellastock über Corvara, Arabba und Canazei, im Süden die Marmolata mit dem Fedaiasee. Die Felswände sind so steil wie in echt: Dort geht keine Piste, nur Bahnen darüber',
+    '🗺️ Ski Arlberg komplett: Die Arlberg-Karte ist größer geworden und reicht jetzt über Stuben und den Flexenpass bis nach Zürs, Lech, Oberlech und Zug. Bestehende Arlberg-Spielstände laufen auf der alten Karte weiter, die Hall of Fame beginnt für Ski Arlberg neu',
+    '🚵 Selbst fahren jetzt auch im Sommer: Tippe einen Bike-Trail (oder eine Piste) an und fahr mit dem Mountainbike hinunter – aus der Ich-Sicht mit Lenker und Vorderrad im Bild. Schnell bist du nur auf Trails und Pisten, die Wiese daneben bremst',
+    '🚡 Nach dem Ziel geht es weiter: Die Zeit bleibt stehen, du fährst einfach weiter – und an der Talstation eines offenen Lifts steigst du ein und fährst neben den Sesseln wieder nach oben. Am Rechner lenkt es sich außerdem ruhiger',
+  ] },
   { v: '2.47.1', items: [
     '🛣️ Straßen, Wege und Grundstücksgrenzen sind am Computer ab der Grafikstufe „Hoch“ doppelt so scharf gezeichnet. Am Handy bleibt es wie bisher, damit der Speicher reicht',
   ] },

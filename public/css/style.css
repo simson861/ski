@@ -316,6 +316,7 @@ body.ride #toasts { top: calc(96px + var(--sat)); }
 #ridehands .rh { position: absolute; bottom: 0; width: min(24vw, 34vh, 260px); transform-origin: 50% 100%; will-change: transform; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); }
 #ridehands .rh.l { left: 7%; }
 #ridehands .rh.r { right: 7%; }
+#ridehands .rb { position: absolute; bottom: 0; left: 50%; width: min(96vw, 190vh, 980px); transform-origin: 50% 100%; will-change: transform; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); }
 #ridehands svg { display: block; width: 100%; height: auto; }
 #ridebar .rd-res { margin-top: 6px; font-size: 14px; text-align: center; }
 #ridepad { position: fixed; left: 0; right: 0; bottom: calc(18px + var(--sab)); z-index: 8; display: flex; justify-content: space-between; padding: 0 calc(16px + var(--sar)) 0 calc(16px + var(--sal)); pointer-events: none; }

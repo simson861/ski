@@ -1,7 +1,15 @@
 // Echte Gebiete: Mittelpunkt (WGS84), Kantenlänge der Spielwelt in m, Hauptort (Zubringer), Blickrichtung
 module.exports = [
   { id: 'ischgl', name: 'Ischgl', sub: 'Silvretta Arena · Paznaun', lat: 46.982, lon: 10.305, world: 12800, town: { name: 'Ischgl', lat: 47.0127, lon: 10.2916 } },
-  { id: 'arlberg', name: 'Arlberg', sub: 'St. Anton · St. Christoph · Stuben', lat: 47.142, lon: 10.225, world: 12800, town: { name: 'St. Anton am Arlberg', lat: 47.1297, lon: 10.2685 } },
+  // alte Arlberg-Karte ohne Lech und Zürs: nur noch für bestehende Spielstände (nicht in der Gebietsauswahl)
+  { id: 'arlberg', hidden: true, name: 'Arlberg', sub: 'St. Anton · St. Christoph · Stuben', lat: 47.142, lon: 10.225, world: 12800, town: { name: 'St. Anton am Arlberg', lat: 47.1297, lon: 10.2685 } },
+  // Ski Arlberg komplett: größerer Ausschnitt (14,4 km), damit Zürs und Lech mit Oberlech und Zug hineinpassen
+  { id: 'skiarlberg', name: 'Ski Arlberg', sub: 'St. Anton · St. Christoph · Stuben · Zürs · Lech', lat: 47.168, lon: 10.192, world: 14400, town: { name: 'St. Anton am Arlberg', lat: 47.1297, lon: 10.2685 } },
+  // Sellaronda: Runde um den Sellastock über vier Pässe (Grödner Joch, Campolongo, Pordoi, Sellajoch), dazu im Süden die
+  // Marmolata mit Gletscherbahn ab Malga Ciapela – deshalb 16,4 km (Raster 64 m, die Sellawände bleiben steiler als jede Piste)
+  { id: 'sellaronda', name: 'Sellaronda & Marmolata', sub: 'Wolkenstein · Corvara · Arabba · Canazei · Marmolata', lat: 46.492, lon: 11.815, world: 16400, town: { name: 'Wolkenstein in Gröden', lat: 46.5556, lon: 11.7580 },
+    names: { 'Kanzenei': 'Canazei', 'Campitello di Fassa - Ciampedel': 'Campitello' } },
+  { id: 'soelden', name: 'Sölden', sub: 'Ötztal · Gaislachkogl · Giggijoch · Gletscher', lat: 46.953, lon: 10.982, world: 12800, town: { name: 'Sölden', lat: 46.9655, lon: 11.0076 } },
   { id: 'sonnenkopf', name: 'Sonnenkopf', sub: 'Klösterle · Klostertal', lat: 47.118, lon: 10.068, world: 9600, town: { name: 'Klösterle', lat: 47.1305, lon: 10.0597 } },
   { id: 'montafon', name: 'Silvretta Montafon', sub: 'Schruns · St. Gallenkirch · Gaschurn', lat: 47.037, lon: 9.975, world: 12800, town: { name: 'Schruns', lat: 47.0797, lon: 9.9192 } },
   // alte Karte: nur noch für bestehende Spielstände (nicht in der Gebietsauswahl)

@@ -2515,9 +2515,9 @@ const S3 = {
     }
     // Selbst fahren: die eigene Figur (ride.js)
     const rd = this.ride;
-    if (rd && !rd.fp) {
-      this.putFig(rd.fall > 0 ? 'fallen' : 'ski', rd.x, rd.y, rd.z, Math.PI / 2 - rd.h, rd.fall > 0 ? 0 : rd.pitch, rd.lean, rd.ci, MAN, true);
-      if (this.Q.powder && rd.v > 4 && Math.random() < clamp(rd.v / 60 + Math.abs(rd.steer) * 0.4 + (rd.off ? 0.3 : 0), 0, 0.7)) {
+    if (rd && !rd.fp && !rd.lift) {
+      this.putFig(rd.fall > 0 ? 'fallen' : rd.bike ? 'bike' : 'ski', rd.x, rd.y, rd.z, Math.PI / 2 - rd.h, rd.fall > 0 ? 0 : rd.pitch, rd.lean, rd.ci, MAN, true);
+      if (this.Q.powder && !rd.bike && rd.v > 4 && Math.random() < clamp(rd.v / 60 + Math.abs(rd.steer) * 0.4 + (rd.off ? 0.3 : 0), 0, 0.7)) {
         this.emit('soft', { x: rd.x - Math.cos(rd.h) * 1.5, y: rd.y + 0.4, z: rd.z - Math.sin(rd.h) * 1.5, vx: (Math.random() - 0.5) * 5, vy: 1.5 + Math.random() * (rd.off ? 5 : 2.5), vz: (Math.random() - 0.5) * 5, life: rd.off ? 1.2 : 0.7, max: rd.off ? 1.2 : 0.7, size: rd.off ? 1.6 : 0.9, grow: 1.2, col: [1, 1, 1], g: -3 });
       }
     }
@@ -3088,7 +3088,7 @@ const S3 = {
   },
   syncCamera() {
     const c = this.cam;
-    if (this.ride && this.ride.fp) { this.syncRideCam(); return; }
+    if (this.ride && (this.ride.fp || this.ride.lift)) { this.syncRideCam(); return; }
     c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
     c.dist = clamp(c.dist, this.zoomMin(), this.zoomMax());
     c.pitch = clamp(c.pitch, this.pitchMin(), this.pitchMax());

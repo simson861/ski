@@ -49,7 +49,9 @@ const Slots = {
   mapName(id) {
     if (!id) return 'Fantasieberg';
     const m = Maps.get(id) || (Maps.index || []).find((q) => q.id === id);
-    return m ? m.name : id === 'fridingen' ? 'Fridingen an der Donau' : id;
+    // ausgeblendete alte Karten stehen nicht mehr im Index
+    const OLD = { fridingen: 'Fridingen an der Donau', arlberg: 'Arlberg (alte Karte)' };
+    return m ? m.name : OLD[id] || id;
   },
   // eine Zeile für Listen und Dialoge
   label(n, info) {

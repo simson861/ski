@@ -5,6 +5,8 @@
 
 const RIDE = {
   g: 9.81,
+  liftH: 9, liftV: 45, liftMin: 6, liftMax: 22, // Liftfahrt: Flughöhe über Grund (m), Tempo (m/s), kürzeste und längste Dauer (s)
+  steepTouch: 0.8,                       // am Handy (Touch-Knöpfe sichtbar) auf roten und schwarzen Pisten zusätzlich gedrosselt
   steep: 0.7,                            // rote und schwarze Pisten: Tempo auf diesen Anteil gedrosselt (mehr Widerstand, weniger Hocke)
   time: 2,                               // Zeitraffer der Fahrt: alles läuft doppelt so schnell ab (gleiche Linien, doppeltes Tempo)
   mu: 0.02, muRough: 0.03, muOff: 0.12, // Gleitreibung: präpariert, Zuschlag Buckelpiste, Tiefschnee neben der Piste
@@ -16,7 +18,8 @@ const RIDE = {
   dist: 10, eye: 1.4, pitch: 0.17, fov: 64, fovV: 0.4, head: 1.7, // Verfolgerkamera
   boost: 0.9, boostV: 5,     // ↑ über dem Anschiebetempo: etwas Schub (m/s²) und höheres Hocke-Tempo (m/s)
   tiltDeg: 26, tiltMax: 0.75, tiltDead: 2, // Neigen: so viele Grad Schräglage geben den größten Einschlag (tiltMax), kleine Totzone um die Mitte
-  touchSteer: 0.38, touchEase: 3.5,      // Finger: nur halber Lenkeinschlag und weicheres Einlenken (Tasten: voll, Ease 7)
+  keySteer: 0.6, keyEase: 4.5,           // Tasten: nicht der volle Einschlag und etwas weicher (bei doppeltem Tempo sonst zu zackig)
+  touchSteer: 0.38, touchEase: 3.5,      // Finger: nur halber Lenkeinschlag und weicheres Einlenken
   show: 0.75,                            // Anzeige: Das Tempo ist fürs Fahrgefühl überhöht, angezeigt wird ein glaubwürdiger Wert
   tree: 1.3, fallT: 1.6,                 // Abstand, ab dem ein Baum trifft; Dauer eines Sturzes
 };
@@ -67,7 +70,8 @@ const Ride = {
   get fp() { return Store.get('pistengaudi-ride-fp') !== '0'; },
   set fp(v) { Store.set('pistengaudi-ride-fp', v ? '1' : '0'); },
 
-  can(p) { return !!p && p.type === 'piste' && Game.G && Game.G.season === 'winter' && p.pts.length > 2; },
+  // Winter: Ski auf Pisten. Sommer: Mountainbike auf Bike-Trails und (grünen) Pisten – gleiche Fahrlogik, Lenker statt Händen.
+  can(p) { return !!p && !!Game.G && p.pts.length > 2 && (p.type === 'piste' || (p.type === 'trail' && Game.G.season === 'summer')); },
 
   start(p) {
     const G = Game.G;
@@ -102,7 +106,8 @@ const Ride = {
       pid: p.id, name: p.name, x: a.x, z: a.z, y: 0, h, camH: h, v: 0, steer: 0, lean: 0,
       t: 0, vmax: 0, y0: 0, fall: 0, off: false, done: false, run: false, ci: 0, pitch: 0,
       goal: { x: goal.x, z: goal.z, r: Math.max(12, p.width * 0.8) }, obs: null, obsAt: null,
-      fp: this.fp, eyeY: 0, lookY: 0, brake: 0, slow: 1,
+      fp: this.fp, eyeY: 0, lookY: 0, brake: 0, slow: 1, hm: 0, lift: null, bike: Game.G.season === 'summer', season: Game.G.season,
+      lifts: this.liftList(),
     };
     this.tilt.zero = null; // Neustart: Haltung neu als Mitte nehmen
     this.r.y = this.r.y0 = this.groundY(this.r.x, this.r.z);
@@ -152,7 +157,15 @@ const Ride = {
       '<path d="M206 262 L96 262 L66 160 L128 104 L206 176 Z" fill="#e2543f"/><path d="M206 262 L150 262 L108 122 L128 104 L206 176 Z" fill="#c4442f"/><path d="M66 160 L128 104 L140 116 L76 174 Z" fill="#2b2f3a"/>' +
       '<path d="M58 96 Q60 70 92 68 L122 70 Q142 76 138 104 L130 138 Q118 156 92 152 L70 144 Q54 132 58 96 Z" fill="#262a33"/><path d="M64 100 L132 100 M66 116 L130 118 M70 132 L124 134" stroke="#3b414d" stroke-width="4" stroke-linecap="round" fill="none"/>' +
       '<path d="M122 84 Q150 86 148 112 Q146 130 128 128 Z" fill="#1d2027"/></svg>';
-    const hands = el('div', '', '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div>');
+    // Sommer: Lenker mit Vorderrad statt Händen mit Stöcken
+    const grip = (x) => '<rect x="' + (x - 62) + '" y="128" width="124" height="34" rx="16" fill="#16181d"/><path d="M' + (x - 50) + ' 120 q50 -34 100 0 l8 44 q-58 30 -116 0 Z" fill="#262a33"/>' +
+      '<path d="M' + (x - 34) + ' 132 h68 M' + (x - 36) + ' 148 h72" stroke="#3b414d" stroke-width="5" stroke-linecap="round"/>';
+    const barSvg = '<svg viewBox="0 0 900 250" aria-hidden="true"><rect x="424" y="-10" width="52" height="150" rx="24" fill="#14161a"/><rect x="436" y="-10" width="28" height="150" rx="12" fill="#24272e"/>' +
+      '<path d="M40 250 L110 150 L210 170 L190 250 Z M860 250 L790 150 L690 170 L710 250 Z" fill="#e2543f"/>' +
+      '<path d="M130 148 Q300 150 380 128 L520 128 Q600 150 770 148" stroke="#2c3038" stroke-width="20" stroke-linecap="round" fill="none"/>' +
+      '<path d="M232 142 l70 -26 M668 142 l-70 -26" stroke="#8a9099" stroke-width="7" stroke-linecap="round"/>' +
+      '<rect x="410" y="112" width="80" height="44" rx="10" fill="#3a3f49"/><rect x="430" y="150" width="40" height="110" rx="8" fill="#2c3038"/>' + grip(150) + grip(750) + '</svg>';
+    const hands = el('div', '', Game.G.season === 'summer' ? '<div class="rb">' + barSvg + '</div>' : '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div>');
     hands.id = 'ridehands';
     // Knöpfe für den Finger: links lenken, rechts beschleunigen und bremsen. Sichtbar auf Touch-Geräten (und sobald ein Finger tippt).
     const pad = el('div', '', '<div class="rp-g l"><button class="rp" data-a="l" aria-label="Links lenken">◀</button><button class="rp" data-a="r" aria-label="Rechts lenken">▶</button></div>' +
@@ -180,9 +193,14 @@ const Ride = {
   moveHands() {
     const r = this.r, H = this.hands;
     if (!H || !r) return;
-    H.hidden = !r.fp || r.fall > 0;
+    H.hidden = !r.fp || r.fall > 0 || !!r.lift;
     if (H.hidden) return;
     const bob = Math.sin(performance.now() / 160) * 1.2 * Math.min(1, r.v / 10);
+    const rb = H.querySelector('.rb');
+    if (rb) { // Lenker dreht mit dem Einschlag und rüttelt mit dem Tempo
+      rb.style.transform = 'translate(-50%,' + (18 + bob * 1.5 + r.brake * 4).toFixed(1) + '%) rotate(' + (r.steer * 16).toFixed(1) + 'deg)';
+      return;
+    }
     for (const s of [-1, 1]) {
       const f = clamp(-s * r.steer + r.brake * 0.6, -1, 1);
       H.children[s < 0 ? 0 : 1].style.transform = 'translate(' + (-s * f * 14).toFixed(1) + '%,' + (46 - f * 34 + bob * s).toFixed(1) + '%) scale(' + (s * (1 - f * 0.1)).toFixed(3) + ',' + (1 - f * 0.1).toFixed(3) + ') rotate(' + (f * 7).toFixed(1) + 'deg)';
@@ -198,7 +216,7 @@ const Ride = {
     const q = (c) => this.bar.querySelector(c);
     q('.rd-v').textContent = Math.round(r.v * 3.6 * RIDE.show) + ' km/h';
     q('.rd-t').textContent = this.fmt(r.t);
-    q('.rd-h').textContent = Math.max(0, Math.round(r.y0 - r.y)) + ' Hm';
+    q('.rd-h').textContent = Math.round(r.hm) + ' Hm';
     q('.rd-v').classList.toggle('off', r.off);
   },
 
@@ -230,7 +248,7 @@ const Ride = {
     let hl = 0, hr = 0;
     for (const t of this.touch.values()) { if (t.s < 0) hl = 1; else hr = 1; }
     if (hl && hr) b = 1; else { tl = tl || hl; tr = tr || hr; }
-    const key = rr - l, fin = (tr - tl) * RIDE.touchSteer;
+    const key = (rr - l) * RIDE.keySteer, fin = (tr - tl) * RIDE.touchSteer;
     // Neigen: stufenlos – wenig Schräglage, weite Kurve. Knöpfe und Tasten gehen vor, solange sie gedrückt sind.
     const T = this.tilt;
     let tilt = 0;
@@ -248,12 +266,14 @@ const Ride = {
   pisteAt(x, z) {
     const G = Game.G;
     let best = null, bd = 1e9, bk = 0;
+    const bike = this.r.bike;
     for (const p of G.paths) {
-      if (p.type !== 'piste') continue;
+      if (p.type !== 'piste' && !(bike && p.type === 'trail')) continue;
       const [d, k] = distToPath(p, x, z);
-      if (d < p.width / 2 + 1 && d < bd) { bd = d; best = p; bk = k; }
+      // Trails sind nur wenige Meter breit: etwas Rand dazu, sonst rollt man ständig „daneben“
+      if (d < p.width / 2 + (p.type === 'trail' ? 3 : 1) && d < bd) { bd = d; best = p; bk = k; }
     }
-    return best ? [best, clamp(best.groom ? best.groom[bk] ?? 1 : 1, 0, 1)] : null;
+    return best ? [best, bike ? 1 : clamp(best.groom ? best.groom[bk] ?? 1 : 1, 0, 1)] : null;
   },
   // Gebäude und Stationen in der Nähe (nur alle 30 m neu sammeln)
   blocked(x, z) {
@@ -268,7 +288,7 @@ const Ride = {
   tick(dt) {
     const G = Game.G, r = this.r;
     if (!this.active || !r || !G) return;
-    if (G.season !== 'winter') { this.stop(); return; }
+    if (G.season !== r.season) { this.stop(); return; } // Saisonwechsel: Ski und Rad passen nicht mehr
     if (!$('#modal').hidden) return; // Tagesbericht o. Ä. offen: Fahrt steht
     const n = Math.max(1, Math.ceil(dt * RIDE.time / 0.02));
     for (let i = 0; i < n; i++) this.step(dt * RIDE.time / n, dt / n);
@@ -280,8 +300,9 @@ const Ride = {
   step(dt, rt) {
     const G = Game.G, r = this.r;
     if (r.fall > 0) { r.fall -= rt; r.v = 0; r.lean = 0; return; }
-    const c = r.done ? { steer: 0, brake: 1, push: 0 } : this.controls();
-    r.steer += (c.steer - r.steer) * Math.min(1, rt * (c.soft ? RIDE.touchEase : 7));
+    const c = this.controls();
+    if (r.lift) { this.liftStep(rt, c); return; }
+    r.steer += (c.steer - r.steer) * Math.min(1, rt * (c.soft ? RIDE.touchEase : RIDE.keyEase));
     r.brake += (c.brake - r.brake) * Math.min(1, rt * 7);
     const [gx, gz] = tgrad(G, r.x, r.z), gm = Math.hypot(gx, gz);
     // im Stand drehen die Ski von selbst langsam in die Falllinie
@@ -295,7 +316,8 @@ const Ride = {
     const on = this.pisteAt(r.x, r.z);
     r.off = !on;
     // rote und schwarze Pisten bremsen: weich umblenden, damit es am Übergang zwischen zwei Pisten nicht ruckt
-    r.slow += ((on && on[0].diff >= 2 ? RIDE.steep : 1) - r.slow) * Math.min(1, rt * 1.5);
+    const touch = this.pad && !this.pad.hidden;
+    r.slow += ((on && on[0].diff >= 2 ? RIDE.steep * (touch ? RIDE.steepTouch : 1) : 1) - r.slow) * Math.min(1, rt * 1.5);
     const mu = on ? RIDE.mu + (1 - on[1]) * RIDE.muRough : RIDE.muOff, drag = on ? RIDE.drag / (r.slow * r.slow) : RIDE.dragOff;
     let a = RIDE.g * sl / Math.sqrt(1 + sl * sl) - mu * RIDE.g / Math.sqrt(1 + gm * gm) - drag * r.v * r.v - Math.abs(r.steer) * RIDE.carve * r.v;
     if (c.brake) a -= RIDE.brake;
@@ -313,7 +335,10 @@ const Ride = {
     const nx = r.x + fx * r.v * dt, nz = r.z + fz * r.v * dt;
     const edge = nx < 220 || nz < 220 || nx > WORLD - 220 || nz > WORLD - 220;
     const tree = !edge && treesNear(G, nx, nz, RIDE.tree).length > 0;
-    const hit = edge || tree || this.blocked(nx, nz);
+    // Talstation eines offenen Lifts: einsteigen und hochfahren
+    const lf = edge ? null : this.liftAt(nx, nz);
+    if (lf) { this.board(lf); return; }
+    const hit = edge || tree || this.blocked(nx, nz) || (r.bike && inLake(nx, nz));
     // die Talstation steht oft im Ziel: Anstoßen dort zählt als Ankunft
     if (hit && !r.done && Math.hypot(r.x - r.goal.x, r.z - r.goal.z) < r.goal.r + 20) { r.v = 0; this.finish(); return; }
     if (hit) {
@@ -321,22 +346,89 @@ const Ride = {
       if (r.v > 4) { r.fall = RIDE.fallT; Sound.play('boom'); UI.toast(tree ? 'Autsch – ein Baum! 🌲' : edge ? 'Hier endet das Gebiet.' : 'Autsch – im Weg! 🤕', 'warn', null, 1800); }
       r.v = 0; r.x -= fx * 2.5; r.z -= fz * 2.5;
     } else { r.x = nx; r.z = nz; }
+    const y0 = r.y;
     r.y = this.groundY(r.x, r.z);
-    r.vmax = Math.max(r.vmax, r.v);
+    if (!r.done) r.hm += Math.max(0, y0 - r.y);
+    if (!r.done) r.vmax = Math.max(r.vmax, r.v);
     r.lean += (r.steer * 0.4 * Math.min(1, r.v / 8) - r.lean) * Math.min(1, dt * 6);
     r.pitch = Math.atan2(r.y - this.groundY(r.x + fx * 2, r.z + fz * 2), 2) * 0.9;
     if (!r.done && Math.hypot(r.x - r.goal.x, r.z - r.goal.z) < r.goal.r) this.finish();
+  },
+  // ---------- Lift ----------
+  // Offene Lifte mit ihrer Talstation (das tiefere Ende); einmal je Start gesammelt, gebaut wird während der Fahrt nicht
+  liftList() {
+    const G = Game.G, out = [];
+    for (const l of G.lifts) {
+      if (l.build) continue;
+      const up = th(G, l.a.x, l.a.z) <= th(G, l.b.x, l.b.z), st = liftStations(l);
+      out.push({ l, st: up ? st[0] : st[1], a: up ? l.a : l.b, b: up ? l.b : l.a });
+    }
+    return out;
+  },
+  liftAt(x, z) {
+    const G = Game.G;
+    for (const e of this.r.lifts) if (e.l.open && liftSeasonOk(G, e.l) && Math.abs(e.a.x - x) < 60 && Math.abs(e.a.z - z) < 60 && pointInRect(e.st, x, z, 3)) return e;
+    return null;
+  },
+  // Einsteigen: Die Zeit bleibt stehen (im Ziel mit Ergebnis), dann geht es neben dem Seil nach oben
+  board(e) {
+    const r = this.r, G = Game.G;
+    if (!r.done) { if (Math.hypot(r.x - r.goal.x, r.z - r.goal.z) < r.goal.r + 40) this.finish(); else r.done = true; }
+    const ang = Math.atan2(e.b.z - e.a.z, e.b.x - e.a.x), len = Math.hypot(e.b.x - e.a.x, e.b.z - e.a.z), off = liftTrack(e.l.type) + 4;
+    r.lift = { e, f: 0, ang, len, dur: clamp(len / RIDE.liftV, RIDE.liftMin, RIDE.liftMax), ox: -Math.sin(ang) * off, oz: Math.cos(ang) * off, ay: th(G, e.a.x, e.a.z), by: th(G, e.b.x, e.b.z) };
+    r.v = 0; r.steer = 0; r.lean = 0; r.h = ang;
+    UI.toast('🚡 ' + escapeHtml(e.l.name || LIFTS[e.l.type].name) + ' – es geht nach oben' + (this.pad && !this.pad.hidden ? ' (▲ halten: schneller)' : ' (↑ halten: schneller)'), 'info', null, 2600);
+    this.liftStep(0, { push: 0 }, true);
+    this.camera(1);
+  },
+  liftStep(rt, c, snap) {
+    const r = this.r, L = r.lift, e = L.e;
+    L.f = Math.min(1, L.f + rt / L.dur * (c.push ? 3 : 1));
+    r.x = lerp(e.a.x, e.b.x, L.f) + L.ox; r.z = lerp(e.a.z, e.b.z, L.f) + L.oz;
+    // auf Seilhöhe dem Gelände folgen (die gerade Linie zwischen den Stationen läge über Mulden viel zu hoch)
+    const y = this.groundY(r.x, r.z) + RIDE.liftH;
+    r.y = snap ? y : r.y + (y - r.y) * Math.min(1, rt * 2);
+    if (L.f >= 1) this.unboard();
+  },
+  // oben aussteigen: freie Stelle neben der Bergstation suchen, Ski in die Falllinie
+  unboard() {
+    const r = this.r, G = Game.G, T = r.lift.e.b;
+    const [gx0, gz0] = tgrad(G, T.x, T.z), down = Math.hypot(gx0, gz0) > 0.02 ? Math.atan2(-gz0, -gx0) : r.lift.ang;
+    let px = T.x, pz = T.z;
+    r.obs = null;
+    search: for (const d of [24, 34, 46, 60, 80]) for (const da of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+      const x = T.x + Math.cos(down + da) * d, z = T.z + Math.sin(down + da) * d;
+      if (x < 230 || z < 230 || x > WORLD - 230 || z > WORLD - 230 || this.blocked(x, z) || treesNear(G, x, z, 4).length || this.liftAt(x, z)) continue;
+      px = x; pz = z; break search;
+    }
+    const [gx, gz] = tgrad(G, px, pz);
+    r.lift = null;
+    r.x = px; r.z = pz; r.y = this.groundY(px, pz);
+    r.h = r.camH = Math.hypot(gx, gz) > 0.02 ? Math.atan2(-gz, -gx) : down;
+    r.v = 0; r.obs = null;
+    this.setResult('');
+    this.camera(1);
   },
   finish() {
     const r = this.r;
     r.done = true;
     Sound.play('fanfare');
-    this.setResult('🏁 <b>Ziel!</b> ' + escapeHtml(r.name || 'Piste') + ' in <b>' + this.fmt(r.t) + '</b> · Spitze ' + Math.round(r.vmax * 3.6 * RIDE.show) + ' km/h · ' + Math.max(0, Math.round(r.y0 - r.y)) + ' Hm');
+    this.setResult('🏁 <b>Ziel!</b> ' + escapeHtml(r.name || 'Piste') + ' in <b>' + this.fmt(r.t) + '</b> · Spitze ' + Math.round(r.vmax * 3.6 * RIDE.show) + ' km/h · ' + Math.round(r.hm) + ' Hm<br><small>Fahr einfach weiter – an der Talstation eines Lifts geht es wieder nach oben.</small>');
     this.hud(true);
   },
   // Verfolgerkamera: hinter der Figur, dreht weich mit (k = Anteil pro Bild)
   camera(k) {
     const r = this.r, c = S3.cam;
+    if (r.lift) {
+      // Liftfahrt: Blick bergauf entlang der Bahn, leicht nach unten auf die Piste
+      const L = r.lift;
+      r.camH = r.h = L.ang;
+      c.follow = null; c.x = r.x; c.z = r.z; c.y = r.y; c.yaw = r.camH + Math.PI / 2; c.dist = RIDE.dist; c.pitch = RIDE.pitch;
+      const look = this.groundY(r.x + Math.cos(L.ang) * 12, r.z + Math.sin(L.ang) * 12) + RIDE.liftH - 2.5;
+      r.eyeY = r.y; r.lookY = k >= 1 ? look : r.lookY + (look - r.lookY) * Math.min(1, k);
+      S3.camera.fov = RIDE.fov;
+      return;
+    }
     let d = r.h - r.camH; d = Math.atan2(Math.sin(d), Math.cos(d));
     r.camH += d * k;
     c.follow = null;

@@ -125,15 +125,17 @@ async function osm(R, P) {
     way["aerialway"](${bb});
     node["place"~"^(town|village|hamlet)$"](${bb});
   ); out geom;`;
-  const buf = await cached('osm_' + R.id + '.json', () => overpass(q));
+  // Zwischenspeicher je Ausschnitt: ändert sich Mittelpunkt oder Größe, wird neu abgefragt
+  const buf = await cached('osm_' + R.id + '_' + R.world + '_' + R.lat + '_' + R.lon + '.json', () => overpass(q));
   return JSON.parse(buf.toString());
 }
-// Overpass über curl (nutzt den System-Proxy); einzelne Server-Knoten liefern manchmal Fehlerseiten → wiederholen
-const OVERPASS = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+// Overpass über curl (nutzt den System-Proxy); einzelne Server-Knoten liefern manchmal Fehlerseiten → wiederholen.
+// overpass-api.de hat die Abfragen dieses Werkzeugs gesperrt (Dez. 2026), deshalb nur noch die anderen öffentlichen Server
+const OVERPASS = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 function overpass(q) {
   const qf = path.join(CACHE, 'q_' + process.pid + '.txt'); fs.writeFileSync(qf, 'data=' + encodeURIComponent(q));
   for (let i = 0; i < 80; i++) {
-    const url = OVERPASS[i % 5 === 4 ? 1 : 0];
+    const url = OVERPASS[i % OVERPASS.length];
     try {
       const b = execFileSync('curl', ['-sS', '-m', '300', '-A', 'pistengaudi-mapbuilder/1.0', '--data-binary', '@' + qf, '-H', 'Content-Type: application/x-www-form-urlencoded', url], { maxBuffer: 1 << 30 });
       if (b.subarray(0, 200).toString().includes('"elements"') || b.subarray(0, 300).toString().includes('"version"')) { console.log('  Overpass ok', url, (b.length / 1e6).toFixed(1) + ' MB'); return b; }
@@ -211,6 +213,10 @@ const LIFT_TYPE = (t) => {
   return null;
 };
 
+// deutscher Name, wo es einen gibt (Südtirol: „Sëlva - Selva - Wolkenstein“ → „Wolkenstein in Gröden“)
+// R.names: Korrekturen je Gebiet, z. B. die kaum gebräuchliche „Kanzenei“ zurück zu Canazei
+const nameOf = (t, R) => { const n = t['name:de'] || t.name || ''; return (R && R.names && R.names[n]) || n; };
+
 async function build(R) {
   const P = proj(R);
   console.log('▶', R.name);
@@ -261,9 +267,9 @@ async function build(R) {
     if (hAt(a[0], a[1]) > hAt(b[0], b[1])) [a, b] = [b, a];
     const inside = (p) => p[0] > 60 && p[1] > 60 && p[0] < R.world - 60 && p[1] < R.world - 60;
     if (!inside(a) || !inside(b)) continue;
-    lifts.push({ name: e.tags.name || '', type, osm: e.tags.aerialway, a: a.map(Math.round), b: b.map(Math.round), ya: Math.round(hAt(a[0], a[1])), yb: Math.round(hAt(b[0], b[1])), cap: +e.tags['aerialway:capacity'] || 0 });
+    lifts.push({ name: nameOf(e.tags, R), type, osm: e.tags.aerialway, a: a.map(Math.round), b: b.map(Math.round), ya: Math.round(hAt(a[0], a[1])), yb: Math.round(hAt(b[0], b[1])), cap: +e.tags['aerialway:capacity'] || 0 });
   }
-  const places = els.filter((e) => e.type === 'node' && e.tags && e.tags.name).map((e) => { const [x, z] = P.xz(e.lat, e.lon); return { name: e.tags.name, kind: e.tags.place, x: Math.round(x), z: Math.round(z) }; }).filter((p) => p.x > 0 && p.z > 0 && p.x < R.world && p.z < R.world);
+  const places = els.filter((e) => e.type === 'node' && e.tags && e.tags.name).map((e) => { const [x, z] = P.xz(e.lat, e.lon); return { name: nameOf(e.tags, R), kind: e.tags.place, x: Math.round(x), z: Math.round(z) }; }).filter((p) => p.x > 0 && p.z > 0 && p.x < R.world && p.z < R.world);
   const [tx, tz] = P.xz(R.town.lat, R.town.lon);
   // Höhen als Uint16 (0,25-m-Schritte ab 0 m)
   const Hq = new Uint16Array(HN * HN); for (let i = 0; i < H.length; i++) Hq[i] = Math.max(0, Math.min(65535, Math.round(H[i] * 4)));
