@@ -5,9 +5,10 @@ module.exports = [
   { id: 'arlberg', hidden: true, name: 'Arlberg', sub: 'St. Anton · St. Christoph · Stuben', lat: 47.142, lon: 10.225, world: 12800, town: { name: 'St. Anton am Arlberg', lat: 47.1297, lon: 10.2685 } },
   // Ski Arlberg komplett: größerer Ausschnitt (14,4 km), damit Zürs und Lech mit Oberlech und Zug hineinpassen
   { id: 'skiarlberg', name: 'Ski Arlberg', sub: 'St. Anton · St. Christoph · Stuben · Zürs · Lech', lat: 47.168, lon: 10.192, world: 14400, town: { name: 'St. Anton am Arlberg', lat: 47.1297, lon: 10.2685 } },
-  // Sellaronda: Runde um den Sellastock über vier Pässe (Grödner Joch, Campolongo, Pordoi, Sellajoch), dazu im Süden die
-  // Marmolata mit Gletscherbahn ab Malga Ciapela – deshalb 16,4 km (Raster 64 m, die Sellawände bleiben steiler als jede Piste)
-  { id: 'sellaronda', name: 'Sellaronda & Marmolata', sub: 'Wolkenstein · Corvara · Arabba · Canazei · Marmolata', lat: 46.492, lon: 11.815, world: 16400, town: { name: 'Wolkenstein in Gröden', lat: 46.5556, lon: 11.7580 },
+  // Sellaronda: Runde um den Sellastock über vier Pässe (Grödner Joch, Campolongo, Pordoi, Sellajoch), im Süden die
+  // Marmolata mit Gletscherbahn ab Malga Ciapela, dazu das Fassatal (Col Rodella, Ciampac, Buffaure, Catinaccio), Gröden
+  // mit Seceda und Col Raiser und im Westen die Seiser Alm – deshalb 26 km (Raster rund 100 m)
+  { id: 'sellaronda', name: 'Sellaronda & Dolomiten', sub: 'Gröden · Seiser Alm · Alta Badia · Arabba · Fassatal · Marmolata', lat: 46.5025, lon: 11.7575, world: 26000, town: { name: 'Wolkenstein in Gröden', lat: 46.5556, lon: 11.7580 },
     names: { 'Kanzenei': 'Canazei', 'Campitello di Fassa - Ciampedel': 'Campitello' } },
   { id: 'soelden', name: 'Sölden', sub: 'Ötztal · Gaislachkogl · Giggijoch · Gletscher', lat: 46.953, lon: 10.982, world: 12800, town: { name: 'Sölden', lat: 46.9655, lon: 11.0076 } },
   { id: 'sonnenkopf', name: 'Sonnenkopf', sub: 'Klösterle · Klostertal', lat: 47.118, lon: 10.068, world: 9600, town: { name: 'Klösterle', lat: 47.1305, lon: 10.0597 } },

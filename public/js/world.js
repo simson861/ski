@@ -489,9 +489,13 @@ function planPath(G, type, ctrl, width, editOf) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe das Grundstück unter „Land“.'; return res; }
     if (!CURMAP && inVillage(p.x, p.z)) { res.err = 'Nicht durch das Dorf.'; return res; }
-    const wErr = waterBlocksPath(p.x, p.z);
+    const wErr = CURMAP ? null : waterBlocksPath(p.x, p.z);
     if (wErr) { res.err = wErr; return res; }
   }
+  // echte Karten: Flüsse kurz queren, dort entsteht eine Brücke (Aufpreis); Seen bleiben gesperrt
+  const br = pathBridges(pts, width);
+  if (br.err) { res.err = br.err; return res; }
+  res.bridges = br.list;
   // echte Karten: Nebenstraßen und Güterwege einfach queren; Hauptstraße und Bahn nur kurz, dort entsteht eine Galerie (Aufpreis)
   const gal = pathGalleries(pts, width);
   if (gal.err) { res.err = gal.err; return res; }
@@ -511,7 +515,7 @@ function planPath(G, type, ctrl, width, editOf) {
   const treeSet = new Set();
   for (let k = 0; k < pts.length; k++) for (const t of treesNear(G, pts[k].x, pts[k].z, width / 2 + 3)) treeSet.add(t);
   res.trees = [...treeSet];
-  let cost = (def.attraction ? def.base + def.perM * len : len * width * def.perM2) + res.gal.length * GALLERY_COST;
+  let cost = (def.attraction ? def.base + def.perM * len : len * width * def.perM2) + res.gal.length * GALLERY_COST + bridgeCost(res.bridges, width);
   if (editOf) cost = Math.max(0, cost - (editOf.cost || 0) * 0.85) + 1500;
   res.cost = Math.round(cost + res.trees.length * TREE_CLEAR);
   res.ok = true;
@@ -543,6 +547,45 @@ function pathGalleries(pts, width) {
   }
   return { list, err: '' };
 }
+
+// Brücken einer Strecke: wo sie auf echten Karten einen Fluss quert (Wasser, das Wege sonst sperrt, aber kein See).
+// Die Strecke wird alle 2 m abgetastet, damit auch schmale Flüsse zwischen zwei Streckenpunkten auffallen.
+// Rückgabe { list: [{ x0, z0, x1, z1, len }], err }: gerade Brücke von Ufer zu Ufer (je 4 m Auflager an Land).
+// Wird beim Planen (Regeln, Kosten) und beim Zeichnen aufgerufen; im Spielstand steht nichts davon.
+function pathBridges(pts, width) {
+  const list = [];
+  if (!CURMAP || pts.length < 2) return { list, err: '' };
+  const M = CURMAP, S = [];
+  let s = 0;
+  for (let k = 0; k < pts.length - 1; k++) {
+    const a = pts[k], b = pts[k + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(L / 2));
+    for (let q = 0; q < n; q++) { const t = q / n; S.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, s: s + L * t }); }
+    s += L;
+  }
+  const e = pts[pts.length - 1]; S.push({ x: e.x, z: e.z, s });
+  const wet = S.map((p) => !!waterBlocksPath(p.x, p.z)), n = S.length;
+  const at = (d) => { let k = 0; while (k + 1 < n - 1 && S[k + 1].s < d) k++; const a = S[k], b = S[k + 1], t = clamp((d - a.s) / ((b.s - a.s) || 1), 0, 1); return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }; };
+  for (let i = 0; i < n; i++) {
+    if (!wet[i]) continue;
+    // einzelne trockene Tastpunkte (Sandbank, Rasterkante) gehören noch zur selben Querung
+    let j = i; while (j + 1 < n && (wet[j + 1] || (j + 2 < n && wet[j + 2]))) j++;
+    if (i === 0 || j === n - 1) return { list, err: 'Start und Ziel dürfen nicht im Wasser liegen.' };
+    let river = false;
+    for (let k = i; k <= j && !river; k++) if (Maps.maskAt(M, M.flow, S[k].x, S[k].z) || !Maps.maskAt(M, M.lakes, S[k].x, S[k].z)) river = true;
+    if (!river) return { list, err: 'Nicht über den See.' };
+    const s0 = Math.max(0, S[i].s - 4), s1 = Math.min(s, S[j].s + 4);
+    if (s1 - s0 > BRIDGE_MAX) return { list, err: 'Der Fluss ist hier zu breit für eine Brücke (höchstens ' + BRIDGE_MAX + ' m).' };
+    const a = at(s0), b = at(s1), L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    // die Brücke ist gerade: die Strecke darf über dem Wasser kaum vom Weg zwischen den Ufern abweichen
+    let dev = 0;
+    for (let k = i; k <= j; k++) dev = Math.max(dev, Math.abs((S[k].x - a.x) * (b.z - a.z) - (S[k].z - a.z) * (b.x - a.x)) / L);
+    if (dev > Math.max(3, width * 0.2)) return { list, err: 'Quere den Fluss möglichst gerade (dort entsteht eine Brücke).' };
+    list.push({ x0: a.x, z0: a.z, x1: b.x, z1: b.z, len: s1 - s0 });
+    i = j;
+  }
+  return { list, err: '' };
+}
+function bridgeCost(list, width) { let c = 0; for (const b of list || []) c += BRIDGE_BASE + BRIDGE_PER_M2 * b.len * width; return Math.round(c); }
 
 function buildPath(G, plan, editOf) {
   const def = PATHS[plan.type];

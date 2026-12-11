@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.53.0', items: [
+    '⛰️ Sellaronda wird riesig: Das Gebiet heißt jetzt „Sellaronda & Dolomiten“ und reicht von der Seiser Alm über Gröden mit Seceda und Col Raiser bis ins Fassatal mit Col Rodella, Ciampac, Buffaure und Catinaccio – zusammen mit Alta Badia, Arabba und der Marmolata über 200 Lifte',
+    '🌉 Pisten und Wege dürfen jetzt über Flüsse im Tal: Wo deine Strecke einen Fluss quert, entsteht automatisch eine kleine Holzbrücke mit Geländer links und rechts. Im Winter liegt die Piste darauf, im Sommer siehst du die Bohlen. Die Brücke kostet etwas extra (je nach Länge und Breite, höchstens 80 m lang) – quer den Fluss möglichst gerade. Über Seen geht es weiterhin nicht',
+  ] },
   { v: '2.52.3', items: [
     '⛷️ Selbst fahren am Handy: Die Leiste oben passt jetzt aufs Display – der ✕-Knopf zum Beenden ist wieder erreichbar und bringt dich zurück in die normale Ansicht',
   ] },

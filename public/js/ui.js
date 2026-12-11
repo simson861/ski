@@ -366,6 +366,7 @@ const UI = {
           s += (t.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span><b>' + DIFF[p.diff].name + '</b>' : d.icon + ' <b>' + d.name + '</b>') +
             ' · ' + fmtNum(p.len) + ' m · ' + (d.flat ? (p.loop ? '🔁 Runde' : '↔ hin und zurück') + ' · ↗ ' + fmtNum(p.climb || 0) + ' Hm' : '↓ ' + fmtNum(p.drop) + ' Hm') + ' · <b>' + fmtMoney(p.cost) + '</b>' +
             (p.gal && p.gal.length ? ' (inkl. ' + (p.gal.length > 1 ? p.gal.length + ' Galerien' : 'Galerie') + ' ' + fmtMoney(p.gal.length * GALLERY_COST) + ')' : '') +
+            (p.bridges && p.bridges.length ? ' (inkl. ' + (p.bridges.length > 1 ? p.bridges.length + ' Brücken' : 'Brücke') + ' ' + fmtMoney(bridgeCost(p.bridges, p.width)) + ')' : '') +
             (canAfford(G, p.cost) ? '' : ' <span class="negt">zu teuer</span>');
           const ends = [], sn = t.snaps || [];
           if (sn[0]) ends.push('Start: ' + escapeHtml(sn[0]));

@@ -247,6 +247,8 @@ const BCATS = [
 
 const TREE_COST = 30, TREE_CUT = 25, TREE_CLEAR = 45;
 const GALLERY_COST = 60000; // Galerie über Hauptstraße oder Bahn, je Querung einer Piste oder eines Wegs (echte Karten)
+// Brücke über einen Fluss (echte Karten): Grundpreis plus je m² Fahrbahn, höchstens BRIDGE_MAX m lang
+const BRIDGE_BASE = 8000, BRIDGE_PER_M2 = 40, BRIDGE_MAX = 80;
 
 const WEATHER = {
   sonne:   { name: 'Sonnig', icon: '☀️', guests: 1.2 },

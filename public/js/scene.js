@@ -1930,6 +1930,7 @@ const S3 = {
     const live = new Set();
     for (const b of G.buildings) { live.add(b.id); this.syncBuilding(b); }
     for (const l of G.lifts) { live.add(l.id); this.syncLift(l); }
+    this.bridgeList(); // vor den Wegen: ihre Bänder liegen auf den Brücken
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
     for (const [id, o] of this.objs) if (!live.has(id)) {
       this.root.remove(o.group); if (o.extra) this.root.remove(o.extra);
@@ -1939,6 +1940,7 @@ const S3 = {
     this.flushBuildingCells();
     this.buildPoles();
     this.buildGalleries();
+    this.buildBridges();
     this.syncVillage();
     this.updateLiftLod(true);
     this.castersDirty = true; this.nightList = null;
@@ -2215,6 +2217,23 @@ const S3 = {
     const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
     return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
   },
+  // wie surfH, auf einer Brücke aber die Höhe der Fahrbahn (Pistenband, Figuren, Selbstfahren)
+  walkH(x, z) {
+    const h = this.surfH(x, z);
+    if (this.bridges) for (const b of this.bridges) {
+      const px = x - b.x0, pz = z - b.z0, t = px * b.dx + pz * b.dz;
+      if (t < 0 || t > b.L || Math.abs(pz * b.dx - px * b.dz) > b.hw) continue;
+      return Math.max(h, b.y0 + (b.y1 - b.y0) * t / b.L);
+    }
+    return h;
+  },
+  onBridge(x, z) {
+    if (this.bridges) for (const b of this.bridges) {
+      const px = x - b.x0, pz = z - b.z0, t = px * b.dx + pz * b.dz;
+      if (t >= 0 && t <= b.L && Math.abs(pz * b.dx - px * b.dz) <= b.hw) return true;
+    }
+    return false;
+  },
   ribbonMaterial() {
     if (this.ribbonMat && this.ribbonMat.userData.q === this.quality) return this.ribbonMat;
     if (!this.cordTex) {
@@ -2262,7 +2281,7 @@ const S3 = {
       let dx = b.x - a.x, dz = b.z - a.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
       for (let c = 0; c < C; c++) {
         const off = (us[c] - 0.5) * W, x = rows[r].x - dz * off, z = rows[r].z + dx * off, i = r * C + c;
-        pos[i * 3] = x; pos[i * 3 + 1] = this.surfH(x, z) + 0.12; pos[i * 3 + 2] = z;
+        pos[i * 3] = x; pos[i * 3 + 1] = this.walkH(x, z) + 0.12; pos[i * 3 + 2] = z;
         uv[i * 2] = us[c] * W / 9; uv[i * 2 + 1] = rows[r].s / 40;
       }
     }
@@ -2353,6 +2372,57 @@ const S3 = {
       grp.add(o);
     }
     if (grp.children.length) { this.galGroup = grp; this.root.add(grp); }
+  },
+  // Brücken, wo Pisten und Wege auf echten Karten einen Fluss queren (pathBridges): Fahrbahn gerade von Ufer zu Ufer,
+  // 0,25 m über dem Gelände an den Auflagern. bridgeList rechnet die Lage (für walkH), buildBridges zeichnet sie.
+  bridgeList() {
+    this.bridges = [];
+    if (!CURMAP || !this.terrainGeo) return;
+    for (const p of this.G.paths) for (const b of pathBridges(p.pts, p.width).list) {
+      const L = Math.hypot(b.x1 - b.x0, b.z1 - b.z0) || 1;
+      this.bridges.push({ x0: b.x0, z0: b.z0, dx: (b.x1 - b.x0) / L, dz: (b.z1 - b.z0) / L, L, w: p.width, hw: p.width / 2 + 0.6,
+        y0: this.surfH(b.x0, b.z0) + 0.25, y1: this.surfH(b.x1, b.z1) + 0.25 });
+    }
+  },
+  buildBridges() {
+    if (this.bridgeGroup) {
+      this.root.remove(this.bridgeGroup);
+      this.bridgeGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      this.bridgeGroup = null;
+    }
+    if (!this.bridges || !this.bridges.length) return;
+    const B = new GB(), R = new GB(), one = new THREE.Vector3(1, 1, 1);
+    for (const b of this.bridges) {
+      const ry = Math.atan2(b.dx, b.dz), nx = -b.dz, nz = b.dx, hw = b.w / 2, k = Math.hypot(b.L, b.y1 - b.y0) / b.L;
+      const at = (t, u) => [b.x0 + b.dx * t + nx * u, b.y0 + (b.y1 - b.y0) * t / b.L, b.z0 + b.dz * t + nz * u];
+      // Teile, die der geneigten Fahrbahn folgen: erst um die eigene Querachse kippen, dann drehen (Reihenfolge YXZ)
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.atan2(b.y1 - b.y0, b.L), ry, 0, 'YXZ'));
+      const tilted = (g, w, h, len, t, u, dy, col) => { const [x, y, z] = at(t, u); g.add(new THREE.BoxGeometry(w, h, len * k), col, new THREE.Matrix4().compose(new THREE.Vector3(x, y + dy, z), q, one)); };
+      // Bohlen der Fahrbahn (Dach-Material: im Winter verschneit)
+      const n = Math.max(2, Math.round(b.L / 1.2)), seg = b.L / n;
+      R.mt(MT.BOARD);
+      for (let i = 0; i < n; i++) tilted(R, b.w + 0.4, 0.14, seg - 0.06, (i + 0.5) * seg, 0, -0.07, 0xffffff);
+      // Längsträger darunter, Randbalken außen
+      B.mt(MT.BOARD);
+      for (const u of [-hw + 0.6, 0, hw - 0.6]) tilted(B, 0.5, 0.75, b.L, b.L / 2, u, -0.52, PAL.woodD);
+      for (const u of [-hw - 0.2, hw + 0.2]) tilted(B, 0.22, 0.32, b.L, b.L / 2, u, -0.14, PAL.wood);
+      // Geländer links und rechts: Pfosten, Handlauf und Mittellatte
+      const np = Math.max(2, Math.round(b.L / 2.5)), ps = b.L / np;
+      for (const u of [-hw - 0.2, hw + 0.2]) {
+        for (let i = 0; i <= np; i++) { const [x, y, z] = at(i * ps, u); B.box(0.14, 1.15, 0.14, x, y - 0.05, z, PAL.woodD, ry); }
+        tilted(B, 0.12, 0.1, b.L, b.L / 2, u, 1.05, PAL.wood);
+        tilted(B, 0.06, 0.08, b.L, b.L / 2, u, 0.54, PAL.wood);
+      }
+      // Widerlager aus Beton an beiden Ufern, bei langen Brücken ein Pfeiler in der Mitte
+      B.mt(MT.CONCRETE);
+      for (const t of [0.8, b.L - 0.8]) { const [x, y, z] = at(t, 0); B.box(b.w + 1.4, 2.4, 1.6, x, y - 2.65, z, 0xb0aea8, ry); }
+      if (b.L > 30) {
+        const [x, y, z] = at(b.L / 2, 0), g = this.surfH(x, z) - 2;
+        if (y - 0.95 > g) B.box(b.w * 0.8, y - 0.95 - g, 1.2, x, g, z, 0xa4a29c, ry);
+      }
+    }
+    const grp = this.instModel({ body: B.build(), roof: R.build(), lights: [] }, 0, 0, 0, 0);
+    this.bridgeGroup = grp; this.root.add(grp);
   },
   buildPoles() {
     const G = this.G;
@@ -2523,13 +2593,13 @@ const S3 = {
       if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel' || s.st === 'down') continue;
       let pose = 'stand', pitch = 0, roll = 0;
       // Höhe auf den Dreiecken des gezeichneten Netzes: th() glättet anders, aus der Nähe versinken Figuren sonst im Schnee
-      const y = this.terrainGeo ? this.surfH(s.x, s.z) + 0.12 : th(G, s.x, s.z);
+      const y = this.terrainGeo ? this.walkH(s.x, s.z) + 0.12 : th(G, s.x, s.z);
       if (s.st === 'sled') {
         // Rodler: bergab sitzend auf dem Schlitten, bergauf zu Fuß mit dem Schlitten im Schlepp
         const down = s.dir > 0, fx = Math.cos(s.head), fz = Math.sin(s.head);
         const sx = down ? s.x : s.x - fx * 1.6, sz = down ? s.z : s.z - fz * 1.6;
         if (nSled < 80) {
-          const sy = down ? y : (this.terrainGeo ? this.surfH(sx, sz) + 0.12 : y);
+          const sy = down ? y : (this.terrainGeo ? this.walkH(sx, sz) + 0.12 : y);
           this._e.set(0, Math.PI / 2 - s.head, 0); this._q.setFromEuler(this._e);
           this._m.compose(this._v.set(sx, sy, sz), this._q, this._s.set(1.1, 1.1, 1.1));
           this.sledMesh.setMatrixAt(nSled++, this._m);

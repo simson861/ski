@@ -264,7 +264,7 @@ const Ride = {
 
   // ---------- Fahrt ----------
   // Höhe genau auf den Dreiecken des gezeichneten Geländes (wie die Pistenbänder), sonst schwebt oder versinkt die Figur
-  groundY(x, z) { return S3.terrainGeo ? S3.surfH(x, z) + 0.12 : th(Game.G, x, z); },
+  groundY(x, z) { return S3.terrainGeo ? S3.walkH(x, z) + 0.12 : th(Game.G, x, z); },
   // Piste unter den Skiern: [Piste, Präparierung 0…1] oder null
   pisteAt(x, z) {
     const G = Game.G;
@@ -341,7 +341,7 @@ const Ride = {
     // Talstation eines offenen Lifts: einsteigen und hochfahren
     const lf = edge ? null : this.liftAt(nx, nz);
     if (lf) { this.board(lf); return; }
-    const hit = edge || tree || this.blocked(nx, nz) || (r.bike && inLake(nx, nz));
+    const hit = edge || tree || this.blocked(nx, nz) || (r.bike && inLake(nx, nz) && !S3.onBridge(nx, nz));
     // die Talstation steht oft im Ziel: Anstoßen dort zählt als Ankunft
     if (hit && !r.done && Math.hypot(r.x - r.goal.x, r.z - r.goal.z) < r.goal.r + 20) { r.v = 0; this.finish(); return; }
     if (hit) {

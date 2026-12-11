@@ -289,8 +289,24 @@ const HARNESS = String.raw`(() => {
     const p = planPath(Gs, 'piste', [[x + ux * 90, z + uz * 90], [x - ux * 90, z - uz * 90]], 30);
     if (p.ok && p.pts.some((q) => mountainStream(q.x, q.z))) pisteOk = { x: Math.round(x), z: Math.round(z) };
   }
+  // Flüsse im Tal: Pisten und Wege queren sie auf einer Brücke, über Seen bleibt es gesperrt
+  const cross = (list, ok) => {
+    let n = 0;
+    for (let k = 0; k < list.length && n < 600; k += 7) {
+      const [x, z] = list[k], [gx, gz] = tgrad(Gs, x, z), gl = Math.hypot(gx, gz); if (gl < 0.02) continue;
+      n++;
+      const ux = gx / gl, uz = gz / gl;
+      for (const type of ['piste', 'wander']) {
+        const p = planPath(Gs, type, [[x + ux * 120, z + uz * 120], [x - ux * 120, z - uz * 120]], 24);
+        const r = ok(p); if (r) return Object.assign(r, { x: Math.round(x), z: Math.round(z), type, tries: n });
+      }
+    }
+    return { tries: n };
+  };
+  const bridge = cross(cells.valley, (p) => p.ok && p.bridges.length ? { bridges: p.bridges.length, len: Math.round(p.bridges[0].len), cost: p.cost } : null);
+  const lakeNo = cross(cells.lake.filter(([x, z]) => !Maps.maskAt(MW, MW.flow, x, z)), (p) => p.ok && p.bridges.length ? { bad: true } : null);
   const b0 = cells.mtn[0];
-  R.water = { illValley, counts: { mtn: cells.mtn.length, valley: cells.valley.length, lake: cells.lake.length },
+  R.water = { bridge, lakeNo, illValley, counts: { mtn: cells.mtn.length, valley: cells.valley.length, lake: cells.lake.length },
     mtnFree: cells.mtn.every(([x, z]) => waterBlocksPath(x, z) === null),
     valleyMsg: cells.valley.length ? waterBlocksPath(...cells.valley[0]) : null, lakeMsg: cells.lake.length ? waterBlocksPath(...cells.lake[0]) : null,
     pisteOk, tries, buildingBlocked: b0 ? !planBuilding(Gs, 'huette', b0[0], b0[1], 0).ok : null };
@@ -351,6 +367,8 @@ check('Gewässer gefunden (' + MAP_WATER + ': Bergbäche, Talfluss, Seen)', W.co
 check('Bergbäche sperren keine Wege', W.mtnFree, W.mtnFree ? 'frei' : 'gesperrt');
 check('Fluss im Tal und See sperren weiter', (W.valleyMsg === null || /Fluss im Tal/.test(W.valleyMsg)) && (W.lakeMsg === null || /See/.test(W.lakeMsg)) && !!(W.valleyMsg || W.lakeMsg), (W.valleyMsg || '–') + ' / ' + (W.lakeMsg || '–'));
 check('Piste quer über einen Bergbach baubar', !!W.pisteOk, W.pisteOk ? 'bei ' + W.pisteOk.x + ',' + W.pisteOk.z : 'keine gefunden (' + W.tries + ' Versuche)');
+check('Piste oder Weg quer über den Fluss im Tal: Brücke', !!W.bridge.bridges, W.bridge.bridges ? W.bridge.type + ' bei ' + W.bridge.x + ',' + W.bridge.z + ', Brücke ' + W.bridge.len + ' m' : 'keine gefunden (' + W.bridge.tries + ' Versuche)');
+check('Über Seen gibt es keine Brücke', !W.lakeNo.bad, W.lakeNo.bad ? W.lakeNo.type + ' bei ' + W.lakeNo.x + ',' + W.lakeNo.z : W.lakeNo.tries + ' Versuche gesperrt');
 check('Gebäude dürfen nicht in einen Bergbach', W.buildingBlocked === true, W.buildingBlocked ? 'gesperrt' : 'erlaubt');
 check('Gäste springen nicht über die Piste', R.jumps.bad === 0 && R.jumps.max < 8, R.jumps.bad + ' Sprünge > 8 m bei ' + R.jumps.n + ' Schritten, größter ' + R.jumps.max + ' m');
 const mw = R.move.winter, ms = R.move.summer;
