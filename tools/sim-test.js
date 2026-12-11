@@ -128,6 +128,25 @@ const HARNESS = String.raw`(() => {
 
   if (__onlyBench) return JSON.stringify(R);
 
+  // 6) Gäste springen nicht: pro Schritt höchstens die Strecke, die in der Zeit auf der Piste möglich ist.
+  //    An einem Knoten dreht sich die Querrichtung der Piste – ohne Glättung machten Gäste dort Seitensprünge.
+  setWorld(null); __reseed(5150);
+  const J = newGame('sandbox', 5150); buildDemo(J);
+  J.speed = 1; J.tutorial = -1;
+  let jn = 0, jMax = 0, jBad = 0;
+  for (let k = 0; k < 4000; k++) {
+    const prev = new Map();
+    for (const g of J.skiers) if (g.st === 'move') prev.set(g, [g.x, g.z]);
+    step(J, 0.05);
+    for (const g of J.skiers) {
+      const q = prev.get(g); if (!q || g.st !== 'move') continue;
+      const d = Math.hypot(g.x - q[0], g.z - q[1]); jn++;
+      if (d > jMax) jMax = d;
+      if (d > 8) jBad++;
+    }
+  }
+  R.jumps = { n: jn, max: +jMax.toFixed(1), bad: jBad };
+
   // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
   const o = JSON.parse(rt.text);
   const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab'];
@@ -212,6 +231,7 @@ check('Bergbäche sperren keine Wege', W.mtnFree, W.mtnFree ? 'frei' : 'gesperrt
 check('Fluss im Tal und See sperren weiter', (W.valleyMsg === null || /Fluss im Tal/.test(W.valleyMsg)) && (W.lakeMsg === null || /See/.test(W.lakeMsg)) && !!(W.valleyMsg || W.lakeMsg), (W.valleyMsg || '–') + ' / ' + (W.lakeMsg || '–'));
 check('Piste quer über einen Bergbach baubar', !!W.pisteOk, W.pisteOk ? 'bei ' + W.pisteOk.x + ',' + W.pisteOk.z : 'keine gefunden (' + W.tries + ' Versuche)');
 check('Gebäude dürfen nicht in einen Bergbach', W.buildingBlocked === true, W.buildingBlocked ? 'gesperrt' : 'erlaubt');
+check('Gäste springen nicht über die Piste', R.jumps.bad === 0 && R.jumps.max < 8, R.jumps.bad + ' Sprünge > 8 m bei ' + R.jumps.n + ' Schritten, größter ' + R.jumps.max + ' m');
 check('Gleicher Zufall, gleiches Ergebnis', R.fingerprint === R2.fingerprint, R.fingerprint === R2.fingerprint ? 'wiederholbar' : R.fingerprint + ' / ' + R2.fingerprint);
 console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 rep.finish();

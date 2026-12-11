@@ -1017,7 +1017,13 @@ function updateSkier(G, s, dt, dm) {
         off += Math.sin(s.phase) * s.amp * Math.min(half, 12);
       }
       off = clamp(off, -half, half);
-      s.x = cx - ez * off; s.z = cz + ex * off;
+      // Neue Position weich nachführen: an einem Knoten dreht sich die Querrichtung der Piste, ohne Glättung
+      // springen Gäste dort sichtbar zur Seite
+      const tx2 = cx - ez * off, tz2 = cz + ex * off;
+      const ddx = tx2 - s.x, ddz = tz2 - s.z, dd = Math.hypot(ddx, ddz);
+      const maxStep = sp * dt * 1.5 + 0.5;
+      if (dd > maxStep) { s.x += ddx / dd * maxStep; s.z += ddz / dd * maxStep; }
+      else { s.x = tx2; s.z = tz2; }
       s.head = Math.atan2(ez, ex) + (s.mode === 'ski' ? Math.cos(s.phase) * 0.5 * s.amp : 0);
       s.lean = s.mode === 'ski' ? -Math.sin(s.phase) * 0.35 * s.amp : 0;
       if (s.p >= 1) {
