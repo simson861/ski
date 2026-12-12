@@ -1415,10 +1415,14 @@ const UI = {
     else if ((g.measured && g.share >= 0.01) || g.seats < g.need) { bad = true; st = '<p class="warnt"><b>⚠️ Knapp:</b> ' + (g.measured && g.full ? when + ' wurden ' + fmtNum(g.full) + ' Gäste abgewiesen.' : 'Für die erwarteten Gäste sind es eher zu wenige Tische.') + '</p>'; }
     else st = '<p class="pos">✅ Die Gastronomie reicht' + (g.measured && g.peak !== null ? ' – mittags höchstens ' + pct(g.peak) + ' belegt.' : '.') + '</p>';
     const fullList = g.per.filter((x) => x.full > 0 || x.peak >= 0.95).slice(0, 3);
+    // Wo fehlt eine Hütte? Orte, an denen Gäste Riesenhunger bekamen (ab etwa 3 % der Gäste erwähnenswert)
+    const guestsN = g.measured ? (g.today ? G.today.guests : (G.history[G.history.length - 1] || {}).guests) || 0 : 0;
+    const hungerTxt = g.hungry && guestsN && g.hungry >= guestsN * 0.03 ? '<p class="warnt small">🍽️ ' + fmtNum(g.hungry) + ' Gäste hatten ' + when + ' <b>Riesenhunger</b>, vor allem ' +
+      g.hAt.slice(0, 3).map((x) => (x.o.kind === 'lift' ? 'am Lift ' : 'auf der Piste ') + '<b>' + escapeHtml(x.o.name || '') + '</b> (' + fmtNum(x.n) + ')').join(', ') + '. Dort fehlt eine Hütte in der Nähe – oder die Hütten an diesem Weg sind voll.</p>' : '';
     const tip = bad ? '<p class="muted small">' + (fullList.length ? 'Voll war vor allem: ' + fullList.map((x) => '<b>' + escapeHtml(x.b.name || bName(x.b)) + '</b>').join(', ') + '. ' : '') + 'Baue in der Nähe weitere Hütten oder baue diese aus (mehr Tische).</p>' : '';
     const ratio = g.seats ? g.need / g.seats : 1;
     const rows = g.per.slice(0, 6).map((x) => '<tr' + (self && x.b === self ? ' class="me"' : '') + '><td>' + escapeHtml(x.b.name || bName(x.b)) + '</td><td>' + x.cap + '</td><td>' + (g.measured ? pct(x.peak) : '–') + '</td><td>' + (g.measured ? fmtNum(x.full) : '–') + '</td></tr>').join('');
-    return box(title, st + tip + offTxt +
+    return box(title, st + tip + hungerTxt + offTxt +
       '<div class="kv">' + kv('Tische', fmtNum(g.seats) + ' <small class="muted">(' + g.list.length + ' Betriebe · ≈ ' + fmtNum(g.seats * g.k) + ' Gäste)</small>') + kv('Bedarf mittags', 'ca. ' + fmtNum(g.need) + ' Tische') +
       kv('Belegt ' + when, g.measured && g.avg !== null ? 'Ø ' + pct(g.avg) + ' · Spitze ' + pct(g.peak) : '–') + '</div>' +
       '<div class="groombar">' + bar(Math.min(1, ratio), ratio > 1 ? '#ff3b30' : ratio > 0.85 ? '#ff9f0a' : '#34c759') + '<small class="muted">' + (ratio > 1 ? 'Bedarf: ' + Math.round(ratio * 100) + ' % der Tische' : Math.round(ratio * 100) + ' % der Tische gebraucht') + '</small></div>' +

@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.54.1', items: [
+    '🍽️ Die Gastro-Übersicht zeigt jetzt, wo Gäste Riesenhunger hatten (auf welcher Piste, an welchem Lift) – dort fehlt eine Hütte oder die Hütten sind zu klein',
+    '🥨 Mittags werden Gäste etwas langsamer hungrig und machen sich früher auf den Weg zur nächsten Hütte',
+    '🏔️ Das Vorführgebiet auf dem Startbildschirm hat Hütten an allen langen Pisten bekommen',
+  ] },
   { v: '2.54.0', items: [
     '🍲 Hütten müssen an die Strecke: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. 50 m vorbeiführt. Beim Platzieren siehst du sofort, ob hier Gäste vorbeikommen, und orange Ringe zeigen die Reichweite der übrigen Betriebe',
     '⚠️ Betriebe abseits aller Strecken werden markiert (an der Hütte und in der Gastro-Übersicht) und zählen nicht mehr als Gastronomie – sie lockten bisher Gäste an, obwohl dort nie jemand essen konnte',

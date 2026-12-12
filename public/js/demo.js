@@ -93,6 +93,12 @@ function buildDemo(D) {
   house('restaurant', at(g1), 3); house('kiosk', at(g1, -80), 2);
   house('restaurant', at(up), 3); house('aussicht', at(up, 140), 3); house('sprengmast', at(up, 220));
   house('huette', at(w1), 2); house('huette', at(e1), 3); house('huette', at(e2), 2); house('huette', at(w2), 1); house('kiosk', at(e3), 1);
+  // lange Pisten ohne Hütte in der Mitte: eine Hütte auf halber Strecke (sonst fehlt den Gästen dort mittags das Essen)
+  for (const p of D.paths.filter((q) => q.type === 'piste' && q.len > 1200)) {
+    const m = p.pts[Math.floor(p.pts.length / 2)];
+    if (D.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres && Math.hypot(b.x - m.x, b.z - m.z) < 450)) continue;
+    house('huette', P(m.x + p.width / 2 + 14, m.z), 3);
+  }
   // Tal: Après-Ski, Verleih, Skischule, Parkplätze, Hotels
   house('schirmbar', P(3350, 4900), 3); house('verleih', P(2950, 4950), 3); house('skischule', P(2800, 4850), 2);
   house('parkplatz', P(3650, 5050), 4); house('parkplatz', P(2550, 5100), 1);

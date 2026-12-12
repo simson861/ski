@@ -525,7 +525,9 @@ function gastroInfo(G) {
   const full = src ? Math.round(src.gastroFull || 0) : null;
   const avg = src && src.gOccT ? src.gOccSum / src.gOccT : null, peak = src ? src.gOccPeak || 0 : null;
   const per = list.map((b) => ({ b, cap: bDef(b).cap, peak: today ? b.peakT || 0 : b.peakY || 0, full: Math.round(today ? b.fullT || 0 : b.fullY || 0) })).sort((a, b) => b.full - a.full || b.peak - a.peak);
-  return { list, off, k: G.plan ? G.plan.k : 1, seats, need, groups, full, share: full !== null && guests ? full / guests : 0, avg, peak, per, measured: !!src, today };
+  // wo hatten Gäste Riesenhunger? (Pisten/Lifte, die es noch gibt, meiste zuerst)
+  const hAt = src && src.hungerAt ? Object.entries(src.hungerAt).map(([id, n]) => ({ o: G.byId.get(+id), n })).filter((x) => x.o).sort((a, b) => b.n - a.n) : [];
+  return { list, off, hAt, hungry: hAt.reduce((s, x) => s + x.n, 0), k: G.plan ? G.plan.k : 1, seats, need, groups, full, share: full !== null && guests ? full / guests : 0, avg, peak, per, measured: !!src, today };
 }
 
 function endSeason(G) {
@@ -995,10 +997,10 @@ function decide(G, s) {
     rescue(G, s); return;
   }
   const continues = opts.some((e) => e.k === 0 && e.id === s.pid);
-  // Hunger: ab 0,6 zunehmend den Weg zur nächsten Hütte bevorzugen (Umwege gegenüber dem kürzesten Weg dorthin werden
+  // Hunger: ab 0,5 zunehmend den Weg zur nächsten Hütte bevorzugen (Umwege gegenüber dem kürzesten Weg dorthin werden
   // unattraktiv); mit Riesenhunger fast nur noch dorthin. Ohne erreichbare Hütte bleibt alles beim Alten.
   // (nach einer Abweisung 20 min nicht: sonst kreisen Gäste um die volle Hütte)
-  const fd = nav.foodDist && nav.foodDist[ski ? 'ski' : s.mode], hungry = fd && isFinite(fd[n]) && !(G.time - s.fullT < 20) ? clamp((s.hunger - 0.6) / 0.3, 0, 1) : 0;
+  const fd = nav.foodDist && nav.foodDist[ski ? 'ski' : s.mode], hungry = fd && isFinite(fd[n]) && !(G.time - s.fullT < 20) ? clamp((s.hunger - 0.5) / 0.35, 0, 1) : 0;
   let sum = 0; const w = [];
   for (const e of opts) {
     let sc;
@@ -1151,9 +1153,18 @@ function resumeFrom(G, s) {
 
 function updateSkier(G, s, dt, dm) {
   if (s.st !== 'inside') {
-    s.hunger += dm * (G.time > 690 && G.time < 810 ? 0.0045 : 0.0018);
+    // mittags (11:30–13:30) schneller hungrig: von 0,55 (essen wollen) bis 0,95 (Riesenhunger) vergehen dann knapp 2 Stunden
+    s.hunger += dm * (G.time > 690 && G.time < 810 ? 0.0035 : 0.0018);
     if (isWinter(G) && (G.temp < -9 || G.wind > 40)) s.cold += dm * 0.003;
-    if (s.hunger > 0.95) { s.mood -= dm * 0.03; G.today.cmp.hunger += dm * 0.02 * s.k; if (!s.saidHungry) { s.saidHungry = true; think(s, 'Ich habe Riesenhunger! Wo ist die nächste Hütte? 🍽️'); } }
+    if (s.hunger > 0.95) {
+      s.mood -= dm * 0.03; G.today.cmp.hunger += dm * 0.02 * s.k;
+      if (!s.saidHungry) {
+        s.saidHungry = true; think(s, 'Ich habe Riesenhunger! Wo ist die nächste Hütte? 🍽️');
+        // wo? (Piste oder Lift) – die Gastro-Übersicht zeigt, wo eine Hütte fehlt
+        const at = s.st === 'queue' || s.st === 'ride' ? s.lid : s.pid;
+        if (at) { const H = G.today.hungerAt || (G.today.hungerAt = {}); H[at] = (H[at] || 0) + s.k; }
+      }
+    }
     if (s.cold > 1) { s.mood -= dm * 0.02; G.today.cmp.cold += dm * 0.01 * s.k; if (!s.saidCold) { s.saidCold = true; think(s, 'Mir ist so kalt! 🥶'); } }
   }
   switch (s.st) {
