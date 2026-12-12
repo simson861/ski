@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.55.1', items: [
+    '🏠 Neuer Menü-Reiter „Gebäude“: alle deine Gebäude mit Lage („an der Talstation …“, „im Tal“), Stufe, Zustand und Besuchern. „📍 Zeigen“ fliegt hin und öffnet das Gebäude, „⬆“ baut direkt aus der Liste aus. Filter nach Gruppe und „Ausbaubar“',
+    '🔎 Ausgebaute Gebäude zeigen jetzt immer auch ihre Art – z. B. „Skischule · Kinderland“ statt nur „Kinderland“',
+  ] },
   { v: '2.55.0', items: [
     '🎶 Lust auf Après-Ski: Viele Gäste wollen nach dem Skifahren feiern. Sie hören nachmittags früher auf, fahren zur nächsten Bar und gehen im Tal bis ca. 700 m zu Fuß hinüber. Gibt es keine Bar (oder ist sie voll), fahren sie etwas enttäuscht heim',
     '🏔️ Neu: die Gaudi-Alm – die große Après-Ski-Alm an der Talstation mit Bühne, Außenbar und Terrasse für 80 Gästegruppen, ausbaubar mit Partyzelt. Ab Winter 3, nur im Tal',

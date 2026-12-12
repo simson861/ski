@@ -4,7 +4,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 // Menü-Reiter: id, Symbol, Name
-const MENU_TABS = [['overview', '📊', 'Übersicht'], ['finance', '💶', 'Finanzen'], ['pisten', '⛷️', 'Pisten'], ['lifte', '🚡', 'Lifte'], ['village', '🏘️', 'Dorf'], ['events', '🎪', 'Events'], ['stats', '📈', 'Statistik'], ['goals', '🏆', 'Ziele'], ['log', '🔔', 'Meldungen'], ['game', '⚙️', 'Spiel']];
+const MENU_TABS = [['overview', '📊', 'Übersicht'], ['finance', '💶', 'Finanzen'], ['pisten', '⛷️', 'Pisten'], ['lifte', '🚡', 'Lifte'], ['gebaeude', '🏠', 'Gebäude'], ['village', '🏘️', 'Dorf'], ['events', '🎪', 'Events'], ['stats', '📈', 'Statistik'], ['goals', '🏆', 'Ziele'], ['log', '🔔', 'Meldungen'], ['game', '⚙️', 'Spiel']];
 // Kasten mit Überschrift für die Menü-Reiter
 function box(title, html, cls) { return '<section class="box' + (cls ? ' ' + cls : '') + '">' + (title ? '<h3>' + title + '</h3>' : '') + html + '</section>'; }
 function signed(v) { return '<span class="' + (v >= 0 ? 'pos' : 'negt') + '">' + (v > 0 ? '+' : v < 0 ? '−' : '') + fmtMoney(Math.abs(v)) + '</span>'; }
@@ -1051,7 +1051,7 @@ const UI = {
     } else {
       const d = BUILDINGS[o.type];
       const dd = bDef(o), lv = o.level || 1;
-      let h = '<div class="sub">' + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
+      let h = '<div class="sub">' + (lv > 1 ? escapeHtml(d.name) + ' · ' : '') + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
         (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#ff9f0a') + '</p>' : '') +
         '<p class="muted">' + escapeHtml(o.type === 'parkplatz' ? 'Platz für ' + fmtNum(dd.guests) + ' weitere Tagesgäste. Nur im Tal.' : d.desc) + '</p>' +
         ((d.cat === 'gastro' || o.type === 'spielplatz' || o.type === 'aussicht') && !o.build && !gastroReachable(G, o)
@@ -1184,6 +1184,7 @@ const UI = {
     if (tab === 'overview') { c.classList.add('live'); c.innerHTML = this.overviewHtml(); return w; }
     if (tab === 'village') { this.villageTab(c); return w; }
     if (tab === 'pisten') { this.pistenTab(c); return w; }
+    if (tab === 'gebaeude') { this.buildingsTab(c); return w; }
     if (tab === 'lifte') { c.classList.add('live'); c.innerHTML = this.liftsHtml(); this.liftsBind(c); return w; }
     if (tab === 'finance') this.financeTab(c);
     else if (tab === 'events') {
@@ -1561,6 +1562,62 @@ const UI = {
       card.appendChild(row);
       c.appendChild(card);
     }
+  },
+  // Eigene Gebäude wiederfinden (z. B. die Skischule zwischen den Dorfhäusern): Liste mit Lage, Stufe und Zustand,
+  // „Zeigen“ fliegt hin und öffnet das Gebäude, „Ausbauen“ direkt aus der Liste. Kanonen und Flutlichter als Sammelzeile.
+  buildingsTab(c) {
+    const G = this.G, f = this.bFilter || 'all';
+    const mass = (t) => t === 'kanone' || t === 'flutlicht';
+    const canUp = (b) => !b.build && (b.level || 1) < maxLevel(b.type);
+    const all = G.buildings.filter((b) => BUILDINGS[b.type]);
+    if (!all.length) { c.innerHTML = '<p class="muted">Noch keine Gebäude. Öffne unten <b>Gebäude</b> und wähle zum Beispiel eine Skihütte oder eine Skischule.</p>'; return; }
+    const ups = all.filter((b) => !mass(b.type) && canUp(b)), builds = all.filter((b) => b.build);
+    c.innerHTML = '<div class="stats">' + stat('Gebäude', fmtNum(all.filter((b) => !mass(b.type)).length)) + stat('Ausbaubar', fmtNum(ups.length)) +
+      stat('Im Bau', fmtNum(builds.length)) + stat('Unterhalt', fmtMoney(all.reduce((s2, b) => s2 + bDef(b).maint * wearFactor(b), 0)) + '/Tag') + '</div>';
+    const tabs = el('div', 'tabs pfilter');
+    for (const [k, n] of [['all', 'Alle'], ...BCATS.filter(([k2]) => k2 !== 'dorf' && all.some((b) => BUILDINGS[b.type].cat === k2)), ['up', '⬆ Ausbaubar']]) {
+      const b2 = el('button', f === k ? 'on' : '', n); b2.onclick = () => { this.bFilter = k; this.refreshSheet(); }; tabs.appendChild(b2);
+    }
+    c.appendChild(tabs);
+    // Lage in Worten: an welcher Station, sonst Tal oder Berg
+    const where = (b) => {
+      let best = null, bd = 320;
+      for (const l of G.lifts) for (const [p, top] of [[l.a, false], [l.b, true]]) { const d = Math.hypot(p.x - b.x, p.z - b.z); if (d < bd) { bd = d; best = (top ? 'Bergstation ' : 'Talstation ') + l.name; } }
+      return best ? 'an der ' + best : inValley(G, b.x, b.z) ? 'im Tal' : 'am Berg · ' + fmtNum(b.y) + ' m';
+    };
+    const show = (b) => { S3.focus(b.x, b.z, Math.max(160, Math.max(BUILDINGS[b.type].w, BUILDINGS[b.type].d) * 5)); this.selectObj(b); };
+    const okF = (b) => f === 'all' || (f === 'up' ? canUp(b) : BUILDINGS[b.type].cat === f);
+    const order = Object.keys(BUILDINGS);
+    const list = all.filter((b) => !mass(b.type) && okF(b)).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || (a.name || '').localeCompare(b.name || ''));
+    for (const b of list) {
+      const d = BUILDINGS[b.type], dd = bDef(b), lv = b.level || 1, mx = maxLevel(b.type), [ws, wc] = wearState(b);
+      const status = b.build ? '<span class="tag warn">🏗️ ' + (b.build.upgrade ? 'Ausbau' : 'Bau') + ' · ' + b.build.days + ' T</span>' : '<span class="tag ' + (wc === 'ok' ? 'ok' : wc === 'warn' ? 'warn' : 'off') + '">' + ws + '</span>';
+      const info = d.cat === 'gastro' ? '<span>Tische<b>' + dd.cap + '</b></span><span>Besucher heute<b>' + fmtNum(b.visitsToday || 0) + '</b></span><span>Umsatz heute<b>' + fmtMoney(b.revenueToday || 0) + '</b></span>'
+        : dd.beds ? '<span>Betten<b>' + fmtNum(dd.beds) + '</b></span><span>Gäste letzte Nacht<b>' + fmtNum(b.visitsToday || 0) + '</b></span>'
+          : dd.guests ? '<span>Tagesgäste<b>+' + fmtNum(dd.guests) + '</b></span>' : dd.groom ? '<span>Präpariert<b>' + fmtNum(dd.groom / 1000) + ' km/Nacht</b></span>' : '';
+      const card = el('div', 'pcard');
+      card.innerHTML = '<div class="ph"><b>' + escapeHtml(b.name || bName(b)) + '</b>' + status + '</div>' +
+        '<div class="pgrid"><span class="wide">Lage<b>' + escapeHtml(where(b)) + '</b></span>' +
+        '<span>Art<b>' + escapeHtml(d.name) + '</b></span><span>Stufe<b>' + lv + ' / ' + mx + (lv > 1 ? ' · ' + escapeHtml(bName(b)) : '') + '</b></span>' + info +
+        '<span>Unterhalt<b>' + fmtMoney(dd.maint * wearFactor(b)) + '/Tag</b></span></div>' +
+        (d.cat === 'gastro' && !b.build && !gastroReachable(G, b) ? '<p class="warnt small">⚠️ Hier kommt kein Gast vorbei.</p>' : '');
+      const row = el('div', 'btnrow');
+      row.appendChild(btn('📍 Zeigen', () => show(b), 'view-ok'));
+      if (canUp(b)) { const nx = BLEVELS[b.type][lv - 1]; row.appendChild(btn('⬆ ' + escapeHtml(nx.name) + ' · ' + fmtMoney(nx.up), () => this.upgradeDlg(b), 'primary')); }
+      card.appendChild(row);
+      c.appendChild(card);
+    }
+    // Schneekanonen und Flutlichter: Anzahl, „Zeigen“ springt reihum zur nächsten
+    if (f === 'all' || f === 'technik') for (const t of ['kanone', 'flutlicht']) {
+      const L = all.filter((b) => b.type === t); if (!L.length) continue;
+      const card = el('div', 'pcard');
+      card.innerHTML = '<div class="ph"><b>' + escapeHtml(BUILDINGS[t].name) + (L.length > 1 ? (t === 'kanone' ? 'n' : 'er') : '') + '</b><span class="tag ok">' + fmtNum(L.length) + ' Stück</span></div>' +
+        '<div class="pgrid"><span>Unterhalt<b>' + fmtMoney(L.reduce((s2, b) => s2 + bDef(b).maint * wearFactor(b), 0)) + '/Tag</b></span>' + (L.some((b) => b.build) ? '<span>Im Bau<b>' + L.filter((b) => b.build).length + '</b></span>' : '') + '</div>';
+      const row = el('div', 'btnrow');
+      row.appendChild(btn('📍 Zeigen (reihum)', () => { this.bCycle = this.bCycle || {}; const i = (this.bCycle[t] = ((this.bCycle[t] ?? -1) + 1) % L.length); show(L[i]); }, 'view-ok'));
+      card.appendChild(row); c.appendChild(card);
+    }
+    if (!list.length && f !== 'all' && f !== 'technik') c.insertAdjacentHTML('beforeend', '<p class="muted">' + (f === 'up' ? 'Gerade lässt sich kein Gebäude ausbauen.' : 'Keine Gebäude in dieser Gruppe.') + '</p>');
   },
   // Dorfprojekte, die es auf dieser Karte gibt
   villageIds() {

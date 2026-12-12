@@ -144,6 +144,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
 - **UI (`ui.js`):**
   - HUD, build tray (`openCat`), tools and hint bar.
   - Info/menu sheet: `openSheet` → `refreshSheet`. Sheets with `live: true` re-render their `.live` part about every 700 ms.
+  - Menu tabs (`MENU_TABS`): lists like `pistenTab`, `liftsHtml` and `buildingsTab` (own buildings with location, level, „📍 Zeigen“ via `S3.focus` + `selectObj`, upgrade via `upgradeDlg`; snow cannons and floodlights as one row each that cycles). Show the building type next to level names (`bName` alone hides it).
   - Modal dialogs: `UI.ask`, `UI.confirmDlg`. Never use native `alert`/`confirm`/`prompt`.
 - **Modes on `Game` (`main.js`):**
   - `demo`: the fully built start-screen resort from `demo.js`. The clock is frozen at 11:30 and events are suppressed.
