@@ -21,6 +21,12 @@ const { loadPlaywright, startServer, BROWSER_ARGS, reporter, openGame, waitFor }
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
     await openGame(page, server.url);
+    // etwas bauen: Ein unberührtes neues Spiel wird nicht gespeichert und nach dem Neuladen absichtlich nicht wieder geöffnet
+    const built = await page.evaluate(() => {
+      for (let z = 4700; z > 3600; z -= 100) for (let x = 2800; x < 3700; x += 100) { const p = planBuilding(Game.G, 'huette', x, z, 0); if (p.ok) { placeBuilding(Game.G, p); S3.afterChange(false); return !Game.pristine(); } }
+      return false;
+    });
+    check('Vorbereitung: Hütte gebaut, Spiel wird gespeichert', built, built ? 'ja' : 'nein');
     await page.evaluate(() => { Game.CTX_WAIT = 600; Game.G.speed = 1; Object.assign(S3.cam, { x: 2800, z: 4300, dist: 900, yaw: 0.7, pitch: 0.55 }); });
     await page.waitForTimeout(800);
     // Bild als 8×8-Raster mittlerer Helligkeit (direkt nach dem Zeichnen gelesen)

@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.53.1', items: [
+    '👆 Zoomen, Drehen und Schieben spielen nicht mehr verrückt: Die Karte springt an steilen Hängen und in engen Tälern nicht mehr weg, und ein „vergessener“ Finger (nach einer Mitteilung oder einem App-Wechsel) bringt die Gesten nicht mehr durcheinander',
+    '📍 Pisten, Loipen und Wege zeichnen: Die Punkte bleiben in der Reihenfolge, in der du sie tippst, auch bergauf. ↶ nimmt immer den zuletzt gesetzten Punkt zurück. Zoomen mit zwei Fingern neben einem Punkt verschiebt ihn nicht mehr',
+    '🚡 Lifte: Tippst du noch einmal auf die Karte, wird die zuletzt gesetzte Station versetzt – die andere bleibt, wo sie ist',
+    '📱 iPad: Das Spiel erkennt iPads jetzt richtig und braucht viel weniger Grafikspeicher, vor allem auf großen Karten wie der Sellaronda. Stürzt es trotzdem einmal ab, startet es danach mit sparsamer Grafik (im Menü änderbar)',
+  ] },
   { v: '2.53.0', items: [
     '⛰️ Sellaronda wird riesig: Das Gebiet heißt jetzt „Sellaronda & Dolomiten“ und reicht von der Seiser Alm über Gröden mit Seceda und Col Raiser bis ins Fassatal mit Col Rodella, Ciampac, Buffaure und Catinaccio – zusammen mit Alta Badia, Arabba und der Marmolata über 200 Lifte',
     '🌉 Pisten und Wege dürfen jetzt über Flüsse im Tal: Wo deine Strecke einen Fluss quert, entsteht automatisch eine kleine Holzbrücke mit Geländer links und rechts. Im Winter liegt die Piste darauf, im Sommer siehst du die Bohlen. Die Brücke kostet etwas extra (je nach Länge und Breite, höchstens 80 m lang) – quer den Fluss möglichst gerade. Über Seen geht es weiterhin nicht',

@@ -30,12 +30,22 @@ const TOUCH = {
   decide: 12,       // zwei Finger: Entscheidung Kippen/Karte nach dieser Bewegung
   tiltAng: 30,      // Kippen: Fingerbewegung höchstens so viele Grad von der Senkrechten
   tiltDist: 0.1,    // Kippen: Fingerabstand ändert sich um weniger als 10 %
-  rotStart: 12,     // Drehen erst ab dieser Verdrehung (Grad)
+  rotStart: 12,     // Drehen erst ab dieser Verdrehung (Grad) …
+  rotArc: 14,       // … und diesem Weg je Finger (Pixel): liegen die Finger eng beisammen, ist der Winkel sonst nur Zittern
+  rotMin: 40,       // Drehen nur mit mindestens diesem Fingerabstand (Pixel)
   tilt: 0.005,      // Kippen (rad pro Pixel)
   dtapMs: 300, dtapPx: 40, // Doppeltipp: Zeit und Abstand zum ersten Tipp
   twoTapMs: 300,    // Zwei-Finger-Tipp: höchstens so lange
   oneZoom: 0.01,    // Einhand-Zoom: ln-Faktor pro Pixel (nach unten = hinein)
 };
+
+// Greifen mit festgehaltenem Geländepunkt nur, wenn der Blick steil genug auf ihn trifft (Sinus des Winkels, gut 8°).
+// Flacher – Gegenhang, Grat, Horizont – verschiebt ein Pixel die Karte um Hunderte Meter, und liegt der Punkt höher
+// als die Kamera, sogar in die falsche Richtung. Dann wird die Karte mit gleichmäßigem Tempo verschoben.
+const GRAB_MIN = 0.15;
+// Drehpunkt der Zwei-Finger-Geste höchstens so oft so weit weg wie das Blickziel: Um einen fernen Gegenhang schwenkt die
+// Kamera sonst in einem Kilometer weiten Bogen
+const PIVOT_FAR = 2.5;
 
 const Input = {
   pts: new Map(), mode: null, start: null, last: null, pinch: null, moved: false, button: 0,
@@ -55,8 +65,10 @@ const Input = {
     // iOS Safari: Seitenzoom per Pinch abseits der Karte verhindern (user-scalable=no wird dort ignoriert)
     for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
     const release = () => { this.keys.clear(); this.shift = this.mod = false; Ride.keys.clear(); Ride.touch.clear(); };
-    window.addEventListener('blur', release);
-    document.addEventListener('visibilitychange', release);
+    window.addEventListener('blur', () => { release(); this.tReset(); });
+    document.addEventListener('visibilitychange', () => { release(); this.tReset(); if (document.hidden) { this.pts.clear(); this.mode = null; this.start = null; } });
+    // Abgleich mit den Fingern, die wirklich auf dem Bildschirm liegen (siehe tSync)
+    for (const ev of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(ev, (e) => this.tSync(e), { passive: true, capture: true });
   },
   get inertiaOn() { return Store.get('gipfelglueck-inertia') !== '0'; },
   set inertiaOn(v) { Store.set('gipfelglueck-inertia', v ? '1' : '0'); },
@@ -170,7 +182,7 @@ const Input = {
     S3.retarget();
   },
   // sofortiger Zoom zur Bildmitte (Zwei-Finger-Geste)
-  zoom(f) { S3.cam.dist = clamp(S3.cam.dist * f, S3.zoomMin(), S3.zoomMax()); },
+  zoom(f) { this.scaleAbout(null, f); },
   dblclick(e) {
     if (e.button !== 0 || UI.tool || !S3.G || this.lastType === 'touch') return;
     S3.syncCamera();
@@ -191,20 +203,36 @@ const Input = {
     const t = (S3.cam.y - o.y) / d.y;
     return { x: o.x + d.x * t, y: S3.cam.y, z: o.z + d.z * t };
   },
-  // so verschieben, dass der gegriffene Punkt wieder unter dem Cursor liegt
-  panTo(px, py) {
+  // Trifft der Blick steil genug auf den Punkt, um ihn unter dem Finger festzuhalten?
+  grabOk(P) {
+    if (!P) return false;
+    const o = S3.camera.position;
+    return (o.y - P.y) / (Math.hypot(P.x - o.x, P.y - o.y, P.z - o.z) || 1) > GRAB_MIN;
+  },
+  // Ein-Finger- und Maus-Verschieben: gegriffenen Punkt festhalten; wo das nicht (mehr) geht, für den Rest der Geste
+  // gleichmäßig verschieben (kein Wechsel hin und her, sonst ruckelt es)
+  drag(px, py, dx, dy) {
+    if (this.grab && this.panTo(px, py, Math.hypot(dx, dy))) return;
+    this.grab = null; this.pan(dx, dy);
+  },
+  // so verschieben, dass der gegriffene Punkt wieder unter dem Cursor liegt; false = Blick dafür zu flach
+  // move: Fingerweg seit dem letzten Schritt (Pixel)
+  panTo(px, py, move) {
     const c = S3.cam, G0 = this.grab;
     S3.syncCamera();
     const r = S3.rayAt(px, py), o = r.origin, d = r.direction;
-    if (d.y > -0.01) return; // Strahl über dem Horizont: diesen Schritt auslassen
     const t = (G0.y - o.y) / d.y;
+    if (d.y > -GRAB_MIN || t <= 0) return false;
     let dx = G0.x - (o.x + d.x * t), dz = G0.z - (o.z + d.z * t);
-    const L = Math.hypot(dx, dz), lim = Math.max(200, c.dist * 0.6); // pro Bewegung begrenzen (nahe am Horizont)
+    // Höchstens so weit, wie es zum Fingerweg passt (mit Luft): Streift die Kamera einen Grat, wird sie angehoben, und
+    // die Karte schösse sonst in einem Satz hinterher. Den Rest holen die nächsten Schritte auf.
+    const L = Math.hypot(dx, dz), lim = (move * 2 + 3) * t * 0.77 / S3.H / -d.y;
     if (L > lim) { dx *= lim / L; dz *= lim / L; }
     c.x += dx; c.z += dz; c.follow = null;
     S3.retarget();
+    return true;
   },
-  // alte Schätzung (Zwei-Finger-Geste, Greifen ohne Bodenpunkt)
+  // gleichmäßig verschieben, Tempo nach dem Kameraabstand (ohne gegriffenen Punkt)
   pan(dx, dy) {
     const c = S3.cam;
     const k = c.dist * 0.77 / S3.H;
@@ -212,6 +240,7 @@ const Input = {
     const r = [Math.cos(c.yaw), Math.sin(c.yaw)], f = [Math.sin(c.yaw), -Math.cos(c.yaw)];
     c.x += -r[0] * dx * k + f[0] * dy * fk; c.z += -r[1] * dx * k + f[1] * dy * fk;
     c.follow = null;
+    S3.retarget();
   },
 
   // ---------- Drehen und Kippen ----------
@@ -240,8 +269,9 @@ const Input = {
   cursor(k) { if (this.cv) this.cv.style.cursor = k; },
   // für die Trägheit: Verlauf der letzten Bewegungen (Zeit = Zeitstempel des Ereignisses, nicht der Verarbeitung)
   sample(t) {
-    const c = S3.cam, now = t || performance.now();
-    this.samples.push({ t: now, x: c.x, z: c.z, yaw: c.yaw, pitch: c.pitch, a: this.lastA || 0, b: this.lastB || 0 });
+    // Ort der Kamera, nicht das Blickziel: Das springt an Graten die Blickrichtung entlang und gäbe falschen Schwung
+    const c = S3.cam, now = t || performance.now(), h = Math.cos(c.pitch) * c.dist;
+    this.samples.push({ t: now, x: c.x - Math.sin(c.yaw) * h, z: c.z + Math.cos(c.yaw) * h, yaw: c.yaw, pitch: c.pitch, a: this.lastA || 0, b: this.lastB || 0 });
     while (this.samples.length > 2 && now - this.samples[0].t > 120) this.samples.shift();
   },
   down(e) {
@@ -309,7 +339,7 @@ const Input = {
     if (!this.moved) return;
     const mx = e.clientX - this.last.x, my = e.clientY - this.last.y;
     if (this.mode === 'pan') {
-      if (this.grab) this.panTo(e.clientX, e.clientY); else this.pan(mx, my);
+      this.drag(e.clientX, e.clientY, mx, my);
       this.sample(e.timeStamp);
     } else if (this.mode === 'rotate') {
       this.lastA = mx * CAM.yaw; this.lastB = my * CAM.pitch;
@@ -319,7 +349,7 @@ const Input = {
     this.last = { x: e.clientX, y: e.clientY };
   },
   up(e, cancel) {
-    if (Ride.active) { Ride.pup(e); return; }
+    if (Ride.active) { Ride.pup(e); this.tReset(); this.pts.delete(e.pointerId); return; }
     if (e.pointerType === 'touch') { this.tUp(e, cancel); return; }
     if (!this.pts.has(e.pointerId)) return;
     this.pts.delete(e.pointerId);
@@ -333,13 +363,33 @@ const Input = {
     this.mode = null; this.start = null;
   },
   // ---------- Touch ----------
+  // Finger vergessen und die laufende Geste abbrechen
+  tReset() {
+    const T = this.T; if (!T || (!T.pts.size && !T.mode)) return;
+    if (T.mode === 'tool' || T.mode === 'handle') UI.onDragCancel();
+    T.pts.clear(); T.mode = null; T.lastTap = null; this.grab = null; this.pivot = null; this.samples = [];
+  },
+  // iOS verschluckt mitunter das Ende einer Berührung (Systemgeste, Mitteilung, App-Wechsel: weder pointerup noch
+  // pointercancel). Der Finger bliebe hier für immer liegen: Jede Ein-Finger-Geste gälte als zwei Finger, die Karte
+  // dreht und zoomt wild, und Tippen kommt nicht mehr an. Die Touch-Ereignisse nennen immer alle echten Finger.
+  tSync(e) {
+    const T = this.T, n = e.touches.length;
+    if (!T || T.pts.size <= n) return;
+    if (!n || e.type !== 'touchstart') { if (!n) this.tReset(); return; }
+    // neue Berührung, aber mehr Finger gemerkt als da sind: mit der neuen frisch beginnen
+    const d = T.down;
+    this.tReset();
+    if (d && n === 1) this.tDown(d);
+  },
   // 1 Finger: Gelände greifen (Schwung nach dem Loslassen), Tippen wählt aus, Doppeltipp zoomt hinein,
   // Doppeltipp und halten + hoch/runter = Einhand-Zoom. Im Baumodus verschiebt 1 Finger die Karte, außer er
   // startet auf einem Griff oder dem Gebäude. 2 Finger: parallel senkrecht = Kippen, sonst Karte (Pinch am
   // Fingermittelpunkt, Verschieben, Drehen ab 12°); Zwei-Finger-Tipp zoomt heraus.
   tDown(e) {
     const T = this.T || (this.T = { pts: new Map(), lastTap: null });
+    if (e.isPrimary && T.pts.size) this.tReset(); // erster Finger auf dem Bildschirm, aber noch einer gemerkt: hängengeblieben
     if (T.pts.size >= 2) return; // dritter Finger: nicht beachten
+    T.down = e;
     const x = e.clientX, y = e.clientY, now = e.timeStamp;
     T.pts.set(e.pointerId, { x, y, x0: x, y0: y });
     if (e.target.setPointerCapture) try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
@@ -365,7 +415,9 @@ const Input = {
       T.mode = 'two'; T.t2 = now; T.rot = false;
       T.d0 = Math.hypot(a.x - b.x, a.y - b.y); T.ang0 = Math.atan2(b.y - a.y, b.x - a.x);
       T.prev = { d: T.d0, ang: T.ang0, mid };
-      T.grab = this.grabAt(mid.x, mid.y);
+      const g = this.grabAt(mid.x, mid.y);
+      const o = S3.camera.position;
+      T.grab = this.grabOk(g) && Math.hypot(g.x - o.x, g.y - o.y, g.z - o.z) < PIVOT_FAR * S3.cam.dist ? g : null;
     }
   },
   tMove(e) {
@@ -379,6 +431,7 @@ const Input = {
         T.moved = true;
         if (T.mode === 'dtap') T.mode = 'onezoom';
         else if (!T.mode) T.mode = UI.onDragStart(p.x0, p.y0, true) ? 'tool' : 'pan';
+        else if (T.mode === 'rest') { T.mode = 'pan'; p.x0 = p.x; p.y0 = p.y; T.t0 = e.timeStamp; }
         if (T.mode === 'pan') {
           this.grab = this.grabAt(p.x0, p.y0); S3.cam.follow = null; T.last = { x: p.x0, y: p.y0 };
           this.samples = []; this.sample(T.t0); // Startpunkt: auch kurze, schnelle Wischer bekommen Schwung
@@ -386,7 +439,7 @@ const Input = {
       }
       if (!T.moved) return;
       if (T.mode === 'pan') {
-        if (this.grab) this.panTo(p.x, p.y); else this.pan(p.x - T.last.x, p.y - T.last.y);
+        this.drag(p.x, p.y, p.x - T.last.x, p.y - T.last.y);
         T.last = { x: p.x, y: p.y };
         this.sample(e.timeStamp);
       } else if (T.mode === 'onezoom') {
@@ -415,15 +468,18 @@ const Input = {
     } else if (T.mode === 'map') {
       const wrap = (v) => (v > Math.PI ? v - Math.PI * 2 : v < -Math.PI ? v + Math.PI * 2 : v);
       let da = wrap(ang - T.prev.ang);
-      if (!T.rot && Math.abs(wrap(ang - T.ang0)) > TOUCH.rotStart * Math.PI / 180) { T.rot = true; da = 0; } // ab hier drehen, ohne Sprung
-      const G0 = T.grab;
+      const turn = Math.abs(wrap(ang - T.ang0));
+      if (!T.rot && turn > TOUCH.rotStart * Math.PI / 180 && turn * d / 2 > TOUCH.rotArc) { T.rot = true; da = 0; } // ab hier drehen, ohne Sprung
+      if (d < TOUCH.rotMin) da = 0; // Finger fast beisammen: der Winkel zittert nur noch
+      let G0 = T.grab;
       if (G0) {
         // Drehen und Zoomen um den gegriffenen Punkt, dann diesen wieder unter den Fingermittelpunkt legen
         if (T.rot && da) { this.pivot = G0; this.orbitStep(-da, 0); }
         if (T.prev.d > 20 && d > 20) this.scaleAbout(G0, T.prev.d / d);
-        this.grab = G0; this.panTo(mid.x, mid.y);
+        this.grab = G0;
+        if (!this.panTo(mid.x, mid.y, Math.hypot(mid.x - T.prev.mid.x, mid.y - T.prev.mid.y))) { G0 = T.grab = null; this.pan(mid.x - T.prev.mid.x, mid.y - T.prev.mid.y); } // Blick zu flach geworden
       } else {
-        if (T.rot) c.yaw -= da;
+        if (T.rot && da) { this.pivot = null; this.orbitStep(-da, 0); }
         if (T.prev.d > 20 && d > 20) this.zoom(T.prev.d / d);
         this.pan(mid.x - T.prev.mid.x, mid.y - T.prev.mid.y);
       }
@@ -444,9 +500,10 @@ const Input = {
         this.zoomAt(Math.log(2), (p.x + q.x) / 2, (p.y + q.y) / 2);
         T.mode = 'done';
       } else if (T.mode === 'map') {
-        // mit dem verbliebenen Finger weiter verschieben
+        // mit dem verbliebenen Finger weiter verschieben – aber erst, wenn er sich wirklich bewegt: Beim Abheben rollt
+        // er meist noch ein paar Pixel, und die Karte flöge nach dem Zoomen mit Schwung davon
         const q = [...T.pts.values()][0];
-        T.mode = 'pan'; T.moved = true; this.grab = this.grabAt(q.x, q.y); T.last = { x: q.x, y: q.y }; this.samples = []; this.sample(now);
+        T.mode = 'rest'; T.moved = false; q.x0 = q.x; q.y0 = q.y;
       } else if (T.mode !== 'tilt') T.mode = 'done';
       return;
     }

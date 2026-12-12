@@ -368,7 +368,7 @@ const UI = {
             (p.gal && p.gal.length ? ' (inkl. ' + (p.gal.length > 1 ? p.gal.length + ' Galerien' : 'Galerie') + ' ' + fmtMoney(p.gal.length * GALLERY_COST) + ')' : '') +
             (p.bridges && p.bridges.length ? ' (inkl. ' + (p.bridges.length > 1 ? p.bridges.length + ' Brücken' : 'Brücke') + ' ' + fmtMoney(bridgeCost(p.bridges, p.width)) + ')' : '') +
             (canAfford(G, p.cost) ? '' : ' <span class="negt">zu teuer</span>');
-          const ends = [], sn = t.snaps || [];
+          const ends = [], sn = p.reversed ? (t.snaps || []).slice().reverse() : t.snaps || [];
           if (sn[0]) ends.push('Start: ' + escapeHtml(sn[0]));
           if (sn[sn.length - 1]) ends.push('Ende: ' + escapeHtml(sn[sn.length - 1]));
           if (!d.flat && inValley(G, p.pts[p.pts.length - 1].x, p.pts[p.pts.length - 1].z)) ends.push('endet im Tal ✅');
@@ -385,9 +385,10 @@ const UI = {
           });
           // gesetzte Punkte auf dem Profil (nächster Streckenpunkt)
           const marks = t.ctrl.map(([cx, cz], ci) => {
+            const end = p.reversed ? t.ctrl.length - 1 - ci : ci; // oben anfangen, auch wenn bergauf gezeichnet wurde
             let bk = 0, bd = Infinity;
             p.pts.forEach((q, k) => { const d = (q.x - cx) ** 2 + (q.z - cz) ** 2; if (d < bd) { bd = d; bk = k; } });
-            return [cum[bk], p.pts[bk].y, (t.snaps && t.snaps[ci] ? 'snap' : '') + (ci === 0 ? ' first' : ci === t.ctrl.length - 1 ? ' last' : ''), ci + 1];
+            return [cum[bk], p.pts[bk].y, (t.snaps && t.snaps[ci] ? 'snap' : '') + (end === 0 ? ' first' : end === t.ctrl.length - 1 ? ' last' : ''), ci + 1];
           });
           ex.insertAdjacentHTML('beforeend', profileSvg(pr, null, marks));
           if (t.type === 'piste') ex.insertAdjacentHTML('beforeend', '<div class="leg" title="Die Farbe der Piste richtet sich nach der überwiegenden Steilheit"><span><i style="background:' + DIFF[1].col + '"></i>≤ ' + Math.round(DIFF_LIM[0] * 100) + ' %</span><span><i style="background:' + DIFF[2].col + '"></i>≤ ' + Math.round(DIFF_LIM[1] * 100) + ' %</span><span><i style="background:' + DIFF[3].col + '"></i>steiler</span>' + (p.ok ? '<span>max. ' + Math.round(p.maxSlope * 100) + ' %</span>' : '') + '</div>');
@@ -493,6 +494,14 @@ const UI = {
     this.relift();
   },
   planLiftTool(t) { return planLiftChain(this.G, t.type, [t.a, ...(t.mids || []), t.b], t.editOf, t.opts); },
+  // planen und die Stationen übernehmen. Liegt „a“ höher, tauscht der Plan Tal und Berg – was gerade gezogen wird und
+  // welche Station zuletzt gesetzt wurde, tauscht dann mit (sonst springt die andere Station mit)
+  planLiftEnds(t) {
+    const p = (t.plan = this.planLiftTool(t)); if (!p.ok) return;
+    const d2 = (u, v) => (u.x - v.x) ** 2 + (u.z - v.z) ** 2, other = (e) => (e === 'a' ? 'b' : 'a');
+    if (d2(p.a, t.a) + d2(p.b, t.b) > d2(p.a, t.b) + d2(p.b, t.a)) { if (this.drag && this.drag.end) this.drag.end = other(this.drag.end); t.last = other(t.last || 'b'); }
+    t.a = { ...p.a }; t.b = { ...p.b };
+  },
   liftGhost(t) { S3.showGhost({ kind: 'lift', a: t.a, b: t.b, mids: t.mids || [], midSel: t.midSel, plan: t.plan }); },
   liftOptions(t, ex) {
     const d = LIFTS[t.type];
@@ -534,27 +543,37 @@ const UI = {
   // ---------- Werkzeug-Eingaben ----------
   // Touch-Bedienung? (zuletzt mit dem Finger getippt, sonst grobes Zeigegerät)
   isTouch() { return Input.lastType ? Input.lastType === 'touch' : !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); },
-  // Griff unter dem Zeiger: Trefferfläche 68 px (Radius 34 px), auf Touch mindestens 44 px
-  handleHit(px, py, pts) {
-    let best = -1, bd = 34;
+  // Griff unter dem Zeiger: Trefferfläche 68 px (Radius 34 px); mit dem Finger 52 px – mindestens 44 px, aber nicht
+  // mehr, sonst trifft man beim Setzen des nächsten Punkts schon den vorigen
+  handleHit(px, py, pts, touch) {
+    let best = -1, bd = touch ? 26 : 34;
     pts.forEach(([x, z], i) => { const s = S3.toScreen(x, th(this.G, x, z), z); const d = Math.hypot(s.x - px, s.y - py); if (d < bd) { bd = d; best = i; } });
     return best;
+  },
+  // Griff gefasst: Abstand zwischen Finger und Punkt merken (der Punkt springt dann nicht unter den Finger) und den
+  // Stand davor, falls die Geste abgebrochen wird (zweiter Finger zum Zoomen)
+  grip(d, x, z, px, py) {
+    const s = S3.toScreen(x, th(this.G, x, z), z);
+    return Object.assign(d, { dx: s.x - px, dy: s.y - py, px, py, undo: this.toolState() });
+  },
+  toolState() {
+    const t = this.tool, o = (q) => q && { ...q };
+    return { ctrl: t.ctrl && t.ctrl.map((c) => [...c]), snaps: t.snaps && [...t.snaps], sel: t.sel, a: o(t.a), b: o(t.b), mids: t.mids && t.mids.map(o), last: t.last, bx: t.plan && t.plan.x, bz: t.plan && t.plan.z };
   },
   // touch: Finger – dann verschiebt Ziehen die Karte, außer es startet auf einem Griff oder dem Gebäude
   onPointerDown(px, py, touch) {
     const t = this.tool; if (!t) return null;
     if (t.kind === 'path') {
-      if (t.ctrl && t.ctrl.length) { const i = this.handleHit(px, py, t.ctrl); if (i >= 0) { this.drag = { handle: i }; return 'handle'; } }
+      if (t.ctrl && t.ctrl.length) { const i = this.handleHit(px, py, t.ctrl, touch); if (i >= 0) { this.drag = this.grip({ handle: i }, t.ctrl[i][0], t.ctrl[i][1], px, py); return 'handle'; } }
       return null;
     }
     if (t.kind === 'lift') {
       if (t.a && t.b) {
         const P = [t.a, ...(t.mids || []), t.b];
-        const i = this.handleHit(px, py, P.map((q) => [q.x, q.z]));
-        if (i === 0) { this.drag = { end: 'a' }; return 'handle'; }
-        if (i === P.length - 1) { this.drag = { end: 'b' }; return 'handle'; }
-        if (i > 0) { this.drag = { mid: i - 1 }; return 'handle'; }
-        return null;
+        const i = this.handleHit(px, py, P.map((q) => [q.x, q.z]), touch);
+        if (i < 0) return null;
+        this.drag = this.grip(i === 0 ? { end: 'a' } : i === P.length - 1 ? { end: 'b' } : { mid: i - 1 }, P[i].x, P[i].z, px, py);
+        return 'handle';
       }
       // Maus: von der Talstation den Hang hinaufziehen; Touch: Tal- und Bergstation nacheinander antippen (onTap)
       if (!t.a && !touch) { const g = S3.pickGround(px, py); if (g) { t.a = { x: g.x, z: g.z }; this.drag = { end: 'b', fresh: true }; S3.showGhost({ kind: 'lift', a: t.a }); return 'tool'; } }
@@ -565,7 +584,7 @@ const UI = {
       const d = BUILDINGS[t.type];
       // Rand um das Gebäude: auf Touch mindestens 22 px (44 px Trefferfläche)
       const pad = Math.max(8, S3.cam.dist * 0.02, touch && g ? 22 * S3.metersPerPx(g.x, g.y, g.z) : 0);
-      if (g && pointInRect({ x: t.plan.x, z: t.plan.z, w: d.w, d: d.d, rot: t.rot }, g.x, g.z, pad)) { this.drag = { move: true, ox: t.plan.x - g.x, oz: t.plan.z - g.z }; return 'handle'; }
+      if (g && pointInRect({ x: t.plan.x, z: t.plan.z, w: d.w, d: d.d, rot: t.rot }, g.x, g.z, pad)) { this.drag = { move: true, ox: t.plan.x - g.x, oz: t.plan.z - g.z, undo: this.toolState() }; return 'handle'; }
     }
     return null;
   },
@@ -577,16 +596,23 @@ const UI = {
   },
   onDragMove(px, py) {
     const t = this.tool, d = this.drag; if (!t || !d) return;
+    // Griffe: erst ab 10 Pixeln Weg verschieben, darunter war es ein Tipp mit unruhigem Finger
+    if (d.dx !== undefined) {
+      if (!d.moved && Math.hypot(px - d.px, py - d.py) < 10) return;
+      d.moved = true; px += d.dx; py += d.dy;
+    }
     const g = S3.pickGround(px, py);
     if (!g) return;
     if (d.handle !== undefined) {
-      if (!d.moved) { const s0 = S3.toScreen(t.ctrl[d.handle][0], th(this.G, t.ctrl[d.handle][0], t.ctrl[d.handle][1]), t.ctrl[d.handle][1]); if (Math.hypot(s0.x - px, s0.y - py) < 8) return; d.moved = true; }
-      t.ctrl[d.handle] = [g.x, g.z];
-      if (t.snaps) t.snaps[d.handle] = '';
+      // Punkt an Ort und Stelle ändern (nicht ersetzen): t.added merkt sich die Punkte für „Punkt zurück“
+      const set = (i) => { t.ctrl[i][0] = g.x; t.ctrl[i][1] = g.z; if (t.snaps) t.snaps[i] = ''; };
+      const n = t.ctrl.length - 1, loop = t.plan && t.plan.loop;
+      set(d.handle);
+      if (loop && (d.handle === 0 || d.handle === n)) set(n - d.handle); // Runde: Anfang und Ende sind derselbe Punkt
       this.replan(true);
     } else if (d.end || d.mid !== undefined) {
-      if (d.mid !== undefined) { d.moved = true; t.mids[d.mid] = { x: g.x, z: g.z }; } else t[d.end] = { x: g.x, z: g.z };
-      if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) { t.plan = this.planLiftTool(t); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } }
+      if (d.mid !== undefined) t.mids[d.mid] = { x: g.x, z: g.z }; else t[d.end] = { x: g.x, z: g.z };
+      if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) this.planLiftEnds(t);
       this.liftGhost(t);
       if (!d.live || performance.now() - d.live > 150) { d.live = performance.now(); this.hint(); }
     } else if (d.move) {
@@ -598,6 +624,7 @@ const UI = {
     const t = this.tool, d = this.drag; this.drag = null;
     if (!t || !d) return;
     const G = this.G;
+    if (d.dx !== undefined && !d.moved) wasTap = true;
     if (d.handle !== undefined && wasTap) {
       t.sel = t.sel === d.handle ? null : d.handle;
       this.replan(); return;
@@ -607,7 +634,7 @@ const UI = {
       // losgelassenen Punkt andocken
       const [x, z] = t.ctrl[d.handle], sn = snapAny(G, x, z, t.type, this.snapRadius(), t.editOf);
       t.snaps = t.snaps || t.ctrl.map(() => '');
-      if (sn) { t.ctrl[d.handle] = [sn.x, sn.z]; t.snaps[d.handle] = sn.what; Sound.play('click'); } else t.snaps[d.handle] = '';
+      if (sn) { t.ctrl[d.handle][0] = sn.x; t.ctrl[d.handle][1] = sn.z; t.snaps[d.handle] = sn.what; Sound.play('click'); } else t.snaps[d.handle] = '';
       this.replan(); Tutorial.check(G);
     }
     else if (d.mid !== undefined) {
@@ -616,17 +643,29 @@ const UI = {
       this.relift();
     } else if (d.end) {
       if (d.fresh && (wasTap || !t.b || Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) < 15)) { t.b = null; t.plan = null; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
-      if (t.a && t.b) { t.plan = this.planLiftTool(t); if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; } this.liftGhost(t); }
+      if (d.moved) t.last = d.end;
+      if (t.a && t.b) { this.planLiftEnds(t); this.liftGhost(t); }
       this.hint(); Tutorial.check(G);
     } else if (d.move) this.hint();
     else if (d.trees) S3.afterChange(false);
   },
-  onDragCancel() { this.drag = null; },
+  // Ziehen abgebrochen (zweiter Finger, Systemgeste): alles wieder wie vor der Berührung
+  onDragCancel() {
+    const t = this.tool, d = this.drag; this.drag = null;
+    if (!t || !d) return;
+    const u = d.undo;
+    if (d.fresh) { t.a = t.b = t.plan = null; S3.clearGhost(); this.hint(); } // Talstation war erst mit dieser Berührung entstanden
+    if (!u) return;
+    if (d.move) { if (t.plan && u.bx !== undefined) { t.plan.x = u.bx; t.plan.z = u.bz; this.replanBuilding(); } return; }
+    if (!d.moved) return;
+    if (d.handle !== undefined) { u.ctrl.forEach((c, i) => { t.ctrl[i][0] = c[0]; t.ctrl[i][1] = c[1]; }); t.snaps = u.snaps; t.sel = u.sel; this.replan(); return; }
+    t.a = u.a; t.b = u.b; t.mids = u.mids; t.last = u.last; this.relift();
+  },
   // Fangradius in Metern: auf dem Handy etwa eine Fingerbreite
   snapRadius() { return clamp(S3.cam.dist * 0.05, 30, 140); },
   addPoint(g) {
     const t = this.tool, G = this.G;
-    t.ctrl = t.ctrl || []; t.snaps = t.snaps || t.ctrl.map(() => '');
+    t.ctrl = t.ctrl || []; t.snaps = t.snaps || t.ctrl.map(() => ''); t.added = t.added || [];
     if (t.sel !== undefined && t.sel !== null) { t.sel = null; this.replan(); return; } // Auswahl aufheben
     // Tipp auf die Strecke zwischen zwei Punkten: dort einen Punkt einfügen
     const pl = t.plan;
@@ -635,10 +674,12 @@ const UI = {
       pl.pts.forEach((q, k) => { const d = Math.hypot(q.x - g.x, q.z - g.z); if (d < bd) { bd = d; bk = k; } });
       if (bd < t.width / 2 + this.snapRadius() * 0.35 && bk > 0 && bk < pl.pts.length - 1) {
         // Abschnitt finden: Index des nächstgelegenen Streckenpunkts je gesetztem Punkt
+        // (bergauf gezeichnet: die Strecke läuft den Punkten entgegen)
         const ci = t.ctrl.map(([cx, cz]) => { let b = 0, d2 = Infinity; pl.pts.forEach((q, k) => { const e = (q.x - cx) ** 2 + (q.z - cz) ** 2; if (e < d2) { d2 = e; b = k; } }); return b; });
-        let at = ci.findIndex((v) => v > bk);
+        let at = ci.findIndex((v, i) => i > 0 && (pl.reversed ? v < bk : v > bk));
         if (at <= 0) at = t.ctrl.length - 1;
-        t.ctrl.splice(at, 0, [g.x, g.z]); t.snaps.splice(at, 0, '');
+        const q = [g.x, g.z];
+        t.ctrl.splice(at, 0, q); t.snaps.splice(at, 0, ''); t.added.push(q);
         t.sel = at;
         Sound.play('click');
         this.replan(); return;
@@ -646,12 +687,16 @@ const UI = {
     }
     const sn = snapAny(G, g.x, g.z, t.type, this.snapRadius(), t.editOf);
     const p = sn ? [sn.x, sn.z] : [g.x, g.z];
-    // Punkt anhängen – liegt er höher als der Start, wird er vorne eingefügt
-    const first = t.ctrl[0], last = t.ctrl[t.ctrl.length - 1];
-    const uphill = t.type === 'tour';
-    if (!PATHS[t.type].flat && t.ctrl.length >= 2 && first && (uphill ? th(G, p[0], p[1]) < th(G, first[0], first[1]) - 3 : th(G, p[0], p[1]) > th(G, first[0], first[1]) + 3) && Math.hypot(p[0] - first[0], p[1] - first[1]) < Math.hypot(p[0] - last[0], p[1] - last[1])) {
+    // Punkt an den zuletzt gezeichneten anhängen. t.ctrl behält immer die Reihenfolge, in der getippt wurde, auch wenn
+    // bergauf gezeichnet wird – die Fahrtrichtung steht nur im Plan (plan.ctrl, plan.reversed).
+    // Ausnahme bei Strecken, die durchgehend fallen: Liegt der Punkt beim Anfang und setzt die Strecke über ihn hinaus
+    // fort, wird sie dort verlängert (hinten angehängt ginge sie wieder bergauf).
+    const first = t.ctrl[0], last = t.ctrl[t.ctrl.length - 1], n = t.ctrl.length;
+    const hp = th(G, p[0], p[1]), hf = first ? th(G, first[0], first[1]) : 0, down = n > 1 && hf >= th(G, last[0], last[1]);
+    if (n >= 2 && !PATHS[t.type].flat && t.type !== 'wander' && (down ? hp > hf + 3 : hp < hf - 3) && Math.hypot(p[0] - first[0], p[1] - first[1]) < Math.hypot(p[0] - last[0], p[1] - last[1])) {
       t.ctrl.unshift(p); t.snaps.unshift(sn ? sn.what : '');
     } else { t.ctrl.push(p); t.snaps.push(sn ? sn.what : ''); }
+    t.added.push(p);
     Sound.play(sn ? 'build' : 'click');
     if (sn) this.toast('🔗 Angedockt: ' + escapeHtml(sn.what), 'good', null, 1800);
     this.replan(); Tutorial.check(G);
@@ -665,7 +710,11 @@ const UI = {
   },
   undoPoint() {
     const t = this.tool; if (!t || !t.ctrl) return;
-    t.ctrl.pop(); if (t.snaps) t.snaps.pop();
+    // den zuletzt gesetzten Punkt entfernen, egal wo er in der Strecke liegt
+    let i = -1;
+    while (i < 0 && t.added && t.added.length) i = t.ctrl.indexOf(t.added.pop());
+    if (i < 0) i = t.ctrl.length - 1;
+    t.ctrl.splice(i, 1); if (t.snaps) t.snaps.splice(i, 1);
     if (!t.ctrl.length) { t.ctrl = null; t.snaps = null; t.plan = null; }
     this.replan(); if (!t.ctrl) this.hint();
   },
@@ -678,10 +727,10 @@ const UI = {
     if (!t.ctrl || !t.ctrl.length) { S3.showGhost({ kind: 'path', ctrl: [], width: t.width, raw: [], docks, pathPts }); return; }
     if (t.ctrl.length < 2) { t.plan = null; S3.showGhost({ kind: 'path', ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: t.ctrl, docks, pathPts }); this.hint(); return; }
     t.plan = planPath(G, t.type, t.ctrl, t.width, t.editOf);
-    if (t.plan.ctrl !== t.ctrl) {
-      t.ctrl = t.plan.ctrl;
-      if (t.plan.reversed) { if (t.snaps) t.snaps.reverse(); if (t.sel !== null && t.sel !== undefined) t.sel = t.ctrl.length - 1 - t.sel; }
-    }
+    // Runde geschlossen: den letzten Punkt genau auf den ersten legen. Sonst bleibt t.ctrl, wie es gezeichnet wurde:
+    // Früher wurde es bergauf umgedreht – der nächste Punkt hing dann am falschen Ende, und beim Ziehen eines Griffs
+    // sprang plötzlich der andere Punkt unter den Finger
+    if (t.plan.loop) { const e = t.ctrl[t.ctrl.length - 1]; e[0] = t.ctrl[0][0]; e[1] = t.ctrl[0][1]; }
     S3.showGhost({ kind: 'path', plan: t.plan, ctrl: t.ctrl, snaps: t.snaps, width: t.width, raw: [], docks, pathPts, sel: t.sel });
     if (noHint) return;
     if (!fast || !this._lastHint || performance.now() - this._lastHint > 150) { this._lastHint = performance.now(); this.hint(); }
@@ -718,9 +767,10 @@ const UI = {
       if (!g) return;
       if (!t.a) { t.a = { x: g.x, z: g.z }; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
       if (t.b && t.midSel !== undefined && t.midSel !== null) { t.midSel = null; this.relift(); return; } // Auswahl aufheben
-      t.b = { x: g.x, z: g.z };
-      t.plan = this.planLiftTool(t);
-      if (t.plan.ok) { t.a = t.plan.a; t.b = t.plan.b; }
+      // weiterer Tipp: die zuletzt gesetzte Station versetzen, die andere bleibt stehen
+      if (!t.b) t.last = 'b';
+      t[t.last || 'b'] = { x: g.x, z: g.z };
+      this.planLiftEnds(t);
       this.liftGhost(t);
       this.hint(); Tutorial.check(G);
       return;

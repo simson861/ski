@@ -33,7 +33,7 @@ const { loadPlaywright, startServer, BROWSER_ARGS, login, waitFor } = require('.
       await waitFor(page, () => Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles, null, { timeout: 600000, polling: 500 });
       await page.evaluate(() => { Game.G.speed = 0; for (const s of ['#tut', '#tray']) { const e = document.querySelector(s); if (e) e.hidden = true; } UI.cancelTool(); Input.inertiaOn = false; });
     };
-    const setCam = (o) => page.evaluate((o) => { Input.stopMotion(); Object.assign(S3.cam, o, { follow: null }); S3.cam.y = th(S3.G, S3.cam.x, S3.cam.z); S3.syncCamera(); }, o);
+    const setCam = (o) => page.evaluate((o) => { Input.stopMotion(); for (const k in Input.kv) Input.kv[k] = 0; /* Bremsweg der letzten Taste */ Object.assign(S3.cam, o, { follow: null }); S3.cam.y = th(S3.G, S3.cam.x, S3.cam.z); S3.syncCamera(); }, o);
     const settle = () => waitFor(page, () => !Input.zoomLog && !Input.fly && !Input.inert, null, { timeout: 60000, polling: 50 }).then(() => page.waitForTimeout(150));
     const pick = (x, y) => page.evaluate(([x, y]) => { S3.syncCamera(); const g = S3.pickGround(x, y); return g && { x: g.x, y: g.y, z: g.z }; }, [x, y]);
     const screenOf = (p) => page.evaluate((p) => { S3.syncCamera(); const s = S3.toScreen(p.x, p.y, p.z); return { x: s.x, y: s.y }; }, p);

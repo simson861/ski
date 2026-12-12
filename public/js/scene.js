@@ -16,6 +16,7 @@ const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 const TOWN_LOD = { cell: 160, dist: 750, keep: 220 };
 const FIG_LOD = 520; // ab dieser Kameraentfernung die einfachen Figuren
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
+const LOWMEM_DAYS = 14; // so lange nach einem Absturz bleibt ein Handy oder Tablet auf der sparsamen Grafik
 const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
 const TREE_CHUNK = 320;  // Wald-Chunks in Metern
 const IMP_W = 9, IMP_H = 16; // Rahmen der Baum-Fernbilder in Metern (alle Arten)
@@ -111,6 +112,23 @@ const SNOW_GLSL = `
 const SUN_LIGHT = (xz) => `#include <lights_fragment_begin>
   gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;`;
 
+// Speicher einer Leinwand sofort freigeben. iOS begrenzt den Speicher aller Leinwände einer Seite (je nach Gerät rund
+// 224–384 MB) und räumt unbenutzte erst spät weg; darüber bleiben neue Leinwände leer – das Gelände wird grau.
+const freeCanvas = (c) => { if (c) c.width = c.height = 0; };
+// Mipmaps einer Leinwand-Textur selbst verkleinern: Auf iPhone und iPad rechnet der Grafiktreiber sie für sRGB-Texturen
+// teils falsch (WebKit-Fehler 214392) – in der Ferne erscheinen dann falsche Farben.
+function canvasMips(t) {
+  const list = [t.image];
+  while (list[list.length - 1].width > 1 || list[list.length - 1].height > 1) {
+    const a = list[list.length - 1], b = document.createElement('canvas');
+    b.width = Math.max(1, a.width >> 1); b.height = Math.max(1, a.height >> 1);
+    b.getContext('2d').drawImage(a, 0, 0, b.width, b.height);
+    list.push(b);
+  }
+  t.mipmaps = list; t.generateMipmaps = false;
+  return t;
+}
+
 function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const x = c.getContext('2d');
@@ -118,7 +136,7 @@ function radialTexture(stops, size = 128) {
   for (const [o, col] of stops) g.addColorStop(o, col);
   x.fillStyle = g; x.fillRect(0, 0, size, size);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return canvasMips(t);
 }
 
 // Wolkentextur aus weichen Kreisen, Pixel für Pixel selbst gerechnet: Farbe überall reines Weiß, nur die Deckkraft
@@ -209,19 +227,24 @@ const S3 = {
     this.makeParticles();
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    const saved = Store.get('gipfelglueck-quality');
+    this.lowMem = this.isMobile() && Date.now() - (+Store.get('gipfelglueck-lowmem') || 0) < LOWMEM_DAYS * 864e5;
+    const saved = this.lowMem ? 'auto' : Store.get('gipfelglueck-quality');
     this.autoQ = !saved || saved === 'auto';
     this.setQuality(QUAL[saved] ? saved : this.defaultQuality(), true);
   },
   // Voreinstellung je Gerät (Auto-Grafik geht nie darüber hinaus)
-  isMobile() { return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent); },
-  defaultQuality() { return this.isMobile() ? 'mittel' : 'hoch'; },
+  // iPads melden sich seit iPadOS 13 wie ein Mac („Macintosh“) – nur die Zahl der Berührpunkte verrät sie. Ohne das
+  // liefen sie auf „Hoch“ mit 4096er-Geländetextur und stürzten auf großen Karten wegen Speichermangel ab.
+  isMobile() { return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); },
+  defaultQuality() { return this.lowMem ? 'niedrig' : this.isMobile() ? 'mittel' : 'hoch'; },
+  // Speicher war zu knapp (Absturz oder Grafik verloren, siehe Game): die nächsten Tage sparsam starten
+  setLowMem() { if (this.isMobile()) Store.set('gipfelglueck-lowmem', String(Date.now())); },
   // Kantenlänge der Geländetextur: 4096 ab „Hoch“ (Straßen und Wege doppelt so scharf), am Handy immer 2048 (Speicher).
   // Auto-Grafik nimmt die Größe der Gerätestufe, damit die Textur beim Nachregeln nicht ständig neu aufgebaut wird
   splatRes() {
-    if (this.isMobile()) return 2048;
+    if (this.isMobile()) return Math.min(2048, this.splatMax || 2048);
     const Q = this.autoQ ? QUAL[this.defaultQuality()] : this.Q;
-    return Math.min(Q.tex, this.renderer.capabilities.maxTextureSize);
+    return Math.min(Q.tex, this.renderer.capabilities.maxTextureSize, this.splatMax || 8192);
   },
   // Geländetextur an die Grafikstufe anpassen (nach einem Wechsel der Stufe oder zu „Auto“)
   syncSplatRes() {
@@ -231,7 +254,7 @@ const S3 = {
     if (!this.G || !this.splat) return;
     this.splat.width = this.splat.height = TEX;
     this.splatTex.dispose(); // neue Größe: Textur auf der Grafikkarte neu anlegen
-    this._osm = null;
+    this.freeOsm();
     this.renderSplat();
   },
   // Auto-Grafik: Pixeldichte stufenlos zwischen 1,0 und der Grenze der Stufe (bzw. des Geräts)
@@ -245,7 +268,7 @@ const S3 = {
   setQuality(q, initial, auto) {
     const prev = this.quality;
     this.quality = q; this.Q = QUAL[q];
-    if (!auto && !initial) { Store.set('gipfelglueck-quality', q); this.autoQ = false; }
+    if (!auto && !initial) { Store.set('gipfelglueck-quality', q); this.autoQ = false; this.lowMem = false; Store.set('gipfelglueck-lowmem', '0'); }
     const Q = this.Q;
     this.dprCur = this.maxDpr();
     this.renderer.setPixelRatio(this.dprCur);
@@ -303,19 +326,47 @@ const S3 = {
     if (this.placeLabels) { for (const L of this.placeLabels) { L.sp.material.map.dispose(); L.sp.material.dispose(); } this.placeLabels = null; }
     if (this.root) {
       this.scene.remove(this.root);
-      this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); });
+      // dispose() bei Instanz-Netzen gibt deren Matrizen und Farben frei (bei Bäumen der größte Teil)
+      this.root.traverse((o) => { if (o.geometry && !o.geometry.shared) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
+      this.root = null;
     }
+    // Geländetextur des alten Spiels: ohne das blieben bei jedem Laden bis zu 85 MB auf der Grafikkarte liegen
+    if (this.splatTex) { this.splatTex.dispose(); this.splatTex = null; }
+    if (this.terrainMat) { this.terrainMat.dispose(); this.terrainMat = null; }
+    freeCanvas(this.splat); this.splat = this.splatCtx = null;
+    freeCanvas(this.baseCanvas); this.baseCanvas = null;
+    this.freeOsm();
+    this.treeGroup = null; this.treeChunks = []; this.treeRegions = []; this.treeMake = null;
     this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null;
+  },
+
+  // Teil aus der Szene nehmen und seine eigenen Netze auf der Grafikkarte freigeben (gemeinsame Modelle bleiben).
+  // Nur root.remove() ließe sie liegen: In langen Spielen sammelten sich alte Pisten, Lifte und Panoramen an.
+  drop(obj) {
+    if (!obj) return;
+    this.root.remove(obj);
+    obj.traverse((o) => { if (o.geometry && !o.isSprite && !o.geometry.shared) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
+  },
+  freeOsm() { if (this._osm) freeCanvas(this._osm.c); this._osm = null; },
+  // Leinwand der Geländetextur; reicht der Speicher nicht (iOS gibt dann keine oder eine leere Leinwand), halb so groß
+  makeSplat() {
+    for (TEX = this.splatRes(); ; TEX /= 2) {
+      const c = document.createElement('canvas'); c.width = c.height = TEX;
+      const x = c.getContext('2d');
+      let ok = !!x;
+      if (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, TEX, TEX); ok = x.getImageData(TEX - 1, TEX - 1, 1, 1).data[3] === 255; }
+      if (ok || TEX <= 512) { this.splat = c; this.splatCtx = x; return; }
+      freeCanvas(c); this.splatMax = TEX / 2;
+    }
   },
 
   // ---------- Gelände ----------
   buildTerrain() {
-    // Textur (Farben, Pisten, Grundstücke)
-    TEX = this.splatRes();
-    this.splat = document.createElement('canvas'); this.splat.width = this.splat.height = TEX;
-    this.splatCtx = this.splat.getContext('2d');
+    // Textur (Farben, Pisten, Grundstücke). Ohne Farbraum-Angabe: Der Gelände-Shader rechnet sRGB selbst um, damit die
+    // Grafikkarte die Mipmaps aus einfachem RGBA8 bildet (für sRGB-Texturen sind sie auf iPads teils falsch, siehe canvasMips)
+    this.makeSplat();
     this.splatTex = new THREE.CanvasTexture(this.splat);
-    this.splatTex.colorSpace = THREE.SRGBColorSpace; this.splatTex.flipY = false;
+    this.splatTex.flipY = false;
     this.splatTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     // Detail-Rauschen (Schneestruktur)
     if (!this.bumpTex) {
@@ -552,7 +603,7 @@ const S3 = {
   // Funktionen in eine Textur über das ganze Gelände (rund 5–6 m je Texel); im Bild ist es dann ein Texturzugriff.
   // In b und a liegt die Wassermaske echter Karten (b: Wasser, a: davon fließend) – ohne weiteren Texturzugriff.
   buildNoiseTex() {
-    const size = CURMAP ? 2048 : 1024, R = this.renderer;
+    const size = CURMAP && !this.lowMem ? 2048 : 1024, R = this.renderer;
     if (!this.tnRT || this.tnRT.width !== size) {
       if (this.tnRT) this.tnRT.dispose();
       this.tnRT = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
@@ -567,6 +618,7 @@ const S3 = {
       const scene = new THREE.Scene(); scene.add(quad);
       this.tnPass = { scene, mat, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
       // nach einem Verlust des WebGL-Kontexts ist der Inhalt weg: beim nächsten Bild neu füllen
+      // (auch die 2D-Leinwände sind dann auf iOS mitunter leer: Geländetextur ebenfalls neu malen, siehe frame)
       this.canvas.addEventListener('webglcontextrestored', () => { this.tnLost = true; });
     }
     this.tnPass.mat.uniforms.uWorld.value = WORLD;
@@ -575,7 +627,7 @@ const S3 = {
     const prev = R.getRenderTarget();
     R.setRenderTarget(this.tnRT); R.render(this.tnPass.scene, this.tnPass.cam); R.setRenderTarget(prev);
     this.terrU.uTnTex.value = this.tnRT.texture; this.tnLost = false;
-    wt.dispose();
+    wt.dispose(); freeCanvas(wt.image);
   },
   // Flüsse einer echten Karte in Abschnitte im Tal und am Berg zerlegen (je Karte einmal, Regel wie mountainStream)
   riverParts() {
@@ -645,7 +697,9 @@ const S3 = {
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
         float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
           return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
-        .replace('#include <map_fragment>', `#include <map_fragment>
+        .replace('#include <map_fragment>', `${forest ? `#ifdef USE_MAP
+          diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv)); // Geländetextur liegt ohne Farbraum vor (buildTerrain)
+        #endif` : '#include <map_fragment>'}
         float tSlope = 1.0 - clamp(vWn.y, 0.0, 1.0);
         vec2 tp = vWp.xz;
         ${sunOn ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = zwei gedrehte Oktaven (32 und 12 m)
@@ -825,7 +879,7 @@ const S3 = {
       D[o] = r; D[o + 1] = g; D[o + 2] = b; D[o + 3] = 255;
     }
     x.putImageData(img, 0, 0);
-    this.baseCanvas = c;
+    freeCanvas(this.baseCanvas); this.baseCanvas = c;
     function z2valley(G2, a, b2) { return CURMAP ? !!Maps.valleyAt(CURMAP, a, b2) : b2 > VALLEY_Z && th(G2, a, b2) < BASE_ALT + 30; }
   },
 
@@ -865,8 +919,10 @@ const S3 = {
     x.drawImage(this.baseCanvas, 0, 0, TEX, TEX);
     // Straße und Dorfplatz (echte Karten: Gewässer, Straßen und Gleise aus OpenStreetMap)
     x.lineCap = 'round'; x.lineJoin = 'round';
-    if (CURMAP) x.drawImage(this.osmLayer(winter), 0, 0);
-    else {
+    if (CURMAP) {
+      const L = this.osmLayer(winter); if (L) x.drawImage(L, 0, 0);
+      if (this.lowMem) this.freeOsm(); // sparsam: lieber jedes Mal neu malen als eine zweite große Leinwand halten
+    } else {
       x.strokeStyle = winter ? '#b9b4ae' : '#8d8b88'; x.lineWidth = 9 * k;
       x.beginPath(); x.moveTo(VILLAGE.x * k, WORLD * k); x.lineTo(VILLAGE.x * k, (SPAWN.z - 10) * k); x.stroke();
       x.fillStyle = winter ? 'rgba(200,196,190,0.8)' : 'rgba(150,145,138,0.85)';
@@ -954,8 +1010,10 @@ const S3 = {
   osmLayer(winter) {
     const key = CURMAP.id + (winter ? 'w' : 's') + TEX;
     if (this._osm && this._osm.key === key) return this._osm.c;
+    this.freeOsm();
     const c = document.createElement('canvas'); c.width = c.height = TEX;
-    const x = c.getContext('2d'), k = TEX / WORLD, M = CURMAP, N = M.mask.n;
+    const x = c.getContext('2d'); if (!x) return null;
+    const k = TEX / WORLD, M = CURMAP, N = M.mask.n;
     x.lineCap = 'round'; x.lineJoin = 'round';
     const line = (pts, w, style) => { x.strokeStyle = style; x.lineWidth = Math.max(1, w * k); x.beginPath(); pts.forEach((q, i) => (i ? x.lineTo(q[0] * k, q[1] * k) : x.moveTo(q[0] * k, q[1] * k))); x.stroke(); };
     // Seen (Maske, weich skaliert)
@@ -1019,7 +1077,7 @@ const S3 = {
         const w = Math.min(CW - 8, x.measureText(t).width + 14);
         cell[L] = { u0: (cx + CW / 2 - w / 2) / c.width, u1: (cx + CW / 2 + w / 2) / c.width, v0: 1 - (cy + CH) / c.height, v1: 1 - cy / c.height, ratio: w / CH };
       });
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; canvasMips(tex);
       this.cAtlas = { key: levels.join(), tex, cell };
     }
     if (!this.cLabelMat) this.cLabelMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -1215,7 +1273,7 @@ const S3 = {
       this.treeGeo = {};
       for (let k = 0; k < TREE_KINDS; k++) for (const w of [true, false]) { const g = (this.treeGeo[k + (w ? 'w' : 's')] = makeTree(k, w)); g.shared = true; }
     }
-    if (this.treeGroup) { this.root.remove(this.treeGroup); for (const r of this.treeRegions || []) r.geometry.dispose(); }
+    if (this.treeGroup) { this.root.remove(this.treeGroup); for (const r of this.treeRegions || []) r.geometry.dispose(); this.treeGroup.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
     this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan;
     this.treeChunks = []; this.treeRegions = [];
     this.root.add(this.treeGroup);
@@ -1280,33 +1338,43 @@ const S3 = {
       m.compose(v, q, s); c.setRGB(jit, jit * 1.03, jit * 0.97);
       return true;
     };
+    // 3D-Bäume und Begleitbäume entstehen erst, wenn die Kamera in die Nähe kommt (updateTreeLod), und verschwinden
+    // weit weg wieder. Auf großen Karten sind das über 600.000 Bäume in mehr als 10.000 Netzen – alle auf einmal
+    // kosteten gut 50 MB und in jedem Bild Rechenzeit, gebraucht wird immer nur ein kleiner Teil.
+    const meshOf = (kind, n) => new THREE.InstancedMesh(this.treeGeo[kind + (winter ? 'w' : 's')], this.matTreeV, n);
+    this.treeMake = {
+      near: (ch) => {
+        ch.nears = [];
+        ch.byKind.forEach((lk, kind) => {
+          if (!lk.length) return;
+          const near = meshOf(kind, lk.length);
+          lk.forEach((k, idx) => { place(k); near.setMatrixAt(idx, m); near.setColorAt(idx, c); });
+          near.castShadow = Q.treeShadow;
+          near.computeBoundingSphere();
+          this.treeGroup.add(near); ch.nears.push(near);
+        });
+      },
+      comp: (ch) => {
+        ch.comps = [];
+        const mats = [[], [], []], cols = [[], [], []];
+        ch.byKind.forEach((lk, kc) => { for (const k of lk) for (let i = 0; i < Q.comp; i++) if (compAt(k, i)) { for (let t = 0; t < 16; t++) mats[kc].push(m.elements[t]); cols[kc].push(c.r, c.g, c.b); } });
+        for (const kc of [0, 1, 2]) {
+          const n = cols[kc].length / 3; if (!n) continue;
+          const cm = meshOf(kc, n);
+          cm.instanceMatrix.array.set(mats[kc]); cm.setColorAt(0, c); cm.instanceColor.array.set(cols[kc]);
+          cm.castShadow = false; cm.computeBoundingSphere();
+          this.treeGroup.add(cm); ch.comps.push(cm);
+        }
+      },
+      free: (ch) => { for (const o of [...(ch.nears || []), ...(ch.comps || [])]) { this.treeGroup.remove(o); o.dispose(); } ch.nears = ch.comps = null; },
+    };
     buckets.forEach((list, bi) => {
       if (!list.length) return;
       const ci = bi % cn, cj = Math.floor(bi / cn), byKind = [[], [], []];
       for (const k of list) byKind[kindOf(k)].push(k);
-      const nears = [];
-      byKind.forEach((lk, kind) => {
-        if (!lk.length) return;
-        const near = new THREE.InstancedMesh(this.treeGeo[kind + (winter ? 'w' : 's')], this.matTreeV, lk.length);
-        lk.forEach((k, idx) => { place(k); near.setMatrixAt(idx, m); near.setColorAt(idx, c); });
-        near.castShadow = Q.treeShadow; near.visible = false;
-        near.computeBoundingSphere();
-        this.treeGroup.add(near); nears.push(near);
-        regions[Math.floor(cj / RS) * rn + Math.floor(ci / RS)].push(...lk.map((k) => [k, bi, kind]));
-      });
-      const comps = [];
-      if (Q.comp) {
-        const mats = [[], [], []], cols = [[], [], []];
-        for (const k of list) { const kc = kindOf(k); for (let i = 0; i < Q.comp; i++) if (compAt(k, i)) { for (let t = 0; t < 16; t++) mats[kc].push(m.elements[t]); cols[kc].push(c.r, c.g, c.b); } }
-        for (const kc of [0, 1, 2]) {
-          const n = cols[kc].length / 3; if (!n) continue;
-          const cm = new THREE.InstancedMesh(this.treeGeo[kc + (winter ? 'w' : 's')], this.matTreeV, n);
-          cm.instanceMatrix.array.set(mats[kc]); cm.setColorAt(0, c); cm.instanceColor.array.set(cols[kc]);
-          cm.castShadow = false; cm.visible = false; cm.computeBoundingSphere();
-          this.treeGroup.add(cm); comps.push(cm);
-        }
-      }
-      this.treeChunks.push({ nears, comps, bi, x: (ci + 0.5) * CS, z: (cj + 0.5) * CS, isNear: false, isComp: false });
+      const reg = regions[Math.floor(cj / RS) * rn + Math.floor(ci / RS)];
+      byKind.forEach((lk, kind) => { for (const k of lk) reg.push([k, bi, kind]); });
+      this.treeChunks.push({ byKind, nears: null, comps: null, bi, x: (ci + 0.5) * CS, z: (cj + 0.5) * CS, isNear: false, isComp: false });
     });
     for (const list of regions) {
       if (!list.length) continue;
@@ -1348,16 +1416,21 @@ const S3 = {
   updateTreeLod(force) {
     if (!this.treeChunks) return;
     this.lodTick = (this.lodTick || 0) + 1;
-    if (!force && this.lodTick % 15) return;
+    if (!force && this.lodTick % (this.lodMore ? 2 : 15)) return;
+    let budget = force ? Infinity : 12; // neue Chunks je Durchgang, der Rest bleibt so lange Fernbild (kein Ruckler)
+    this.lodMore = false;
     const p = this.camera.position, k = 15 * this.H / (2 * Math.tan(this.camera.fov * Math.PI / 360)), px = this.Q.treePx;
     const c = this.cam, R = (this.shadowR || 1400) * 1.42, half = TREE_CHUNK * 0.71;
     let changed = false;
     for (const ch of this.treeChunks) {
       const d = Math.max(1, Math.hypot(ch.x - p.x, ch.z - p.z, (th(this.G, ch.x, ch.z) - p.y) * 0.5) - half);
       const size = k / d, near = ch.isNear ? size > px * 0.85 : size > px * 1.15;
+      if (near && !ch.nears) { if (budget-- <= 0) { this.lodMore = true; continue; } this.treeMake.near(ch); }
+      else if (!near && ch.nears && size < px * 0.5) { if (ch.isNear) { this.treeNear[ch.bi * 4] = 0; changed = true; } this.treeMake.free(ch); ch.isNear = ch.isComp = false; continue; }
       if (near !== ch.isNear) { ch.isNear = near; for (const nm of ch.nears) nm.visible = near; this.treeNear[ch.bi * 4] = near ? 255 : 0; changed = true; }
       // Begleitbäume erst, wenn ein Baum rund dreimal so groß im Bild ist wie an der 3D-Grenze
       const comp = near && size > px * (ch.isComp ? 2.6 : 3.2);
+      if (comp && !ch.comps) this.treeMake.comp(ch);
       if (comp !== ch.isComp) { ch.isComp = comp; for (const cm of ch.comps) cm.visible = comp; }
       if (near && this.Q.treeShadow) { const cs = Math.hypot(ch.x - c.x, ch.z - c.z) < R + half; for (const nm of ch.nears) nm.castShadow = cs; }
     }
@@ -1432,7 +1505,7 @@ const S3 = {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx); g.computeVertexNormals();
-    if (this.pano) this.root.remove(this.pano);
+    this.drop(this.pano);
     if (!this.panoMat || this.panoMat.userData.q !== this.quality) {
       this.panoMat = this.Q.std ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
       this.panoMat.userData.q = this.quality;
@@ -1444,7 +1517,7 @@ const S3 = {
   },
   buildLake() {
     const G = this.G, winter = G.season === 'winter';
-    if (this.lake) this.root.remove(this.lake);
+    this.drop(this.lake);
     const g = new THREE.CircleGeometry(LAKE.r + 12, 64); g.rotateX(-Math.PI / 2); g.scale(1, 1, 1 / 1.25);
     if (CURMAP) { this.lake = null; return; } // echte Karten: Gewässer zeichnet der Gelände-Shader (Wassermaske)
     // Sommer: offenes Wasser mit Wellen, Spiegelung und Glitzern; Winter: Eis mit Schneeflecken
@@ -1933,7 +2006,7 @@ const S3 = {
     this.bridgeList(); // vor den Wegen: ihre Bänder liegen auf den Brücken
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
     for (const [id, o] of this.objs) if (!live.has(id)) {
-      this.root.remove(o.group); if (o.extra) this.root.remove(o.extra);
+      this.drop(o.group); this.drop(o.extra);
       if (o.cell != null) (this.cellDirty || (this.cellDirty = new Set())).add(o.cell);
       this.objs.delete(id);
     }
@@ -1952,7 +2025,7 @@ const S3 = {
     const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '');
     if (o && o.sig === sig) return;
     if (!this.cellDirty) this.cellDirty = new Set();
-    if (o) { this.root.remove(o.group); if (o.extra) this.root.remove(o.extra); if (o.cell != null) this.cellDirty.add(o.cell); }
+    if (o) { this.drop(o.group); this.drop(o.extra); if (o.cell != null) this.cellDirty.add(o.cell); }
     const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
     const grp = this.instModel(m, b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
@@ -2029,7 +2102,7 @@ const S3 = {
     const opts = l.opts || { color: LIFTS[l.type].color, extras: [] };
     const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '') + ',' + (l.prev || '');
     if (o && o.sig === sig) return;
-    if (o) this.root.remove(o.group);
+    if (o) this.drop(o.group);
     const G = this.G, def = LIFTS[l.type], g = l.g;
     const grp = new THREE.Group(); grp.userData.ref = l;
     const col = opts.color;
@@ -2168,7 +2241,7 @@ const S3 = {
     const o = this.objs.get(p.id);
     const sig = p.pts.length + ',' + p.width + ',' + p.pts[0].x + ',' + p.pts[p.pts.length - 1].z + ',' + this.G.season + ',' + p.pts[0].y;
     if (o && o.sig === sig) return;
-    if (o) this.root.remove(o.group);
+    if (o) this.drop(o.group);
     const grp = new THREE.Group(); grp.userData.ref = p;
     if (p.type === 'rodel') {
       const curve = new THREE.CatmullRomCurve3(p.pts.map((q) => new THREE.Vector3(q.x, q.y + 1.3, q.z)));
@@ -2248,7 +2321,7 @@ const S3 = {
       x.putImageData(img, 0, 0);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-      this.cordTex = t;
+      this.cordTex = canvasMips(t);
     }
     const o = { map: this.cordTex, bumpMap: this.cordTex, bumpScale: this.Q.std ? 3 : 1.5, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 };
     this.ribbonMat = this.Q.std ? new THREE.MeshStandardMaterial({ ...o, roughness: 0.8, metalness: 0 }) : new THREE.MeshLambertMaterial(o);
@@ -2360,7 +2433,7 @@ const S3 = {
   // Pistenmarkierungen: Stange mit runder Tafel in der Farbe der Piste (abwechselnd links/rechts)
   // Galerie-Portale, wo Pisten und Wege auf echten Karten Hauptstraße oder Bahn queren (pathGalleries)
   buildGalleries() {
-    if (this.galGroup) { this.root.remove(this.galGroup); this.galGroup = null; }
+    if (this.galGroup) { this.drop(this.galGroup); this.galGroup = null; }
     this.galList = [];
     if (!CURMAP) return;
     const G = this.G, grp = new THREE.Group();
@@ -2458,7 +2531,7 @@ const S3 = {
   afterChange(terrainChanged) {
     if (terrainChanged) {
       this.updateTerrain();
-      if (this.contourLabels) { this.root.remove(this.contourLabels); this.contourLabels = null; if (this.plan) this.buildContourLabels(); }
+      if (this.contourLabels) { this.root.remove(this.contourLabels); this.contourLabels.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.contourLabels = null; if (this.plan) this.buildContourLabels(); }
       for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = '';
       for (const b of this.G.buildings) b.y = th(this.G, b.x, b.z);
     }
@@ -3176,8 +3249,9 @@ const S3 = {
       else { c.x += (s.x - c.x) * 0.15; c.z += (s.z - c.z) * 0.15; }
     }
     c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
-    const gy = th(this.G, c.x, c.z);
-    c.y += (gy - c.y) * 0.25;
+    // Blickziel weich auf den Boden ziehen – außer retarget() hat es absichtlich in die Luft gelegt (Blick über ein Tal
+    // oder einen Grat hinweg): Sonst wandert das Bild nach jeder Geste von selbst weiter
+    if (!c.hold || c.hold.x !== c.x || c.hold.z !== c.z) { c.hold = null; c.y += (th(this.G, c.x, c.z) - c.y) * 0.25; }
     this.syncCamera();
     if (this.plan && (this.lblTick = (this.lblTick || 0) + 1) % 6 === 0) this.sizeContourLabels();
   },
@@ -3213,22 +3287,33 @@ const S3 = {
   },
   // Blickziel entlang des Sichtstrahls auf den Boden schieben. Kamera und Bild bleiben dabei gleich,
   // nur Ziel und Abstand ändern sich – so wandert nach Verschieben, Zoomen oder Drehen nichts nach.
+  // Der Strahl wird vorwärts bis zum ersten Treffer abgelaufen. (Früher eine Näherung in zehn Schritten: Ist der Hang
+  // steiler als der Blick, läuft sie auseinander, und Ziel, Abstand und Höhe sprangen bei jeder Fingerbewegung.)
   retarget() {
     const c = this.cam, G = this.G;
     if (this.photo || !G) return;
     const cp = Math.cos(c.pitch), ux = -Math.sin(c.yaw) * cp, uy = Math.sin(c.pitch), uz = Math.cos(c.yaw) * cp;
-    const px = c.x + ux * c.dist, py = c.y + uy * c.dist, pz = c.z + uz * c.dist;
-    const lo = this.zoomMin(), hi = this.zoomMax();
-    let t = c.dist;
-    for (let k = 0; k < 10; k++) {
-      const x = px - ux * t, z = pz - uz * t;
-      const tn = clamp((py - th(G, clamp(x, 0, WORLD), clamp(z, 0, WORLD))) / uy, lo, hi);
-      if (Math.abs(tn - t) < 0.01) { t = tn; break; }
-      t += (tn - t) * 0.8;
+    const px = c.x + ux * c.dist, pz = c.z + uz * c.dist;
+    // Kamera über dem Boden halten wie syncCamera, aber mit dem Ziel zusammen anheben: die Blickrichtung bleibt
+    const below = this.groundAt(px, pz), py = Math.max(c.y + uy * c.dist, below + 25);
+    const at = (t) => py - uy * t - th(G, clamp(px - ux * t, 0, WORLD), clamp(pz - uz * t, 0, WORLD)); // Höhe des Strahls über dem Boden
+    // Kein Treffer in der Nähe (Blick übers Tal): Ziel in der Luft. Der Abstand richtet sich dann nach der Höhe über
+    // dem Boden – sonst spränge er an jedem Grat auf mehrere Kilometer und mit ihm Tempo und Zoom
+    const lo = this.zoomMin(), hi = clamp((py - below) * 6, lo, this.zoomMax());
+    let t = lo, h = at(lo), hit = h <= 0;
+    while (!hit && t < hi) {
+      const t0 = t;
+      t = Math.min(hi, t + Math.max(3, h * 0.4)); h = at(t);
+      if (h <= 0) {
+        let a = t0, b = t;
+        for (let k = 0; k < 14; k++) { const m = (a + b) / 2; if (at(m) <= 0) b = m; else a = m; }
+        t = (a + b) / 2; hit = true;
+      }
     }
     const x = px - ux * t, z = pz - uz * t;
     if (x < 200 || z < 200 || x > WORLD - 200 || z > WORLD - 100) return; // außerhalb: lieber nichts ändern
     c.x = x; c.y = py - uy * t; c.z = z; c.dist = t;
+    c.hold = !hit || t === lo ? { x, z } : null;
   },
   // Meter pro CSS-Pixel an einem Weltpunkt (für Trefferflächen in Pixeln)
   metersPerPx(x, y, z) {
@@ -3343,10 +3428,13 @@ const S3 = {
         const r = clamp(this.cam.dist * 0.03, 14, 70);
         grp.add(this.ringMesh(d.x, d.z, r, d.top ? 0x34c759 : 0x0a84ff), this.ringMesh(d.x, d.z, r * 0.7, d.top ? 0x34c759 : 0x0a84ff));
       }
+      // Punkte in gezeichneter Reihenfolge; grün = oben, rot = unten (bergauf gezeichnet: umgekehrt)
+      const rev = !!(pl && pl.reversed);
       if (spec.ctrl) spec.ctrl.forEach(([x, z], i) => {
+        const top = rev ? spec.ctrl.length - 1 : 0, bot = rev ? 0 : spec.ctrl.length - 1;
         const end = i === 0 || i === spec.ctrl.length - 1, snapped = spec.snaps && spec.snaps[i];
         const sel = spec.sel === i;
-        grp.add(this.handleMesh(x, z, sel ? 0x0a84ff : snapped ? 0xffcc00 : i === 0 ? 0x2f9d6a : i === spec.ctrl.length - 1 ? 0xd6453a : 0xffffff, hs * (sel ? 1.4 : end ? 1.2 : 0.9)));
+        grp.add(this.handleMesh(x, z, sel ? 0x0a84ff : snapped ? 0xffcc00 : i === top ? 0x2f9d6a : i === bot ? 0xd6453a : 0xffffff, hs * (sel ? 1.4 : end ? 1.2 : 0.9)));
         if (sel) grp.add(this.ringMesh(x, z, hs * 2.6, 0x0a84ff));
         if (snapped) grp.add(this.ringMesh(x, z, hs * 2.2, 0xffcc00));
       });
@@ -3481,7 +3569,7 @@ const S3 = {
   // ---------- Bild ----------
   frame(dt) {
     if (!this.G) return;
-    if (this.tnLost) this.buildNoiseTex();
+    if (this.tnLost) { this.buildNoiseTex(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); }
     if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; this.tracksDirty = true; }
     this.onSeason();
     this.updateCamera();
