@@ -842,10 +842,15 @@ function placeBuilding(G, plan, moveOf) {
   Object.assign(b, { x: plan.x, z: plan.z, rot: plan.rot });
   const small = def.w <= 6;
   if (!small) {
-    const op = { x: b.x, z: b.z, w: def.w, d: def.d, rot: b.rot, pad: 8 };
+    const op = { x: b.x, z: b.z, w: def.w, d: def.d, rot: b.rot, pad: 8, cut: 1 };
     applyLevel(G, op, true); G.levels.push(op);
+    // Bäume, wo das Gelände abgetragen wurde, fallen mit (sie stünden sonst in der Böschung, scene.js cutFor)
+    if (G.H0) for (const k of treesInRect(G, b.x, b.z, def.w + CELL * 5, def.d + CELL * 5, b.rot, 0)) {
+      const tx = G.trees[k * 4], tz = G.trees[k * 4 + 1];
+      if (th0(G, tx, tz) - th(G, tx, tz) > 0.8) cutTree(G, k);
+    }
   }
-  b.y = th(G, b.x, b.z);
+  b.y = buildingGround(G, b);
   for (const t of plan.trees) cutTree(G, t);
   pay(G, plan.cost, 'build');
   return b;
@@ -959,7 +964,7 @@ function serialize(G) {
   for (let k = 0; k < G.treeCount; k++) if (!G.treeAlive[k]) cut.push(k);
   return JSON.stringify({
     format: 'gipfelglueck', v: 2, tgen: G.tgen || 1, mode: G.mode, seed: G.seed, map: G.map || undefined,
-    levels: G.levels.slice(G.decorLevels || 0).map((o) => [o.x, o.z, o.w, o.d, +o.rot.toFixed(4), o.pad, +o.h.toFixed(2)].map((v) => Math.round(v * 100) / 100)),
+    levels: G.levels.slice(G.decorLevels || 0).map((o) => [o.x, o.z, o.w, o.d, +o.rot.toFixed(4), o.pad, +o.h.toFixed(2)].map((v) => Math.round(v * 100) / 100).concat(o.cut ? [1] : [])),
     cut, planted: G.treePlanted, owned: G.owned.map((v) => (v ? 1 : 0)), startOwned: G.startOwned,
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
@@ -985,7 +990,7 @@ function deserialize(str) {
   G.owned = o.owned.map(Boolean); G.startOwned = o.startOwned;
   genTerrain(G); genTrees(G); genVillage(G);
   G.decorLevels = G.levels.length;
-  for (const a of o.levels) { const op = { x: a[0], z: a[1], w: a[2], d: a[3], rot: a[4], pad: a[5], h: a[6] }; G.levels.push(op); applyLevel(G, op, false); }
+  for (const a of o.levels) { const op = { x: a[0], z: a[1], w: a[2], d: a[3], rot: a[4], pad: a[5], h: a[6] }; if (a[7]) op.cut = 1; G.levels.push(op); applyLevel(G, op, false); }
   for (const k of o.cut) if (k < G.treeCount) G.treeAlive[k] = 0;
   for (const [x, z, s, v] of o.planted || []) { if (plantTree(G, x, z)) { G.trees[(G.treeCount - 1) * 4 + 2] = s / 100; G.trees[(G.treeCount - 1) * 4 + 3] = v; } }
   G.byId = new Map();
@@ -998,7 +1003,7 @@ function deserialize(str) {
   }
   for (const l of o.lifts) { const type = LIFT_ALIAS[l.type] || l.type; G.lifts.push({ ...l, type, opts: l.opts || { color: LIFTS[type].color, extras: [] }, kind: 'lift', broken: 0, ridesToday: 0 }); }
   clearDecorAtLifts(G);
-  for (const b of o.buildings) G.buildings.push({ ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: th(G, b.x, b.z) });
+  for (const b of o.buildings) G.buildings.push({ ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: buildingGround(G, b) });
   Object.assign(G, {
     nextId: o.nextId, money: o.mode === 'sandbox' ? Infinity : o.money, loan: o.loan, price: o.price, prices: o.prices || {},
     year: o.year, season: o.season, day: o.day, weather: o.weather, temp: o.temp, wind: o.wind, snowBase: o.snowBase, newSnow: o.newSnow,

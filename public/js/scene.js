@@ -337,7 +337,7 @@ const S3 = {
     freeCanvas(this.baseCanvas); this.baseCanvas = null;
     this.freeOsm();
     this.treeGroup = null; this.treeChunks = []; this.treeRegions = []; this.treeMake = null;
-    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null;
+    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null; this.cuts = null; this.cutCache = null; this.cutSig = null;
   },
 
   // Teil aus der Szene nehmen und seine eigenen Netze auf der Grafikkarte freigeben (gemeinsame Modelle bleiben).
@@ -387,8 +387,8 @@ const S3 = {
     this.buildTerrainMesh();
   },
   // Höhe für das Darstellungsnetz: bikubisch geglättet + feine Details
-  meshHeight(x, z) {
-    const G = this.G, H = G.H;
+  meshHeight(x, z, H = this.G.H) {
+    const G = this.G;
     const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
     const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
     const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
@@ -423,6 +423,7 @@ const S3 = {
     this.terrainGeo = g; this.meshN = n;
     this.gridNormals(0, n - 1, 0, n - 1);
     if (this.terrainMat) this.terrainMat.dispose();
+    this.terrainMatId = (this.terrainMatId || 0) + 1; // Böschungen (syncCuts) nutzen dasselbe Material
     this.terrainMat = this.Q.std
       ? new THREE.MeshStandardMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.9, roughness: 0.88, metalness: 0 })
       : new THREE.MeshLambertMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.8 });
@@ -2011,6 +2012,7 @@ const S3 = {
     for (const l of G.lifts) { live.add(l.id); this.syncLift(l); }
     this.bridgeList(); // vor den Wegen: ihre Bänder liegen auf den Brücken
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
+    this.syncCuts();
     for (const [id, o] of this.objs) if (!live.has(id)) {
       this.drop(o.group); this.drop(o.extra);
       if (o.cell != null) (this.cellDirty || (this.cellDirty = new Set())).add(o.cell);
@@ -2028,10 +2030,10 @@ const S3 = {
     const o = this.objs.get(b.id);
     const lv = b.level || 1;
     const cap = b.type === 'teich' ? waterCap(this.G) : 0, fill = cap ? clamp((this.G.water || 0) / cap, 0, 1) : 0;
-    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '') + ',' + this.wallSig(b);
+    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '');
     if (o && o.sig === sig) return;
     if (!this.cellDirty) this.cellDirty = new Set();
-    if (o) { this.drop(o.group); this.drop(o.extra); this.drop(o.walls); if (o.cell != null) this.cellDirty.add(o.cell); }
+    if (o) { this.drop(o.group); this.drop(o.extra); if (o.cell != null) this.cellDirty.add(o.cell); }
     const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
     const grp = this.instModel(m, b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
@@ -2061,56 +2063,181 @@ const S3 = {
     let parts = null, cell = null;
     if (!b.build) { parts = this.collectStatics(grp, true); cell = Math.floor(b.x / BCELL) + ',' + Math.floor(b.z / BCELL); this.cellDirty.add(cell); }
     this.root.add(grp);
-    const walls = this.retainingWalls(b);
-    if (walls) this.root.add(walls);
-    this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh, walls, parts, cell });
+    this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh, parts, cell });
   },
-  // Stützmauern: Wo das Gelände hinter der eingeebneten Fläche eines Gebäudes wieder ansteigt (am Hang bergseitig),
-  // steht eine Natursteinmauer am Fuß des Anstiegs. Das Gelände selbst kann bei 25–50 m Rasterweite keine scharfe
-  // Kante zeigen; die Mauer fängt die Böschung optisch ab.
-  wallSegs(b) {
-    const d = BUILDINGS[b.type];
-    if (d.w <= 6 || b.build || b.type === 'teich') return [];
-    const G = this.G, c = Math.cos(b.rot), s = Math.sin(b.rot), y0 = b.y, out = [];
-    const W = (lx, lz) => [b.x + lx * c - lz * s, b.z + lx * s + lz * c]; // lokal → Welt
-    for (const [ax, sgn] of [['x', 1], ['x', -1], ['z', 1], ['z', -1]]) {
-      const half = ax === 'x' ? d.w / 2 : d.d / 2, len = ax === 'x' ? d.d : d.w, n = Math.max(1, Math.round(len / 7)), sl = len / n;
-      const at = (e, t) => (ax === 'x' ? W(sgn * (half + e), t) : W(t, sgn * (half + e)));
-      const ts = Array.from({ length: n }, (_, k) => -len / 2 + (k + 0.5) * sl);
-      // Fuß des Anstiegs je Abschnitt; die Mauer einer Seite steht in einer Linie am nächstgelegenen Fuß
-      let eMin = Infinity, sloped = 0;
-      for (const t of ts) {
-        for (let e = 1; e <= CELL * 1.6; e += 1) {
-          const [x, z] = at(e, t);
-          if (th(G, x, z) > y0 + 0.25) { const [xr, zr] = at(e + CELL, t); if (th(G, xr, zr) - y0 >= 1.5) { eMin = Math.min(eMin, e); sloped++; } break; }
+  // ---------- Böschungen mit Stützmauer ----------
+  // Am Hang wird unter Gebäuden breit eingeebnet (applyLevel); das grobe Geländeraster (25–50 m) kann dahinter keine
+  // scharfe Kante zeigen. Deshalb bergseitig: Natursteinmauer direkt am Gebäude und dahinter eine fein aufgelöste,
+  // steile Böschung, die von der Mauerkrone zum natürlichen Gelände (G.H0) ansteigt und das Raster dort überdeckt –
+  // mit dem Geländematerial, also Schnee/Wiese wie ringsum. Nicht dort, wo Pisten, Wege, Liftstationen oder andere
+  // Häuser im Weg wären. Eigener Durchgang mit eigener Kennzahl (syncCuts), damit Gebäude nicht ständig neu entstehen.
+  CUT: { dw: 1.2, k: 1.15, kf: 0.75, ts: 2.5, ds: 2, wallMax: 4, min: 1.2 },
+  // Hindernisse im Böschungsbereich: Pisten, Wege und Liftstationen nehmen die Böschung in ihrer ganzen Richtung weg
+  // (sonst läge die Piste in einem Graben), Häuser nur um sich herum
+  cutObstacles(b, R) {
+    const G = this.G, sector = [], local = [];
+    const add = (list, x, z, r) => { const d = Math.hypot(x - b.x, z - b.z); if (d < R + r) list.push([x, z, r, Math.atan2(z - b.z, x - b.x), d]); };
+    for (const p of G.paths) for (let k = 0; k < p.pts.length; k++) add(sector, p.pts[k].x, p.pts[k].z, (p.width || 4) / 2 + 4);
+    for (const l of G.lifts) for (const st of liftStations(l)) add(sector, st.x, st.z, Math.max(st.w, st.d) / 2 + 4);
+    for (const o of G.buildings) if (o !== b) add(local, o.x, o.z, Math.max(BUILDINGS[o.type].w, BUILDINGS[o.type].d) / 2 + 2);
+    for (const d of G.decor || []) add(local, d.x, d.z, Math.max(d.w || 12, d.d || 12) / 2 + 2);
+    for (const h of villageBuilt(G)) add(local, h.x, h.z, 10);
+    return { sector, local };
+  },
+  cutFor(b, obsIn) {
+    const d = BUILDINGS[b.type], G = this.G, C = this.CUT;
+    if (d.w <= 6 || b.type === 'teich' || !G.H0) return null;
+    const c = Math.cos(b.rot), s = Math.sin(b.rot), y0 = b.y, dMax = CELL * 3 + 12, hx = d.w / 2, hz = d.d / 2;
+    // nur Gebäude, deren Einebnung bloß abträgt (neu seit 2.55.2); ältere haben ihr Plateau noch im groben Gelände
+    if (!G.levels.some((o) => o.cut && Math.abs(o.x - b.x) < 0.05 && Math.abs(o.z - b.z) < 0.05)) return null;
+    const toW = (lx, lz) => [b.x + lx * c - lz * s, b.z + lx * s + lz * c];
+    const obs = obsIn || this.cutObstacles(b, Math.hypot(hx, hz) + dMax);
+    // Richtung zu Pisten/Wegen/Stationen: Böschung weg, über gut 20° weich auslaufend. Die vielen Pistenpunkte werden
+    // vorab zu wenigen Winkelbereichen zusammengefasst (sonst je Gitterpunkt hunderte Vergleiche)
+    const iv = [];
+    for (const [, , r, a, dd] of obs.sector) { const w = Math.asin(Math.min(1, r / Math.max(dd, r))) + 0.12; iv.push([a - w, a + w]); }
+    for (const [lo, hi] of iv.slice()) { if (lo < -Math.PI) iv.push([lo + Math.PI * 2, hi + Math.PI * 2]); if (hi > Math.PI) iv.push([lo - Math.PI * 2, hi - Math.PI * 2]); }
+    iv.sort((p, q) => p[0] - q[0]);
+    const sect = [];
+    for (const v of iv) { const L = sect[sect.length - 1]; if (L && v[0] <= L[1]) L[1] = Math.max(L[1], v[1]); else sect.push([v[0], v[1]]); }
+    // Übergang als Bogenlänge: mindestens 10 m und doppelt so breit wie die Böschung hoch ist (keine Abbruchkanten)
+    const mask = (x, z, hgt = 0) => {
+      if (!sect.length) return 1;
+      const a = Math.atan2(z - b.z, x - b.x); let dmin = 9;
+      for (const [lo, hi] of sect) { const dd = a < lo ? lo - a : a > hi ? a - hi : 0; if (dd < dmin) dmin = dd; }
+      return smoothstep(0, 10 + 2 * hgt, dmin * Math.hypot(x - b.x, z - b.z));
+    };
+    // Häuser: Böschung läuft um sie herum aus, umso flacher, je höher sie wäre (keine Abbruchkanten)
+    const near = (x, z, hgt) => { let m = 1; const bl = Math.max(6, hgt * 2); for (const [ox, oz, r] of obs.local) { const dd = Math.hypot(ox - x, oz - z); if (dd < r + bl) m = Math.min(m, smoothstep(r, r + bl, dd)); } return m; };
+    // Mauerhöhe am Punkt der Mauerlinie (Abstand dw um das Gebäude), der (lx, lz) am nächsten liegt
+    const wallH = (lx, lz) => {
+      const qx = Math.max(0, Math.abs(lx) - hx), qz = Math.max(0, Math.abs(lz) - hz), e = Math.hypot(qx, qz) || 1;
+      const nx = clamp(lx, -hx, hx) + Math.sign(lx) * qx / e * C.dw, nz = clamp(lz, -hz, hz) + Math.sign(lz) * qz / e * C.dw;
+      const [x, z] = toW(nx, nz), raw = th0(G, x, z) - y0;
+      return Math.min(C.wallMax, raw) * smoothstep(C.min, C.min + 1, raw) * mask(x, z);
+    };
+    const memo = new Map();
+    const st = C.ds, ex = hx + dMax, ez = hz + dMax, nx = Math.ceil(2 * ex / st) + 1, nz = Math.ceil(2 * ez / st) + 1;
+    const V = new Float32Array(nx * nz), R = new Float32Array(nx * nz), up = new Uint8Array(nx * nz), X = new Float32Array(nx * nz), Z = new Float32Array(nx * nz);
+    let any = false;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const lx = -ex + i * st, lz = -ez + j * st, k = j * nx + i, [x, z] = toW(lx, lz), rend = this.surfH(x, z);
+      X[k] = x; Z[k] = z; R[k] = rend; V[k] = rend;
+      const e = Math.hypot(Math.max(0, Math.abs(lx) - hx), Math.max(0, Math.abs(lz) - hz));
+      let y;
+      if (e < C.dw - 0.01) y = Math.max(rend, y0); // Plateau unter dem Gebäude
+      else {
+        // bergseitig Einschnitt (Mauer, dann steile Böschung bis zum natürlichen Gelände), talseitig Aufschüttung
+        const nat = this.surfH0(x, z, memo);
+        if (Math.abs(nat - rend) < 0.05 && Math.abs(nat - y0) > (e - C.dw) * C.kf + 0.05) continue; // unverändert und außerhalb der Aufschüttung
+        const h = wallH(lx, lz);
+        if (nat >= y0) {
+          // Einschnitt: zu Pisten/Wegen hin weich weggenommen (die Piste liegt auf dem abgetragenen Gelände)
+          const tgt = Math.min(nat, y0 + h + (e - C.dw) * C.k);
+          y = rend + Math.max(0, tgt - rend) * near(x, z, Math.abs(tgt - rend)) * mask(x, z, Math.abs(tgt - rend));
+        } else {
+          // Aufschüttung: nie ganz weg (sonst schwebt das Plateau), zu Pisten/Wegen und Häusern hin nur steiler und schmaler
+          const m = Math.max(0.12, Math.min(mask(x, z, y0 - nat), near(x, z, y0 - nat)));
+          y = Math.max(rend, nat, y0 - (e - C.dw) * C.kf / m);
         }
       }
-      if (!sloped || sloped < n / 2) continue; // kein richtiger Hang auf dieser Seite
-      const e = Math.max(0.6, eMin - 0.4);
-      // durchgehend und gleich hoch, an den Ecken bis zur Nachbarseite verlängert; Höhe wie der Anstieg kurz dahinter
-      // (die Böschung setzt oben an der Mauer an, keine frei stehenden Wände)
-      let near = 0; for (const t of ts) { const [xn, zn] = at(e + 7, t); near += (th(G, xn, zn) - y0) / n; }
-      out.push({ ax, sgn, e, t: 0, sl: len + 2 * e + 0.8, h: clamp(near * 1.15 + 0.4, 0.9, 3.5) });
+      V[k] = y; if (y - rend > 0.05) { up[k] = 1; any = true; }
     }
-    return out;
+    const walls = [];
+    // Mauer: je Seite durchgehende Abschnitte (an den Ecken bis zur Nachbarseite verlängert)
+    for (const [ax, sgn] of [['x', 1], ['x', -1], ['z', 1], ['z', -1]]) {
+      const half = ax === 'x' ? hx : hz, len = (ax === 'x' ? hz : hx) * 2 + C.dw * 2, n = Math.max(2, Math.round(len / C.ts));
+      for (let i = 0; i < n; i++) {
+        const t = -len / 2 + (i + 0.5) * len / n, lx = ax === 'x' ? sgn * (half + C.dw) : t, lz = ax === 'x' ? t : sgn * (half + C.dw);
+        const wx = ax === 'x' ? sgn * (half + C.dw) : clamp(t, -hx, hx), wz = ax === 'x' ? clamp(t, -hz, hz) : sgn * (half + C.dw);
+        const h = wallH(wx, wz), seg = { lx: ax === 'x' ? lx - sgn * 0.4 : lx, lz: ax === 'x' ? lz : lz - sgn * 0.4, sx: ax === 'x' ? 0.8 : len / n + 0.06, sz: ax === 'x' ? len / n + 0.06 : 0.8 };
+        if (h >= 0.5) walls.push({ ...seg, h, y: -0.8 });
+      }
+    }
+    if (!any && !walls.length) return null;
+    // nur Zellen mit angehobenen Ecken; Punkte neu durchnummeriert
+    // Zellen mit angehobener Ecke und ihre Nachbarn (damit der Rand flach auf dem Gelände ausläuft)
+    const cell = new Uint8Array(nx * nz);
+    for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const k = j * nx + i;
+      if (!(up[k] || up[k + 1] || up[k + nx] || up[k + nx + 1])) continue;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < nx - 1 && jj < nz - 1) cell[jj * nx + ii] = 1; }
+    }
+    const pos = [], uv = [], uv1 = [], idx = [], flat = [], map = new Int32Array(nx * nz).fill(-1);
+    const vtx = (k) => { if (map[k] < 0) { map[k] = pos.length / 3; pos.push(X[k], V[k] + (up[k] ? 0.04 : 0.02), Z[k]); uv.push(X[k] / WORLD, Z[k] / WORLD); uv1.push(X[k] / 9, Z[k] / 9); if (!up[k]) flat.push(map[k], X[k], Z[k]); } return map[k]; };
+    const tri = (a, b1, c1) => {
+      const ax0 = pos[b1 * 3] - pos[a * 3], az0 = pos[b1 * 3 + 2] - pos[a * 3 + 2], ax1 = pos[c1 * 3] - pos[a * 3], az1 = pos[c1 * 3 + 2] - pos[a * 3 + 2];
+      if (az0 * ax1 - ax0 * az1 > 0) idx.push(a, b1, c1); else idx.push(a, c1, b1);
+    };
+    for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const k = j * nx + i;
+      if (!cell[k]) continue;
+      const a1 = vtx(k), b1 = vtx(k + 1), c1 = vtx(k + nx), d1 = vtx(k + nx + 1);
+      tri(a1, c1, b1); tri(b1, c1, d1);
+    }
+    return { pos, uv, uv1, idx, walls, flat };
   },
-  wallSig(b) { return this.wallSegs(b).map((w) => Math.round(w.e) + ':' + Math.round(w.h * 2)).join(';'); },
-  retainingWalls(b) {
-    const segs = this.wallSegs(b);
-    if (!segs.length) return null;
-    const d = BUILDINGS[b.type], B = new GB(), R = new GB();
-    for (const w of segs) {
-      const half = w.ax === 'x' ? d.w / 2 : d.d / 2, off = w.sgn * (half + w.e + 0.4);
-      const lx = w.ax === 'x' ? off : w.t, lz = w.ax === 'x' ? w.t : off;
-      const sx = w.ax === 'x' ? 0.8 : w.sl + 0.9, sz = w.ax === 'x' ? w.sl + 0.9 : 0.8;
-      B.mt(MT.STONE).box(sx, w.h + 0.8, sz, lx, -0.8, lz, PAL.stoneD);
-      B.box(sx + 0.25, 0.22, sz + 0.25, lx, w.h, lz, 0x8d8a84); // Abdeckung
-      R.mt(MT.SNOW).box(sx + 0.15, 0.12, sz + 0.15, lx, w.h + 0.22, lz, PAL.snow);
-    }
+  cutMesh(b, cut) {
     const grp = new THREE.Group();
-    for (const [g, mat] of [[B, this.matBody], [R, this.matRoof]]) { const me = new THREE.Mesh(g.build(), mat); me.castShadow = true; me.receiveShadow = true; grp.add(me); }
-    grp.position.set(b.x, b.y, b.z); grp.rotation.y = -b.rot;
+    if (cut.idx.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(cut.pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(cut.uv, 2)); g.setAttribute('uv1', new THREE.Float32BufferAttribute(cut.uv1, 2));
+      g.setIndex(cut.idx); g.computeVertexNormals(); g.computeBoundingSphere();
+      // Punkte auf dem Gelände: Normale wie das Gelände dort (sonst zeichnet sich der Rand als Treppe ab)
+      const N = g.attributes.normal.array, F = cut.flat;
+      for (let i = 0; i < F.length; i += 3) {
+        const v = F[i], x = F[i + 1], z = F[i + 2], e = 2;
+        const nx2 = this.surfH(x - e, z) - this.surfH(x + e, z), nz2 = this.surfH(x, z - e) - this.surfH(x, z + e), l = Math.hypot(nx2, 2 * e, nz2);
+        N[v * 3] = nx2 / l; N[v * 3 + 1] = 2 * e / l; N[v * 3 + 2] = nz2 / l;
+      }
+      const m = new THREE.Mesh(g, this.terrainMat); m.receiveShadow = true; grp.add(m);
+    }
+    if (cut.walls.length) {
+      const B = new GB(), R = new GB();
+      for (const w of cut.walls) {
+        const { lx, lz, sx, sz } = w;
+        B.mt(MT.STONE).box(sx, w.h - w.y, sz, lx, w.y, lz, PAL.stoneD);
+        B.box(sx + 0.2, 0.2, sz + 0.2, lx, w.h, lz, 0x8d8a84); // Abdeckung
+        R.mt(MT.SNOW).box(sx + 0.1, 0.1, sz + 0.1, lx, w.h + 0.2, lz, PAL.snow);
+      }
+      const wg = new THREE.Group();
+      for (const [gb, mat] of [[B, this.matBody], [R, this.matRoof]]) { const me = new THREE.Mesh(gb.build(), mat); me.castShadow = true; me.receiveShadow = true; wg.add(me); }
+      wg.position.set(b.x, b.y, b.z); wg.rotation.y = -b.rot;
+      grp.add(wg);
+    }
     return grp;
+  },
+  // alle Böschungen neu, wenn sich Gebäude, Wege, Lifte, Gelände oder Grafikstufe geändert haben
+  syncCuts() {
+    const G = this.G;
+    const sig = this.pathSig() + '|' + this.terrainMatId + '|' + G.buildings.map((b) => b.id + ':' + b.x + ',' + b.z + ',' + b.rot + ',' + b.y + (b.build ? 'b' : '')).join(';') + '|' + G.lifts.length + '|' + G.levels.length + '|' + this.Q.mesh + '|' + (G.village ? G.village.houses : 0);
+    if (sig === this.cutSig && this.cuts && !this.cutPending) return;
+    // je Gebäude höchstens ein paar Millisekunden pro Bild (beim Laden viele Gebäude: über einige Bilder verteilt)
+    const t0 = performance.now();
+    this.cutPending = false;
+    // je Gebäude nur neu rechnen, wenn sich in seiner Umgebung etwas geändert hat (Lage, Hindernisse, Einebnungen)
+    if (!this.cuts) { this.cuts = new THREE.Group(); this.root.add(this.cuts); }
+    const cache = this.cutCache || (this.cutCache = new Map());
+    for (const b of G.buildings) {
+      const d = BUILDINGS[b.type], R = Math.hypot(d.w, d.d) / 2 + CELL * 3 + 12;
+      const obs = this.cutObstacles(b, R);
+      let lv = 0; for (const o of G.levels) if (Math.abs(o.x - b.x) < R + 80 && Math.abs(o.z - b.z) < R + 80) lv += o.x * 3 + o.z * 7 + (o.h || 0);
+      const os = (L) => L.reduce((a, o) => a + o[0] * 1.3 + o[1] * 1.7 + o[2], 0).toFixed(1) + ':' + L.length;
+      const key = [b.x, b.z, b.rot, b.y, b.type, this.Q.mesh, this.terrainMatId, os(obs.sector), os(obs.local), lv.toFixed(1)].join('|');
+      const old = cache.get(b.id);
+      if (old && old.key === key) continue;
+      if (performance.now() - t0 > 6) { this.cutPending = true; break; }
+      if (old && old.mesh) { this.cuts.remove(old.mesh); this.drop(old.mesh); }
+      const cut = this.cutFor(b, obs), mesh = cut ? this.cutMesh(b, cut) : null;
+      if (mesh) this.cuts.add(mesh);
+      cache.set(b.id, { key, mesh });
+    }
+    if (!this.cutPending) {
+      const ids = new Set(G.buildings.map((b) => b.id));
+      for (const [id, o] of cache) if (!ids.has(id)) { if (o.mesh) { this.cuts.remove(o.mesh); this.drop(o.mesh); } cache.delete(id); }
+      this.cutSig = sig;
+    }
   },
   siteProps(x, z, r) {
     const key = 'site' + Math.round(r);
@@ -2344,6 +2471,16 @@ const S3 = {
     const fx = clamp(x / step, 0, n - 1.0001), fz = clamp(z / step, 0, n - 1.0001);
     const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
     const h = (ii, jj) => P[(jj * n + ii) * 3 + 1];
+    const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
+    return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
+  },
+  // wie surfH, aber für das natürliche Gelände ohne Einebnungen (G.H0), genauso gerechnet wie das sichtbare Netz:
+  // so treffen Böschungen am Rand nahtlos auf das gezeichnete Gelände
+  surfH0(x, z, memo) {
+    const G = this.G, H0 = G.H0 || G.H, f = this.Q.mesh, n = this.meshN, step = CELL / f;
+    const fx = clamp(x / step, 0, n - 1.0001), fz = clamp(z / step, 0, n - 1.0001);
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    const h = f > 1 ? (ii, jj) => { const k = jj * n + ii; let v = memo && memo.get(k); if (v === undefined) { v = this.meshHeight(ii * step, jj * step, H0); if (memo) memo.set(k, v); } return v; } : (ii, jj) => H0[jj * HN + ii];
     const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
     return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
   },
@@ -2590,7 +2727,7 @@ const S3 = {
       this.updateTerrain();
       if (this.contourLabels) { this.root.remove(this.contourLabels); this.contourLabels.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.contourLabels = null; if (this.plan) this.buildContourLabels(); }
       for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = '';
-      for (const b of this.G.buildings) b.y = th(this.G, b.x, b.z);
+      for (const b of this.G.buildings) b.y = buildingGround(this.G, b);
     }
     this.refreshTrees();
     this.renderSplat();
@@ -3625,6 +3762,7 @@ const S3 = {
 
   // ---------- Bild ----------
   frame(dt) {
+    if (this.cutPending && this.G) this.syncCuts(); // Böschungen in Portionen fertig bauen
     if (!this.G) return;
     if (this.tnLost) { this.buildNoiseTex(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); }
     if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; this.tracksDirty = true; }

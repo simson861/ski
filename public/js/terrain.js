@@ -4,7 +4,7 @@
 const hIdx = (i, j) => j * HN + i;
 
 function genTerrain(G) {
-  if (CURMAP) { G.H = Float32Array.from(CURMAP.H); for (const op of G.levels) applyLevel(G, op, false); return; }
+  if (CURMAP) { G.H = Float32Array.from(CURMAP.H); G.H0 = Float32Array.from(G.H); for (const op of G.levels) applyLevel(G, op, false); return; }
   const nz = makeNoise(G.seed), nz2 = makeNoise(G.seed + 77), nz3 = makeNoise(G.seed + 123), nz4 = makeNoise(G.seed + 321);
   // Grat-Rauschen: scharfe Kämme und Rinnen (ab Geländeversion 2)
   const rid = (p, q) => { const n = 1 - Math.abs(nz4.n2(p, q) * 2 - 1); return n * n; };
@@ -47,6 +47,7 @@ function genTerrain(G) {
     }
   }
   G.H = H;
+  G.H0 = Float32Array.from(H); // natürliches Gelände ohne Einebnungen (Böschungen an Gebäuden, scene.js)
   for (const op of G.levels) applyLevel(G, op, false);
 }
 
@@ -54,6 +55,19 @@ function th(G, x, z) {
   const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
   const H = G.H, a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];
+  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+// Bodenhöhe eines Gebäudes: Höhe seiner Einebnung (neue Gebäude tragen nur ab, dort liegt das Gelände talseitig tiefer)
+function buildingGround(G, b) {
+  for (let i = G.levels.length - 1; i >= 0; i--) { const o = G.levels[i]; if (o.cut && Math.abs(o.x - b.x) < 0.05 && Math.abs(o.z - b.z) < 0.05) return o.h; }
+  return th(G, b.x, b.z);
+}
+// natürliche Geländehöhe vor allen Einebnungen (ohne H0: wie th)
+function th0(G, x, z) {
+  const H = G.H0; if (!H) return th(G, x, z);
+  const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+  const a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];
   return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
 }
 function tgrad(G, x, z) {
@@ -154,7 +168,8 @@ function applyLevel(G, op, compute = true) {
     const w = touch ? 1 : 1 - smoothstep(0, pad + CELL * 0.6, Math.max(0, out - CELL));
     if (w <= 0) continue;
     const k = hIdx(i, j);
-    G.H[k] = lerp(G.H[k], op.h, w);
+    // Gebäude (op.cut): nur abtragen, nie aufschütten – Plateau, Aufschüttung und Böschung zeichnet scene.js (cutFor)
+    G.H[k] = op.cut ? Math.min(G.H[k], lerp(G.H[k], op.h, w)) : lerp(G.H[k], op.h, w);
   }
   return { i0, i1, j0, j1 };
 }

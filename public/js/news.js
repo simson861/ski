@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.55.2', items: [
+    '🧱 Gebäude am Hang sehen jetzt aus wie echt gebaut: bergseitig eine Natursteinmauer direkt am Gebäude mit steiler Böschung dahinter, talseitig eine Aufschüttung. Keine frei stehenden Mauern mehr – und nie auf Pisten, Wegen oder an Liftstationen',
+    '🌲 Bäume, wo für ein Gebäude Gelände abgetragen wurde, werden mitgefällt',
+    'ℹ️ Gilt für neu gebaute Gebäude; bestehende behalten ihre bisherige Terrasse',
+  ] },
   { v: '2.55.1', items: [
     '🏠 Neuer Menü-Reiter „Gebäude“: alle deine Gebäude mit Lage („an der Talstation …“, „im Tal“), Stufe, Zustand und Besuchern. „📍 Zeigen“ fliegt hin und öffnet das Gebäude, „⬆“ baut direkt aus der Liste aus. Filter nach Gruppe und „Ausbaubar“',
     '🔎 Ausgebaute Gebäude zeigen jetzt immer auch ihre Art – z. B. „Skischule · Kinderland“ statt nur „Kinderland“',
