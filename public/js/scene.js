@@ -2076,11 +2076,13 @@ const S3 = {
   },
   showRadii(type) {
     if (this.radiiGrp) { this.root.remove(this.radiiGrp); this.radiiGrp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); this.radiiGrp = null; }
-    if (!type || !BUILDINGS[type] || !BUILDINGS[type].radius) return;
-    const grp = new THREE.Group(), mat = this.radiusDiscMat(type === 'flutlicht' ? 0xffd23f : 0x5ac8fa);
+    // Gastronomie: Reichweite aller Betriebe (nur wer innerhalb vorbeikommt, kehrt ein)
+    const gastro = !!type && !!BUILDINGS[type] && BUILDINGS[type].cat === 'gastro';
+    if (!type || !BUILDINGS[type] || (!BUILDINGS[type].radius && !gastro)) return;
+    const grp = new THREE.Group(), mat = this.radiusDiscMat(gastro ? 0xff9f0a : type === 'flutlicht' ? 0xffd23f : 0x5ac8fa);
     for (const b of this.G.buildings) {
-      if (b.type !== type) continue;
-      const m = new THREE.Mesh(this.drapedDisc(b.x, b.z, bDef(b).radius, 24), mat);
+      if (gastro ? BUILDINGS[b.type].cat !== 'gastro' : b.type !== type) continue;
+      const m = new THREE.Mesh(this.drapedDisc(b.x, b.z, gastro ? buildingReach(b) : bDef(b).radius, 24), mat);
       m.renderOrder = 4; grp.add(m);
     }
     this.radiiGrp = grp; this.root.add(grp);

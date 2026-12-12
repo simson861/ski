@@ -163,13 +163,34 @@ function buildNav(G) {
     skiDist.push(sk === 2 ? dist.ski : run(modes.ski, true, pen)); skiDistDown.push(sk === 2 ? distDown.ski : run(modes.ski, false, pen));
   }
 
-  // Gastronomie in Reichweite
-  const nearB = Array.from({ length: N }, () => null);
+  // Gastronomie in Reichweite: Gäste kehren nur ein, wenn sie an einem Wegpunkt in dieser Nähe vorbeikommen
+  const nearB = Array.from({ length: N }, () => null), reachB = new Set(), food = new Uint8Array(N);
   for (const b of G.buildings) {
     const def = BUILDINGS[b.type];
     if (def.cat !== 'gastro' && b.type !== 'spielplatz' && b.type !== 'aussicht') continue;
-    const r = Math.max(def.w, def.d) / 2 + 45;
-    nodes.forEach((n, i) => { if (Math.abs(n.x - b.x) < r && Math.abs(n.z - b.z) < r && Math.hypot(n.x - b.x, n.z - b.z) < r) (nearB[i] || (nearB[i] = [])).push(b.id); });
+    const r = buildingReach(b);
+    nodes.forEach((n, i) => {
+      if (Math.abs(n.x - b.x) < r && Math.abs(n.z - b.z) < r && Math.hypot(n.x - b.x, n.z - b.z) < r) {
+        (nearB[i] || (nearB[i] = [])).push(b.id); reachB.add(b.id);
+        if (def.cat === 'gastro' && !def.apres && !b.build) food[i] = 1;
+      }
+    });
+  }
+  // Weg zur nächsten Hütte (je Fortbewegung, mit Liften): hungrige Gäste steuern danach (decide)
+  const foodDist = {};
+  for (const m in modes) {
+    const d = new Float64Array(N).fill(Infinity), h = new MinHeap();
+    for (let i = 0; i < N; i++) if (food[i]) { d[i] = 0; h.push(0, i); }
+    while (h.size) {
+      const [dv, t] = h.pop();
+      if (dv > d[t]) continue;
+      for (const r of rev[t]) {
+        if (!okType(modes[m], r)) continue;
+        const nd = dv + r.len;
+        if (nd < d[r.from]) { d[r.from] = nd; h.push(nd, r.from); }
+      }
+    }
+    foodDist[m] = d;
   }
   // Licht
   const lamps = G.buildings.filter((b) => b.type === 'flutlicht');
@@ -228,8 +249,19 @@ function buildNav(G) {
   const timers = G.buildings.filter((b) => b.type === 'zeitmessung');
   for (const p of navPaths) p.timing = p.type === 'piste' && timers.some((b) => distToPath(p, b.x, b.z)[0] < p.width / 2 + 6);
   REAL.nightLifts = nightLifts;
-  REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, lit, pathBase, liftTop, valleyLifts, free, downAt };
+  REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, reachB, foodDist, lit, pathBase, liftTop, valleyLifts, free, downAt };
 }
+
+// Reichweite eines Gastrobetriebs (auch Spielplatz, Aussicht): halbe Gebäudegröße plus 45 m bis zum nächsten Wegpunkt
+function buildingReach(b) { const d = bDef(b); return Math.max(d.w, d.d) / 2 + 45; }
+// Kommt hier überhaupt ein Gast vorbei? (für Bauplanung: Punkt x/z mit der Reichweite eines Gebäudetyps)
+function spotOnRoute(G, type, x, z) {
+  const nav = G.nav; if (!nav) return true;
+  const r = buildingReach({ type });
+  return nav.nodes.some((n) => Math.abs(n.x - x) < r && Math.abs(n.z - z) < r && Math.hypot(n.x - x, n.z - z) < r);
+}
+// Gastrobetrieb an einer Strecke, an der Gäste vorbeikommen? (vor dem ersten Wegenetz: ja)
+function gastroReachable(G, b) { return !G.nav || !G.nav.reachB || G.nav.reachB.has(b.id); }
 
 // Abfahrt im freien Gelände: der Falllinie folgen, Pisten ausweichen, bis eine Piste oder das Tal erreicht ist
 function traceFreeride(G, nodes, near, st, side, dSki) {

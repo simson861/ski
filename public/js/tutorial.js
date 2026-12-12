@@ -13,7 +13,7 @@ const TUT_STEPS = [
   { text: '⛷️ Jetzt eine <b>Piste</b>: Öffne <b>Wege</b> und wähle <b>Piste</b>.', hl: '#toolbar .tb[data-cat=path]', done: () => UI.tool && UI.tool.kind === 'path' },
   { text: (G) => '📍 Tippe den ersten Punkt an die <b>Bergstation</b> (grüner Kreis), dann weitere Punkte den Hang hinunter bis ' + (G.lifts.some((l) => l.feeder) ? 'zur <b>Talstation deines Lifts</b>' : 'ins <b>Tal</b>') + '. Punkte docken an Liften und Pisten an. Je flacher, desto leichter (blau).', done: () => UI.tool && UI.tool.kind === 'path' && UI.tool.plan && UI.tool.plan.ok },
   { text: '🎨 Die Punkte lassen sich verschieben, und unten stellst du die Breite ein. Dann <b>✓ Bauen</b>.', hl: '#hint .ok', done: (G) => G.paths.some((p) => p.type === 'piste') },
-  { text: '🍲 Hungrige Gäste brauchen eine <b>Hütte</b>. Öffne <b>Gebäude</b> → Gastro → <b>Skihütte</b> und setze sie direkt <b>neben</b> die Piste.', hl: '#toolbar .tb[data-cat=build]', done: (G) => G.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro') },
+  { text: '🍲 Hungrige Gäste brauchen eine <b>Hütte</b>. Öffne <b>Gebäude</b> → Gastro → <b>Skihütte</b> und setze sie direkt <b>neben</b> die Piste (höchstens ca. 50 m, sonst kommt kein Gast vorbei).', hl: '#toolbar .tb[data-cat=build]', done: (G) => G.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro') },
   { text: '▶ Starte die Zeit! Die Gäste kommen ins Tal. <b>Tippe einen Skifahrer an</b>, um zu sehen, was er denkt.', hl: '#b-play', done: (G) => Tutorial.flags.guest },
   { text: '📊 Unter <b>☰</b> findest du Attraktivität, Finanzen, Events und Ziele. Mit <b>Land</b> kaufst du neue Hänge dazu. Viel Spaß mit deinem Skigebiet!', hl: '#b-menu', btn: 'Fertig' },
 ];

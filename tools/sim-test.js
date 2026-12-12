@@ -149,6 +149,22 @@ const HARNESS = String.raw`(() => {
   }
   R.jumps = { n: jn, max: +jMax.toFixed(1), bad: jBad };
 
+  // 6b) Gastronomie (2.54.0): Gäste kehren nur ein, wenn ihre Strecke nah vorbeiführt. Vorher standen im Vorführgebiet
+  //     vier Betriebe abseits und zählten trotzdem als Plätze, Nachfrage und fairer Preis; hungrige Gäste suchten nie.
+  buildNav(J);
+  const gi = gastroInfo(J), fds = J.nav.foodDist.ski;
+  let fin = 0; for (let i = 0; i < fds.length; i++) if (isFinite(fds[i])) fin++;
+  // Hütte weit abseits aller Wege: zählt nicht
+  let far = null;
+  for (let k = 0; k < 400 && !far; k++) {
+    const x = 400 + (k * 977) % 5600, z = 400 + (k * 1543) % 5600;
+    if (J.nav.nodes.some((n) => Math.hypot(n.x - x, n.z - z) < 250)) continue;
+    const pl = planBuildingX(J, 'huette', x, z, 0, null, false); if (pl.ok) far = placeBuilding(J, pl);
+  }
+  if (far) { far.build = null; buildNav(J); }
+  const gi2 = gastroInfo(J);
+  R.gastro = { off: gi.off.map((b) => b.type), seats: gi.seats, foodShare: +(fin / fds.length).toFixed(2), far: !!far, farReach: far ? gastroReachable(J, far) : null, seats2: gi2.seats, off2: gi2.off.length };
+
   // 7) Bewegungsmuster (2.42.0): Vorführgebiet mit einer 5-km-Loipenrunde, ein Winter- und ein Sommertag.
   //    Vorher: Gäste liefen im Mittel 1,2 km zum Lift (erste Liftfahrt nach 220 min), wer vor Liftöffnung kam, ging sofort
   //    wieder heim, Langläufer drehten bis in die Nacht Runden, Anfänger nahmen als Heimweg schwarze Pisten und
@@ -370,6 +386,10 @@ check('Piste quer über einen Bergbach baubar', !!W.pisteOk, W.pisteOk ? 'bei ' 
 check('Piste oder Weg quer über den Fluss im Tal: Brücke', !!W.bridge.bridges, W.bridge.bridges ? W.bridge.type + ' bei ' + W.bridge.x + ',' + W.bridge.z + ', Brücke ' + W.bridge.len + ' m' : 'keine gefunden (' + W.bridge.tries + ' Versuche)');
 check('Über Seen gibt es keine Brücke', !W.lakeNo.bad, W.lakeNo.bad ? W.lakeNo.type + ' bei ' + W.lakeNo.x + ',' + W.lakeNo.z : W.lakeNo.tries + ' Versuche gesperrt');
 check('Gebäude dürfen nicht in einen Bergbach', W.buildingBlocked === true, W.buildingBlocked ? 'gesperrt' : 'erlaubt');
+const GA = R.gastro;
+check('Gastronomie: im Vorführgebiet liegen alle Betriebe an einer Strecke', GA.off.length === 0, GA.off.length ? 'abseits: ' + GA.off.join(', ') : GA.seats + ' Tische');
+check('Gastronomie: von fast überall führt ein Weg zur nächsten Hütte', GA.foodShare >= 0.9, Math.round(GA.foodShare * 100) + ' % der Wegpunkte');
+check('Gastronomie: Hütte abseits zählt nicht', GA.far && GA.farReach === false && GA.seats2 === GA.seats && GA.off2 === 1, GA.far ? 'erreichbar ' + GA.farReach + ', Tische ' + GA.seats + ' → ' + GA.seats2 : 'kein Bauplatz abseits gefunden');
 check('Gäste springen nicht über die Piste', R.jumps.bad === 0 && R.jumps.max < 8, R.jumps.bad + ' Sprünge > 8 m bei ' + R.jumps.n + ' Schritten, größter ' + R.jumps.max + ' m');
 const mw = R.move.winter, ms = R.move.summer;
 check('Bewegung: Loipe gebaut, Langläufer kommen', mw.loipe > 4000 && mw.xc > 0, mw.loipe + ' m Runde, ' + mw.xc + ' Langläufer');

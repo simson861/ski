@@ -42,7 +42,10 @@ function buildDemo(D) {
     const rot = r() * Math.PI * 2;
     for (let k = 0; k < 60; k++) {
       const a = k * 2.4, d = k * 14;
-      const p = planBuildingX(D, type, q.x + Math.cos(a) * d, q.z + Math.sin(a) * d, rot, null, false);
+      const x = q.x + Math.cos(a) * d, z = q.z + Math.sin(a) * d;
+      // Gastronomie, Spielplatz und Aussicht nur dort, wo Gäste vorbeikommen (Wegenetz wird vorher gebaut)
+      if ((BUILDINGS[type].cat === 'gastro' || type === 'aussicht') && D.nav && !spotOnRoute(D, type, x, z)) continue;
+      const p = planBuildingX(D, type, x, z, rot, null, false);
       if (p.ok) { const b = placeBuilding(D, p); if (lv) b.level = Math.min(lv, maxLevel(type)); return b; }
     }
     return null;
@@ -85,7 +88,8 @@ function buildDemo(D) {
   if (e3 && e1) runs.push(piste(top(e3), bot(e1), 30, 150));
   if (e3 && g1) runs.push(piste(top(e3), bot(g1), 34, 150));
   // Gastronomie und Aussicht an den Bergstationen
-  const at = (l, d = 70) => l && P(l.b.x + l.g.dx * d, l.b.z + l.g.dz * d);
+  const at = (l, d = 45) => l && P(l.b.x + l.g.dx * d, l.b.z + l.g.dz * d);
+  buildNav(D); // für spotOnRoute: Hütten an die Pisten
   house('restaurant', at(g1), 3); house('kiosk', at(g1, -80), 2);
   house('restaurant', at(up), 3); house('aussicht', at(up, 140), 3); house('sprengmast', at(up, 220));
   house('huette', at(w1), 2); house('huette', at(e1), 3); house('huette', at(e2), 2); house('huette', at(w2), 1); house('kiosk', at(e3), 1);

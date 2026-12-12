@@ -80,7 +80,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Die Attraktivität wird in Einzelfaktoren aufgeschlüsselt.
   - Engpässe werden angezeigt (Anreise, Liftkapazität).
   - Beschwerden der Gäste kommen mit Tipps.
-  - Reicht die Gastronomie? Plätze, Bedarf zur Mittagszeit und welche Hütten voll waren.
+  - Reicht die Gastronomie? Tische (je eine Gästegruppe), Bedarf zur Mittagszeit, welche Hütten voll waren und welche abseits der Strecken liegen. Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. 50 m vorbeiführt; ab Mittag suchen hungrige Gäste den Weg zur nächsten Hütte.
   - Die Tagesbilanz zeigt Einnahmen und Ausgaben.
   - Statistik pro Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.

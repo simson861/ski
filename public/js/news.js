@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.54.0', items: [
+    '🍲 Hütten müssen an die Strecke: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. 50 m vorbeiführt. Beim Platzieren siehst du sofort, ob hier Gäste vorbeikommen, und orange Ringe zeigen die Reichweite der übrigen Betriebe',
+    '⚠️ Betriebe abseits aller Strecken werden markiert (an der Hütte und in der Gastro-Übersicht) und zählen nicht mehr als Gastronomie – sie lockten bisher Gäste an, obwohl dort nie jemand essen konnte',
+    '🧭 Hungrige Gäste suchen ab Mittag den Weg zur nächsten Hütte, statt einfach weiterzufahren – weniger Abweisungen, zufriedenere Gäste',
+    '🪑 Gastronomie zählt jetzt in Tischen (je eine Gästegruppe, mit Angabe der Personen) und der Bedarf mittags ist realistisch: etwa 14 % der Gästegruppen essen gleichzeitig – bisher wurde er zu niedrig geschätzt',
+    '🚠 Wer nach Liftschluss für den Heimweg noch einen Lift braucht, wird jetzt bis zu zwei Stunden lang mitgenommen',
+  ] },
   { v: '2.53.1', items: [
     '👆 Zoomen, Drehen und Schieben spielen nicht mehr verrückt: Die Karte springt an steilen Hängen und in engen Tälern nicht mehr weg, und ein „vergessener“ Finger (nach einer Mitteilung oder einem App-Wechsel) bringt die Gesten nicht mehr durcheinander',
     '📍 Pisten, Loipen und Wege zeichnen: Die Punkte bleiben in der Reihenfolge, in der du sie tippst, auch bergauf. ↶ nimmt immer den zuletzt gesetzten Punkt zurück. Zoomen mit zwei Fingern neben einem Punkt verschiebt ihn nicht mehr',

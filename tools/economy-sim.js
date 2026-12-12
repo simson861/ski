@@ -73,6 +73,8 @@ const harness = `
     const w = typeof q === 'function' ? q() : q; if (!w) return { err: 'Ort fehlt' };
     for (let k = 0; k < 60; k++) {
       const a = k * 2.4, d = k * 14, x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d;
+      // Gastronomie wie ein Spieler, der auf den Hinweis achtet: nur dort, wo Gäste vorbeikommen
+      if (BUILDINGS[type].cat === 'gastro' && !spotOnRoute(G, type, x, z)) continue;
       const owned = G.owned.slice(); G.owned.fill(true); const p = planBuildingX(G, type, x, z, 0, null, false); G.owned = owned;
       if (p.ok) return { cost: p.cost, parcels: need([P(x, z)]), run: () => { placeBuilding(G, p); } };
     }
@@ -85,7 +87,7 @@ const harness = `
     return { cost: spots.reduce((s, p) => s + p.cost, 0), parcels: [], run: () => { for (const p of spots) placeBuilding(G, p); } };
   };
   const village = (id) => () => ({ cost: VILLAGE_PROJECTS[id].cost, parcels: [], run: () => startVillageProject(G, id), when: () => !G.village.proj && (!VILLAGE_PROJECTS[id].minStars || G.reputation * 5 >= VILLAGE_PROJECTS[id].minStars) });
-  const at = (k, d = 70) => () => L[k] && P(L[k].b.x + L[k].g.dx * d, L[k].b.z + L[k].g.dz * d);
+  const at = (k, d = 45) => () => L[k] && P(L[k].b.x + L[k].g.dx * d, L[k].b.z + L[k].g.dz * d);
   const T = (k) => () => L[k] && top(L[k]), B = (k) => () => L[k] && bot(L[k]);
   const plan = [
     ['Sessel 4er Tal', lift('s1', 'sessel4', P(3450, 4950), P(3350, 3850))],

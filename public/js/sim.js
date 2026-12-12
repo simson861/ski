@@ -227,9 +227,10 @@ const pathUsable = (p) => p && p.open && !p.closed;
 
 function liftSeasonOk(G, l) { return isWinter(G) || LIFTS[l.type].summer; }
 function liftWindOk(G, l) { const d = LIFTS[l.type]; return G.wind <= d.wind && !(G.weather === 'gewitter' && (d.group === 'sessel' || d.carrier === 'kombi')); }
-// Heimfahrt nach Liftschluss: noch 45 Minuten fahren die Lifte, aber nur für Gäste auf dem Heimweg
-// (wer zum Tal einen Lift und dann die Kabinenbahn braucht, soll nicht oben festsitzen)
-const HOME_RIDE = 45;
+// Heimfahrt nach Liftschluss: noch zwei Stunden fahren die Lifte, aber nur für Gäste auf dem Heimweg und nur, wenn
+// jemand ansteht (wer zum Tal einen Lift und dann die Kabinenbahn braucht, soll nicht oben festsitzen). Früher 45 min:
+// Wer auf einer langen Piste erst danach am Lift ankam, pendelte bis in die Nacht zwischen zwei Pistenpunkten.
+const HOME_RIDE = 120;
 function liftHomeRun(G, l) {
   if (l.build || !l.open || l.broken > 0 || !liftSeasonOk(G, l) || !liftWindOk(G, l)) return false;
   const c = isWinter(G) ? LIFT_CLOSE : LIFT_CLOSE + 60;
@@ -265,7 +266,8 @@ function computeDemand(G) {
   const valley = runLifts.filter((l) => liftValley(G, l));
   const liftCap = runLifts.reduce((s, l) => s + LIFTS[l.type].cap, 0);
   const diffs = new Set(usable.filter((p) => p.type === 'piste').map((p) => p.diff));
-  const gastro = G.buildings.filter((b) => BUILDINGS[b.type].cat === 'gastro' && !b.build);
+  // nur Betriebe, an denen Gäste auch vorbeikommen (eine Hütte abseits der Pisten lockt niemanden)
+  const gastro = G.buildings.filter((b) => BUILDINGS[b.type].cat === 'gastro' && !b.build && gastroReachable(G, b));
   const seats = gastro.reduce((s, b) => s + bDef(b).cap, 0);
   const freeN = W && G.nav && G.nav.free ? G.nav.free.size : 0;
   const tourKm = W ? usable.filter((p) => p.type === 'tour').reduce((s, p) => s + p.len, 0) / 1000 : 0;
@@ -506,10 +508,13 @@ function avg(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; retur
 function liftOpCost(l) { const d = LIFTS[l.type]; return (d.op + d.opM * l.g.len) * wearFactor(l); }
 
 // Gastronomie: Plätze, Bedarf und was gestern (oder heute nach Mittag) gemessen wurde.
-// Bedarf: zur Spitzenzeit sitzen etwa 6 % der Gästegruppen eines Tages gleichzeitig beim Essen (mit tools-Messung eingestellt)
-const GASTRO_PEAK = 0.06;
+// Bedarf: zur Spitzenzeit sitzen etwa 14 % der Gästegruppen eines Tages gleichzeitig beim Essen. Gemessen im Vorführgebiet
+// mit unbegrenzt vielen Tischen (13,7–14,6 %); die früheren 6 % stammten aus Tagen, an denen viele Gäste gar keine Hütte fanden.
+const GASTRO_PEAK = 0.14;
 function gastroInfo(G) {
-  const list = G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres);
+  const all = G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres);
+  // Betriebe abseits aller Wege zählen nicht: dort kommt kein Gast vorbei
+  const list = all.filter((b) => gastroReachable(G, b)), off = all.filter((b) => !gastroReachable(G, b));
   const seats = list.reduce((s, b) => s + bDef(b).cap, 0);
   const groups = G.plan ? G.plan.objs : 0;
   const need = Math.ceil(groups * GASTRO_PEAK);
@@ -520,7 +525,7 @@ function gastroInfo(G) {
   const full = src ? Math.round(src.gastroFull || 0) : null;
   const avg = src && src.gOccT ? src.gOccSum / src.gOccT : null, peak = src ? src.gOccPeak || 0 : null;
   const per = list.map((b) => ({ b, cap: bDef(b).cap, peak: today ? b.peakT || 0 : b.peakY || 0, full: Math.round(today ? b.fullT || 0 : b.fullY || 0) })).sort((a, b) => b.full - a.full || b.peak - a.peak);
-  return { list, seats, need, groups, full, share: full !== null && guests ? full / guests : 0, avg, peak, per, measured: !!src, today };
+  return { list, off, k: G.plan ? G.plan.k : 1, seats, need, groups, full, share: full !== null && guests ? full / guests : 0, avg, peak, per, measured: !!src, today };
 }
 
 function endSeason(G) {
@@ -990,6 +995,10 @@ function decide(G, s) {
     rescue(G, s); return;
   }
   const continues = opts.some((e) => e.k === 0 && e.id === s.pid);
+  // Hunger: ab 0,6 zunehmend den Weg zur nächsten Hütte bevorzugen (Umwege gegenüber dem kürzesten Weg dorthin werden
+  // unattraktiv); mit Riesenhunger fast nur noch dorthin. Ohne erreichbare Hütte bleibt alles beim Alten.
+  // (nach einer Abweisung 20 min nicht: sonst kreisen Gäste um die volle Hütte)
+  const fd = nav.foodDist && nav.foodDist[ski ? 'ski' : s.mode], hungry = fd && isFinite(fd[n]) && !(G.time - s.fullT < 20) ? clamp((s.hunger - 0.6) / 0.3, 0, 1) : 0;
   let sum = 0; const w = [];
   for (const e of opts) {
     let sc;
@@ -1011,6 +1020,7 @@ function decide(G, s) {
       if (continues) sc *= 0.25;
       if (!isFinite(dA[e.to])) sc *= 0.05;
     }
+    if (hungry) sc *= Math.exp(-hungry * Math.min(12, Math.max(0, (isFinite(fd[e.to]) ? fd[e.to] + e.len : Infinity) - fd[n]) / 150));
     w.push(sc); sum += sc;
   }
   let r = rnd() * sum, ch = opts[0];
@@ -1085,9 +1095,10 @@ function tryVisit(G, s) {
     else if (s.cold > 0.6) want = 0.45;
     else if (b.type === 'kiosk' && s.hunger > 0.3) want = 0.2;
     if (s.visited === bid && G.time - s.visitT < 90) want = 0;
+    if (s.fullB === bid && G.time - s.fullT < 20) want = 0; // eben erst hier abgewiesen
     if (s.wantsHome && !def.apres) want *= 0.3;
     if (want && rnd() < want) {
-      if (def.cap && b.inside >= def.cap) { s.mood -= 2; if (!def.apres) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } think(s, b.name + ' ist voll … 😕'); continue; }
+      if (def.cap && b.inside >= def.cap) { s.mood -= 2; s.fullB = bid; s.fullT = G.time; if (!def.apres) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } think(s, b.name + ' ist voll … 😕'); continue; }
       const door = bDoor(b);
       s.retNode = s.node;
       walkTo(s, door.x, door.z, { type: 'enter', b: bid });
@@ -1098,7 +1109,7 @@ function tryVisit(G, s) {
 }
 function enterBuilding(G, s, b) {
   const def = bDef(b);
-  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; if (!def.apres && !b.removed) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } resumeFrom(G, s); return; }
+  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; s.fullB = b.id; s.fullT = G.time; if (!def.apres && !b.removed) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } resumeFrom(G, s); return; }
   if (b.type === 'aussicht' || b.type === 'spielplatz') {
     s.visitedAussicht = true;
     const alt = (b.y - BASE_ALT) / 100;

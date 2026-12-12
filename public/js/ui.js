@@ -419,6 +419,10 @@ const UI = {
         const p = t.plan;
         s = p.ok ? '🏗️ <b>' + d.name + '</b> · ' + fmtMoney(p.cost) + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>') : '⚠️ ' + escapeHtml(p.err);
         if (p.ok) s += '<br>' + this.buildTimeHtml(p);
+        // Gastronomie: Gäste kehren nur ein, wenn sie nah vorbeikommen – schon beim Platzieren zeigen
+        if (p.ok && d.cat === 'gastro') s += '<br>' + (spotOnRoute(G, t.type, p.x, p.z)
+          ? '<small class="pos">✅ Liegt an einer Piste oder einem Weg – hier kehren Gäste ein.</small>'
+          : '<small class="warnt">⚠️ Hier kommt kein Gast vorbei: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach({ type: t.type })) + ' m entfernt ist (Ringe zeigen die Reichweite der übrigen Betriebe).</small>');
         s += '<br><small>Gebäude ziehen zum Verschieben, Pfeile zum Drehen.</small>';
         if (p.ok && (p.days || t.express)) this.expressChip(t, ex, () => this.replanBuilding());
         ok('↺', () => { t.rot -= Math.PI / 12; this.replanBuilding(); }, 'sec');
@@ -1049,8 +1053,11 @@ const UI = {
       const dd = bDef(o), lv = o.level || 1;
       let h = '<div class="sub">' + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
         (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#ff9f0a') + '</p>' : '') +
-        '<p class="muted">' + escapeHtml(o.type === 'parkplatz' ? 'Platz für ' + fmtNum(dd.guests) + ' weitere Tagesgäste. Nur im Tal.' : d.desc) + '</p><div class="stats">';
-      if (d.cat === 'gastro') h += stat('Gäste drinnen', o.inside + ' / ' + dd.cap) + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
+        '<p class="muted">' + escapeHtml(o.type === 'parkplatz' ? 'Platz für ' + fmtNum(dd.guests) + ' weitere Tagesgäste. Nur im Tal.' : d.desc) + '</p>' +
+        ((d.cat === 'gastro' || o.type === 'spielplatz' || o.type === 'aussicht') && !o.build && !gastroReachable(G, o)
+          ? '<p class="warnt">⚠️ <b>Hier kommt kein Gast vorbei.</b> Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach(o)) + ' m entfernt ist. Versetze den Betrieb näher an eine Strecke oder führe eine Piste vorbei.' + (d.cat === 'gastro' ? ' Bis dahin zählt er nicht als Gastronomie.' : '') + '</p>' : '') +
+        '<div class="stats">';
+      if (d.cat === 'gastro') h += stat('Tische belegt', o.inside + ' / ' + dd.cap + ' <small class="muted">≈ ' + fmtNum(o.inside * this.groupK()) + ' Gäste</small>') + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (BUILDINGS[o.type].beds) h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
       if (dd.beds) h += stat('Betten', dd.beds); if (dd.guests) h += stat('Gäste/Tag', '+' + dd.guests); if (dd.groom) h += stat('Präpariert', fmtNum(dd.groom / 1000) + ' km/Nacht'); if (dd.radius) h += stat('Reichweite', dd.radius + ' m');
@@ -1102,7 +1109,7 @@ const UI = {
     const nd = { ...cur, ...nx };
     const diff = (k, lab, f = (v) => v) => (nd[k] !== undefined && nd[k] !== cur[k] ? '<li>' + lab + ': ' + f(cur[k] ?? 0) + ' → <b>' + f(nd[k]) + '</b></li>' : '');
     card.innerHTML = '<h2>⬆ ' + escapeHtml(bName(b)) + ' ausbauen</h2><p>Nächste Stufe: <b>' + escapeHtml(nx.name) + '</b></p><ul class="help">' +
-      diff('cap', 'Plätze') + diff('spend', 'Umsatz pro Gast', fmtMoney) + diff('beds', 'Betten') + diff('night', 'Preis pro Nacht', fmtMoney) + diff('guests', 'Zusätzliche Gäste') +
+      diff('cap', 'Tische') + diff('spend', 'Umsatz pro Gast', fmtMoney) + diff('beds', 'Betten') + diff('night', 'Preis pro Nacht', fmtMoney) + diff('guests', 'Zusätzliche Gäste') +
       diff('water', 'Wasser', (v) => fmtNum(v) + ' m³') + diff('groom', 'Präparierung pro Nacht', (v) => fmtNum(v / 1000) + ' km') + diff('radius', 'Reichweite', (v) => v + ' m') + diff('attract', 'Attraktivität', (v) => '×' + v) + diff('maint', 'Unterhalt/Tag', fmtMoney) + '</ul>';
     const row = el('div', 'btnrow');
     const go = (express) => {
@@ -1384,7 +1391,7 @@ const UI = {
     h += box('✨ Was Gäste anlockt',
       row('⛷️', winter ? 'Pistenangebot' : 'Wege & Attraktionen', fac.offer || 0, winter ? 'mehr km und alle Farben' : 'Wanderwege, Bike-Trails, Rodelbahn') +
       row('🚡', 'Lifte', fac.lifts || 0, 'Förderleistung') +
-      row('🍲', 'Gastronomie', fac.gastro || 0, 'Plätze in Hütten') +
+      row('🍲', 'Gastronomie', fac.gastro || 0, 'Tische in Hütten an den Strecken') +
       (winter ? row('❄️', 'Schnee & Pisten', fac.snow || 0, 'Schneekanonen, Pistenraupen') : '') +
       row('⭐', 'Ruf', fac.rep || 0, 'zufriedene Gäste') +
       row('💶', 'Preis-Leistung', fac.price || 0, 'fair wären ca. ' + (f.fair || '–') + ' €') +
@@ -1394,26 +1401,29 @@ const UI = {
       (fac.prestige > 1 ? row('🎖️', 'Prestige', fac.prestige, 'Rang und Gütesiegel') : ''));
     return h;
   },
+  // Personen je Gästegruppe heute (die Simulation rechnet mit Gruppen; Tische zählen Gruppen)
+  groupK() { return this.G && this.G.plan ? this.G.plan.k : 1; },
   // Reicht die Gastronomie? Plätze, geschätzter Bedarf mittags und was gemessen wurde (welche Hütten voll waren)
   gastroHtml(title = '🍲 Gastronomie', self) {
     const G = this.G, g = gastroInfo(G), pct = (v) => Math.round(v * 100) + ' %';
     const kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
-    if (!g.list.length) return box(title, '<p class="negt">❌ Keine Hütte und kein Restaurant: Hungrige Gäste finden nichts zu essen und werden unzufrieden.</p><p class="muted small">Baue Hütten direkt an den Pisten (Gebäude → Gastro).</p>', 'warnbox');
+    const offTxt = g.off.length ? '<p class="warnt small">⚠️ Abseits aller Strecken (zählen nicht, dort kommt kein Gast vorbei): ' + g.off.map((b) => '<b>' + escapeHtml(b.name || bName(b)) + '</b>').join(', ') + '.</p>' : '';
+    if (!g.list.length) return box(title, '<p class="negt">❌ Keine Hütte und kein Restaurant an einer Strecke: Hungrige Gäste finden nichts zu essen und werden unzufrieden.</p>' + offTxt + '<p class="muted small">Baue Hütten direkt an die Pisten (Gebäude → Gastro).</p>', 'warnbox');
     const when = g.today ? 'heute' : 'gestern';
     let st, bad = false;
-    if (g.measured && g.share >= 0.05) { bad = true; st = '<p class="warnt"><b>⚠️ Zu wenig Plätze:</b> ' + when + ' war mittags ' + fmtNum(g.full) + '-mal kein Platz frei, als Gäste essen wollten.</p>'; }
-    else if ((g.measured && g.share >= 0.01) || g.seats < g.need) { bad = true; st = '<p class="warnt"><b>⚠️ Knapp:</b> ' + (g.measured && g.full ? when + ' war ' + fmtNum(g.full) + '-mal kein Platz frei.' : 'Für die erwarteten Gäste sind es eher zu wenige Plätze.') + '</p>'; }
+    if (g.measured && g.share >= 0.05) { bad = true; st = '<p class="warnt"><b>⚠️ Zu wenig Tische:</b> ' + when + ' wurden mittags ' + fmtNum(g.full) + ' Gäste abgewiesen, weil kein Tisch frei war.</p>'; }
+    else if ((g.measured && g.share >= 0.01) || g.seats < g.need) { bad = true; st = '<p class="warnt"><b>⚠️ Knapp:</b> ' + (g.measured && g.full ? when + ' wurden ' + fmtNum(g.full) + ' Gäste abgewiesen.' : 'Für die erwarteten Gäste sind es eher zu wenige Tische.') + '</p>'; }
     else st = '<p class="pos">✅ Die Gastronomie reicht' + (g.measured && g.peak !== null ? ' – mittags höchstens ' + pct(g.peak) + ' belegt.' : '.') + '</p>';
     const fullList = g.per.filter((x) => x.full > 0 || x.peak >= 0.95).slice(0, 3);
-    const tip = bad ? '<p class="muted small">' + (fullList.length ? 'Voll war vor allem: ' + fullList.map((x) => '<b>' + escapeHtml(x.b.name || bName(x.b)) + '</b>').join(', ') + '. ' : '') + 'Baue in der Nähe weitere Hütten oder baue diese aus (mehr Plätze).</p>' : '';
+    const tip = bad ? '<p class="muted small">' + (fullList.length ? 'Voll war vor allem: ' + fullList.map((x) => '<b>' + escapeHtml(x.b.name || bName(x.b)) + '</b>').join(', ') + '. ' : '') + 'Baue in der Nähe weitere Hütten oder baue diese aus (mehr Tische).</p>' : '';
     const ratio = g.seats ? g.need / g.seats : 1;
     const rows = g.per.slice(0, 6).map((x) => '<tr' + (self && x.b === self ? ' class="me"' : '') + '><td>' + escapeHtml(x.b.name || bName(x.b)) + '</td><td>' + x.cap + '</td><td>' + (g.measured ? pct(x.peak) : '–') + '</td><td>' + (g.measured ? fmtNum(x.full) : '–') + '</td></tr>').join('');
-    return box(title, st + tip +
-      '<div class="kv">' + kv('Plätze', fmtNum(g.seats) + ' <small class="muted">(' + g.list.length + ' Betriebe)</small>') + kv('Bedarf mittags', 'ca. ' + fmtNum(g.need) + ' Plätze') +
+    return box(title, st + tip + offTxt +
+      '<div class="kv">' + kv('Tische', fmtNum(g.seats) + ' <small class="muted">(' + g.list.length + ' Betriebe · ≈ ' + fmtNum(g.seats * g.k) + ' Gäste)</small>') + kv('Bedarf mittags', 'ca. ' + fmtNum(g.need) + ' Tische') +
       kv('Belegt ' + when, g.measured && g.avg !== null ? 'Ø ' + pct(g.avg) + ' · Spitze ' + pct(g.peak) : '–') + '</div>' +
-      '<div class="groombar">' + bar(Math.min(1, ratio), ratio > 1 ? '#ff3b30' : ratio > 0.85 ? '#ff9f0a' : '#34c759') + '<small class="muted">' + (ratio > 1 ? 'Bedarf: ' + Math.round(ratio * 100) + ' % der Plätze' : Math.round(ratio * 100) + ' % der Plätze gebraucht') + '</small></div>' +
-      (g.list.length > 1 ? '<table class="tbl gtbl"><tr><th>Betrieb</th><th>Plätze</th><th>Spitze</th><th>abgewiesen</th></tr>' + rows + '</table>' : '') +
-      '<p class="muted small">Plätze zählen wie bei den Hütten (eine Gästegruppe je Platz). Gemessen wird mittags von 11:30 bis 14 Uhr.</p>', bad ? 'warnbox' : '');
+      '<div class="groombar">' + bar(Math.min(1, ratio), ratio > 1 ? '#ff3b30' : ratio > 0.85 ? '#ff9f0a' : '#34c759') + '<small class="muted">' + (ratio > 1 ? 'Bedarf: ' + Math.round(ratio * 100) + ' % der Tische' : Math.round(ratio * 100) + ' % der Tische gebraucht') + '</small></div>' +
+      (g.list.length > 1 ? '<table class="tbl gtbl"><tr><th>Betrieb</th><th>Tische</th><th>Spitze</th><th>abgewiesen</th></tr>' + rows + '</table>' : '') +
+      '<p class="muted small">An einem Tisch sitzt eine Gästegruppe (' + (g.k > 1 ? 'heute je ca. ' + g.k + ' Personen' : 'heute je 1 Person') + '). Gäste kehren nur ein, wenn ihre Strecke höchstens ca. 50 m am Betrieb vorbeiführt; ab etwa 12 Uhr suchen hungrige Gäste den Weg zur nächsten Hütte. Gemessen wird mittags von 11:30 bis 14 Uhr.</p>', bad ? 'warnbox' : '');
   },
   // Lifte: Auslastung heute (Fahrten gegen Förderleistung seit Betriebsbeginn), Wartezeit, Schlange
   liftsHtml() {
@@ -1833,7 +1843,7 @@ const HELP_HTML = `
 <li>🚡 <b>Lifte</b>: Von der Talstation den Hang hinauf ziehen. Neue Gäste kommen nur, wenn ein Lift im <b>Talboden</b> (grün) startet. Die Endpunkte lassen sich verschieben.</li>
 <li>⛷️ <b>Pisten</b>: Punkte nacheinander antippen, von der Bergstation den Hang hinunter. Punkte in der Nähe einer Liftstation (grüne Kreise = Bergstation, blaue = Talstation) oder einer anderen Piste docken automatisch an. Danach kannst du die Punkte verschieben, mit ↶ den letzten Punkt zurücknehmen und die Breite einstellen. Die Steilheit bestimmt die Farbe.</li>
 <li>🔁 Jede Piste sollte bei einer Talstation, einer anderen Piste oder im Tal enden. Sonst zeigt ein ⚠️ eine Sackgasse an.</li>
-<li>🍲 <b>Hütten</b> direkt neben den Pisten machen hungrige Gäste glücklich. Gebäude kannst du frei drehen und später versetzen.</li>
+<li>🍲 <b>Hütten</b> direkt neben den Pisten machen hungrige Gäste glücklich: Gäste kehren nur ein, wenn ihre Strecke höchstens ca. 50 m vorbeiführt (beim Platzieren zeigen orange Ringe die Reichweite). Ab Mittag suchen hungrige Gäste den Weg zur nächsten Hütte. Ein Tisch fasst eine Gästegruppe. Gebäude kannst du frei drehen und später versetzen.</li>
 <li>🗺️ <b>Land</b>: Kaufe angrenzende Grundstücke, um dein Gebiet zu vergrößern. Jedes weitere Grundstück wird teurer.</li>
 <li>💶 <b>Großes Gebiet, große Kosten</b>: Jeder Lift braucht Personal, Gastro, Hotels und Verleih haben Wareneinsatz, und am Saisonende fällt auf hohe Gewinne <b>Gewinnsteuer</b> an (Investitionen mindern sie). Ältere Anlagen verschleißen – eine <b>Generalrevision</b> macht sie wieder wie neu.</li>
 <li>❄️ <b>Technik</b>: Schneekanonen beschneien bei Frost, Pistenraupen glätten Buckel, und mit Flutlicht gibt es Nachtskilauf.</li>
