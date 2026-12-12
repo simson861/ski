@@ -13,6 +13,9 @@ module.exports = [
   { id: 'soelden', name: 'Sölden', sub: 'Ötztal · Gaislachkogl · Giggijoch · Gletscher', lat: 46.953, lon: 10.982, world: 12800, town: { name: 'Sölden', lat: 46.9655, lon: 11.0076 } },
   { id: 'sonnenkopf', name: 'Sonnenkopf', sub: 'Klösterle · Klostertal', lat: 47.118, lon: 10.068, world: 9600, town: { name: 'Klösterle', lat: 47.1305, lon: 10.0597 } },
   { id: 'montafon', name: 'Silvretta Montafon', sub: 'Schruns · St. Gallenkirch · Gaschurn', lat: 47.037, lon: 9.975, world: 12800, town: { name: 'Schruns', lat: 47.0797, lon: 9.9192 } },
+  // Feldberg im Schwarzwald: höchster Berg Deutschlands außerhalb der Alpen (1.493 m), Liftverbund mit Seebuck,
+  // Grafenmatt, Fahl und Todtnauberg; Hauptort Feldberg-Ort auf rund 1.230 m an der Passhöhe
+  { id: 'feldberg', name: 'Feldberg', sub: 'Schwarzwald · Seebuck · Fahl · Todtnauberg', lat: 47.852, lon: 8.000, world: 9600, town: { name: 'Feldberg-Ort', lat: 47.8586, lon: 8.0357 } },
   // alte Karte: nur noch für bestehende Spielstände (nicht in der Gebietsauswahl)
   { id: 'fridingen', hidden: true, name: 'Fridingen an der Donau', sub: 'Oberes Donautal bis Beuron', lat: 48.035, lon: 8.950, world: 9600, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 } },
   // Skiarena Donautal: Fridingen, Mühlheim an der Donau und Neuhausen ob Eck. Im Jahr 2040 bringt eine kleine Eiszeit

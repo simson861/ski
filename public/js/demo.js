@@ -113,7 +113,7 @@ function buildDemo(D) {
   V.done = Object.keys(VILLAGE_PROJECTS);
   V.lv = { bus: VILLAGE_UPGRADES.bus.length, road: VILLAGE_UPGRADES.road.length };
   V.houses = villageSites(D).length;
-  clearVillageTrees(D);
+  clearVillageTrees(D); refreshLiftsNear(D);
   // Gäste: guter Ruf, Vormittag vorspulen, damit Lifte und Pisten schon voll sind
   buildNav(D); updatePathStatus(D);
   D.reputation = 0.9; D.weather = 'sonne'; D.temp = -6;

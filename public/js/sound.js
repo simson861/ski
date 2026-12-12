@@ -208,20 +208,24 @@ const Music = {
       }
       const c = clamp(1 - bd / 380, 0, 1);
       if (best && c > 0) { list = this.hutList(G, best); vol = MUSIC_VOL.hut * Math.pow(c, 1.5); cutoff = 450 * Math.pow(2, c * 5.2); }
+      // läuft gerade ein Event mit Musik (Konzert, Party, Bergfest), übertönt es in seiner Nähe die Hütten
+      const ev = Show.cur && Show.cur.music && Show.cur.G === G ? Show.cur : null;
+      const ce = ev ? clamp(1 - Math.hypot(ev.x - cam.x, ev.z - cam.z, cam.dist * 0.25) / 650, 0, 1) : 0;
+      if (ce > 0 && ce >= c * 0.6) { list = ev.music; vol = MUSIC_VOL.hut * 1.2 * Math.pow(ce, 1.3); cutoff = 450 * Math.pow(2, ce * 5.2); }
     }
     const H = this.hut, key = list ? list.join() : H.key;
     if (key !== H.key) { // andere Stücke gefragt: das laufende ausblenden, das neue beginnt von vorn
       if (H.cur) this.drive(H.cur, 0);
       H.key = key; H.i = 0; H.cur = null;
     }
-    if (list && !H.cur && vol > 0.002) { H.cur = this.track(list[0]); if (H.cur.el) { H.cur.el.currentTime = 0; H.cur.ended = false; } }
+    if (list && !H.cur && vol > 0.002) { H.cur = this.track(list[H.i % list.length]); if (H.cur.el) { H.cur.el.currentTime = 0; H.cur.ended = false; } }
     if (H.cur && H.cur.ended && list) { // Stück zu Ende: das nächste der Reihe
       H.cur.ended = false;
       H.i = (H.i + 1) % list.length;
       H.cur = this.track(list[H.i]);
       if (H.cur.el) { H.cur.el.currentTime = 0; H.cur.ended = false; }
     }
-    if (H.cur && H.cur.fail) H.cur = null;
+    if (H.cur && H.cur.fail) { H.cur = null; H.i++; } // Stück fehlt (z. B. noch kein Lied für diesen Star): das nächste der Reihe
     this.drive(H.cur, vol, cutoff);
     // laufende, aber nicht mehr gefragte Stücke weiter ausblenden
     for (const t of Object.values(this.tracks)) if (t !== H.cur && t !== this.bg.cur) this.drive(t, 0);

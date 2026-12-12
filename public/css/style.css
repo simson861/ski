@@ -433,6 +433,8 @@ input[type=range] { touch-action: none; min-height: 32px; cursor: pointer; }
 
 /* Pisten-Menü */
 .pfilter { margin: 12px 0 4px; }
+.bfilter { display: block; width: 100%; margin: 6px 0 4px; padding: 8px 34px 8px 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); border: 0; border-radius: 12px; background: var(--fill); -webkit-appearance: none; appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: right 17px center, right 12px center; background-size: 5px 5px; background-repeat: no-repeat; }
 .pcard { background: rgba(255,255,255,0.72); border-radius: 18px; padding: 10px 12px; margin: 8px 0; box-shadow: inset 0 0 0 0.5px rgba(60,60,67,0.1); }
 .pcard .ph { display: flex; align-items: center; gap: 4px; font-size: 15px; flex-wrap: wrap; }
 .pcard .ph b { flex: 1; min-width: 0; }
@@ -445,6 +447,13 @@ input[type=range] { touch-action: none; min-height: 32px; cursor: pointer; }
 .pgrid b { color: var(--text); font-size: 13.5px; font-weight: 600; }
 .pgrid .wide { grid-column: span 2; }
 .pcard .btnrow { margin-top: 8px; }
+.pcard.fold .ph { cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.pcard.fold:not(.open) { padding: 8px 12px; margin: 5px 0; }
+.pcard.fold:not(.open) .pbody { display: none; }
+.pcard.fold .pbody { margin-top: 4px; }
+.pcard .ph b small { font-size: 12px; font-weight: 500; white-space: nowrap; }
+.pcard .chev { width: 8px; height: 8px; margin: 0 2px 0 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; flex: none; }
+.pcard.open .chev { transform: rotate(45deg) translate(-2px, -2px); }
 .pcard .btn { padding: 7px 12px; font-size: 13px; }
 /* Ansehen-Modus: gesperrte Bedienelemente in Fenstern */
 .view-note { margin: 0 0 8px; }

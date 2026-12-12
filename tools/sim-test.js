@@ -13,6 +13,8 @@
 //     und Seen schon, Gebäude bleiben aus dem Wasser
 //   - Bewegungsmuster: kurzer Weg zum ersten Lift, niemand ohne Liftfahrt, Langläufer rechtzeitig zurück, Heimweg nicht über
 //     viel zu schwere Pisten, Wanderer wählen den Lift nicht nach Pistenfarbe
+//   - Pistenrettung: Unfälle werden Einsätze, Heliport schneller als Akja-Team, ohne Station kommt die Talrettung,
+//     nach Liftschluss liegt niemand mehr, auch im Sommer
 //   - gleicher Zufall → gleiches Ergebnis (Benchmark-Gebiet zweimal; sonst wären die Tests nicht wiederholbar)
 // Aufruf: node tools/sim-test.js     Code 1, wenn eine Prüfung fehlschlägt.
 // SIM_DIR=/pfad/zu/js prüft Spieldateien aus einem anderen Ordner (z. B. absichtlich kaputte Kopie).
@@ -49,6 +51,24 @@ function load(seed, onlyBench) {
 const HARNESS = String.raw`(() => {
   const R = {};
   const finite = (v) => typeof v === 'number' && isFinite(v);
+  // Liftstützen: kleinster Abstand von Bügel, Sessel oder Kabine (hängen unter dem Seil) zum Gelände, auch seitlich an
+  // den Seilen, und zu Dächern; auf der freien Strecke, ohne den Bereich, in dem das Seil zur Station absinkt
+  const liftGap = (G, l) => {
+    const d = LIFTS[l.type]; if (d.rail || d.pylon === 'none') return Infinity;
+    const g = l.g, hang = CARRIER_HANG[d.carrier] || 4, tr = liftTrack(l.type), half = liftStations(l)[0].w / 2, ramp = Math.max(40, liftClear(d) * 4);
+    const roofs = liftRoofs(G, l, tr + 3);
+    let min = Infinity;
+    for (let s = half + ramp; s < g.len - half - ramp; s += 2) {
+      const f = s / g.len, x = g.ax + g.dx * s, z = g.az + g.dz * s, y = cableY(l, f) - hang;
+      min = Math.min(min, y - th(G, x, z), y - th(G, x - g.dz * tr, z + g.dx * tr), y - th(G, x + g.dz * tr, z - g.dx * tr));
+      for (const r of roofs) if (f >= r.f0 && f <= r.f1) min = Math.min(min, y - r.top);
+    }
+    return min;
+  };
+  const liftGaps = (G, ls) => {
+    const bad = ls.map((l) => [l.type, Math.round(l.g.len), +liftGap(G, l).toFixed(1)]).filter((v) => v[2] < 0);
+    return { n: ls.length, nBad: bad.length, bad: bad.slice(0, 4), pylons: ls.reduce((a, l) => a + l.supports.length - 2, 0) };
+  };
   // n Tage simulieren; beobachtet Gäste nach Betriebsende und wer sich eine Stunde lang nicht bewegt
   const runDays = (G, days) => {
     G.speed = 1; G.tutorial = -1;
@@ -94,6 +114,18 @@ const HARNESS = String.raw`(() => {
     setWorld(null);
     const D = newGame('sandbox', 20261207); buildDemo(D);
     R.demo = { lifts: D.lifts.length, paths: D.paths.length, run: runDays(D, 2) };
+    // Liftstützen im Vorführgebiet, dann ein Restaurant unter eine Seilbahn: die Stützen passen sich an
+    R.pylon = { demo: liftGaps(D, D.lifts), under: null };
+    for (const l of D.lifts.filter((q) => !LIFTS[q.type].ground)) {
+      for (const f of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+        const pl = planBuilding(D, 'restaurant', lerp(l.a.x, l.b.x, f), lerp(l.a.z, l.b.z, f), l.g.ang); if (!pl.ok) continue;
+        const before = JSON.stringify(l.supports);
+        placeBuilding(D, pl);
+        R.pylon.under = { lift: l.type, changed: before !== JSON.stringify(l.supports), roof: liftRoofs(D, l, liftTrack(l.type) + 3).some((r) => r.o.x === pl.x), gap: +liftGap(D, l).toFixed(1) };
+        break;
+      }
+      if (R.pylon.under) break;
+    }
 
     // 2) Heimweg nur per Kabinenbahn (Fehler aus 2.30.0): Kabinenbahn aus dem Tal, Piste hinunter zu einem Sessellift
     //    am Berg, der wieder zur Kabinenbahn hinaufführt – keine Abfahrt ins Tal. Wer an der Sessel-Talstation heimwill,
@@ -166,6 +198,25 @@ const HARNESS = String.raw`(() => {
   const gi2 = gastroInfo(J);
   R.gastro = { off: gi.off.map((b) => b.type), seats: gi.seats, foodShare: +(fin / fds.length).toFixed(2), far: !!far, farReach: far ? gastroReachable(J, far) : null, seats2: gi2.seats, off2: gi2.off.length };
 
+  // 6c) Events (2.56.0): Berg-Konzert mit Star, Ort und Zeitfenster der Schau. Die Wartezeit zählte früher Tage über die
+  //     Saison hinaus – ein Event der letzten Saisontage sperrte die ganze nächste Saison.
+  {
+    const E = newGame('sandbox', 20261207); buildDemo(E);
+    const spots = {};
+    for (const id in EVENTS) { const sp = eventSpot(E, id); spots[id] = sp ? { ok: isFinite(sp.x + sp.z + sp.fx + sp.fz + sp.r), path: !!sp.path, b: sp.b ? sp.b.type : '' } : null; }
+    E.day = 26; const err = scheduleEvent(E, 'konzert'), star = E.nextEvent ? E.nextEvent.star : -1;
+    E.day = 27; startDay(E);
+    const title = E.activeEvent ? eventTitle(E.activeEvent) : '';
+    E.time = EVENTS.konzert.show[0] + 1; const on = eventShowOn(E);
+    E.time = EVENTS.konzert.show[1] + 1; const off = eventShowOn(E);
+    const again = scheduleEvent(E, 'konzert');
+    E.activeEvent = null; E.nextEvent = null; E.day = 0; E.season = 'summer';
+    const summer = scheduleEvent(E, 'konzert');
+    E.nextEvent = null; E.season = 'winter'; E.year++;
+    const nextYear = scheduleEvent(E, 'konzert');
+    R.events = { spots, err, star, title, on, off, again, summer, nextYear };
+  }
+
   // 7) Bewegungsmuster (2.42.0): Vorführgebiet mit einer 5-km-Loipenrunde, ein Winter- und ein Sommertag.
   //    Vorher: Gäste liefen im Mittel 1,2 km zum Lift (erste Liftfahrt nach 220 min), wer vor Liftöffnung kam, ging sofort
   //    wieder heim, Langläufer drehten bis in die Nacht Runden, Anfänger nahmen als Heimweg schwarze Pisten und
@@ -233,10 +284,28 @@ const HARNESS = String.raw`(() => {
       if (pl.ok) { const w = buildPath(V, pl); o.wander = Math.round(w.len); o.wanderId = w.id; break; }
     }
     // Zeitmessanlage: mitten auf einer Piste erlaubt, im Gelände daneben nicht
-    const ps = V.paths.find((p) => p.type === 'piste' && p.width >= 24), mid = ps.pts[ps.pts.length >> 1];
-    const on = planBuilding(V, 'zeitmessung', mid.x, mid.z, 0);
-    o.timing = on.ok || on.err;
-    if (on.ok) placeBuilding(V, on);
+    // (300-m-Rennstrecke: rastet auf ein gerades Pistenstück ein, Start oben, Ziel unten; krumme Stellen gesperrt)
+    let on = null, bent = null;
+    for (const p of V.paths) if (p.type === 'piste') for (let k = 0; k < p.pts.length; k += 3) {
+      const r = planBuilding(V, 'zeitmessung', p.pts[k].x, p.pts[k].z, 0);
+      if (r.ok && !on && p.width >= 24) on = r;
+      if (!r.ok && !bent && /nicht gerade genug/.test(r.err)) bent = r.err;
+    }
+    o.timing = on ? true : 'kein gerades Pistenstück';
+    o.timingBent = bent;
+    if (on) {
+      const b = placeBuilding(V, on), s = Math.sin(b.rot), c = Math.cos(b.rot), h = COURSE_LEN / 2;
+      const A = { x: b.x + h * s, z: b.z - h * c }, B = { x: b.x - h * s, z: b.z + h * c };
+      const onP = (q) => V.paths.some((p) => p.type === 'piste' && distToPath(p, q.x, q.z)[0] < p.width / 2);
+      o.course = { downhill: th(V, A.x, A.z) > th(V, B.x, B.z), ends: onP(A) && onP(B), flag: b.course };
+      // alter Spielstand: kurze Anlage ohne course-Kennung wird beim Laden zur Strecke längs der Piste
+      const sv = JSON.parse(serialize(V)), sb = sv.buildings.find((q) => q.id === b.id);
+      delete sb.course; sb.rot = b.rot + 1.3;
+      const W = deserialize(JSON.stringify(sv)), wb = W.buildings.find((q) => q.id === b.id);
+      const dr = Math.abs(Math.atan2(Math.sin(wb.rot - b.rot), Math.cos(wb.rot - b.rot)));
+      o.course.old = wb.course === 1 && dr < 0.02 && Math.hypot(wb.x - b.x, wb.z - b.z) < 3;
+      o.course.oldInfo = 'Kennung ' + wb.course + ', Drehung ' + dr.toFixed(4) + ', versetzt ' + Math.hypot(wb.x - b.x, wb.z - b.z).toFixed(2) + ' m';
+    }
     let off = null;
     for (let x = PLAY_MIN + 200; x < PLAY_MAX && !off; x += 150) for (let z = PLAY_MIN + 200; z < PLAY_MAX && !off; z += 150) if (!V.paths.some((p) => distToPath(p, x, z)[0] < 80)) off = planBuilding(V, 'zeitmessung', x, z, 0);
     o.timingOff = off ? off.err : 'kein Platz gefunden';
@@ -266,9 +335,9 @@ const HARNESS = String.raw`(() => {
     const V = newGame('karriere', 5);
     const c = [[3000, 3000], [3100, 3100]];
     const L = (type) => planPath(V, type, c, PATHS[type].defW).err;
-    const e = R.ext.lock = { y1: [L('schlitten'), L('wander'), planBuilding(V, 'zeitmessung', 3000, 3000, 0).err] };
-    V.year = 2; e.y2w = [L('schlitten'), L('wander'), planBuilding(V, 'zeitmessung', 3000, 3000, 0).err];
-    V.season = 'summer'; e.y2s = [L('wander')]; e.fresh2s = unlockedNow(V).map((d) => d.name);
+    const e = R.ext.lock = { y1: [L('schlitten'), L('trail'), planBuilding(V, 'zeitmessung', 3000, 3000, 0).err] };
+    V.year = 2; e.y2w = [L('schlitten'), L('trail'), planBuilding(V, 'zeitmessung', 3000, 3000, 0).err];
+    V.season = 'summer'; e.y2s = [L('trail')]; e.fresh2s = unlockedNow(V).map((d) => d.name);
     V.year = 3; V.season = 'winter'; e.y3 = [L('schlitten')]; e.fresh3w = unlockedNow(V).map((d) => d.name);
   }
 
@@ -327,6 +396,26 @@ const HARNESS = String.raw`(() => {
     mtnFree: cells.mtn.every(([x, z]) => waterBlocksPath(x, z) === null),
     valleyMsg: cells.valley.length ? waterBlocksPath(...cells.valley[0]) : null, lakeMsg: cells.lake.length ? waterBlocksPath(...cells.lake[0]) : null,
     pisteOk, tries, buildingBlocked: b0 ? !planBuilding(Gs, 'huette', b0[0], b0[1], 0).ok : null };
+  // Liftstützen auf echtem Gelände (Fehler bis 2.55: Seil im Hang, Pendel- und 3S-Bahnen ohne Stütze quer durch den
+  // Grat, Seile durch Häuser): je Lifttyp zufällige gültige Trassen; Schlepplifte führen nicht über Häuser
+  const made = [];
+  for (const t of Object.keys(LIFTS).filter((q) => !LIFTS[q].rail && LIFTS[q].pylon !== 'none')) {
+    for (let k = 0, ok = 0; k < 3000 && ok < 12; k++) {
+      const a = { x: PLAY_MIN + rnd() * (PLAY_MAX - PLAY_MIN), z: PLAY_MIN + rnd() * (PLAY_MAX - PLAY_MIN) }, an = rnd() * Math.PI * 2;
+      const L = LIFTS[t].minLen + rnd() * (Math.min(LIFTS[t].maxLen, 2500) - LIFTS[t].minLen);
+      const p = planLift(Gs, t, a, { x: a.x + Math.cos(an) * L, z: a.z + Math.sin(an) * L }); if (!p.ok) continue;
+      const l = { type: t, a: p.a, b: p.b }; initLiftRuntime(Gs, l); made.push(l); ok++;
+    }
+  }
+  R.pylon.real = liftGaps(Gs, made);
+  for (const o of Gs.decor) {
+    if (R.pylon.dragHouse || o.kind !== 'haus' || !inPlay(o.x, o.z)) continue;
+    for (let k = 0; k < 8 && !R.pylon.dragHouse; k++) {
+      const an = k / 8 * Math.PI * 2, a = { x: o.x - Math.cos(an) * 160, z: o.z - Math.sin(an) * 160 }, b = { x: o.x + Math.cos(an) * 160, z: o.z + Math.sin(an) * 160 };
+      const p = planLift(Gs, 'schlepp', a, b);
+      if (/Gebäude/.test(p.err)) R.pylon.dragHouse = { err: p.err, chair: planLift(Gs, 'sessel4', a, b).ok };
+    }
+  }
   setWorld(M);
   R.real = { map: Rg.map, lifts: Rg.lifts.length, feeders: Rg.lifts.filter((l) => l.feeder).length, same: rr.same, diff: rr.diff, run: runDays(deserialize(rr.text), 1) };
   // neues Spiel wird erst nach dem ersten Bauen gespeichert (buildSig): Tage allein ändern nichts, Bauen und Kaufen schon
@@ -340,6 +429,35 @@ const HARNESS = String.raw`(() => {
   const sigBuilt = buildSig(Gn); let bought = false;
   for (let i = 0; i < PARCELS * PARCELS && !bought; i++) if (parcelBuyable(Gn, i)) bought = buyParcel(Gn, i) !== false;
   R.sig = { days: sig0 === sigDays, built: built && sigBuilt !== sigDays, bought: bought && buildSig(Gn) !== sigBuilt };
+
+  // 9) Pistenrettung (2.56.0): Unfälle werden Einsätze. Vorführgebiet mit Heliport (Stufe 3), mit Akja-Team (Stufe 1) und
+  //    ohne Station, je ein Wintertag, dazu ein Sommertag mit Heliport. Geprüft: jeder Verletzte bekommt Hilfe, bis
+  //    Liftschluss sind alle Einsätze erledigt, Stufe 3 kommt schneller als Stufe 1, ohne Station holt die Talrettung.
+  const rescDay = (level, season, force) => {
+    setWorld(null); __reseed(4242);
+    const V = newGame('sandbox', 20261207); buildDemo(V);
+    if (level) { for (const b of V.buildings) if (b.type === 'rettung') b.level = level; }
+    else V.buildings = V.buildings.filter((b) => b.type !== 'rettung');
+    V.season = season; buildNav(V); updatePathStatus(V); V.reputation = 0.8;
+    startDay(V, false, false); computePlan(V); V.speed = 1; V.tutorial = -1;
+    const o = { kinds: {}, late: 0, maxWait: 0, stuckUnits: 0 }, d0 = V.history.length;
+    let seenLate = false, forced = !force;
+    for (let n = 0; V.history.length === d0 && n < 2e6; n++) {
+      step(V, 0.25);
+      // Sommer: Unfälle sind selten – einer wird um 11 Uhr fest ausgelöst, damit der Ablauf sicher geprüft wird
+      if (!forced && V.time >= 660) { const s = V.skiers.find((q) => q.st === 'move'); if (s) { forced = true; injure(V, s, 'Test'); } }
+      for (const m of V.resc || []) { if (m.u) o.kinds[m.u.kind] = 1; if (!m.done && (m.s.st === 'injured' || m.s.st === 'buried')) o.maxWait = Math.max(o.maxWait, Math.round(V.time - m.t0)); }
+      if (!seenLate && V.time >= LIFT_CLOSE + 120 && V.time < DAY_END - 1) {
+        seenLate = true;
+        o.late = V.skiers.filter((s) => s.st === 'injured' || s.st === 'buried').length;
+        o.stuckUnits = (V.resc || []).filter((m) => m.u && m.u.ph !== 'back').length;
+      }
+    }
+    const T = V.history[V.history.length - 1].T;
+    Object.assign(o, { injured: T.injured || 0, rescues: T.rescues || 0, tal: T.tal || 0, helped: T.helpN || 0, avg: T.helpN ? Math.round(T.helpWait / T.helpN) : 0, kinds: Object.keys(o.kinds).sort().join(',') });
+    return o;
+  };
+  R.resc = { heli: rescDay(3, 'winter'), akja: rescDay(1, 'winter'), none: rescDay(0, 'winter'), summer: rescDay(2, 'summer', true) };
   setWorld(null);
   return JSON.stringify(R);
 })()`;
@@ -365,6 +483,13 @@ const scenario = (name, r) => {
 };
 
 check('Vorführgebiet aufgebaut', R.demo.lifts >= 8 && R.demo.paths >= 10, R.demo.lifts + ' Lifte, ' + R.demo.paths + ' Pisten');
+{
+  const P = R.pylon, gapTxt = (g) => g.nBad ? g.nBad + ' von ' + g.n + ' im Boden oder Dach: ' + JSON.stringify(g.bad) : g.n + ' Lifte frei, ' + g.pylons + ' Stützen';
+  check('Liftstützen: im Vorführgebiet hängt nichts im Gelände', P.demo.nBad === 0, gapTxt(P.demo));
+  check('Liftstützen: zufällige Lifte auf ' + MAP_WATER + ' frei über Gelände und Dächern', P.real.n >= 100 && P.real.nBad === 0, gapTxt(P.real));
+  check('Liftstützen: Restaurant unter der Seilbahn – Stützen passen sich an', !!P.under && P.under.changed && P.under.roof && P.under.gap >= 0, P.under ? JSON.stringify(P.under) : 'kein Bauplatz unter einem Lift gefunden');
+  check('Liftstützen: Schlepplift nicht über Häuser, Sessellift schon', !!P.dragHouse && P.dragHouse.chair, P.dragHouse ? P.dragHouse.err + ' / Sessellift ' + (P.dragHouse.chair ? 'baubar' : 'nicht baubar') : 'kein Haus gefunden');
+}
 scenario('Vorführgebiet', R.demo.run);
 // Après-Ski (2.55.0): Gäste mit Lust auf Après-Ski finden im Vorführgebiet (Schirmbars, Gaudi-Alm im Tal) eine Bar;
 // im Heimweg-Gebiet ohne Bar fahren sie enttäuscht heim (Beschwerde „Kein Après-Ski“)
@@ -405,7 +530,7 @@ check('Bewegung: Heimweg nicht über viel zu schwere Pisten', mw.home > 50 && mw
 check('Bewegung: Wanderer wählen den Lift nicht nach Pistenfarbe', ms.valleyLifts >= 2 && ms.hikeMin >= 0.15, 'seltenster Tallift: ' + Math.round(ms.hikeMin * 100) + ' % der ersten Wahl (Können 0)');
 const ew = R.ext.winter, es = R.ext.summer, lk = R.ext.lock, isLock = (t) => /gibt es erst ab/.test(t);
 check('Freischaltung: im ersten Jahr gesperrt', lk.y1.every(isLock) && /Winter 3/.test(lk.y1[0]) && /Sommer 2/.test(lk.y1[1]) && /Winter 2/.test(lk.y1[2]), lk.y1.join(' | '));
-check('Freischaltung: Zeitmessung ab Winter 2, Wanderweg ab Sommer 2, Rodelbahn und Gaudi-Alm ab Winter 3', isLock(lk.y2w[0]) && isLock(lk.y2w[1]) && !isLock(lk.y2w[2]) && !isLock(lk.y2s[0]) && !isLock(lk.y3[0]) && lk.fresh2s.join() === 'Wanderweg' && lk.fresh3w.join() === 'Gaudi-Alm,Rodelbahn', 'neu im Sommer 2: ' + list(lk.fresh2s) + ', neu im Winter 3: ' + list(lk.fresh3w));
+check('Freischaltung: Zeitmessung ab Winter 2, Bike-Trail ab Sommer 2, Rodelbahn und Gaudi-Alm ab Winter 3', isLock(lk.y2w[0]) && isLock(lk.y2w[1]) && !isLock(lk.y2w[2]) && !isLock(lk.y2s[0]) && !isLock(lk.y3[0]) && lk.fresh2s.join() === 'Bike-Trail' && lk.fresh3w.join() === 'Gaudi-Alm,Rodelbahn', 'neu im Sommer 2: ' + list(lk.fresh2s) + ', neu im Winter 3: ' + list(lk.fresh3w));
 check('Rodelbahn: gebaut, Rodler kommen und zahlen', ew.sled > 300 && ew.rodler > 0 && ew.income > 0 && ew.sledders > 0, ew.sled + ' m, ' + ew.rodler + ' Rodler (' + ew.sledders + ' Gruppen), ' + ew.income + ' €');
 check('Rodelbahn: zu Fuß hinauf, mit dem Schlitten hinunter', ew.sawUp && ew.sawDown && ew.maxRuns >= 1, 'bis zu ' + ew.maxRuns + ' Abfahrten');
 check('Rodelbahn: 90 min nach Liftschluss leer, niemand gestrandet', ew.sledLate === 0 && ew.stranded === 0 && ew.bad.length === 0, ew.sledLate + ' noch unterwegs, ' + ew.stranded + ' geborgen');
@@ -413,6 +538,23 @@ check('Rodelbahn: im Sommer zu, keine Rodler', es.planSled === 0 && es.rodler ==
 check('Wanderweg: gebaut und im Sommer begangen', es.wander > 200 && es.wanderRuns > 0, es.wander + ' m, ' + es.wanderRuns + ' Wanderer');
 check('Wanderweg: im Winter zu, niemand strandet', ew.wanderRuns === 0 && es.stranded === 0 && es.bad.length === 0, 'Winter ' + ew.wanderRuns + ' Wanderer, Sommer ' + es.stranded + ' geborgen');
 check('Zeitmessanlage: nur auf einer Piste', ew.timing === true && /gehört auf eine Piste/.test(ew.timingOff) && ew.timingPiste >= 1, 'auf der Piste: ' + ew.timing + ', daneben: ' + ew.timingOff);
+{
+  const c = ew.course || {};
+  check('Zeitmessanlage: 300 m auf geradem Pistenstück, Start oben', c.downhill && c.ends && c.flag === 1 && !!ew.timingBent, 'bergab ' + c.downhill + ', Start und Ziel auf der Piste ' + c.ends + ', krumme Stelle: ' + ew.timingBent);
+  check('Zeitmessanlage: alter Spielstand wird zur Strecke längs der Piste', c.old === true, c.oldInfo);
+}
+const EV = R.events;
+check('Events: jede Schau im Vorführgebiet hat einen Ort', ['rennen', 'fackel', 'party', 'konzert', 'bergfest'].every((id) => EV.spots[id] && EV.spots[id].ok) && EV.spots.rennen.path && EV.spots.konzert.b === 'restaurant',
+  Object.keys(EV.spots).map((id) => id + ': ' + (EV.spots[id] ? (EV.spots[id].path ? 'Strecke' : EV.spots[id].b) : '–')).join(', '));
+check('Events: Berg-Konzert mit Star, Schau nur im Zeitfenster', EV.err === '' && EV.star >= 0 && / mit /.test(EV.title) && EV.on === 'konzert' && EV.off === null, EV.title + (EV.err ? ' – ' + EV.err : ''));
+check('Events: Wartezeit nur in derselben Saison', /einigen Tagen/.test(EV.again) && EV.summer === '' && EV.nextYear === '', 'gleich danach: ' + EV.again + ' | Sommer: ' + (EV.summer || 'frei') + ' | nächster Winter: ' + (EV.nextYear || 'frei'));
+const rs = R.resc, rsTxt = (o) => o.injured + ' Unfälle, ' + o.rescues + ' Einsätze, ' + o.tal + ' Talrettung, Ø ' + o.avg + ' min, längste Wartezeit ' + o.maxWait + ' min' + (o.kinds ? ' (' + o.kinds + ')' : '');
+check('Pistenrettung: Unfälle werden Einsätze, alle bekommen Hilfe', rs.heli.injured >= 2 && rs.heli.rescues === rs.heli.helped && rs.heli.helped >= rs.heli.injured - 1 && rs.heli.tal === 0, rsTxt(rs.heli));
+check('Pistenrettung: Heliport fliegt und fährt Motorschlitten', rs.heli.kinds.includes('heli') && rs.heli.kinds.includes('sled') && rs.akja.kinds === 'akja', 'Stufe 3: ' + rs.heli.kinds + ', Stufe 1: ' + rs.akja.kinds);
+check('Pistenrettung: Stufe 3 ist schneller da als Stufe 1', rs.akja.rescues > 0 && rs.heli.avg < rs.akja.avg, 'Stufe 3 Ø ' + rs.heli.avg + ' min, Stufe 1 Ø ' + rs.akja.avg + ' min');
+check('Pistenrettung: ohne Station holt die Talrettung', rs.none.injured > 0 && rs.none.rescues === 0 && rs.none.tal >= rs.none.injured - 1 && rs.none.maxWait <= 61, rsTxt(rs.none)); // Talrettung nach 50 min, bei Lawinen 60
+check('Pistenrettung: 2 h nach Liftschluss liegt niemand mehr und alle Teams sind auf dem Rückweg', ['heli', 'akja', 'none', 'summer'].every((k) => rs[k].late === 0 && rs[k].stuckUnits === 0), ['heli', 'akja', 'none', 'summer'].map((k) => k + ' ' + rs[k].late + '/' + rs[k].stuckUnits).join(', '));
+check('Pistenrettung: auch im Sommer (Geländewagen)', rs.summer.injured > 0 && rs.summer.rescues === rs.summer.injured && rs.summer.tal === 0 && rs.summer.kinds === 'sled', rsTxt(rs.summer));
 check('Gleicher Zufall, gleiches Ergebnis', R.fingerprint === R2.fingerprint, R.fingerprint === R2.fingerprint ? 'wiederholbar' : R.fingerprint + ' / ' + R2.fingerprint);
 console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 rep.finish();

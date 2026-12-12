@@ -167,7 +167,7 @@ function buildNav(G) {
   const nearB = Array.from({ length: N }, () => null), reachB = new Set(), food = new Uint8Array(N);
   for (const b of G.buildings) {
     const def = BUILDINGS[b.type];
-    if (def.cat !== 'gastro' && b.type !== 'spielplatz' && b.type !== 'aussicht') continue;
+    if (!hasReach(b.type)) continue;
     const r = buildingReach(b);
     nodes.forEach((n, i) => {
       if (Math.abs(n.x - b.x) < r && Math.abs(n.z - b.z) < r && Math.hypot(n.x - b.x, n.z - b.z) < r) {
@@ -273,8 +273,9 @@ function buildNav(G) {
   REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, reachB, foodDist, apresDown, lit, pathBase, liftTop, valleyLifts, free, downAt };
 }
 
-// Reichweite eines Gastrobetriebs (auch Spielplatz, Aussicht): halbe Gebäudegröße plus 45 m bis zum nächsten Wegpunkt
-function buildingReach(b) { const d = bDef(b); return Math.max(d.w, d.d) / 2 + 45; }
+// Reichweite eines Gastrobetriebs (auch Spielplatz, Aussicht) bis zum nächsten Wegpunkt: dreimal (halbe Gebäudegröße plus 45 m)
+function hasReach(type) { return BUILDINGS[type].cat === 'gastro' || type === 'spielplatz' || type === 'aussicht'; }
+function buildingReach(b) { const d = bDef(b); return 3 * (Math.max(d.w, d.d) / 2 + 45); }
 // Bar im Tal, zu der Gäste nach dem Skifahren zu Fuß gehen: ein Wegpunkt im Tal höchstens VALLEY_BAR m entfernt
 function valleyBarOk(G, x, z, nodes) {
   return inValley(G, x, z) && nodes.some((n) => n.valley && Math.abs(n.x - x) < VALLEY_BAR && Math.abs(n.z - z) < VALLEY_BAR && Math.hypot(n.x - x, n.z - z) < VALLEY_BAR);

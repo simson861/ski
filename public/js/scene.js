@@ -970,7 +970,7 @@ const S3 = {
     // Gebäudeflächen
     for (const b of G.buildings) {
       const d = BUILDINGS[b.type];
-      if (d.w <= 6) continue;
+      if (d.w <= 6 || d.course) continue;
       x.save(); x.translate(b.x * k, b.z * k); x.rotate(b.rot);
       x.fillStyle = winter ? 'rgba(225,228,234,0.9)' : 'rgba(150,140,120,0.6)';
       x.fillRect((-d.w / 2 - 2) * k, (-d.d / 2 - 2) * k, (d.w + 4) * k, (d.d + 8) * k);
@@ -2034,12 +2034,18 @@ const S3 = {
     if (o && o.sig === sig) return;
     if (!this.cellDirty) this.cellDirty = new Set();
     if (o) { this.drop(o.group); this.drop(o.extra); if (o.cell != null) this.cellDirty.add(o.cell); }
-    const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
-    const grp = this.instModel(m, b.x, b.y, b.z, b.rot);
+    const course = BUILDINGS[b.type].course;
+    const grp = course ? this.courseModel(b.x, b.y, b.z, b.rot) : this.instModel(this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv)), b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
     const ms = BUILDINGS[b.type].ms || 1;
     grp.scale.setScalar(ms);
-    if (b.build) {
+    if (b.build && course) {
+      // Rennstrecke: Baustelle an Start und Ziel, die Teile stehen schon
+      for (const lz of [-COURSE_END, COURSE_END]) {
+        const x = b.x - lz * Math.sin(b.rot), z = b.z + lz * Math.cos(b.rot), site = this.siteProps(0, 0, 12);
+        site.position.set(8, th(this.G, x, z) - b.y, lz); grp.add(site);
+      }
+    } else if (b.build) {
       const prog = 1 - b.build.days / b.build.total;
       grp.scale.y = ms * (b.build.upgrade ? 1 : 0.15 + 0.7 * prog);
       const d = BUILDINGS[b.type];
@@ -2065,6 +2071,27 @@ const S3 = {
     this.root.add(grp);
     this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh, parts, cell });
   },
+  // Rennstrecke (Zeitmessanlage): Starthaus, Slalomtore und Ziel als einzelne Modelle, jedes auf dem Gelände an seiner
+  // Stelle (die Strecke ist COURSE_LEN m lang und folgt dem Hang). Gruppe in der Mitte (x, y, z), lokal +z = bergab.
+  courseModel(x, y, z, rot, opts = {}) {
+    const G = this.G, grp = new THREE.Group(), s = Math.sin(rot), c = Math.cos(rot);
+    grp.position.set(x, y, z); grp.rotation.y = -rot;
+    const put = (key, lx, lz) => {
+      const wx = x + lx * c - lz * s, wz = z + lx * s + lz * c;
+      grp.add(this.instModel(this.model('b-' + key, () => makeBuilding(key)), lx, th(G, wx, wz) - y, lz, 0, opts));
+    };
+    put('zm-start', 0, -COURSE_END - 2);
+    const z0 = -COURSE_END + 16, z1 = COURSE_END - 22, n = Math.max(2, Math.round((z1 - z0) / 24));
+    for (let k = 0; k <= n; k++) put(k % 2 ? 'zm-gate-b' : 'zm-gate-r', k % 2 ? 2.6 : -2.6, lerp(z0, z1, k / n));
+    put('zm-finish', 0, COURSE_END);
+    return grp;
+  },
+  // Mittellinie der Rennstrecke (Weltpunkte alle 10 m) für Markierungen
+  coursePts(x, z, rot) {
+    const s = Math.sin(rot), c = Math.cos(rot), out = [];
+    for (let lz = -COURSE_LEN / 2; lz <= COURSE_LEN / 2; lz += 10) out.push({ x: x - lz * s, z: z + lz * c });
+    return out;
+  },
   // ---------- Böschungen mit Stützmauer ----------
   // Am Hang wird unter Gebäuden breit eingeebnet (applyLevel); das grobe Geländeraster (25–50 m) kann dahinter keine
   // scharfe Kante zeigen. Deshalb bergseitig: Natursteinmauer direkt am Gebäude und dahinter eine fein aufgelöste,
@@ -2086,7 +2113,7 @@ const S3 = {
   },
   cutFor(b, obsIn) {
     const d = BUILDINGS[b.type], G = this.G, C = this.CUT;
-    if (d.w <= 6 || b.type === 'teich' || !G.H0) return null;
+    if (d.w <= 6 || d.course || b.type === 'teich' || !G.H0) return null;
     const c = Math.cos(b.rot), s = Math.sin(b.rot), y0 = b.y, dMax = CELL * 3 + 12, hx = d.w / 2, hz = d.d / 2;
     // nur Gebäude, deren Einebnung bloß abträgt (neu seit 2.55.2); ältere haben ihr Plateau noch im groben Gelände
     if (!G.levels.some((o) => o.cut && Math.abs(o.x - b.x) < 0.05 && Math.abs(o.z - b.z) < 0.05)) return null;
@@ -2264,7 +2291,7 @@ const S3 = {
     const grp = new THREE.Group(), mat = this.radiusDiscMat(gastro ? 0xff9f0a : type === 'flutlicht' ? 0xffd23f : 0x5ac8fa);
     for (const b of this.G.buildings) {
       if (gastro ? BUILDINGS[b.type].cat !== 'gastro' : b.type !== type) continue;
-      const m = new THREE.Mesh(this.drapedDisc(b.x, b.z, gastro ? buildingReach(b) : bDef(b).radius, 24), mat);
+      const m = new THREE.Mesh(this.drapedDisc(b.x, b.z, gastro ? buildingReach(b) : bDef(b).radius, gastro ? 48 : 24), mat);
       m.renderOrder = 4; grp.add(m);
     }
     this.radiiGrp = grp; this.root.add(grp);
@@ -2284,7 +2311,8 @@ const S3 = {
   syncLift(l) {
     const o = this.objs.get(l.id);
     const opts = l.opts || { color: LIFTS[l.type].color, extras: [] };
-    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '') + ',' + (l.prev || '');
+    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '') + ',' + (l.prev || '') +
+      ',' + l.supports.map((s) => s.f.toFixed(4) + ':' + s.top.toFixed(1)).join(';'); // Stützen ändern sich nach Bauten in der Nähe
     if (o && o.sig === sig) return;
     if (o) this.drop(o.group);
     const G = this.G, def = LIFTS[l.type], g = l.g;
@@ -2340,20 +2368,24 @@ const S3 = {
           for (let k = 0; k < P.length - 1; k++) { const q = base + k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
         }
       };
-      const n = Math.max(14, Math.ceil(g.len / 15));
+      // Messpunkte alle ~15 m und genau an den Stützen (dort knickt das Seil über die Rollen)
+      const n = Math.max(14, Math.ceil(g.len / 15)), F = [];
+      for (let k = 0; k <= n; k++) F.push(k / n);
+      for (const s of l.supports) if (!s.station) F.push(s.f);
+      F.sort((u, v) => u - v);
       const loop = !def.shuttle && offs.length === 1;
       for (const off of offs) {
         const dy = def.cables === 3 && off === tr ? -1.4 : 0;
         if (loop) {
           const P = [];
-          for (let k = 0; k <= n; k++) { const f = k / n; P.push([lerp(g.ax, g.bx, f) - g.dz * off, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off]); }
+          for (const f of F) P.push([lerp(g.ax, g.bx, f) - g.dz * off, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off]);
           for (let k = 1; k < 12; k++) { const t = k / 12 * Math.PI; P.push([g.bx + g.dx * off * Math.sin(t) - g.dz * off * Math.cos(t), cableY(l, 1) + dy, g.bz + g.dz * off * Math.sin(t) + g.dx * off * Math.cos(t)]); }
-          for (let k = n; k >= 0; k--) { const f = k / n; P.push([lerp(g.ax, g.bx, f) + g.dz * off, cableY(l, f) + dy, lerp(g.az, g.bz, f) - g.dx * off]); }
+          for (let k = F.length - 1; k >= 0; k--) { const f = F[k]; P.push([lerp(g.ax, g.bx, f) + g.dz * off, cableY(l, f) + dy, lerp(g.az, g.bz, f) - g.dx * off]); }
           for (let k = 1; k <= 12; k++) { const t = k / 12 * Math.PI; P.push([g.ax - g.dx * off * Math.sin(t) + g.dz * off * Math.cos(t), cableY(l, 0) + dy, g.az - g.dz * off * Math.sin(t) - g.dx * off * Math.cos(t)]); }
           strip(P);
         } else for (const side of [1, -1]) {
           const P = [];
-          for (let k = 0; k <= n; k++) { const f = k / n; P.push([lerp(g.ax, g.bx, f) - g.dz * off * side, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off * side]); }
+          for (const f of F) P.push([lerp(g.ax, g.bx, f) - g.dz * off * side, cableY(l, f) + dy, lerp(g.az, g.bz, f) + g.dx * off * side]);
           strip(P);
         }
       }
@@ -2760,6 +2792,9 @@ const S3 = {
     const cat = makeCat();
     this.catMesh = new THREE.InstancedMesh(cat, this.matBody, 12); this.catMesh.frustumCulled = false; this.catMesh.castShadow = true; this.root.add(this.catMesh);
     this.sledMesh = new THREE.InstancedMesh(makeSled(), this.matBody, 80); this.sledMesh.frustumCulled = false; this.root.add(this.sledMesh);
+    // Pistenrettung: Akja, Motorschlitten, Geländewagen, Hubschrauber mit eigenem Rotor
+    const inst = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.matBody, n); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; };
+    this.resc = { akja: inst(makeAkja(), 24), sled: inst(makeSnowmobile(), 12), car: inst(makeRescueCar(), 12), heli: inst(makeHeli(), 6), rotor: inst(makeRotor(), 6), spin: 0 };
     this.headlights = [];
     for (let i = 0; i < 12; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false }));
@@ -2887,7 +2922,7 @@ const S3 = {
         roll = s.lean || 0;
       } else if (s.st === 'walk') pose = s.mode === 'tour' ? 'tour' : 'walk';
       else if (s.st === 'queue' || s.st === 'idle') pose = winter && s.mode === 'ski' ? 'stand' : 'walk';
-      else if (s.st === 'fallen' || s.st === 'buried') pose = 'fallen';
+      else if (s.st === 'fallen' || s.st === 'buried' || s.st === 'injured') pose = 'fallen';
       else if (s.st === 'fade') pose = s.mode === 'ski' ? 'ski' : 'walk';
       const bob = pose === 'walk' ? Math.abs(Math.sin((s.walkPhase || 0) * 1.3)) * 0.25 : 0;
       const sc = s.st === 'fade' ? MAN * Math.max(0.05, s.alpha) : MAN;
@@ -2915,6 +2950,7 @@ const S3 = {
     });
     this.flushInst(this.catMesh, n);
     for (let i = n; i < 12; i++) { this.headlights[i].material.opacity = 0; this.headlights[i].visible = false; }
+    this.drawRescue(G, winter);
     // Rodel
     n = nSled;
     for (const s of G.sleds) {
@@ -2926,7 +2962,64 @@ const S3 = {
       n++;
     }
     this.flushInst(this.sledMesh, n);
+    Show.figs(); // Publikum, Rennläufer und Musiker eines laufenden Events (show.js)
     for (const k in this.fig) { const f = this.fig[k]; this.flushInst(f.o, f.n); this.flushInst(f.j, f.n); }
+  },
+
+  // Pistenrettung im Einsatz (sim.js, G.resc): Fahrzeuge, Retter (rote Jacke) und der Verletzte auf dem Rückweg
+  drawRescue(G, winter) {
+    const R = this.resc, c = { akja: 0, sled: 0, car: 0, heli: 0 }, RED = 9;
+    const gh = (x, z) => (this.terrainGeo ? this.walkH(x, z) : th(G, x, z));
+    const put = (mesh, k, x, y, z, yaw, pitch, sc) => {
+      if (c[k] >= mesh.instanceMatrix.count) return;
+      this._e.set(pitch, yaw, 0, 'YXZ'); this._q.setFromEuler(this._e);
+      this._m.compose(this._v.set(x, y, z), this._q, this._s.set(sc, sc, sc));
+      mesh.setMatrixAt(c[k]++, this._m);
+    };
+    R.spin = (R.spin + (G.speed > 0 ? 0.55 : 0.2)) % (Math.PI * 2);
+    for (const m of G.resc || []) {
+      const u = m.u; if (!u || u.ph === 'lift') continue;
+      const yaw = Math.PI / 2 - u.head, fx = Math.cos(u.head), fz = Math.sin(u.head);
+      const y = gh(u.x, u.z), moving = u.ph !== 'work';
+      const pitch = moving ? Math.atan2(y - gh(u.x + fx * 2, u.z + fz * 2), 2) * 0.9 : 0;
+      if (u.kind === 'heli') {
+        // senkrecht starten und landen, dazwischen etwa 70 m über Grund
+        const h = moving ? 70 * clamp(Math.min(u.t, 1 - u.t) * 5, 0, 1) : 0;
+        put(R.heli, 'heli', u.x, y + h + 0.1, u.z, yaw, 0, 1.15);
+        this._e.set(0, R.spin, 0, 'YXZ'); this._q.setFromEuler(this._e);
+        this._m.compose(this._v.set(u.x, y + h + 3.05, u.z), this._q, this._s.set(1.15, 1.15, 1.15));
+        if (c.heli <= R.rotor.instanceMatrix.count) R.rotor.setMatrixAt(c.heli - 1, this._m);
+        if (!moving) this.putFig('stand', u.x + (m.x - u.x) * 0.85, gh(m.x, m.z) + 0.12, u.z + (m.z - u.z) * 0.85, yaw, 0, 0, RED);
+      } else if (u.kind === 'sled') {
+        if (winter) {
+          put(R.sled, 'sled', u.x, y + 0.05, u.z, yaw, pitch, 1.2);
+          if (moving) {
+            this.putFig('sit', u.x, y + 0.75, u.z, yaw, pitch, 0, RED, MAN * 0.95);
+            if (u.carry) this.putFig('sit', u.x - fx * 0.8, y + 0.75, u.z - fz * 0.8, yaw, pitch, 0, u.ci, MAN * 0.95);
+          }
+        } else put(R.car, 'car', u.x, y + 0.05, u.z, yaw, pitch, 1.1);
+        if (!moving) this.putFig('stand', u.x + (m.x - u.x) * 0.6, gh(m.x, m.z) + 0.12, u.z + (m.z - u.z) * 0.6, yaw, 0, 0, RED);
+      } else {
+        // Akja: im Winter auf Ski mit dem Schlitten im Schlepp, im Sommer zu zweit mit der Trage
+        const bx = u.x - fx * 2.4, bz = u.z - fz * 2.4;
+        if (!moving) {
+          put(R.akja, 'akja', m.x + fz * 1.4, gh(m.x, m.z) + 0.1, m.z - fx * 1.4, yaw, 0, 1);
+          this.putFig('stand', u.x, y + 0.12, u.z, yaw, 0, 0, RED);
+          if (!winter) this.putFig('stand', m.x - fz * 1.2, gh(m.x, m.z) + 0.12, m.z + fx * 1.2, yaw + Math.PI, 0, 0, RED);
+        } else if (winter) {
+          this.putFig('ski', u.x, y + 0.12, u.z, yaw, pitch, 0, RED);
+          put(R.akja, 'akja', bx, gh(bx, bz) + 0.1, bz, yaw, pitch, 1);
+          if (u.carry) this.putFig('fallen', bx, gh(bx, bz) + 0.4, bz, yaw + Math.PI, 0, 0, u.ci, MAN * 0.95);
+        } else {
+          const b2 = Math.abs(Math.sin(R.spin * 2)) * 0.15;
+          this.putFig('walk', u.x, y + 0.12 + b2, u.z, yaw, 0, 0, RED);
+          this.putFig('walk', u.x - fx * 4.8, gh(u.x - fx * 4.8, u.z - fz * 4.8) + 0.12 + b2, u.z - fz * 4.8, yaw, 0, 0, RED);
+          if (u.carry) { put(R.akja, 'akja', bx, gh(bx, bz) + 0.9, bz, yaw, 0, 1); this.putFig('fallen', bx, gh(bx, bz) + 1.2, bz, yaw + Math.PI, 0, 0, u.ci, MAN * 0.95); }
+        }
+      }
+    }
+    for (const k in c) this.flushInst(R[k], c[k]);
+    this.flushInst(R.rotor, c.heli);
   },
 
   // ---------- Bergschatten und Wolkenschatten ----------
@@ -3652,12 +3745,19 @@ const S3 = {
       if (spec.b) grp.add(this.handleMesh(spec.b.x, spec.b.z, 0xd6453a, hs * 1.2));
     } else if (spec.kind === 'building') {
       const pl = spec.plan;
-      const m = this.model('b-' + pl.type, () => makeBuilding(pl.type));
       const mat = new THREE.MeshBasicMaterial({ color: pl.ok ? 0x6fdc8c : 0xff6a5a, transparent: true, opacity: 0.55, depthWrite: false });
+      const d = BUILDINGS[pl.type];
+      if (d.course) {
+        // Rennstrecke: rastet auf die Piste ein; ohne passendes Stück nur eine rote Marke an der angetippten Stelle
+        if (pl.snapped) { grp.add(this.courseModel(pl.x, th(G, pl.x, pl.z), pl.z, pl.rot, { mat, ghost: true })); grp.add(this.strip(this.coursePts(pl.x, pl.z, pl.rot), d.w, pl.ok ? 0x2fbf6a : 0xd03030, 0.3)); }
+        else grp.add(this.ringMesh(pl.x, pl.z, 14, 0xd03030));
+        this.root.add(grp);
+        return;
+      }
+      const m = this.model('b-' + pl.type, () => makeBuilding(pl.type));
       const gm = this.instModel(m, pl.x, th(G, pl.x, pl.z), pl.z, pl.rot, { mat, ghost: true });
       gm.scale.setScalar(BUILDINGS[pl.type].ms || 1);
       grp.add(gm);
-      const d = BUILDINGS[pl.type];
       const corners = rectCorners({ x: pl.x, z: pl.z, w: d.w, d: d.d, rot: pl.rot });
       const pts = [...corners, corners[0]].map(([x, z]) => new THREE.Vector3(x, th(G, x, z) + 0.8, z));
       const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: pl.ok ? 0x1f9a4a : 0xd03030, depthTest: false }));
@@ -3671,8 +3771,15 @@ const S3 = {
       if (o.kind === 'path') grp.add(this.strip(o.pts, o.width + 6, 0xffc400, 0.35));
       else if (o.kind === 'building') {
         const d = BUILDINGS[o.type];
-        grp.add(this.ringMesh(o.x, o.z, Math.max(d.w, d.d) * 0.75 + 3, 0xffc400));
+        if (d.course) grp.add(this.strip(this.coursePts(o.x, o.z, o.rot), d.w + 6, 0xffc400, 0.35));
+        else grp.add(this.ringMesh(o.x, o.z, Math.max(d.w, d.d) * 0.75 + 3, 0xffc400));
         if (d.radius) grp.add(this.ringMesh(o.x, o.z, bDef(o).radius, 0x58b4ff));
+        // Einzugsbereich (Gastro, Spielplatz, Aussicht): nur wer innerhalb vorbeikommt, kehrt ein
+        if (hasReach(o.type)) {
+          this.reachMat = this.reachMat || this.radiusDiscMat(0xff9f0a);
+          const m = new THREE.Mesh(this.drapedDisc(o.x, o.z, buildingReach(o), 48), this.reachMat);
+          m.renderOrder = 4; grp.add(m);
+        }
       } else if (o.kind === 'lift') {
         grp.add(this.ringMesh(o.a.x, o.a.z, 16, 0xffc400)); grp.add(this.ringMesh(o.b.x, o.b.z, 16, 0xffc400));
       } else if (o.kind === 'parcel') {
@@ -3773,6 +3880,7 @@ const S3 = {
     this.updateTownDetail();
     this.updateLighting(dt);
     this.updateShadowCasters();
+    Show.update(dt);
     this.updateDynamic();
     this.updateTraffic(dt);
     this.updateParticles(dt);

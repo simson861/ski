@@ -101,6 +101,7 @@ const Bench = {
     this.layout(G);
     for (const id of ['bus', 'road']) startVillageProject(G, id);
     G.village.houses = 35; // so viele Tagesgäste, dass um 11 Uhr gut 300 Gäste-Agenten am Berg sind
+    refreshLiftsNear(G);
     buildNav(G); updatePathStatus(G); computePlan(G);
     G.speed = 1; G.tutorial = -1;
     while (G.time < 660) simStep(G, 0.2);

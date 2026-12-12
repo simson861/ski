@@ -6,7 +6,7 @@ function newToday() {
     tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, schlitten: 0, land: 0, reward: 0,
     costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0, costGoods: 0,
     build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0, rodler: 0,
-    cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0, apres: 0 },
+    cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0, apres: 0, help: 0 },
   };
 }
 
@@ -100,6 +100,7 @@ function addFeeders(G) {
     l.feeder = true;
   }
   clearDecorAtLifts(G);
+  refreshLiftsNear(G);
 }
 
 
@@ -642,6 +643,12 @@ function planLift(G, type, a, b, editOf, opts) {
   for (const s of liftStations(fake)) for (const o of obs) if (!linked(o) && obbOverlap(s, o, 2)) { res.err = 'Eine Station ist blockiert.'; return res; }
   // Seilverlauf prüfen: Zwischenpunkte im eigenen Gelände
   for (let f = 0.1; f < 1; f += 0.1) if (!isOwned(G, lerp(a.x, b.x, f), lerp(a.z, b.z, f))) { res.err = 'Die Trasse führt über fremdes Gelände.'; return res; }
+  // Schlepplifte und Förderbänder ziehen am Boden: nicht über Häuser und nicht übers Wasser (Seilbahnen schweben darüber)
+  if (def.ground && !def.rail) {
+    for (let s = 10; s < len - 10; s += 10) { const e = waterBlocksPath(lerp(a.x, b.x, s / len), lerp(a.z, b.z, s / len)); if (e) { res.err = e; return res; } }
+    fake.g = liftGeom(G, fake);
+    if (liftRoofs(G, fake, liftTrack(type) + 1).some((r) => r.f1 > 0.02 && r.f0 < 0.98)) { res.err = 'Ein ' + def.name + ' kann nicht über Gebäude führen.'; return res; }
+  }
   res.inValley = inValley(G, a.x, a.z);
   res.ok = true;
   return res;
@@ -705,6 +712,7 @@ function buildLift(G, plan, editOf) {
     const op = { x: s.x, z: s.z, w: s.w, d: s.d, rot: s.rot, pad: 6 };
     applyLevel(G, op, true); G.levels.push(op);
     for (const t of treesInRect(G, s.x, s.z, s.w, s.d, s.rot, 4)) cutTree(G, t);
+    refreshLiftsNear(G, s.x, s.z, s.w); // eingeebnetes Gelände unter anderen Liften
   }
   for (const t of liftTrees(G, l)) cutTree(G, t);
   pay(G, plan.cost, 'build');
@@ -719,35 +727,16 @@ function liftTrees(G, l) {
   return treesInRect(G, (l.a.x + l.b.x) / 2, (l.a.z + l.b.z) / 2, Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), liftWidth(l.type), Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x), 2);
 }
 
+// Lage der Trasse: Stationen, Höhen, Länge, Richtung
+function liftGeom(G, l) {
+  const ay = th(G, l.a.x, l.a.z), by = th(G, l.b.x, l.b.z), len = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
+  return { ax: l.a.x, az: l.a.z, ay, bx: l.b.x, bz: l.b.z, by, len, dx: (l.b.x - l.a.x) / len, dz: (l.b.z - l.a.z) / len, ang: Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x) };
+}
 function initLiftRuntime(G, l) {
   const def = LIFTS[l.type];
-  const ay = th(G, l.a.x, l.a.z), by = th(G, l.b.x, l.b.z);
-  const len = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
-  l.g = { ax: l.a.x, az: l.a.z, ay, bx: l.b.x, bz: l.b.z, by, len, dx: (l.b.x - l.a.x) / len, dz: (l.b.z - l.a.z) / len, ang: Math.atan2(l.b.z - l.a.z, l.b.x - l.a.x) };
-  // Stützen
-  const sp = def.pylonSp || 120;
-  const n = def.pylon === 'none' ? 0 : Math.max(0, Math.round(len / sp) - 1);
-  const stH = STATION_H[def.station];
-  const S = [{ f: 0, x: l.a.x, z: l.a.z, ground: ay, top: ay + stH, station: true }];
-  for (let k = 1; k <= n; k++) {
-    const f = k / (n + 1), x = lerp(l.a.x, l.b.x, f), z = lerp(l.a.z, l.b.z, f), g = th(G, x, z);
-    S.push({ f, x, z, ground: g, top: g + def.pylonH });
-  }
-  S.push({ f: 1, x: l.b.x, z: l.b.z, ground: by, top: by + stH, station: true });
-  if (!def.ground) {
-    const clear = def.pylonH * 0.55;
-    for (let it = 0; it < 6; it++) {
-      for (let k = 0; k < S.length - 1; k++) {
-        const s0 = S[k], s1 = S[k + 1];
-        for (let q = 1; q < 8; q++) {
-          const f = q / 8, x = lerp(s0.x, s1.x, f), z = lerp(s0.z, s1.z, f);
-          const need = th(G, x, z) + clear - lerp(s0.top, s1.top, f);
-          if (need > 0) { if (!s1.station && f > 0.5) s1.top += need; else if (!s0.station) s0.top += need; else if (!s1.station) s1.top += need; }
-        }
-      }
-    }
-  }
-  l.supports = S;
+  l.g = liftGeom(G, l);
+  const len = l.g.len;
+  l.supports = liftSupports(G, l);
   l.cars = [];
   if (def.shuttle) {
     l.cars.push({ pos: 0, dir: 1, riders: [] }, { pos: len, dir: -1, riders: [] });
@@ -761,18 +750,150 @@ function initLiftRuntime(G, l) {
   l.ridesToday = l.ridesToday || 0; l.waitSum = l.waitSum || 0; l.waitN = l.waitN || 0;
 }
 // Seilhöhe (Welt-y) bei Anteil f
-function cableY(l, f) {
-  const S = l.supports;
+function cableY(l, f) { return cableAt(l.supports, LIFTS[l.type], l.g.len, f); }
+function cableAt(S, d, len, f) {
   for (let i = 0; i < S.length - 1; i++) {
     const a = S[i], b = S[i + 1];
     if (f <= b.f || i === S.length - 2) {
       const u = clamp((f - a.f) / (b.f - a.f || 1), 0, 1);
-      const d = LIFTS[l.type];
-      const sag = (d.ground ? 0.5 : d.pylon === 'lattice' ? 6 : 2.5) * 4 * u * (1 - u) * Math.min(d.pylon === 'lattice' ? 6 : 3, (b.f - a.f) * l.g.len / 60);
-      return lerp(a.top, b.top, u) - sag;
+      return lerp(a.top, b.top, u) - cableSag(d, (b.f - a.f) * len, u);
     }
   }
   return S[0].top;
+}
+// Durchhang des Seils im Feld zwischen zwei Stützen (Spannweite span Meter) an der Stelle u (0 … 1)
+function cableSag(d, span, u) {
+  return (d.ground ? 0.5 : d.pylon === 'lattice' ? 6 : 2.5) * 4 * u * (1 - u) * Math.min(d.pylon === 'lattice' ? 6 : 3, span / 60);
+}
+// Abstand des Seils über Gelände und Dächern: Bügel, Sessel oder Kabine hängen darunter, dazu Luft
+function liftClear(d) { const hang = CARRIER_HANG[d.carrier] || 4; return d.ground ? hang + 1 : Math.max(d.pylonH * 0.55, hang + 2); }
+
+// Gebäude, Ortshäuser und Ferienhäuser unter der Trasse (halbe Breite hw): Lage längs der Trasse (f0 … f1),
+// Grundriss und Dachhöhe (Welt-y)
+function liftRoofs(G, l, hw) {
+  const g = l.g, out = [];
+  const add = (o, base, h) => {
+    if (distSeg(o.x, o.z, g.ax, g.az, g.bx, g.bz)[0] > hw + Math.max(o.w, o.d) * 0.75) return;
+    let s0 = Infinity, s1 = -Infinity, q0 = Infinity, q1 = -Infinity;
+    for (const [cx, cz] of rectCorners(o)) {
+      const s = (cx - g.ax) * g.dx + (cz - g.az) * g.dz, q = (cz - g.az) * g.dx - (cx - g.ax) * g.dz;
+      s0 = Math.min(s0, s); s1 = Math.max(s1, s); q0 = Math.min(q0, q); q1 = Math.max(q1, q);
+    }
+    if (q1 < -hw || q0 > hw || s1 < 0 || s0 > g.len) return;
+    out.push({ f0: s0 / g.len, f1: s1 / g.len, top: base + h, o });
+  };
+  // Grundfläche wie beim Zeichnen: Ortshäuser stehen auf der tiefsten Ecke, alles andere auf der Mitte
+  const low = (o) => Math.min(th(G, o.x, o.z), ...rectCorners(o).map(([x, z]) => th(G, x, z)));
+  for (const b of G.buildings) {
+    const H = BUILD_H[b.type] || [12];
+    for (const f of bFoot(b)) add(f, th(G, f.x, f.z), H[Math.min(H.length, b.level || 1) - 1]);
+  }
+  // viele echte Häuser: nur die Rasterzellen entlang der Trasse abfragen
+  let decor = G.decor;
+  if (decor.length >= 400) {
+    const near = decorNear(G), set = new Set();
+    for (let s = 0; s <= g.len + 50; s += 100) for (const o of near(g.ax + g.dx * Math.min(s, g.len), g.az + g.dz * Math.min(s, g.len), 50 + hw)) set.add(o);
+    decor = set;
+  }
+  for (const o of decor) {
+    if (!CURMAP) add(o, th(G, o.x, o.z), o.kind === 'kirche' ? CHURCH_H : o.kind === 'bus' ? 4 : (HOUSE_H[o.v] || 10) * 1.15);
+    // echte Orte (makeTownBlocks): Wandhöhe plus Dach und Kamin; Kirchen nach Größe skaliert
+    else if (o.kind === 'kirche') add(o, low(o), CHURCH_H * clamp(Math.sqrt(o.w * o.d) / 20, 0.6, 1.3));
+    else add(o, low(o), (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) + Math.min(o.d * 0.375, 4.5) : 5.2 + (o.h % 3) * 1.25 + Math.min(o.d * 0.375, 3.8)) + 1);
+  }
+  if (G.village && G.village.houses) for (const o of villageBuilt(G)) add(o, th(G, o.x, o.z), (HOUSE_H[o.v] || 10) * (o.v >= 4 ? 1.15 : 1.25));
+  return out;
+}
+
+// Stützen eines Lifts (l.g muss stehen): Seil, Bügel, Sessel und Kabinen halten überall liftClear über dem Gelände
+// (auch seitlich an den Seilen) und über Dächern. Ausgangslage sind gleichmäßig verteilte Stützen; an der
+// schlimmsten Stelle wird eine Nachbarstütze erhöht oder, wenn sie dafür zu hoch würde, eine neue Stütze gesetzt
+// (nicht auf Dächer, nicht ins Wasser). Beides hebt das Seil nirgends ab, deshalb wird es mit jedem Schritt besser.
+// Stützen werden nicht gespeichert: Beim Laden und nach Bauten in der Nähe (refreshLiftsNear) neu berechnet.
+function liftSupports(G, l) {
+  const d = LIFTS[l.type], g = l.g, len = g.len, stH = STATION_H[d.station];
+  const S = [{ f: 0, x: g.ax, z: g.az, ground: g.ay, top: g.ay + stH, station: true }];
+  const end = { f: 1, x: g.bx, z: g.bz, ground: g.by, top: g.by + stH, station: true };
+  if (d.pylon === 'none' || d.rail) { S.push(end); return S; }
+  const clear = liftClear(d), tr = liftTrack(l.type), hw = tr + 3;
+  // Mindesthöhe des Seils je Messpunkt (alle 4 m); in den Stationen keine, davor ansteigend bis zum vollen Abstand
+  const N = Math.max(8, Math.ceil(len / 4)), R = new Float64Array(N + 1);
+  const half = liftStations(l)[0].w / 2, ramp = Math.max(40, clear * 4), cs = Math.min(clear, stH * 0.7);
+  for (let k = 0; k <= N; k++) {
+    const s = k / N * len, ds = Math.min(s, len - s);
+    if (ds <= half) { R[k] = -Infinity; continue; }
+    const x = g.ax + g.dx * s, z = g.az + g.dz * s;
+    const ground = Math.max(th(G, x, z), th(G, x - g.dz * tr, z + g.dx * tr), th(G, x + g.dz * tr, z - g.dx * tr));
+    R[k] = ground + (ds - half >= ramp ? clear : cs + (clear - cs) * (ds - half) / ramp);
+  }
+  const roofs = liftRoofs(G, l, hw);
+  for (const r of roofs) for (let k = Math.max(0, Math.floor(r.f0 * N)); k <= Math.min(N, Math.ceil(r.f1 * N)); k++) if (R[k] > -Infinity) R[k] = Math.max(R[k], r.top + clear);
+  const Rat = (f) => R[clamp(Math.round(f * N), 0, N)];
+  // Stützenplatz: nicht auf Dächern, nicht im Wasser; sonst ein Stück entlang der Trasse ausweichen (zwischen lo und hi)
+  const spot = (f, lo, hi) => {
+    for (const off of [0, 5, -5, 10, -10, 15, -15, 20, -20, 30, -30, 40, -40]) {
+      const ff = f + off / len; if (ff < lo || ff > hi) continue;
+      const x = g.ax + g.dx * ff * len, z = g.az + g.dz * ff * len;
+      if (inLake(x, z) || roofs.some((r) => pointInRect(r.o, x, z, 3))) continue;
+      return { f: ff, x, z, ground: th(G, x, z) };
+    }
+    return null;
+  };
+  const sp = d.pylonSp || 120, n = Math.max(0, Math.round(len / sp) - 1);
+  for (let k = 1; k <= n; k++) {
+    const p = spot(k / (n + 1), (k - 0.5) / (n + 1), (k + 0.5) / (n + 1));
+    if (p) { p.top = p.ground + d.pylonH; S.push(p); }
+  }
+  S.push(end);
+  const maxH = d.pylonH * (d.ground ? 1.3 : 2.2), minGap = (d.ground ? 10 : Math.min(sp * 0.25, 40)) / len;
+  // schlimmste Stelle je Spannfeld: wie weit liegt das Seil unter der Mindesthöhe? (nach jeder Änderung nur die
+  // betroffenen Felder neu)
+  // needA/needB: so weit müsste die Stütze am Anfang/Ende allein steigen, damit das ganze Feld frei ist
+  const spanLack = (i) => {
+    const a = S[i], b = S[i + 1], span = (b.f - a.f) * len, w = { lack: 0.05, k: -1, u: 0, needA: 0, needB: 0 };
+    for (let k = Math.ceil(a.f * N); k <= Math.min(N, Math.floor(b.f * N)); k++) {
+      if (R[k] === -Infinity) continue;
+      const u = (k / N - a.f) / (b.f - a.f || 1), lack = R[k] - (lerp(a.top, b.top, u) - cableSag(d, span, u));
+      if (lack <= 0.05) continue;
+      if (lack > w.lack) { w.lack = lack; w.k = k; w.u = u; }
+      w.needA = Math.max(w.needA, u < 0.98 ? lack / (1 - u) : Infinity); w.needB = Math.max(w.needB, u > 0.02 ? lack / u : Infinity);
+    }
+    return w;
+  };
+  const W = [];
+  for (let i = 0; i < S.length - 1; i++) W.push(spanLack(i));
+  for (let it = 0; it < 150; it++) {
+    let wi = -1;
+    for (let i = 0; i < W.length; i++) if (W[i].k >= 0 && (wi < 0 || W[i].lack > W[wi].lack)) wi = i;
+    if (wi < 0) break;
+    const { lack: worst, u: wu, needA, needB } = W[wi], a = S[wi], b = S[wi + 1], f = W[wi].k / N;
+    const redo = (i0, i1) => { for (let i = Math.max(0, i0); i <= Math.min(W.length - 1, i1); i++) W[i] = spanLack(i); };
+    // Stützen erhöhen (eine oder beide Nachbarn): die Variante mit der geringsten Überhöhe
+    let best = null;
+    const raise = (list) => {
+      if (list.some(([s, dl]) => s.station || !isFinite(dl) || s.top + dl - s.ground > maxH)) return;
+      const over = Math.max(...list.map(([s, dl]) => s.top + dl - s.ground - d.pylonH));
+      if (!best || over < best.over) best = { over, list };
+    };
+    raise([[b, needB]]);
+    raise([[a, needA]]);
+    raise([[a, worst], [b, worst]]);
+    // neue Stütze, wenn Erhöhen nicht reicht oder die Stütze deutlich höher als üblich würde (Schlepplifte: fast immer)
+    const p = (!best || best.over > d.pylonH * (d.ground ? 0.1 : 0.4)) && spot(f, a.f + minGap, b.f - minGap);
+    if (p) { p.top = Math.max(p.ground + d.pylonH, Rat(p.f) + 0.3, cableAt(S, d, len, p.f)); S.splice(wi + 1, 0, p); W.splice(wi, 0, null); redo(wi, wi + 1); continue; }
+    if (best) { for (const [s, dl] of best.list) s.top += dl; redo(wi - 1, wi + 1); continue; }
+    // weder noch (zu eng für eine neue Stütze): die Nachbarstütze trotzdem erhöhen; zwischen zwei Stationen geht nichts
+    if (!b.station && wu > 0.05) b.top += worst / wu;
+    else if (!a.station && wu < 0.95) a.top += worst / (1 - wu);
+    else { W[wi].k = -1; continue; }
+    redo(wi - 1, wi + 1);
+  }
+  return S;
+}
+// Gebäude gebaut, versetzt, ausgebaut oder abgerissen, Dorf gewachsen: Stützen der Lifte in der Nähe (ohne x: aller Lifte)
+// neu setzen. Betrifft nur die Darstellung; Fahrzeuge und Gäste laufen weiter.
+function refreshLiftsNear(G, x, z, r = 0) {
+  for (const l of G.lifts) if (l.g && (x === undefined || distSeg(x, z, l.a.x, l.a.z, l.b.x, l.b.z)[0] < r + 40)) l.supports = liftSupports(G, l);
 }
 
 // ---------- Bauzeit ----------
@@ -785,6 +906,65 @@ function instantBuild(G, kind, type, editOf) {
 }
 function buildDays(days, express) { return express ? Math.max(1, Math.ceil(days / 2)) : days; }
 
+// ---------- Zeitmessanlage: Rennstrecke auf einem geraden Pistenstück ----------
+// Sucht zur angetippten Stelle (x, z) ein gerades, COURSE_LEN m langes Stück der nächsten Piste, das diese Stelle
+// enthält – möglichst mittig. Ergebnis: Mitte und Richtung (Start oben, Ziel unten, lokal −z → +z) oder err.
+// Auch ohne passendes Stück steht in rot die Richtung der Piste an dieser Stelle (alte Spielstände).
+function planCourse(G, x, z) {
+  const name = BUILDINGS.zeitmessung.name, L = COURSE_LEN;
+  let p = null, nd = 1e9;
+  for (const q of G.paths) {
+    if (q.type !== 'piste') continue;
+    const [d] = distToPath(q, x, z);
+    if (d < q.width / 2 && d < nd) { nd = d; p = q; }
+  }
+  if (!p) return { err: name + ' gehört auf eine Piste.' };
+  const P = p.pts, cum = [0];
+  for (let k = 1; k < P.length; k++) cum.push(cum[k - 1] + Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z));
+  const total = cum[cum.length - 1];
+  let s = 0, bd = 1e9;
+  for (let k = 0; k < P.length - 1; k++) {
+    const [d, u] = distSeg(x, z, P[k].x, P[k].z, P[k + 1].x, P[k + 1].z);
+    if (d < bd) { bd = d; s = cum[k] + u * (cum[k + 1] - cum[k]); }
+  }
+  const at = (t) => {
+    t = clamp(t, 0, total);
+    let k = 0; while (k < P.length - 2 && cum[k + 1] < t) k++;
+    const u = clamp((t - cum[k]) / (cum[k + 1] - cum[k] || 1), 0, 1);
+    return { x: lerp(P[k].x, P[k + 1].x, u), z: lerp(P[k].z, P[k + 1].z, u) };
+  };
+  // Richtung bergab (Start → Ziel) als Drehung: lokal +z zeigt von A nach B
+  const rotOf = (A, B) => { const dx = B.x - A.x, dz = B.z - A.z, l = Math.hypot(dx, dz) || 1; return Math.atan2(-dx / l, dz / l); };
+  const res = { p, rot: rotOf(at(s - 10), at(s + 10)) };
+  if (total < L) { res.err = 'Die Piste ist zu kurz: Die Rennstrecke braucht ' + L + ' m gerade Piste.'; return res; }
+  const tol = Math.max(COURSE_BEND, p.width * 0.25);
+  // mögliche Startpunkte s0 (in 10-m-Schritten), die angetippte Stelle liegt mindestens 20 m innerhalb der Strecke
+  const lo = Math.max(0, s - L + 20), hi = Math.min(total - L, s - 20), mid = clamp(s - L / 2, lo, hi);
+  const cand = [];
+  for (let t = lo; t <= hi + 0.01; t += 10) cand.push(t);
+  if (hi >= lo) cand.push(mid);
+  cand.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  for (const s0 of cand) {
+    const A = at(s0), B = at(s0 + L), dx = B.x - A.x, dz = B.z - A.z, l = Math.hypot(dx, dz) || 1;
+    let dev = 0;
+    for (let t = 10; t < L; t += 10) { const q = at(s0 + t); dev = Math.max(dev, Math.abs((q.x - A.x) * dz - (q.z - A.z) * dx) / l); }
+    if (dev > tol || l < L * 0.98) continue;
+    const up = th(G, A.x, A.z) >= th(G, B.x, B.z);
+    return { ok: true, p, x: (A.x + B.x) / 2, z: (A.z + B.z) / 2, rot: up ? rotOf(A, B) : rotOf(B, A) };
+  }
+  res.err = 'Die Piste ist hier nicht gerade genug: Die Rennstrecke braucht ' + L + ' m gerade Piste für Start und Ziel.';
+  return res;
+}
+// Rennstrecke: Starthaus (−) und Ziel (+) liegen so weit vor/hinter der Mitte (lokal z)
+const COURSE_END = COURSE_LEN / 2 - 10;
+// Grundflächen zum Antippen und unter Liftseilen: bei der Rennstrecke nur Start- und Zielbereich, sonst das ganze Gebäude
+function bFoot(b) {
+  const d = BUILDINGS[b.type];
+  if (!d.course) return [{ x: b.x, z: b.z, w: d.w, d: d.d, rot: b.rot }];
+  const s = Math.sin(b.rot), c = Math.cos(b.rot);
+  return [-COURSE_END, COURSE_END].map((lz) => ({ x: b.x - lz * s, z: b.z + lz * c, w: d.w + 4, d: 22, rot: b.rot }));
+}
+
 // ---------- Gebäude ----------
 function planBuilding(G, type, x, z, rot, moveOf) {
   const def = BUILDINGS[type];
@@ -792,18 +972,27 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   if (unlockLocked(G, def)) { res.err = def.name + ' gibt es erst ab ' + unlockLabel(def) + '.'; return res; }
   res.instant = instantBuild(G, moveOf ? 'move' : 'building', type);
   res.days = res.instant ? 0 : BDAYS[type] || 2;
+  // Rennstrecke: rastet auf ein gerades Pistenstück ein, Lage und Richtung kommen von der Piste
+  if (def.course) {
+    const c = planCourse(G, x, z);
+    if (!c.ok) { res.err = c.err; return res; }
+    x = res.x = c.x; z = res.z = c.z; rot = res.rot = c.rot; res.snapped = true;
+  }
   const o = { x, z, w: def.w, d: def.d, rot };
   for (const [cx, cz] of rectCorners(o)) {
     if (!inPlay(cx, cz)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, cx, cz)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe es unter „Land“.'; return res; }
   }
   if (inVillage(x, z)) { res.err = 'Im Dorf ist kein Platz.'; return res; }
-  if (inLake(x, z, Math.max(def.w, def.d) / 2)) { res.err = 'Nicht in den See bauen.'; return res; }
+  if (!def.course && inLake(x, z, Math.max(def.w, def.d) / 2)) { res.err = 'Nicht in den See bauen.'; return res; }
   if (def.valley && !inValley(G, x, z)) { res.err = def.name + ' geht nur im Tal (grün markiert).'; return res; }
   let hmin = 1e9, hmax = -1e9;
   for (const [cx, cz] of rectCorners(o).concat([[x, z]])) { const h = th(G, cx, cz); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); }
-  if (hmax - hmin > Math.max(8, Math.hypot(def.w, def.d) * 0.45)) { res.err = 'Zu steil zum Bauen.'; return res; }
-  for (const ob of obstacles(G, moveOf, { x, z, r: 60 })) if (obbOverlap(o, ob, 2)) { res.err = 'Hier steht schon etwas.'; return res; }
+  if (!def.course && hmax - hmin > Math.max(8, Math.hypot(def.w, def.d) * 0.45)) { res.err = 'Zu steil zum Bauen.'; return res; }
+  for (const ob of obstacles(G, moveOf, { x, z, r: def.course ? def.d / 2 + 20 : 60 })) {
+    if (def.course && ob.ref.kind === 'building' && BUILDINGS[ob.ref.type].w <= 6) continue; // Schneekanonen & Co. am Pistenrand
+    if (obbOverlap(o, ob, 2)) { res.err = def.course ? 'Auf der Strecke steht schon etwas.' : 'Hier steht schon etwas.'; return res; }
+  }
   if (def.needPiste && !G.paths.some((p) => p.type === 'piste' && distToPath(p, x, z)[0] < p.width / 2)) { res.err = def.name + ' gehört auf eine Piste.'; return res; }
   if (!def.onPiste) {
     for (const p of G.paths) {
@@ -839,8 +1028,10 @@ function placeBuilding(G, plan, moveOf) {
     G.buildings.push(b); G.byId.set(b.id, b);
     if (plan.type === 'teich' && !b.build) G.water = (G.water || 0) + def.water * 0.6;
   }
+  const from = moveOf ? { x: b.x, z: b.z } : null;
   Object.assign(b, { x: plan.x, z: plan.z, rot: plan.rot });
-  const small = def.w <= 6;
+  const small = def.w <= 6 || def.course; // die Rennstrecke folgt dem Hang, nichts einebnen
+  if (def.course) b.course = 1;
   if (!small) {
     const op = { x: b.x, z: b.z, w: def.w, d: def.d, rot: b.rot, pad: 8, cut: 1 };
     applyLevel(G, op, true); G.levels.push(op);
@@ -853,6 +1044,8 @@ function placeBuilding(G, plan, moveOf) {
   b.y = buildingGround(G, b);
   for (const t of plan.trees) cutTree(G, t);
   pay(G, plan.cost, 'build');
+  const r = Math.max(def.w, def.d);
+  refreshLiftsNear(G, b.x, b.z, r); if (from) refreshLiftsNear(G, from.x, from.z, r);
   return b;
 }
 // Ausbau auf die nächste Stufe
@@ -874,6 +1067,7 @@ function startUpgrade(G, b, plan) {
   b.level = (b.level || 1) + 1;
   b.age = 0; // Ausbau erneuert das Gebäude
   if (plan.days) b.build = { days: plan.days, total: plan.days, upgrade: true };
+  refreshLiftsNear(G, b.x, b.z, Math.max(BUILDINGS[b.type].w, BUILDINGS[b.type].d)); // höheres Gebäude
 }
 
 // Generalrevision: Lift oder Gebäude wieder wie neu (kein Verschleiß mehr), kostet einen Teil des Neuwerts
@@ -950,7 +1144,7 @@ function removeObject(G, o) {
     refund = o.cost * 0.4; G.lifts = G.lifts.filter((l) => l !== o);
     for (const l of G.lifts) { if (l.prev === o.id) delete l.prev; if (l.next === o.id) delete l.next; }
   }
-  else if (o.kind === 'building') { refund = o.cost * 0.4; G.buildings = G.buildings.filter((b) => b !== o); }
+  else if (o.kind === 'building') { refund = o.cost * 0.4; G.buildings = G.buildings.filter((b) => b !== o); refreshLiftsNear(G, o.x, o.z, Math.max(BUILDINGS[o.type].w, BUILDINGS[o.type].d)); }
   o.removed = true;
   G.byId.delete(o.id);
   if (!isSandbox(G)) G.money += refund;
@@ -969,7 +1163,7 @@ function serialize(G) {
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
     lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined, prev: l.prev || undefined, next: l.next || undefined, age: l.age || undefined })),
-    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null, age: b.age || undefined })),
+    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null, age: b.age || undefined, course: b.course || undefined })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {},
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
@@ -1004,6 +1198,13 @@ function deserialize(str) {
   for (const l of o.lifts) { const type = LIFT_ALIAS[l.type] || l.type; G.lifts.push({ ...l, type, opts: l.opts || { color: LIFTS[type].color, extras: [] }, kind: 'lift', broken: 0, ridesToday: 0 }); }
   clearDecorAtLifts(G);
   for (const b of o.buildings) G.buildings.push({ ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: buildingGround(G, b) });
+  // ältere Stände: die kurze Zeitmessanlage wird zur Rennstrecke längs der Piste (geht das nicht gerade, folgt sie der Pistenrichtung)
+  for (const b of G.buildings) if (BUILDINGS[b.type].course && !b.course) {
+    const c = planCourse(G, b.x, b.z);
+    if (c.ok) Object.assign(b, { x: c.x, z: c.z, y: th(G, c.x, c.z) });
+    if (c.rot !== undefined) b.rot = c.rot;
+    b.course = 1;
+  }
   Object.assign(G, {
     nextId: o.nextId, money: o.mode === 'sandbox' ? Infinity : o.money, loan: o.loan, price: o.price, prices: o.prices || {},
     year: o.year, season: o.season, day: o.day, weather: o.weather, temp: o.temp, wind: o.wind, snowBase: o.snowBase, newSnow: o.newSnow,

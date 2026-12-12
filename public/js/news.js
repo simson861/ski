@@ -3,6 +3,29 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.57.0', items: [
+    '🏔️ Neues Skigebiet: der Feldberg im Schwarzwald – mit 1.493 m der höchste Berg Deutschlands außerhalb der Alpen. Du startest in Feldberg-Ort mit Feldbergbahn und Zeigerbahn; Seebuck, Grafenmatt, Fahl, Herzogenhorn und Todtnauberg warten darauf, dass du sie verbindest',
+    '🚑 Die Pistenrettung rückt jetzt wirklich aus: Manche Stürze gehen nicht glimpflich aus, dann liegt der Gast auf der Piste und wartet auf Hilfe. Die nächste Station mit einem freien Team schickt Retter los – du siehst sie unterwegs',
+    '🛷 Stufe 1: Das Akja-Team fährt mit dem Lift hinauf und holt Verletzte mit dem Akja von der Piste. 🏍️ Stufe 2: Motorschlitten (im Sommer Geländewagen) fahren direkt hin – schneller und mit drei Teams. 🚁 Heliport: Der Hubschrauber fliegt zu Lawinen, in den Tiefschnee und zu weiten Einsätzen',
+    '🏔️ Bei Lawinen graben die Retter Verschüttete aus – mit Hubschrauber am schnellsten. Ohne Pistenrettung oder wenn alle Teams unterwegs sind, kommt nach langer Wartezeit die Talrettung: Das kostet Laune und etwas Ruf',
+    '🚵 Auch im Sommer: Mountainbiker stürzen (auf Trails öfter), Wanderer knicken mal um',
+    'ℹ️ Im Gebäudeblatt der Pistenrettung siehst du freie Teams, Einsätze heute und in der Saison, die mittlere Wartezeit und was jedes Team gerade tut. Tippe einen Verletzten an, um zu sehen, wann Hilfe kommt',
+    '🎤 Neues Event: Berg-Konzert mit einem Star! Neben deinem Bergrestaurant wird eine große Bühne aufgebaut – es kommen Hansi Hüttenkracher, DJ Lawine oder Resi Alpenglühn. Teuer (Gage!), bringt aber so viele Gäste wie kein anderes Event. Geht im Winter und im Sommer',
+    '👀 Events kann man jetzt ansehen: Wenn es losgeht, fragt das Spiel, ob du zusehen möchtest – dann fliegt die Kamera in die Vogelperspektive über das Geschehen. Über Menü → Events → „Ansehen“ kommst du jederzeit wieder hin',
+    '🏁 Jedes Event ist jetzt wirklich im Gebiet zu sehen: Skirennen mit Slalomtoren, Zielbogen und Läufern, Fackelabfahrt als Lichterkette mit Feuerwerk, Après-Ski-Party mit DJ-Bühne und Konfetti, Bergfest mit Musikpavillon, Maibaum und Tanz, Bike-Rennen mit Fahrern und Fans im Ziel',
+    '🎶 Bei Konzert, Party und Bergfest hörst du die Musik, wenn du in der Nähe bist',
+    '🐞 Behoben: Ein Event in den letzten Tagen einer Saison konnte dasselbe Event für die ganze nächste Saison sperren',
+    '🚡 Liftseile hängen nicht mehr im Berg oder in Häusern: Die Stützen richten sich jetzt nach dem Gelände – auf Kuppen und Graten kommt eine zusätzliche Stütze, über Senken, Hotels und Hütten werden sie höher. Das gilt auch für Pendel- und 3S-Bahnen und für alle schon gebauten Lifte',
+    '🏗️ Baust du ein Gebäude unter einen Lift, stellen sich dessen Stützen darauf ein',
+    '🎿 Schlepplifte, Tellerlifte und Förderbänder ziehen die Gäste am Boden – sie lassen sich deshalb nicht mehr über Häuser oder übers Wasser bauen',
+    '⏱️ Die Zeitmessanlage ist jetzt eine echte 300-m-Rennstrecke: Starthaus oben, Slalomtore und Zielbogen mit Anzeigetafel unten. Sie braucht ein gerades Pistenstück – tippe auf die Piste, die Strecke rastet von selbst passend ein. Schon gebaute Anlagen werden entlang ihrer Piste ausgerichtet',
+    '📋 Pisten-, Lift- und Gebäudeliste im Menü sind jetzt kompakt: pro Eintrag nur Name und Status (offen, gesperrt, Sackgasse, fährt, Störung, Zustand …). Ein Tipp auf den Namen klappt alle Details und Knöpfe auf',
+    '🏠 In der Gebäudeliste wählst du oben zusätzlich den Gebäudetyp – z. B. nur Skihütten oder nur Hotels, mit Anzahl',
+    '🚶 Im ersten Bergsommer gibt es jetzt zuerst Wanderwege – Bike-Trails für Mountainbiker kommen ab Sommer 2 dazu. Schon gebaute Trails bleiben natürlich',
+    '🍽️ Hütten, Restaurants, Bars, Spielplätze und Aussichtsplattformen haben jetzt einen dreimal so großen Einzugsbereich: Gäste kehren auch ein, wenn ihre Piste oder ihr Weg bis zu ca. 150 m entfernt vorbeiführt',
+    '🎯 Tippst du eine Hütte, ein Restaurant, eine Bar, einen Spielplatz oder eine Aussichtsplattform an, siehst du jetzt ihren Einzugsbereich als orangen Kreis',
+    '🅿️ Echte Gebiete: Orte weiter oben am Berg wie Stuben, Alpe Rauz, St. Christoph, Zürs, Hochgurgl oder Kolfuschg haben jetzt eine größere Talfläche – dort ist Platz für Parkplätze, Talstationen und Skischule. Almen ohne Straße bleiben Berg',
+  ] },
   { v: '2.55.2', items: [
     '🧱 Gebäude am Hang sehen jetzt aus wie echt gebaut: bergseitig eine Natursteinmauer direkt am Gebäude mit steiler Böschung dahinter, talseitig eine Aufschüttung. Keine frei stehenden Mauern mehr – und nie auf Pisten, Wegen oder an Liftstationen',
     '🌲 Bäume, wo für ein Gebäude Gelände abgetragen wurde, werden mitgefällt',

@@ -59,6 +59,37 @@ const Maps = {
       const x = i * cell, z = j * cell;
       M.valley[k] = M.H[k] < M.town.y + 150 || towns.some((p) => Math.hypot(p.x - x, p.z - z) < 700 && Math.abs(p.y - M.H[k]) < 80) ? 1 : 0;
     }
+    // Orte weiter oben (Stuben, Alpe Rauz, Zürs …) haben meist Parkplätze und Talstationen, liegen aber nicht im
+    // Talgrund: Um jeden Ort mit Straße und einigen Häusern zählt das nicht zu steile Gelände auf etwa seiner Höhe
+    // ebenfalls als Talboden (Dörfer 450 m, Weiler 300 m Umkreis), soweit es höchstens 120 m von Häusern oder Straßen
+    // entfernt ist (folgt der Ortschaft statt eines Kreises). Almen ohne Straße (Idalpe, Maisäße) bleiben Berg.
+    // Häuser und Straßen als Rasterzellen; „in der Nähe“ = Zelle im Umkreis m (plus halbe Zelle wegen des Rasters)
+    const gi = (v) => Math.min(n - 1, Math.max(0, Math.round(v / cell))), sB = new Uint16Array(n * n), sR = new Uint8Array(n * n);
+    for (const b of M.buildings) sB[gi(b[1]) * n + gi(b[0])]++;
+    for (const r of M.roads) for (let k = 0; k < r.p.length - 1; k++) {
+      const a = r.p[k], b = r.p[k + 1], st = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / cell));
+      for (let q = 0; q <= st; q++) sR[gi(a[1] + (b[1] - a[1]) * q / st) * n + gi(a[0] + (b[0] - a[0]) * q / st)] = 1;
+    }
+    const around = (i, j, m, f) => {
+      const rr = m / cell + 0.5, ri = Math.floor(rr);
+      for (let q = Math.max(0, j - ri); q <= Math.min(n - 1, j + ri); q++) for (let o = Math.max(0, i - ri); o <= Math.min(n - 1, i + ri); o++)
+        if ((o - i) * (o - i) + (q - j) * (q - j) <= rr * rr && f(q * n + o)) return true;
+      return false;
+    };
+    for (const p of M.places) {
+      const big = p.kind === 'town' || p.kind === 'village';
+      if (!big && p.kind !== 'hamlet') continue;
+      const pi = gi(p.x), pj = gi(p.z);
+      let nb = 0; around(pi, pj, 250, (k) => { nb += sB[k]; return false; });
+      if (nb < 8 || !around(pi, pj, 120, (k) => sR[k])) continue;
+      const y = hAt(p.x, p.z), R = big ? 450 : 300, dy = big ? 60 : 40, r = Math.ceil(R / cell);
+      for (let j = Math.max(1, pj - r); j <= Math.min(n - 2, pj + r); j++) for (let i = Math.max(1, pi - r); i <= Math.min(n - 2, pi + r); i++) {
+        const k = j * n + i;
+        if (M.valley[k] || Math.hypot(i * cell - p.x, j * cell - p.z) > R || Math.abs(M.H[k] - y) > dy) continue;
+        const gx = (M.H[k + 1] - M.H[k - 1]) / (2 * cell), gz = (M.H[k + n] - M.H[k - n]) / (2 * cell);
+        if (Math.hypot(gx, gz) < 0.3 && around(i, j, 120, (q) => sB[q] || sR[q])) M.valley[k] = 1;
+      }
+    }
     M.towns = towns;
     M.spawn = { x: M.town.x, z: M.town.z };
     // Talfluss oder Bergbach: Ein Fluss, der irgendwo näher als 450 m an einem Ort vorbeifließt, ist ein Talfluss (Ill,

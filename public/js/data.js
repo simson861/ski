@@ -35,6 +35,19 @@ const MIN_PER_SEC = 1.25;       // Spielminuten pro Sekunde bei Tempo 1
 const DAY_START = 465, DAY_END = 1350;    // 7:30 – 22:30
 const LIFT_OPEN = 510, LIFT_CLOSE = 990, NIGHT_CLOSE = 1260;
 const APRES_LAST = 1140, APRES_END = 1230; // Après-Ski: Einlass bis 19 Uhr, Sperrstunde 20:30
+// Pistenrettung (sim.js, updateRescue): Tempo hin/zurück in Metern pro Spielminute, Erstversorgung (work) bzw. Ausgraben
+// nach einer Lawine (dig) in Spielminuten, cost je Einsatz. Das Akja-Team fährt erst mit dem Lift hinauf (RESC_LIFT Minuten
+// plus Strecke / RESC_LIFT_M) und dann RESC_DROP Meter mit dem Akja hinunter zum Verletzten. Nach Liftschluss ist es
+// ohnehin am Berg (Schlusskontrolle) und fährt ohne Lift direkt hin.
+const RESC = {
+  akja: { name: 'Akja-Team', sname: 'Bergwacht zu Fuß', icon: '🛷', speed: 30, back: 34, work: 6, dig: 20, cost: 0 },
+  sled: { name: 'Motorschlitten', sname: 'Geländewagen', icon: '🏍️', sicon: '🚙', speed: 60, back: 55, work: 5, dig: 15, cost: 0 },
+  heli: { name: 'Hubschrauber', sname: 'Hubschrauber', icon: '🚁', speed: 110, back: 110, work: 4, dig: 8, cost: 600 },
+};
+const RESC_LIFT = 6, RESC_LIFT_M = 60, RESC_DROP = 150;
+const RESC_TAL = 50;       // so lange wartet ein Verletzter ohne (freie) Pistenrettung, bis die Talrettung ihn holt (Lawine: 60)
+const RESC_HELI_M = 700;   // ab dieser Entfernung (und bei Lawinen und im Tiefschnee) fliegt der Hubschrauber
+const INJURY = 0.0015;     // Anteil der gestürzten Gäste, die sich verletzen (je Gruppe × k, auf zu schwerer Piste doppelt)
 
 // Seilbahnen und Lifte (Hersteller sind erfunden, die Bahntypen sind echte Systeme)
 const MAKERS = { alpitec: 'Alpitec', gipfelwerk: 'Gipfelwerk', tauern: 'Tauern-Seiltechnik' };
@@ -90,6 +103,18 @@ const LIFT_ALIAS = { sessel: 'sessel6' };
 const CARRIER_SCALE = 1.1;
 // Seilhöhe in den Stationen (Umlaufrad) – Sessel und Kabinen hängen so, dass man ebenerdig einsteigt
 const STATION_H = { hut: 4.5, fix: 5.2, modern: 5.6, large: 7.4, tram: 9.5, rail: 0 };
+// So tief hängen Bügel, Sessel und Kabinen unter dem Seil (Meter, mit CARRIER_SCALE, gemessen an makeCarrier).
+// Das Seil hält diesen Abstand plus Luft über Gelände und Dächern (liftClear in world.js).
+const CARRIER_HANG = { plate: 3.7, tbar: 4.1, chair: 6.2, gondola: 5.4, kombi: 6.2, funitel: 7.2, tri: 7.2, tram: 9.2 };
+// Höhe der Gebäudemodelle je Ausbaustufe in Metern (mit Modellmaßstab ms, gemessen an makeBuilding), damit Liftseile
+// darüber hinwegführen. Bei neuen oder höheren Modellen nachmessen. Häuser: makeHouse(v) ohne Maßstab, Kirche: makeChurch.
+const BUILD_H = {
+  huette: [15, 15, 15], restaurant: [16, 16, 18.5], kiosk: [5.5, 5.5, 5.5], schirmbar: [12, 14.5, 19.5], gaudialm: [14, 14],
+  parkplatz: [4, 6.5, 13.5, 21.5], hotel: [21.5, 26, 30.5], resort: [31, 35.5, 40], verleih: [10, 10, 10], skischule: [10, 10, 10],
+  funpark: [5, 5, 6], zeitmessung: [6], rettung: [10, 10, 10], kanone: [9.5, 10, 11], teich: [6, 6, 7.5], sprengmast: [10, 10],
+  pistenraupe: [9.5, 9.5, 9.5], flutlicht: [19, 20, 20], spielplatz: [7, 12, 12], aussicht: [10, 10, 18.5], bikeshop: [10, 10, 10],
+};
+const HOUSE_H = [9, 9, 10.6, 9, 13.1, 13.1], CHURCH_H = 30.6;
 // halber Abstand zwischen Berg- und Talseil
 function liftTrack(type) {
   const d = LIFTS[type];
@@ -108,11 +133,11 @@ function liftComfort(l) {
   return Math.min(1, c);
 }
 
-// Wege: Pisten (Winter), Bike-Trails und Rodelbahn (Sommer)
+// Wege: Pisten (Winter), Wanderwege, Bike-Trails und Rodelbahn (Sommer)
 const PATHS = {
   piste: { name: 'Piste', icon: '⛷️', perM2: 0.28, width: [16, 70], defW: 32, season: 'winter',
     desc: 'Punkte nacheinander antippen, von der Bergstation hinunter ins Tal. Die Steilheit bestimmt die Farbe.' },
-  trail: { name: 'Bike-Trail', icon: '🚵', perM2: 0.9, width: [4, 10], defW: 6, season: 'summer',
+  trail: { name: 'Bike-Trail', icon: '🚵', perM2: 0.9, width: [4, 10], defW: 6, season: 'summer', from: [2, 'summer'],
     desc: 'Mountainbike-Strecke für den Sommer. Punkte bergab antippen.' },
   tour: { name: 'Skitourenroute', icon: '🥾', perM: 6, base: 1500, width: [3, 3], defW: 3, season: 'winter', attraction: true,
     desc: 'Aufstiegsspur für Tourengeher: Punkte vom Tal bergauf bis zu einer Piste antippen. Tourengeher zahlen 12 € und fahren über Pisten oder Tiefschnee ab.' },
@@ -120,7 +145,7 @@ const PATHS = {
     desc: 'Langlaufspur – braucht kein Gefälle. Punkte nacheinander antippen; endet sie nahe am Start, wird sie eine Runde. Langläufer zahlen 8 € und parken am ersten Punkt.' },
   rodel: { name: 'Sommerrodelbahn', icon: '🛷', perM: 260, base: 40000, width: [4, 4], defW: 4, season: 'summer', attraction: true,
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Punkte bergab antippen (max. 1,2 km).' },
-  wander: { name: 'Wanderweg', icon: '🚶', perM: 4, base: 1000, width: [3, 5], defW: 3, season: 'summer', attraction: true, from: [2, 'summer'],
+  wander: { name: 'Wanderweg', icon: '🚶', perM: 4, base: 1000, width: [3, 5], defW: 3, season: 'summer', attraction: true,
     desc: 'Schmaler Bergweg für Wanderer – von einer Bergstation, Piste oder einem anderen Wanderweg hinunter ins Tal oder zu einem Lift. Flache Stücke und kleine Gegenanstiege sind erlaubt. Biker dürfen nicht drauf.' },
   schlitten: { name: 'Rodelbahn', icon: '🛷', perM: 12, base: 6000, width: [4, 8], defW: 5, season: 'winter', attraction: true, from: [3, 'winter'],
     desc: 'Naturrodelbahn für den Winter. Punkte bergab antippen (höchstens 3 km). Rodler zahlen 6 €, parken unten, ziehen den Schlitten zu Fuß hinauf und sausen hinunter – Lifte brauchen sie nicht.' },
@@ -152,8 +177,8 @@ const BUILDINGS = {
   verleih:    { name: 'Skiverleih', cat: 'service', w: 16, d: 12, cost: 28000, maint: 160, valley: true, desc: 'Leihausrüstung für 25 €. Es kommen mehr Anfänger (im Sommer: Bike-Verleih).' },
   skischule:  { name: 'Skischule', cat: 'service', w: 14, d: 12, cost: 24000, maint: 220, valley: true, desc: 'Kurse für 40 €. Anfänger lernen schneller und sind zufriedener.' },
   funpark:    { name: 'Funpark', cat: 'service', w: 30, d: 40, cost: 45000, maint: 160, onPiste: true, season: 'winter', desc: 'Schanzen und Rails auf der Piste. Lockt junge Profis an.' },
-  zeitmessung:{ name: 'Zeitmessanlage', cat: 'service', w: 12, d: 18, cost: 18000, maint: 60, onPiste: true, needPiste: true, season: 'winter', from: [2, 'winter'], desc: 'Rennstrecke mit Starthaus, Toren und Zielbogen auf der Piste. Gäste messen sich gern – macht das Gebiet ein wenig attraktiver.' },
-  rettung:    { name: 'Pistenrettung', cat: 'technik', w: 14, d: 12, cost: 38000, maint: 260, desc: 'Hilft gestürzten Gästen und sprengt nach Neuschnee Lawinen ab.' },
+  zeitmessung:{ name: 'Zeitmessanlage', cat: 'service', w: 12, d: 300, course: true, cost: 18000, maint: 60, onPiste: true, needPiste: true, season: 'winter', from: [2, 'winter'], desc: '300 m lange Rennstrecke mit Starthaus oben, Toren und Zielbogen unten – braucht ein gerades Pistenstück. Gäste messen sich gern – macht das Gebiet ein wenig attraktiver.' },
+  rettung:    { name: 'Pistenrettung', cat: 'technik', w: 14, d: 12, cost: 38000, maint: 260, teams: 2, unit: 'akja', desc: 'Rückt bei Unfällen aus: Pistenretter fahren mit dem Lift hinauf und holen Verletzte mit dem Akja von der Piste. Nach Neuschnee sprengen sie Lawinen ab. Ausbau: Motorschlitten, dann Hubschrauber.' },
   kanone:     { name: 'Schneekanone', cat: 'technik', repeat: true, w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht, 400 m³ Wasser).' },
   teich:      { name: 'Speicherteich', cat: 'technik', w: 46, d: 34, cost: 85000, maint: 160, water: 12000, desc: 'Speichert Wasser für die Schneekanonen. Ohne Teich reicht der Bach nur für wenige Kanonen pro Nacht.' },
   sprengmast: { name: 'Lawinensprengmast', cat: 'technik', repeat: true, w: 4, d: 4, cost: 32000, maint: 45, desc: 'Löst nach Neuschnee per Fernzündung Lawinen kontrolliert aus. Pisten und Freeride-Hänge bleiben offen.' },
@@ -178,7 +203,7 @@ const BLEVELS = {
   resort:     [{ name: 'Resort mit Spa', up: 420000, beds: 360, night: 150, maint: 3900 }, { name: 'Grand Resort', up: 750000, beds: 440, night: 215, maint: 5600, rep: 0.015 }],
   verleih:    [{ name: 'Sportshop', up: 30000, rent: 0.42, maint: 220 }, { name: 'Testcenter', up: 60000, rent: 0.55, maint: 320 }],
   skischule:  [{ name: 'Kinderland', up: 25000, lesson: 0.65, maint: 300 }, { name: 'Skiakademie', up: 55000, lesson: 0.8, maint: 420 }],
-  rettung:    [{ name: 'Bergrettung mit Motorschlitten', up: 40000, maint: 360 }, { name: 'Heliport', up: 140000, maint: 700, heli: true }],
+  rettung:    [{ name: 'Bergrettung mit Motorschlitten', up: 40000, maint: 360, teams: 3, unit: 'sled' }, { name: 'Heliport', up: 140000, maint: 700, teams: 3, unit: 'sled', heli: true }],
   teich:      [{ name: 'Großer Speicherteich', up: 70000, water: 22000, maint: 230 }, { name: 'Speicherteich mit Pumpstation', up: 120000, water: 32000, refill: 2, maint: 320 }],
   sprengmast: [{ name: 'Sprengmast-Netz', up: 26000, maint: 60, net: true }],
   kanone:     [{ name: 'Propellerkanone', up: 7000, radius: 90, power: 1.4, maint: 35 }, { name: 'Vollautomatische Anlage', up: 14000, radius: 110, power: 1.8, maint: 50, warm: true }],
@@ -208,6 +233,9 @@ function wearState(o) { const a = o.age || 0; return a < 3 ? ['neuwertig', 'ok']
 // Bauzeit in Spieltagen
 const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, gaudialm: 10, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
+// Zeitmessanlage: Länge der Rennstrecke (m); sie liegt auf einem geraden Pistenstück, die Mittellinie der Piste
+// darf höchstens COURSE_BEND m (bzw. ein Viertel der Pistenbreite) von der Geraden zwischen Start und Ziel abweichen
+const COURSE_LEN = 300, COURSE_BEND = 6;
 const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
 const _bdefCache = new Map();
 function bDef(b) {
@@ -270,18 +298,36 @@ const DIFF = [null,
   { name: 'Schwarz', long: 'schwer', col: '#1d1d24', hex: 0x1d1d24 },
 ];
 
+// show: Zeitfenster (Spielminuten), in dem das Event im Gebiet zu sehen ist (Schau in show.js, Ort aus eventSpot)
 const EVENTS = {
-  rennen:   { name: 'Skirennen', icon: '🏁', season: 'winter', cost: 9000, boost: 0.4, rep: 0.03, cooldown: 6, need: 'Eine rote oder schwarze Piste mit mind. 600 m.',
+  rennen:   { name: 'Skirennen', icon: '🏁', season: 'winter', cost: 9000, boost: 0.4, rep: 0.03, cooldown: 6, show: [630, 750], need: 'Eine rote oder schwarze Piste mit mind. 600 m.',
     check: (G) => G.paths.some((p) => p.type === 'piste' && p.diff >= 2 && p.len >= 600) },
-  fackel:   { name: 'Fackelabfahrt & Feuerwerk', icon: '🎆', season: 'winter', cost: 4000, boost: 0.15, night: 2, rep: 0.02, cooldown: 5, need: 'Nachtskilauf (Flutlicht-Lift und beleuchtete Piste).',
+  fackel:   { name: 'Fackelabfahrt & Feuerwerk', icon: '🎆', season: 'winter', cost: 4000, boost: 0.15, night: 2, rep: 0.02, cooldown: 5, show: [1140, 1215], need: 'Nachtskilauf (Flutlicht-Lift und beleuchtete Piste).',
     check: (G) => G.nightLifts > 0 },
-  party:    { name: 'Après-Ski-Party', icon: '🎶', season: 'winter', cost: 5000, boost: 0.2, apres: 2, rep: 0.01, cooldown: 4, need: 'Eine Schirmbar oder die Gaudi-Alm.',
+  party:    { name: 'Après-Ski-Party', icon: '🎶', season: 'winter', cost: 5000, boost: 0.2, apres: 2, rep: 0.01, cooldown: 4, show: [900, 1050], need: 'Eine Schirmbar oder die Gaudi-Alm.',
     check: (G) => G.buildings.some((b) => BUILDINGS[b.type].apres) },
-  bergfest: { name: 'Bergfest mit Blasmusik', icon: '🎺', season: 'summer', cost: 6000, boost: 0.35, rep: 0.03, cooldown: 5, need: 'Eine Hütte oder ein Restaurant.',
+  konzert:  { name: 'Berg-Konzert', icon: '🎤', cost: 40000, boost: 0.8, rep: 0.05, cooldown: 12, show: [780, 930], need: 'Ein Bergrestaurant – die Bühne steht daneben.',
+    check: (G) => G.buildings.some((b) => b.type === 'restaurant' && !b.build) },
+  bergfest: { name: 'Bergfest mit Blasmusik', icon: '🎺', season: 'summer', cost: 6000, boost: 0.35, rep: 0.03, cooldown: 5, show: [660, 810], need: 'Eine Hütte oder ein Restaurant.',
     check: (G) => G.buildings.some((b) => b.type === 'huette' || b.type === 'restaurant') },
-  bikerace: { name: 'Bike-Rennen', icon: '🚵', season: 'summer', cost: 7000, boost: 0.35, rep: 0.03, cooldown: 6, need: 'Ein Bike-Trail mit mind. 800 m.',
+  bikerace: { name: 'Bike-Rennen', icon: '🚵', season: 'summer', cost: 7000, boost: 0.35, rep: 0.03, cooldown: 6, show: [630, 750], need: 'Ein Bike-Trail mit mind. 800 m.',
     check: (G) => G.paths.some((p) => p.type === 'trail' && p.len >= 800) },
 };
+// Stars des Berg-Konzerts (erfunden): song = Musikstück in public/audio/ (fehlt es, läuft die übliche Hüttenmusik)
+const STARS = [
+  { name: 'Hansi Hüttenkracher', what: 'Volks-Rock’n’Roll', song: 'konzert-hansi', ci: 0 },
+  { name: 'DJ Lawine', what: 'Party-Beats', song: 'konzert-dj', ci: 4 },
+  { name: 'Resi Alpenglühn', what: 'Alpen-Pop', song: 'konzert-resi', ci: 5 },
+];
+const EVENT_TEASER = {
+  rennen: 'Die ersten Läufer stehen am Start, die Tore sind gesteckt und am Zielhang warten die Fans.',
+  fackel: 'Die Skilehrer fahren mit Fackeln als Lichterkette die Piste hinunter, danach gibt es Feuerwerk.',
+  party: 'Der DJ legt los, vor der Bar wird getanzt und es regnet Konfetti.',
+  konzert: 'Die Bühne am Bergrestaurant steht, die Fans drängen sich davor – gleich geht es los.',
+  bergfest: 'Die Blaskapelle spielt im Pavillon auf, um den Maibaum wird getanzt.',
+  bikerace: 'Die Fahrer stürzen sich einzeln in den Trail, im Ziel warten die Zuschauer.',
+};
+function eventTitle(ev) { const E = EVENTS[ev.id]; return E.name + (ev.id === 'konzert' && STARS[ev.star] ? ' mit ' + STARS[ev.star].name : ''); }
 
 const PISTE_NAMES = ['Gamsabfahrt', 'Edelweiß', 'Sonnenhang', 'Murmeltier', 'Adlerflug', 'Fuchsrinne', 'Kaiserweg',
   'Steinbock', 'Lärchenhang', 'Gipfelstürmer', 'Hasenpfad', 'Schneehase', 'Bärenfalle', 'Teufelsrinne', 'Panorama',
@@ -311,6 +357,7 @@ const COMPLAINTS = {
   crowd:  { icon: '👥', text: 'Überfüllte Pisten', tip: 'Mehr Pisten bauen, um die Gäste zu verteilen.' },
   free:   { icon: '🏔️', text: 'Freeride-Hänge gesperrt', tip: 'Ein Lawinensprengmast hält die Hänge nach Neuschnee offen.' },
   apres:  { icon: '🎶', text: 'Kein Après-Ski', tip: 'Baue eine Schirmbar oder die Gaudi-Alm im Tal – am besten am Ende der Talabfahrt.' },
+  help:   { icon: '🚑', text: 'Verletzte warten lange auf Hilfe', tip: 'Baue eine Pistenrettung nahe den Pisten – mit Motorschlitten oder Hubschrauber ist sie schneller da.' },
 };
 function topComplaints(T, n = 2) {
   const c = T.cmp || {};

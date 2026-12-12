@@ -90,7 +90,7 @@ function rollWeather(G) {
 
 // ---------- Tagesbeginn ----------
 function startDay(G, first, loaded) {
-  G.skiers = []; G.cats = []; G.sleds = []; G.aval = null;
+  G.skiers = []; G.cats = []; G.sleds = []; G.aval = null; G.resc = []; G.rescMsg = -1e9;
   G.time = first && !loaded ? 495 : DAY_START;
   if (first && !loaded) { G.snowBase = Math.round((22 + rnd() * 20) * climate().snow); G.weather = 'sonne'; G.temp = -5; G.wind = 8; G.newSnow = 0; snowTabReset(G); }
   G.today = newToday();
@@ -104,7 +104,7 @@ function startDay(G, first, loaded) {
   if (G.nextEvent && G.nextEvent.day === G.day && G.nextEvent.season === G.season) {
     G.activeEvent = G.nextEvent; G.nextEvent = null;
     const E = EVENTS[G.activeEvent.id];
-    G.eventsHeld++; G.eventCool[G.activeEvent.id] = G.day + E.cooldown + (G.season === 'summer' ? 100 : 0);
+    G.eventsHeld++; G.eventCool[eventCoolKey(G, G.activeEvent.id)] = G.day + E.cooldown;
     pay(G, E.cost, 'costEvents');
   }
   if (!first) progressBuild(G, 1);
@@ -119,7 +119,8 @@ function startDay(G, first, loaded) {
   if (G.activeEvent) {
     const E = EVENTS[G.activeEvent.id];
     if (G.activeEvent.id === 'fackel') G.events.push({ t: 1170, fn: () => Bus.emit('fireworks', {}) });
-    msg(G, E.icon + ' Heute: ' + E.name + '!', 'good');
+    if (E.show) G.events.push({ t: E.show[0], fn: () => Bus.emit('eventShow', { id: G.activeEvent && G.activeEvent.id }) });
+    msg(G, E.icon + ' Heute: ' + eventTitle(G.activeEvent) + '!', 'good');
   }
   Bus.emit('day', {});
 }
@@ -403,9 +404,128 @@ function updateAvalanche(G, dt) {
     const [d] = distToPath(p, a.x, a.z);
     if (d < p.width / 2 + 25) { a.hit.add(p.id); p.closed = 'Lawine'; }
   }
-  for (const s of G.skiers) if ((s.st === 'move' || s.st === 'fallen' || s.st === 'free') && Math.hypot(s.x - a.x, s.z - a.z) < 30) { s.st = 'buried'; s.timer = maxB(G, 'rettung', 'heli') ? 15 : 60; s.mood -= 40; think(s, 'Hilfe, eine Lawine! 😱'); }
+  for (const s of G.skiers) if ((s.st === 'move' || s.st === 'fallen' || s.st === 'free') && Math.hypot(s.x - a.x, s.z - a.z) < 30) { s.st = 'buried'; s.timer = 60; s.mood -= 40; think(s, 'Hilfe, eine Lawine! 😱'); addMission(G, s, true); }
   Bus.emit('avalanche', a);
   if (a.life > a.max) G.aval = null;
+}
+
+// ---------- Pistenrettung ----------
+// Jeder Unfall wird ein Einsatz (G.resc, wird nicht gespeichert). Die Station mit der kürzesten Anfahrt und einem freien
+// Team rückt aus: das Akja-Team fährt mit dem Lift hinauf und mit dem Akja hinunter zum Verletzten, der Motorschlitten
+// (im Sommer der Geländewagen) und der Hubschrauber kommen direkt von der Station. Vor Ort wird versorgt bzw. nach einer
+// Lawine ausgegraben, dann bringt das Team den Gast zur Station. Ohne Station oder wenn lange kein Team frei wird, holt
+// ihn nach RESC_TAL Minuten die Talrettung – das kostet Laune und etwas Ruf.
+function injure(G, s, where) {
+  if (s.st === 'gone' || s.mis) return;
+  s.st = 'injured'; s.mood -= 12;
+  G.today.injured = (G.today.injured || 0) + 1;
+  think(s, pick(['Aua, mein Knie! 🤕', 'Ich komme nicht mehr hoch … 🆘', 'Ich glaube, da ist was gebrochen 🤕']));
+  const has = countB(G, 'rettung') > 0;
+  if (G.time - (G.rescMsg ?? -1e9) > 45) {
+    G.rescMsg = G.time;
+    msg(G, has ? '🚑 Einsatz für die Pistenrettung: Ein Gast hat sich ' + where + ' verletzt.' : '🤕 Ein Gast hat sich ' + where + ' verletzt. Ohne Pistenrettung dauert es lange, bis Hilfe kommt.', has ? 'info' : 'warn', { x: s.x, z: s.z });
+  }
+  addMission(G, s, false);
+}
+function addMission(G, s, buried) {
+  if (!G.resc) G.resc = [];
+  const m = { s, x: s.x, z: s.z, t0: G.time, buried, free: s.st === 'free' || !!s.fl, u: null };
+  s.mis = m; G.resc.push(m);
+}
+const rescVictim = (s) => s.st === 'injured' || s.st === 'buried';
+// sweep: nach Liftschluss ist die Pistenrettung ohnehin am Berg (Schlusskontrolle) – das Akja-Team braucht keinen Lift
+function rescEta(kind, d, sweep) {
+  const R = RESC[kind];
+  return kind === 'akja' ? (sweep ? 1 : RESC_LIFT + d / RESC_LIFT_M) + RESC_DROP / R.speed : (kind === 'heli' ? 2 : 1) + d / R.speed;
+}
+// Teams je Station: bDef(b).teams am Boden (Akja oder Motorschlitten), mit Heliport zusätzlich der Hubschrauber
+function rescTeams(G) {
+  const busy = new Map(), heli = new Set();
+  for (const m of G.resc || []) if (m.u && !m.done) { if (m.u.kind === 'heli') heli.add(m.u.b); else busy.set(m.u.b, (busy.get(m.u.b) || 0) + 1); }
+  return { busy, heli };
+}
+function dispatchRescue(G, m, stations, tm) {
+  let best = null;
+  const sweep = G.time >= LIFT_CLOSE;
+  for (const b of stations) {
+    const D = bDef(b), d = Math.hypot(b.x - m.x, b.z - m.z);
+    const ground = (tm.busy.get(b.id) || 0) < (D.teams || 2), heli = D.heli && !tm.heli.has(b.id);
+    const kind = heli && (m.buried || m.free || d > RESC_HELI_M || !ground) ? 'heli' : ground ? D.unit || 'akja' : null;
+    if (!kind) continue;
+    const eta = rescEta(kind, d, sweep);
+    if (!best || eta < best.eta) best = { b, kind, eta, d };
+  }
+  if (!best) return null;
+  const { b, kind } = best, R = RESC[kind];
+  if (kind === 'heli') tm.heli.add(b.id); else tm.busy.set(b.id, (tm.busy.get(b.id) || 0) + 1);
+  // Ziel: neben dem Verletzten (der Hubschrauber landet etwas abseits)
+  const a = rnd() * Math.PI * 2, off = kind === 'heli' ? 24 : kind === 'sled' ? 6 : 2.5;
+  const u = { b: b.id, kind, sx: b.x, sz: b.z, ax: b.x, az: b.z, bx: m.x + Math.cos(a) * off, bz: m.z + Math.sin(a) * off, x: b.x, z: b.z, head: 0, f: 0, ph: 'out', t: 0, T: 1, ci: m.s.ci };
+  if (kind === 'akja') {
+    // mit dem Lift hinauf (unsichtbar), dann vom Hang oberhalb zum Verletzten hinunter
+    const [gx, gz] = tgrad(G, m.x, m.z), gl = Math.hypot(gx, gz) || 1;
+    u.ax = m.x + gx / gl * RESC_DROP; u.az = m.z + gz / gl * RESC_DROP; u.x = u.ax; u.z = u.az;
+    u.ph = 'lift'; u.T = sweep ? 1 : RESC_LIFT + best.d / RESC_LIFT_M;
+  } else u.T = Math.hypot(u.bx - u.ax, u.bz - u.az) / R.speed + (kind === 'heli' ? 2 : 1);
+  if (R.cost) pay(G, R.cost, 'costEvents');
+  return u;
+}
+function talRescue(G, m, busyAll) {
+  const s = m.s, T = G.today;
+  s.mood -= 15; T.cmp.help = (T.cmp.help || 0) + 6 * s.k; T.tal = (T.tal || 0) + 1;
+  T.helpWait = (T.helpWait || 0) + G.time - m.t0; T.helpN = (T.helpN || 0) + 1;
+  G.reputation = Math.max(0, G.reputation - 0.002);
+  think(s, 'Endlich holt mich die Talrettung … 😞');
+  if (busyAll && G.time - (G.rescMsg ?? -1e9) > 45) { G.rescMsg = G.time; msg(G, '🚑 Alle Teams der Pistenrettung waren im Einsatz – die Talrettung musste aushelfen. Eine weitere Station oder ein Ausbau hilft.', 'warn', { x: m.x, z: m.z }); }
+  s.st = 'fade'; s.timer = 1.2;
+}
+function updateRescue(G, dm) {
+  if (!G.resc || !G.resc.length) return;
+  const stations = G.buildings.filter((b) => b.type === 'rettung' && !b.build);
+  const tm = rescTeams(G);
+  for (const m of G.resc) {
+    if (m.done) continue;
+    if (!m.u) {
+      if (!rescVictim(m.s)) { m.done = true; continue; } // schon weg (z. B. die Piste wurde abgerissen)
+      m.u = dispatchRescue(G, m, stations, tm);
+      if (!m.u && G.time - m.t0 >= (m.buried ? 60 : RESC_TAL)) { talRescue(G, m, stations.length > 0); m.done = true; }
+      continue;
+    }
+    moveRescue(G, m, dm);
+  }
+  G.resc = G.resc.filter((m) => !m.done);
+}
+function moveRescue(G, m, dm) {
+  const u = m.u, R = RESC[u.kind], s = m.s, T = G.today;
+  u.t += dm / Math.max(0.05, u.T);
+  if (u.ph === 'lift') {
+    if (!rescVictim(s)) { m.done = true; return; }
+    if (u.t >= 1) { u.ph = 'out'; u.t = 0; u.T = Math.hypot(u.bx - u.ax, u.bz - u.az) / R.speed; }
+    return;
+  }
+  if (u.ph === 'out' || u.ph === 'back') {
+    u.f = Math.min(1, u.t);
+    u.x = lerp(u.ax, u.bx, u.f); u.z = lerp(u.az, u.bz, u.f); u.head = Math.atan2(u.bz - u.az, u.bx - u.ax);
+  }
+  if (u.t < 1) return;
+  const back = (carry) => { u.carry = carry; u.ph = 'back'; u.t = 0; u.f = 0; u.ax = u.x; u.az = u.z; u.bx = u.sx + 6; u.bz = u.sz + 6; u.T = Math.hypot(u.bx - u.ax, u.bz - u.az) / R.back + (u.kind === 'heli' ? 2 : 0.5); };
+  if (u.ph === 'out') {
+    if (!rescVictim(s)) { back(false); return; }
+    const wait = G.time - m.t0;
+    T.rescues = (T.rescues || 0) + 1; T.helpWait = (T.helpWait || 0) + wait; T.helpN = (T.helpN || 0) + 1;
+    const st = G.byId.get(u.b); if (st) st.visitsToday = (st.visitsToday || 0) + 1; // Einsätze heute (Gebäudeblatt)
+    if (wait <= 20) { s.mood += 8; think(s, u.kind === 'heli' ? 'Der Hubschrauber ist schon da! 🚁' : 'Die Pistenrettung ist schon da! 🚑'); }
+    else if (wait > 40) { s.mood -= 8; T.cmp.help = (T.cmp.help || 0) + 3 * s.k; think(s, 'Endlich kommt Hilfe … 😣'); }
+    else think(s, 'Danke, Pistenrettung! 🚑');
+    u.ph = 'work'; u.t = 0; u.T = m.buried ? R.dig : R.work; u.head = Math.atan2(m.z - u.z, m.x - u.x);
+    return;
+  }
+  if (u.ph === 'work') {
+    if (rescVictim(s)) { if (s.st === 'buried') { s.mood += 10; think(s, 'Gerettet! Danke! 🙏'); } finishSkier(G, s); back(true); }
+    else back(false);
+    return;
+  }
+  m.done = true; // zurück an der Station
 }
 
 // ---------- Tagesende ----------
@@ -649,7 +769,7 @@ function growVillage(G, rep) {
   }
   if (grow > 0) {
     V.houses += grow; rep.village = grow;
-    clearVillageTrees(G);
+    clearVillageTrees(G); refreshLiftsNear(G);
     msg(G, '🏘️ Das Dorf wächst: ' + grow + ' neue Ferienhäuser mit ' + grow * VILLAGE_BEDS + ' Gästebetten!', 'good', villageFocus());
   }
 }
@@ -665,12 +785,56 @@ function checkGoals(G) {
 function scheduleEvent(G, id) {
   const E = EVENTS[id];
   if (!E.check(G)) return 'Voraussetzung fehlt: ' + E.need;
-  if (E.season !== G.season) return 'Nur im ' + (E.season === 'winter' ? 'Winter' : 'Sommer') + '.';
-  if ((G.eventCool[id] || -1) > G.day + (G.season === 'summer' ? 100 : 0)) return 'Erst wieder in einigen Tagen möglich.';
+  if (E.season && E.season !== G.season) return 'Nur im ' + (E.season === 'winter' ? 'Winter' : 'Sommer') + '.';
+  if ((G.eventCool[eventCoolKey(G, id)] || -1) > G.day) return 'Erst wieder in einigen Tagen möglich.';
   if (G.day + 1 >= seasonDays(G)) return 'Die Saison endet morgen.';
   if (!canAfford(G, E.cost)) return 'Nicht genug Geld.';
   G.nextEvent = { id, day: G.day + 1, season: G.season };
+  if (id === 'konzert') G.nextEvent.star = (G.eventsHeld + G.year + G.day) % STARS.length;
   return '';
+}
+// Wartezeit je Saison merken: Die Tage beginnen jede Saison bei 0 – ein Event der letzten Saisontage sperrte sonst die ganze nächste
+function eventCoolKey(G, id) { return id + '/' + G.year + G.season; }
+
+// Läuft die Schau des heutigen Events gerade? (Zeitfenster EVENTS[id].show) → Event-Kennung oder null
+function eventShowOn(G) {
+  const a = G.activeEvent, E = a && EVENTS[a.id];
+  return E && E.show && G.time >= E.show[0] && G.time < E.show[1] ? a.id : null;
+}
+// Wo ein Event stattfindet (für Kameraflug und Schau): Strecke (Rennen, Fackelabfahrt) oder Platz neben einem Betrieb.
+// Liefert { x, z, fx, fz, r, path?, b? }: Mittelpunkt, Richtung zum Publikum (Kamera schaut dagegen), Größe; null = kein Ort
+function eventSpot(G, id) {
+  const longest = (list) => list.sort((a, b) => b.len - a.len)[0] || null;
+  if (id === 'rennen' || id === 'fackel' || id === 'bikerace') {
+    const p = id === 'rennen' ? longest(G.paths.filter((q) => q.type === 'piste' && q.diff >= 2 && q.len >= 600))
+      : id === 'bikerace' ? longest(G.paths.filter((q) => q.type === 'trail' && q.len >= 800))
+        : longest(G.paths.filter((q) => q.type === 'piste' && q.night)) || longest(G.paths.filter((q) => q.type === 'piste'));
+    if (!p || p.pts.length < 2) return null;
+    // Ziel am unteren Ende; die Kamera steht talseitig und schaut den Zielhang (die letzten ~140 m) hinauf
+    const n = p.pts.length, e = p.pts[n - 1];
+    let k = n - 1, len = 0;
+    while (k > 0 && len < 140) { len += Math.hypot(p.pts[k].x - p.pts[k - 1].x, p.pts[k].z - p.pts[k - 1].z); k--; }
+    const a = p.pts[k], dl = Math.hypot(e.x - a.x, e.z - a.z) || 1;
+    return { x: (e.x + a.x) / 2, z: (e.z + a.z) / 2, fx: (e.x - a.x) / dl, fz: (e.z - a.z) / dl, r: 230, path: p };
+  }
+  const want = id === 'party' ? ['gaudialm', 'schirmbar'] : id === 'konzert' ? ['restaurant'] : ['restaurant', 'huette'];
+  let b = null;
+  for (const t of want) { b = G.buildings.filter((q) => q.type === t && !q.build).sort((u, v) => (v.revenueTotal || 0) - (u.revenueTotal || 0))[0] || null; if (b) break; }
+  if (!b) return null;
+  // Festplatz neben dem Betrieb: von acht Richtungen die ebenste, möglichst nicht auf einer Strecke oder im Wasser
+  const d = bDef(b), size = id === 'konzert' ? 26 : 14, off = Math.max(d.w, d.d) / 2 + size + 4;
+  let best = null, bc = 1e9;
+  for (let k = 0; k < 8; k++) {
+    const ang = b.rot + k * Math.PI / 4, x = b.x + Math.sin(ang) * off, z = b.z + Math.cos(ang) * off;
+    let lo = 1e9, hi = -1e9;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const h = th(G, x + i * size, z + j * size); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    let c = (hi - lo) + (k ? 1.5 : 0) + (inLake(x, z, size) ? 200 : 0);
+    for (const p of G.paths) if (distToPath(p, x, z)[0] < p.width / 2 + size * 0.7) { c += 25; break; }
+    for (const o of G.buildings) if (o !== b && Math.hypot(o.x - x, o.z - z) < size + Math.max(bDef(o).w, bDef(o).d) / 2) { c += 40; break; }
+    if (c < bc) { bc = c; best = { x, z, ang }; }
+  }
+  // Bühne am Platzrand gegenüber dem Betrieb, das Publikum steht zwischen Bühne und Betrieb
+  return { x: best.x, z: best.z, fx: -Math.sin(best.ang), fz: -Math.cos(best.ang), r: id === 'konzert' ? 150 : 115, b };
 }
 
 // ---------- Gäste ----------
@@ -1082,6 +1246,7 @@ function decide(G, s) {
 function startFreeride(G, s, L) {
   s.st = 'free'; s.fl = L; s.fd = 0; s.fi = 0; s.pid = 0;
   s.avAt = G.avalancheRisk > 0.2 && rnd() < G.avalancheRisk * 0.35 ? L.len * (0.25 + rnd() * 0.4) : -1;
+  s.injAt = rnd() < Math.min(0.3, 0.003 * s.k) ? L.len * (0.3 + rnd() * 0.6) : -1; // Sturz im Tiefschnee
   if (!L.used) Bus.emit('tracks', L);
   L.used += s.k;
 }
@@ -1298,6 +1463,7 @@ function updateSkier(G, s, dt, dm) {
       while (s.fi < L.pts.length - 2 && s.fd >= L.cum[s.fi + 1]) s.fi++;
       if (s.avAt > 0 && s.fd >= s.avAt) { s.avAt = -1; avalancheAt(G, s.x, s.z, 'Ein Freerider hat eine Lawine ausgelöst!'); }
       if (s.st !== 'free') break;
+      if (s.injAt > 0 && s.fd >= s.injAt) { s.injAt = -1; injure(G, s, 'im Tiefschnee abseits der Piste'); break; }
       if (s.fd >= L.len) { endFreeride(G, s); break; }
       const A = L.pts[s.fi], B = L.pts[s.fi + 1], seg = L.cum[s.fi + 1] - L.cum[s.fi] || 1;
       const u = clamp((s.fd - L.cum[s.fi]) / seg, 0, 1);
@@ -1377,7 +1543,7 @@ function updateSkier(G, s, dt, dm) {
     }
     case 'inside': s.timer -= dm; if (s.timer <= 0) leaveBuilding(G, s); break;
     case 'fallen': s.timer -= dt; if (s.timer <= 0) s.st = 'move'; break;
-    case 'buried': s.timer -= dm; if (s.timer <= 0) { s.st = 'fade'; s.timer = 1; } break;
+    case 'buried': case 'injured': if (!s.mis) { s.timer -= dm; if (s.timer <= 0) { s.st = 'fade'; s.timer = 1; } } break; // Einsatz: updateRescue
     case 'idle':
       s.timer -= dm;
       if (s.timer <= 0) {
@@ -1421,14 +1587,30 @@ function onNode(G, s) {
     const over = p.diff - 1 - s.skill;
     const fallP = 0.0003 + Math.max(0, over) * 0.004 + (p.groom[k] < 0.4 ? 0.001 : 0);
     if (rnd() < fallP) {
-      s.st = 'fallen'; s.timer = 2 + rnd() * 3; s.mood -= countB(G, 'rettung') ? 1 : 3; G.today.falls += s.k;
+      G.today.falls += s.k;
       if (over > 0) G.today.cmp.hard += s.k * 0.5;
+      Bus.emit('fall', s);
+      // manche Stürze gehen nicht glimpflich aus: ein Fall für die Pistenrettung
+      if (rnd() < Math.min(0.5, INJURY * s.k * (over > 0 ? 2 : 1))) { injure(G, s, pathWhere(p)); return; }
+      s.st = 'fallen'; s.timer = 2 + rnd() * 3; s.mood -= countB(G, 'rettung') ? 1 : 3;
       think(s, 'Autsch, hingefallen! 🤕');
       s.p = 0.999;
-      Bus.emit('fall', s);
     }
-  } else s.energy -= 0.0005;
+  } else {
+    s.energy -= 0.0005;
+    // Sommer: Mountainbiker stürzen (auf Trails öfter), Wanderer knicken selten um
+    if (isWinter(G)) return;
+    if (s.mode === 'bike') {
+      if (rnd() < 0.00035 + (p.type === 'trail' ? 0.0002 : 0)) {
+        G.today.falls += s.k; Bus.emit('fall', s);
+        if (rnd() < Math.min(0.5, INJURY * 3 * s.k)) { injure(G, s, pathWhere(p)); return; }
+        s.st = 'fallen'; s.timer = 2 + rnd() * 3; s.mood -= countB(G, 'rettung') ? 1 : 3;
+        think(s, 'Hoppla, vom Rad gefallen! 🤕'); s.p = 0.999;
+      }
+    } else if (s.mode !== 'ski' && rnd() < 0.000002 * s.k) injure(G, s, pathWhere(p));
+  }
 }
+const pathWhere = (p) => (p.type === 'piste' ? 'auf der Piste' : p.type === 'trail' ? 'auf dem Trail' : 'auf dem Weg') + ' „' + p.name + '“';
 
 function arrive(G, s, th2) {
   if (!th2) { decide(G, s); return; }
@@ -1644,6 +1826,7 @@ function step(G, dt) {
   for (const s of G.skiers) updateSkier(G, s, dt, dm);
   if (G.skiers.some((s) => s.st === 'gone')) G.skiers = G.skiers.filter((s) => s.st !== 'gone');
   updateAvalanche(G, dt);
+  updateRescue(G, dm);
   updateCats(G, dt);
   updateSleds(G, dt);
   if (G.time >= DAY_END) endDay(G);

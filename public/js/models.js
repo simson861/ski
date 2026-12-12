@@ -555,7 +555,8 @@ function makeBuilding(type, level = 1) {
       h = 7.6; break;
     }
     case 'zeitmessung': {
-      // Rennstrecke: Starthaus auf Stelzen, Torstangen, Zielbogen mit Lichtschranke und Anzeigetafel.
+      // Kompakte Rennstrecke, nur noch als Vorschaubild im Baumenü (gebaut wird sie aus zm-start, zm-gate-*, zm-finish).
+      // Starthaus auf Stelzen, Torstangen, Zielbogen mit Lichtschranke und Anzeigetafel.
       // Steht auf der geneigten Piste – alle Pfosten reichen deshalb tief in den Boden.
       const U = -4;
       // Starthaus (bergseitig, z < 0)
@@ -588,6 +589,49 @@ function makeBuilding(type, level = 1) {
       B.cyl(0.07, 0.07, 3.4 - U, 4, -5.2, U, 8.0, PAL.dark); B.box(0.5, 0.7, 0.4, -5.2, 3.2, 8.0, 0x3b4a5a, -0.4);
       // Fahnen am Ziel
       for (const [fx, c] of [[-5.6, 0x2f74e0], [5.6, PAL.yellow]]) { B.cyl(0.05, 0.05, 4.2 - U, 4, fx, U, 5.2, PAL.dark); B.box(1.3, 0.8, 0.05, fx + 0.65, 3.3, 5.2, c); }
+      h = 6.5; break;
+    }
+    // Rennstrecke (300 m, scene.js setzt die Teile einzeln aufs Gelände): Starthaus, Tore, Ziel. Lokal +z = bergab.
+    // Alle Pfosten reichen tief in den Boden, weil die Teile auf der geneigten Piste stehen.
+    case 'zm-start': {
+      const U = -4;
+      for (const sx of [-1.4, 1.4]) for (const sz of [-2.2, 0]) B.mt(MT.BOARD).box(0.24, 2.4 - U, 0.24, sx, U, sz, PAL.woodD);
+      B.mt(MT.DECK).box(3.4, 0.2, 2.8, 0, 2.3, -1.1, PAL.woodL);
+      B.mt(MT.BOARD).box(3.2, 2.2, 0.14, 0, 2.5, -2.4, PAL.wood);
+      for (const sx of [-1, 1]) B.box(0.14, 2.2, 2.6, sx * 1.6, 2.5, -1.1, PAL.wood);
+      R.box(3.9, 0.3, 3.3, 0, 4.7, -1.0, PAL.snow);
+      B.mt(MT.PLAIN).box(3.2, 0.5, 0.08, 0, 4.15, 0.24, 0xd6453a); B.box(2.2, 0.12, 0.05, 0, 4.34, 0.3, 0xf4f4f4);
+      B.box(1.5, 0.06, 0.06, 0.2, 2.95, 0.3, 0xf2c230); B.box(0.1, 0.5, 0.1, -0.6, 2.5, 0.3, PAL.metalD);
+      B.mt(MT.SNOW).ext([[0.2, 2.4], [2.8, U], [0.2, U]], 3.0, 0xffffff, 'x', 0, 0, 0); B.mt(MT.PLAIN);
+      // Startbanner über der Rampe und Fahnen
+      for (const sx of [-1, 1]) B.cyl(0.1, 0.12, 4.6 - U, 6, sx * 3.4, U, 2.6, PAL.metalD);
+      B.box(7.0, 0.8, 0.12, 0, 3.8, 2.6, 0x2f74e0); B.box(5.8, 0.14, 0.14, 0, 4.12, 2.6, 0xf4f4f4);
+      for (const [fx, c] of [[-4.6, 0xd6453a], [4.6, PAL.yellow]]) { B.cyl(0.05, 0.05, 4.2 - U, 4, fx, U, 0.6, PAL.dark); B.box(1.3, 0.8, 0.05, fx + 0.65, 3.3, 0.6, c); }
+      h = 6; break;
+    }
+    case 'zm-gate-r': case 'zm-gate-b': {
+      const U = -4, c = type === 'zm-gate-r' ? 0xd6453a : 0x2f74e0;
+      for (const dx of [-0.55, 0.55]) B.cyl(0.05, 0.05, 1.9 - U, 5, dx, U, 0, c);
+      B.box(1.1, 0.55, 0.04, 0, 1.2, 0, c); B.box(1.1, 0.12, 0.05, 0, 1.42, 0, 0xf4f4f4);
+      h = 2; break;
+    }
+    case 'zm-finish': {
+      const U = -4;
+      for (const sx of [-1, 1]) { B.cyl(0.22, 0.26, 5.2 - U, 8, sx * 4.6, U, 0, 0xd6453a); B.cyl(0.3, 0.3, 0.25, 8, sx * 4.6, 5.2, 0, 0xf4f4f4); }
+      B.box(9.8, 1.1, 0.5, 0, 4.3, 0, 0xd6453a); B.box(9.0, 0.16, 0.54, 0, 5.05, 0, 0xf4f4f4);
+      for (let k = 0; k < 8; k++) B.box(0.55, 0.5, 0.56, -1.95 + k * 0.56, 4.4 + (k % 2) * 0.5, 0, k % 2 ? 0xf4f4f4 : 0x22252b);
+      // Lichtschranke
+      for (const sx of [-1, 1]) { B.box(0.16, 0.9 - U, 0.16, sx * 3.9, U, 0, PAL.metalD); B.box(0.2, 0.2, 0.26, sx * 3.9, 0.9, 0, 0x22252b); }
+      // Anzeigetafel mit leuchtender Zeit, daneben Lautsprecher
+      B.cyl(0.14, 0.16, 3.0 - U, 6, 4.9, U, 1.9, PAL.metalD);
+      B.box(3.0, 1.7, 0.3, 4.9, 3.0, 1.9, 0x1e2126, 0.35);
+      for (let k = 0; k < 4; k++) W.box(0.42, 0.8, 0.06, 4.9 + (k - 1.5) * 0.6 + (k > 1 ? 0.12 : 0), 3.6, 1.9, 0xffd23f, 0.35, 0, 0);
+      W.box(1.6, 0.22, 0.06, 4.9, 3.2, 1.9, 0xff5a4a, 0.35);
+      lights.push([4.6, 3.6, 0.8, 5]);
+      B.cyl(0.07, 0.07, 3.4 - U, 4, -5.2, U, 1.6, PAL.dark); B.box(0.5, 0.7, 0.4, -5.2, 3.2, 1.6, 0x3b4a5a, -0.4);
+      for (const [fx, c] of [[-5.6, 0x2f74e0], [5.6, PAL.yellow]]) { B.cyl(0.05, 0.05, 4.2 - U, 4, fx, U, -1.2, PAL.dark); B.box(1.3, 0.8, 0.05, fx + 0.65, 3.3, -1.2, c); }
+      // Zielraum: Werbebanden zu beiden Seiten
+      for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) B.box(0.12, 1.0 - U, 2.4, sx * 6.2, U, 1.8 + k * 2.6, k % 2 ? 0xf4f4f4 : 0xd6453a);
       h = 6.5; break;
     }
     case 'funpark': {
@@ -2368,6 +2412,56 @@ function makeFigureLow(pose) {
     if (pose !== 'walk') O.box(0.46, 0.05, 1.7, 0, 0, 0.1, ski);
   }
   return { jacket: J.build(), other: O.build() };
+}
+// ---------- Pistenrettung (Bug nach +z) ----------
+// Akja: Rettungsschlitten, den der Pistenretter auf Ski hinter sich herzieht (im Sommer als Trage zwischen zwei Rettern)
+function makeAkja() {
+  const B = new GB(), red = 0xd6453a;
+  B.box(0.8, 0.28, 2.1, 0, 0, 0, red); B.box(0.62, 0.06, 1.8, 0, 0.26, 0, 0x8a2a22);
+  B.box(0.78, 0.22, 0.5, 0, 0.12, 1.2, red, 0, -0.5);
+  for (const x of [-0.42, 0.42]) { B.box(0.05, 0.05, 1.6, x, 0.32, 0, PAL.metalD); B.box(0.04, 0.04, 1.1, x * 0.6, 0.45, 1.75, PAL.metalD, 0, -0.35); }
+  B.box(0.82, 0.06, 0.35, 0, 0.3, 0.1, 0xffffff); B.box(0.2, 0.06, 0.8, 0, 0.3, 0.1, 0xffffff);
+  return B.build();
+}
+// Motorschlitten der Bergrettung: Kufen vorne, Raupe hinten, Sitzbank für Fahrer und Verletzten
+function makeSnowmobile() {
+  const B = new GB(), red = 0xd6453a, dk = 0x26282e;
+  for (const x of [-0.5, 0.5]) { B.box(0.16, 0.06, 1.1, x, 0, 1.3, dk); B.box(0.14, 0.1, 0.3, x, 0.04, 1.88, dk, 0, -0.6); B.box(0.08, 0.4, 0.08, x, 0.05, 1.2, dk); }
+  B.box(0.62, 0.42, 1.8, 0, 0, -0.55, dk);
+  for (let k = 0; k < 6; k++) B.box(0.64, 0.05, 0.08, 0, 0.42, -1.35 + k * 0.32, 0x4a4d55);
+  B.box(1.0, 0.45, 1.5, 0, 0.3, 0.35, red); B.box(0.9, 0.32, 0.8, 0, 0.55, 0.95, red, 0, 0.35);
+  B.box(1.02, 0.08, 1.52, 0, 0.55, 0.35, 0xf2c230);
+  B.box(0.78, 0.38, 0.05, 0, 0.88, 0.55, 0xcfe7ff, 0, -0.45);
+  B.box(0.5, 0.2, 1.35, 0, 0.75, -0.5, dk); B.box(0.9, 0.06, 0.06, 0, 1.0, 0.45, PAL.metalD);
+  B.box(0.16, 0.12, 0.08, 0, 0.62, 1.38, 0xfff3c4); B.cyl(0.07, 0.07, 0.12, 8, 0, 1.08, 0.5, 0x2f74e0);
+  return B.build();
+}
+// Geländewagen der Bergrettung (Sommer)
+function makeRescueCar() {
+  const B = new GB(), red = 0xd6453a, dk = 0x26282e;
+  for (const x of [-0.95, 0.95]) for (const z of [-1.25, 1.25]) hcyl(B, 0.42, 0.32, x, 0.42, z, dk, 'x', 10);
+  B.box(1.8, 0.85, 3.8, 0, 0.35, 0, red); B.box(1.82, 0.22, 3.82, 0, 0.75, 0, 0xffffff);
+  B.box(1.7, 0.85, 2.2, 0, 1.2, -0.45, red); B.box(1.72, 0.42, 1.9, 0, 1.48, -0.45, 0x35485a); B.box(1.5, 0.42, 0.06, 0, 1.48, 0.68, 0x35485a);
+  B.box(1.2, 0.14, 0.3, 0, 2.05, 0.2, 0x2f74e0);
+  for (const x of [-0.6, 0.6]) B.box(0.3, 0.16, 0.06, x, 0.72, 1.91, 0xfff3c4);
+  return B.build();
+}
+// Rettungshubschrauber (Rotor einzeln, makeRotor, damit er sich drehen kann)
+function makeHeli() {
+  const B = new GB(), red = 0xd6453a, dk = 0x26282e;
+  for (const x of [-0.85, 0.85]) { B.box(0.1, 0.1, 3.4, x, 0, 0.2, dk); B.box(0.08, 0.6, 0.08, x, 0.05, 1.0, dk, 0, 0, x * 0.3); B.box(0.08, 0.6, 0.08, x, 0.05, -0.7, dk, 0, 0, x * 0.3); }
+  B.box(1.6, 1.4, 2.6, 0, 0.6, -0.1, red);
+  B.sphere(0.95, 0, 1.3, 1.2, 0xcfe7ff, 0.85, 10); B.box(1.62, 0.32, 2.62, 0, 0.95, -0.1, 0xffffff);
+  B.box(1.2, 0.5, 1.6, 0, 2.0, -0.4, red); B.cyl(0.12, 0.12, 0.45, 6, 0, 2.5, -0.2, dk);
+  B.box(0.38, 0.38, 4.6, 0, 1.55, -3.3, red); B.box(0.1, 1.3, 0.8, 0, 1.6, -5.5, red, 0, 0.3);
+  B.box(1.6, 0.06, 0.4, 0, 1.7, -4.9, red);
+  B.cyl(0.75, 0.75, 0.04, 10, 0.25, 2.1, -5.5, dk, 0, Math.PI / 2);
+  return B.build();
+}
+function makeRotor() {
+  const B = new GB();
+  B.box(10, 0.06, 0.32, 0, 0, 0, 0x2b2d33); B.box(0.32, 0.06, 10, 0, 0, 0, 0x2b2d33);
+  return B.build();
 }
 function makeSled() {
   const B = new GB();
