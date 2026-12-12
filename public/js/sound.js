@@ -111,7 +111,7 @@ const Sound = {
 // die Wand). Dazwischen ab und zu ruhige Hintergrundmusik mit langen Pausen, auf dem Startbildschirm das Titellied.
 // Die Dateien werden erst bei Bedarf ganz geladen (als Blob: so merkt sie der Service Worker für offline) und über
 // WebAudio geregelt, weil iOS audio.volume nicht beachtet.
-const HUT_MUSIC = { huette: 1, restaurant: 1, schirmbar: 1 };
+const HUT_MUSIC = { huette: 1, restaurant: 1, schirmbar: 1, gaudialm: 1 };
 const MUSIC_VOL = { hut: 0.55, bg: 0.3, title: 0.35 };
 
 const Music = {
@@ -181,7 +181,7 @@ const Music = {
   hutList(G, b) {
     const pm = G.time >= 840;
     if (G.season !== 'winter') return pm ? ['almfest', 'stubenlicht'] : ['stubenlicht', 'almfest'];
-    if (b.type === 'schirmbar') return pm ? ['huettengaudi', 'pistengaudi'] : ['pistengaudi'];
+    if (b.type === 'schirmbar' || b.type === 'gaudialm') return pm ? ['huettengaudi', 'pistengaudi'] : ['pistengaudi'];
     return pm ? ['huettengaudi', 'stubenlicht'] : ['stubenlicht'];
   },
   bgList(G) {

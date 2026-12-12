@@ -6,7 +6,7 @@ function newToday() {
     tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, schlitten: 0, land: 0, reward: 0,
     costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0, costGoods: 0,
     build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0, rodler: 0,
-    cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0 },
+    cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0, apres: 0 },
   };
 }
 

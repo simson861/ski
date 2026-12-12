@@ -100,7 +100,7 @@ function buildDemo(D) {
     house('huette', P(m.x + p.width / 2 + 14, m.z), 3);
   }
   // Tal: Après-Ski, Verleih, Skischule, Parkplätze, Hotels
-  house('schirmbar', P(3350, 4900), 3); house('verleih', P(2950, 4950), 3); house('skischule', P(2800, 4850), 2);
+  house('schirmbar', P(3350, 4900), 3); house('gaudialm', P(1800, 5080), 2); house('schirmbar', P(4800, 5000), 2); house('verleih', P(2950, 4950), 3); house('skischule', P(2800, 4850), 2);
   house('parkplatz', P(3650, 5050), 4); house('parkplatz', P(2550, 5100), 1);
   house('hotel', P(3900, 5300), 3); house('hotel', P(2450, 5350), 2); house('hotel', P(4300, 5150), 1); house('hotel', P(1900, 5150), 2);
   // Technik am Berg

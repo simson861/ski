@@ -279,6 +279,92 @@ function makeBuilding(type, level = 1) {
       B.mt(MT.PLAIN); R.mt(MT.PLAIN);
       h = 4; break;
     }
+    case 'gaudialm': {
+      // Große Après-Ski-Alm an der Talstation (Vorbild: die großen Tiroler Party-Almen): weißes Sockelgeschoss, dunkles
+      // Holz-Obergeschoss, großes Satteldach mit Quergiebel und Leuchtschild, umlaufende Balkone mit Blumenkästen.
+      // Davor eine große Terrasse mit Außenbar, Bühne mit Lichttraverse, Stehtischen, Heizstrahlern und Schirmen.
+      // Stufe 2: Partyzelt rechts auf der Terrasse. Grundfläche 34 × 26 (Front +z).
+      const L = Math.min(2, level), log = 0x6e4426, zc = -6, fz = 1.0, wf = 3.5, yd = 0.4;
+      // Haupthaus x −12…12, z −13…1
+      B.mt(MT.STONE).box(24.4, 1.1, 14.4, 0, 0, zc, PAL.stone);
+      B.mt(MT.PLASTER).box(24, 3.4, 14, 0, 1.1, zc, 0xf3ede2);
+      B.mt(MT.LOG).box(24.24, 3.2, 14.24, 0, 4.5, zc, log);
+      snowRoof(B, R, 0, 7.7, zc, 24, 14, 4.6, 1.6, false, log);
+      // Quergiebel in der Mitte, nach vorn vorgezogen (z bis 3,5)
+      B.mt(MT.STONE).box(10.4, 1.1, 2.9, 0, 0, 2.2, PAL.stone);
+      B.mt(MT.PLASTER).box(10, 3.4, 2.5, 0, 1.1, 2.25, 0xf3ede2);
+      B.mt(MT.LOG).box(10.24, 3.2, 2.74, 0, 4.5, 2.25, log);
+      snowRoof(B, R, 0, 7.7, -1.2, 10, 9.4, 3.9, 1.2, true, log);
+      // Leuchtschild im Giebel
+      B.mt(MT.BOARD).box(6.4, 1.3, 0.2, 0, 8.3, wf + 0.12, 0x7a1f24); B.mt(MT.PLAIN);
+      W.box(5.8, 0.62, 0.08, 0, 8.6, wf + 0.26, 0xffd84a);
+      for (let k = 0; k < 9; k++) W.sphere(0.12, -3 + k * 0.75, 9.85, wf + 0.3, [0xffd84a, 0xff7aa8, 0x7ad0ff][k % 3], 1, 5);
+      lights.push([0, 8.9, wf + 1.2, 12]);
+      // Fenster: unten mit Läden, oben mit Blumenkästen; Eingang mit Doppeltür im Quergiebel
+      for (const x of [-10, -7.2, 7.2, 10]) { winF(B, W, lights, x, 1.9, fz, 1.3, 1.4, 0, { shutter: 0x2f5d3a, glow: 6 }); winF(B, W, lights, x, 5.2, fz, 1.2, 1.3, 0, { flowers: true, glow: 5 }); }
+      for (const x of [-3.2, 3.2]) { winF(B, W, lights, x, 1.9, wf, 1.3, 1.4, 0, { shutter: 0x2f5d3a, glow: 6 }); winF(B, W, lights, x, 5.2, wf, 1.2, 1.3, 0, { flowers: true }); }
+      winF(B, W, lights, 0, 5.2, wf, 1.2, 1.3, 0, { flowers: true });
+      doorF(B, W, -0.6, 1.1, wf, 1.1, 2.4, 0); doorF(B, W, 0.6, 1.1, wf, 1.1, 2.4, 0);
+      for (const z of [-10.5, -6, -1.5]) for (const sx of [2, 3]) { const x = sx === 2 ? 12 : -12; winF(B, W, lights, x, 1.9, z, 1.3, 1.4, sx, { shutter: 0x2f5d3a }); winF(B, W, lights, x, 5.2, z, 1.2, 1.3, sx, { flowers: true }); }
+      // Balkone: Haupthaus links/rechts, Quergiebel, Seiten
+      balconyF(B, -8.6, 4.5, fz, 6.8, 1.4, 0); balconyF(B, 8.6, 4.5, fz, 6.8, 1.4, 0); balconyF(B, 0, 4.5, wf, 10, 1.4, 0);
+      balconyF(B, 12, 4.5, zc, 12, 1.2, 2); balconyF(B, -12, 4.5, zc, 12, 1.2, 3);
+      // Kamin
+      B.mt(MT.STONE).box(1.2, 3.0, 1.2, 6.5, 10.6, -9, PAL.stone); R.mt(MT.SNOW).box(1.4, 0.2, 1.4, 6.5, 13.6, -9, PAL.snow); R.mt(MT.PLAIN); B.mt(MT.PLAIN);
+      // Terrasse z 1…12,8 mit Geländer und Eingang vorn in der Mitte
+      B.mt(MT.BOARD).box(33.4, 0.18, 12.2, 0, 0, 6.9, PAL.woodD); B.mt(MT.DECK).box(33, yd, 11.8, 0, 0, 6.9, PAL.woodL);
+      B.mt(MT.BOARD);
+      for (const sg of [-1, 1]) { B.box(13.6, 1.0, 0.1, sg * 9.7, yd, 12.75, PAL.wood); B.box(0.1, 1.0, 11.8, sg * 16.45, yd, 6.9, PAL.wood); }
+      B.mt(MT.PLAIN);
+      for (let k = 0; k <= 12; k++) { const x = -16.4 + k * 2.73; if (Math.abs(x) > 3) B.box(0.16, 1.15, 0.16, x, yd, 12.75, PAL.woodD); }
+      for (const sg of [-1, 1]) { B.box(0.35, 2.6, 0.35, sg * 2.9, yd, 12.75, PAL.woodD); }
+      B.mt(MT.BOARD).box(6.2, 0.8, 0.2, 0, yd + 2.6, 12.75, 0x7a1f24); B.mt(MT.PLAIN); W.box(5.4, 0.36, 0.06, 0, yd + 2.82, 12.88, 0xffd84a);
+      // Außenbar mit Dach
+      const bx = 7, bz = 7.6;
+      B.mt(MT.BOARD).box(7, 1.1, 1.6, bx, yd, bz, 0x5a3620); B.mt(MT.DECK).box(7.5, 0.1, 2.0, bx, yd + 1.1, bz, PAL.woodL); B.mt(MT.PLAIN);
+      B.box(6.6, 1.6, 0.5, bx, yd, bz - 2.1, 0x4a3a2a);
+      for (let k = 0; k < 10; k++) B.cyl(0.05, 0.07, 0.3, 5, bx - 3 + k * 0.66, yd + 1.6, bz - 2.0, [0x2f7d4a, 0xb8742a, 0xe8e8e8, 0x7a1f24][k % 4]);
+      for (const [x, z] of [[bx - 3.6, bz - 2.6], [bx + 3.6, bz - 2.6], [bx - 3.6, bz + 1.4], [bx + 3.6, bz + 1.4]]) B.box(0.22, 3.2, 0.22, x, yd, z, PAL.woodD);
+      snowRoof(B, R, bx, yd + 3.2, bz - 0.6, 7.6, 4.4, 1.1, 0.4, false, PAL.wood);
+      for (let k = 0; k < 7; k++) { const x = bx - 3 + k; B.cyl(0.05, 0.05, 0.9, 5, x, yd, bz + 1.4, PAL.metalD); B.cyl(0.24, 0.24, 0.1, 8, x, yd + 0.9, bz + 1.4, 0x7a1f24); }
+      for (let k = 0; k < 14; k++) W.sphere(0.11, bx - 3.4 + k * 0.52, yd + 3.0, bz + 1.6, [0xffd84a, 0xff7aa8, 0x7ad0ff][k % 3], 1, 5);
+      lights.push([bx, yd + 2.4, bz + 1.6, 10]);
+      // Bühne mit Lichttraverse, Boxen und Rückwand
+      const sx = -10.6, sz = 7.6;
+      B.mt(MT.BOARD).box(8.4, 0.9, 5, sx, yd, sz, 0x3a2a1e); B.mt(MT.PLAIN);
+      B.box(8.4, 3.0, 0.2, sx, yd + 0.9, sz - 2.4, 0x4a4656);
+      W.box(6.4, 0.9, 0.06, sx, yd + 2.7, sz - 2.27, 0xff7aa8); W.box(6.0, 0.12, 0.06, sx, yd + 2.4, sz - 2.25, 0xffd84a);
+      for (const [x, z] of [[sx - 4, sz - 2.4], [sx + 4, sz - 2.4], [sx - 4, sz + 2.3], [sx + 4, sz + 2.3]]) B.box(0.25, 5.2, 0.25, x, yd, z, PAL.metal);
+      for (const z of [sz - 2.4, sz + 2.3]) B.box(8.3, 0.28, 0.28, sx, yd + 5.2, z, PAL.metal);
+      for (const x of [sx - 4, sx + 4]) B.box(0.28, 0.28, 4.7, x, yd + 5.2, sz, PAL.metal);
+      for (const x of [sx - 3.6, sx + 3.6]) { B.box(0.9, 1.7, 0.8, x, yd + 0.9, sz + 1.7, PAL.dark); B.cyl(0.25, 0.25, 0.06, 8, x, yd + 2.0, sz + 2.12, 0x555560, Math.PI / 2); }
+      for (let k = 0; k < 6; k++) W.sphere(0.2, sx - 3.2 + k * 1.3, yd + 4.95, sz + 2.3, [0xff4a6a, 0x4ab0ff, 0xffd84a][k % 3], 1, 6);
+      B.box(0.6, 1.0, 0.4, sx, yd + 0.9, sz + 0.4, 0x2b2b33); // Mischpult
+      lights.push([sx, yd + 4.6, sz + 2.6, 14]);
+      // Stehtische aus Fässern, Heizstrahler, Skiständer
+      for (const [x, z] of [[-4.5, 6.2], [-2, 9.5], [-5.2, 10.6], [1.8, 6.5], [2.4, 10.8], [-1.0, 12.0]]) {
+        B.mt(MT.BOARD).cyl(0.42, 0.42, 1.0, 8, x, yd, z, PAL.woodD); B.mt(MT.PLAIN); for (const y of [0.25, 0.75]) B.cyl(0.44, 0.44, 0.05, 8, x, yd + y, z, PAL.metalD);
+        B.mt(MT.DECK).cyl(0.64, 0.64, 0.07, 10, x, yd + 1.0, z, PAL.woodL); B.mt(MT.PLAIN); B.cyl(0.07, 0.07, 0.18, 5, x + 0.2, yd + 1.07, z, 0xf2c230);
+      }
+      for (const [x, z] of [[-6, 4], [4.5, 4.2], [-15.6, 12], [15.6, 12]]) { B.cyl(0.07, 0.09, 2.2, 6, x, yd, z, PAL.metal); B.cone(0.45, 0.35, 8, x, yd + 2.2, z, PAL.metalD); lights.push([x, yd + 2.1, z, 5]); }
+      for (const [x, z] of [[-15.5, 2.5], [15.5, 2.5]]) laterne(B, x, z, 2.6, yd);
+      B.box(0.1, 1.1, 0.1, 4.2, 0, 13.6, PAL.woodD); B.box(0.1, 1.1, 0.1, 6.6, 0, 13.6, PAL.woodD); B.box(2.6, 0.08, 0.08, 5.4, 1.1, 13.6, PAL.woodD);
+      [PAL.red, 0x2f74e0, PAL.yellow, 0x2f9d6a, 0xf4f4f4].forEach((c, k) => B.box(0.1, 1.75, 0.03, 4.4 + k * 0.45, 0, 13.5, c, 0, 0.12));
+      tafel(B, -4.3, 0, 13.7, 1.0, 1.2, 0);
+      if (L >= 2) {
+        // Partyzelt rechts auf der Terrasse: weiße Plane mit Fenstern, rot-weißes Dach, Lichterkette
+        const tx = 13.2, tz = 6.6;
+        B.mt(MT.PLAIN).box(5.8, 2.7, 9.6, tx, yd, tz, 0xf4f4f2);
+        for (let k = 0; k < 4; k++) W.box(0.08, 0.9, 1.3, tx - 2.95, yd + 1.2, tz - 3.3 + k * 2.2, 0xfff1c8);
+        B.prism(9.7, 5.9, 1.8, tx, yd + 2.7, tz, PAL.red, Math.PI / 2);
+        R.mt(MT.SNOW).roof(9.7, 5.8, 1.8, tx, yd + 2.75, tz, PAL.snow, Math.PI / 2, 0.25, 0.2); R.mt(MT.PLAIN);
+        for (let k = 0; k < 12; k++) W.sphere(0.1, tx - 2.95, yd + 2.55, tz - 4.6 + k * 0.84, [0xffd84a, 0xff7aa8][k % 2], 1, 5);
+        lights.push([tx - 3.2, yd + 1.6, tz, 10]);
+      } else {
+        for (const [x, z] of [[13.4, 4.5], [13.4, 9.6]]) tableSet(B, x, z, Math.PI / 2, PAL.red, yd);
+      }
+      h = 14; break;
+    }
     case 'schirmbar': {
       // Stufe 1 Schirmbar: runde Theke unter dem großen Schirm. Stufe 2 Après-Ski-Alm: größer, Doppelschirm, Windschutz aus Glas,
       // DJ-Pult, Feuerschalen. Stufe 3 Partystadl: Rundbau mit Pfostenkranz, Stufendach mit Lichtband, Portal und Lichtanlage.
@@ -788,6 +874,7 @@ function levelExtras(type, lv, B, R, W, lights) {
       if (lv >= 3) { R.mt(MT.SNOW).sphere(2.0, 0, 0, -2.8, 0xf4f7fb, 0.75, 12); R.mt(MT.PLAIN); B.box(0.9, 1.3, 0.4, 0, 0, -1.0, 0x9ab0c8); lights.push([0, 1.2, -0.8, 6]); }
       h = 4; break;
     case 'schirmbar': h = lv >= 3 ? 14.5 : 11.5; break; // alle Stufen stecken im Grundmodell
+    case 'gaudialm': h = 14; break; // Partyzelt steckt im Grundmodell
     case 'parkplatz':
       for (const [x, z] of [[-19.4, -14.3], [19.4, 14.3], [-19.4, 14.3], [19.4, -14.3]]) {
         B.cyl(0.07, 0.1, 6, 5, x, 0.25, z, PAL.metal); B.box(1.3, 0.08, 0.1, x - Math.sign(x) * 0.6, 6.2, z, PAL.metal);

@@ -398,6 +398,12 @@ const S3 = {
     };
     let h = cr(row(j - 1), row(j), row(j + 1), row(j + 2), tz);
     if (this.detailN) h += (this.detailN.fbm(x / 22, z / 22, 2) - 0.5) * 1.2;
+    // eingeebnete Flächen (Gebäude, Stationen) exakt flach lassen: weder das bikubische Überschwingen noch das
+    // Detailrauschen (±0,6 m) dürfen durch flache Anlagen wie Parkplätze drücken. Natürliches Gelände ist praktisch nie so eben, nur eingeebnete Felder (Ecken exakt gleich hoch).
+    const i1 = Math.min(HN - 1, i + 1), j1 = Math.min(HN - 1, j + 1);
+    const a = H[j * HN + i], b = H[j * HN + i1], c = H[j1 * HN + i], d = H[j1 * HN + i1];
+    const span = Math.max(a, b, c, d) - Math.min(a, b, c, d);
+    if (span < 0.3) { const lin = lerp(lerp(a, b, tx), lerp(c, d, tx), tz); h = lerp(lin, h, smoothstep(0.01, 0.3, span)); }
     return h;
   },
   // Gelände in 8×8 Kacheln (gemeinsame Randpunkte, Normalen aus dem ganzen Netz → gleiche Optik wie ein Stück),
@@ -2022,10 +2028,10 @@ const S3 = {
     const o = this.objs.get(b.id);
     const lv = b.level || 1;
     const cap = b.type === 'teich' ? waterCap(this.G) : 0, fill = cap ? clamp((this.G.water || 0) / cap, 0, 1) : 0;
-    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '');
+    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '') + ',' + this.wallSig(b);
     if (o && o.sig === sig) return;
     if (!this.cellDirty) this.cellDirty = new Set();
-    if (o) { this.drop(o.group); this.drop(o.extra); if (o.cell != null) this.cellDirty.add(o.cell); }
+    if (o) { this.drop(o.group); this.drop(o.extra); this.drop(o.walls); if (o.cell != null) this.cellDirty.add(o.cell); }
     const m = this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv));
     const grp = this.instModel(m, b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
@@ -2055,7 +2061,56 @@ const S3 = {
     let parts = null, cell = null;
     if (!b.build) { parts = this.collectStatics(grp, true); cell = Math.floor(b.x / BCELL) + ',' + Math.floor(b.z / BCELL); this.cellDirty.add(cell); }
     this.root.add(grp);
-    this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh, parts, cell });
+    const walls = this.retainingWalls(b);
+    if (walls) this.root.add(walls);
+    this.objs.set(b.id, { group: grp, sig, extra: grp.userData.poolMesh, walls, parts, cell });
+  },
+  // Stützmauern: Wo das Gelände hinter der eingeebneten Fläche eines Gebäudes wieder ansteigt (am Hang bergseitig),
+  // steht eine Natursteinmauer am Fuß des Anstiegs. Das Gelände selbst kann bei 25–50 m Rasterweite keine scharfe
+  // Kante zeigen; die Mauer fängt die Böschung optisch ab.
+  wallSegs(b) {
+    const d = BUILDINGS[b.type];
+    if (d.w <= 6 || b.build || b.type === 'teich') return [];
+    const G = this.G, c = Math.cos(b.rot), s = Math.sin(b.rot), y0 = b.y, out = [];
+    const W = (lx, lz) => [b.x + lx * c - lz * s, b.z + lx * s + lz * c]; // lokal → Welt
+    for (const [ax, sgn] of [['x', 1], ['x', -1], ['z', 1], ['z', -1]]) {
+      const half = ax === 'x' ? d.w / 2 : d.d / 2, len = ax === 'x' ? d.d : d.w, n = Math.max(1, Math.round(len / 7)), sl = len / n;
+      const at = (e, t) => (ax === 'x' ? W(sgn * (half + e), t) : W(t, sgn * (half + e)));
+      const ts = Array.from({ length: n }, (_, k) => -len / 2 + (k + 0.5) * sl);
+      // Fuß des Anstiegs je Abschnitt; die Mauer einer Seite steht in einer Linie am nächstgelegenen Fuß
+      let eMin = Infinity, sloped = 0;
+      for (const t of ts) {
+        for (let e = 1; e <= CELL * 1.6; e += 1) {
+          const [x, z] = at(e, t);
+          if (th(G, x, z) > y0 + 0.25) { const [xr, zr] = at(e + CELL, t); if (th(G, xr, zr) - y0 >= 1.5) { eMin = Math.min(eMin, e); sloped++; } break; }
+        }
+      }
+      if (!sloped || sloped < n / 2) continue; // kein richtiger Hang auf dieser Seite
+      const e = Math.max(0.6, eMin - 0.4);
+      // durchgehend und gleich hoch, an den Ecken bis zur Nachbarseite verlängert; Höhe wie der Anstieg kurz dahinter
+      // (die Böschung setzt oben an der Mauer an, keine frei stehenden Wände)
+      let near = 0; for (const t of ts) { const [xn, zn] = at(e + 7, t); near += (th(G, xn, zn) - y0) / n; }
+      out.push({ ax, sgn, e, t: 0, sl: len + 2 * e + 0.8, h: clamp(near * 1.15 + 0.4, 0.9, 3.5) });
+    }
+    return out;
+  },
+  wallSig(b) { return this.wallSegs(b).map((w) => Math.round(w.e) + ':' + Math.round(w.h * 2)).join(';'); },
+  retainingWalls(b) {
+    const segs = this.wallSegs(b);
+    if (!segs.length) return null;
+    const d = BUILDINGS[b.type], B = new GB(), R = new GB();
+    for (const w of segs) {
+      const half = w.ax === 'x' ? d.w / 2 : d.d / 2, off = w.sgn * (half + w.e + 0.4);
+      const lx = w.ax === 'x' ? off : w.t, lz = w.ax === 'x' ? w.t : off;
+      const sx = w.ax === 'x' ? 0.8 : w.sl + 0.9, sz = w.ax === 'x' ? w.sl + 0.9 : 0.8;
+      B.mt(MT.STONE).box(sx, w.h + 0.8, sz, lx, -0.8, lz, PAL.stoneD);
+      B.box(sx + 0.25, 0.22, sz + 0.25, lx, w.h, lz, 0x8d8a84); // Abdeckung
+      R.mt(MT.SNOW).box(sx + 0.15, 0.12, sz + 0.15, lx, w.h + 0.22, lz, PAL.snow);
+    }
+    const grp = new THREE.Group();
+    for (const [g, mat] of [[B, this.matBody], [R, this.matRoof]]) { const me = new THREE.Mesh(g.build(), mat); me.castShadow = true; me.receiveShadow = true; grp.add(me); }
+    grp.position.set(b.x, b.y, b.z); grp.rotation.y = -b.rot;
+    return grp;
   },
   siteProps(x, z, r) {
     const key = 'site' + Math.round(r);
@@ -3053,7 +3108,7 @@ const S3 = {
             if (G.season === 'winter' && b.snowing !== false && G.temp <= 0 && (G.time > 1080 || G.time < 500)) for (let i = 0; i < 6; i++) { const d = this._pd.set(1, 0.35, 0).applyEuler(o.group.rotation); this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: d.x * 26 + (Math.random() - 0.5) * 6, vy: d.y * 26, vz: d.z * 26 + (Math.random() - 0.5) * 6, life: 1.8, max: 1.8, size: 2.5, grow: 2, col: [1, 1, 1], g: -9 }); }
           } else if (b.type !== 'flutlicht') this.emit('soft', { x: v.x, y: v.y, z: v.z, vx: 1.5, vy: 3, vz: 0.5, life: 4, max: 4, size: 3, grow: 2.5, col: [0.9, 0.9, 0.93], g: 0 });
         }
-        if (b.type === 'schirmbar' && b.inside > 0 && Math.random() < 0.5) this.emit('glow', { x: b.x + (Math.random() - 0.5) * 12, y: b.y + 9, z: b.z + (Math.random() - 0.5) * 12, vx: 0, vy: 5, vz: 0, life: 1.5, max: 1.5, size: 2.5, col: pick([[1, 0.4, 0.5], [0.4, 0.7, 1], [1, 0.9, 0.3]]), g: 0 });
+        if ((b.type === 'schirmbar' || b.type === 'gaudialm') && b.inside > 0 && Math.random() < 0.5) this.emit('glow', { x: b.x + (Math.random() - 0.5) * 12 + (b.type === 'gaudialm' ? -10.6 * Math.cos(b.rot) - 7.6 * Math.sin(b.rot) : 0), y: b.y + 9, z: b.z + (Math.random() - 0.5) * 12 + (b.type === 'gaudialm' ? -10.6 * Math.sin(b.rot) + 7.6 * Math.cos(b.rot) : 0), vx: 0, vy: 5, vz: 0, life: 1.5, max: 1.5, size: 2.5, col: pick([[1, 0.4, 0.5], [0.4, 0.7, 1], [1, 0.9, 0.3]]), g: 0 });
       }
     }
     for (let si = 0; si < 2; si++) {

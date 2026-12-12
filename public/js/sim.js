@@ -722,6 +722,7 @@ function spawnGuest(G, night) {
     id: skierSeq++, name: pick(FIRST), type, mode: type === 'bike' ? 'bike' : type === 'ski' ? 'ski' : type === 'tour' ? 'tour' : 'hike', skill: type === 'tour' ? Math.max(1, skill) : skill,
     x: ax + (rnd() - 0.5) * 14, z: az + (rnd() - 0.5) * 10, hx: ax, hz: az, st: 'walk', node: -1,
     ci: Math.floor(rnd() * SKIER_COLORS.length), k, hunger: 0.05 + rnd() * 0.2, cold: 0, energy: 0.8 + rnd() * 0.4,
+    party: partyLust(G, type, night),
     mood: 62, leaveAt: night ? 1235 + rnd() * 20 : 840 + rnd() * 150 - (skill === 0 ? 40 : 0), wantsHome: false,
     phase: rnd() * 6, amp: [0.25, 0.5, 0.7][skill] * (0.7 + rnd() * 0.5), lane: 0, laneT: 0, head: 0, lean: 0,
     pid: 0, lastPid: 0, runs: 0, night: !!night, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(),
@@ -894,6 +895,33 @@ function goFamily(G, s) {
 }
 
 function walkTo(s, x, z, then) { s.st = 'walk'; s.tx = x; s.tz = z; s.then = then; }
+// Im Tal angekommen und Lust auf Après-Ski: zu Fuß zur nächsten Bar im Tal (wie von der Talstation hinüber), höchstens
+// VALLEY_BAR m; eine eben volle Bar erst nach 20 min wieder
+const VALLEY_BAR = 700;
+function tryValleyBar(G, s) {
+  if (!s.apresSeek || s.apresDone || s.night || G.time < 860 || G.time >= APRES_LAST) return false;
+  let best = null, bd = VALLEY_BAR;
+  for (const b of G.buildings) {
+    const def = BUILDINGS[b.type];
+    if (b.build || !def.apres || !inValley(G, b.x, b.z) || (s.fullB === b.id && G.time - s.fullT < 20)) continue;
+    const d = Math.hypot(b.x - s.x, b.z - s.z); if (d < bd) { bd = d; best = b; }
+  }
+  if (!best) return false;
+  const door = bDoor(best);
+  s.retNode = nearestNode(G, s.x, s.z); // zurück zum Wegpunkt hier im Tal (nach einer Talfahrt nicht zur Bergstation)
+  if (s.retNode < 0) s.retNode = null;
+  if (rnd() < 0.4) think(s, 'Rüber zur ' + best.name + ' – Après-Ski! 🎶');
+  walkTo(s, door.x, door.z, { type: 'enter', b: best.id });
+  return true;
+}
+// Lust auf Après-Ski (0–1): ab 0,4 will die Gruppe nach dem Skifahren feiern. Vor allem Skifahrer, kaum Familien,
+// Tourengeher oder Nachtskiläufer; im Sommer (Sonnenterrasse) etwas weniger.
+function partyLust(G, type, night) {
+  if (night || type === 'family' || type === 'tour') return rnd() * 0.2;
+  const fan = type === 'ski' ? 0.5 : 0.3;
+  return (rnd() < fan ? 0.45 + rnd() * 0.55 : rnd() * 0.35) * (isWinter(G) ? 1 : 0.8);
+}
+const PARTY = 0.4;
 function goExit(G, s) {
   s.wantsHome = true;
   // echte Karte: zur nächsten Talstation bzw. zum Ankunftsort zurück
@@ -909,6 +937,15 @@ function finishSkier(G, s, forced) {
   if (s.st === 'gone') return;
   if (s.st === 'inside') { const b = G.byId.get(s.building); if (b) b.inside = Math.max(0, b.inside - 1); }
   if (forced && s.st !== 'walk') s.mood -= 5;
+  // Après-Ski: wer feiern wollte, zählt mit; ohne Bar (keine, nicht erreichbar oder voll) ein kleiner Abzug
+  if (s.apresSeek) {
+    const T = G.today; T.apresWant = (T.apresWant || 0) + s.k;
+    if (s.apresDone) T.apresIn = (T.apresIn || 0) + s.k;
+    else {
+      if (s.apresFull) T.apresFull = (T.apresFull || 0) + s.k; else T.apresNone = (T.apresNone || 0) + s.k;
+      s.mood -= 4; T.cmp.apres = (T.cmp.apres || 0) + s.k * 0.5;
+    }
+  }
   G.today.satSum += clamp(isFinite(s.mood) ? s.mood : 50, 0, 100) * s.k;
   G.today.satN += s.k;
   s.st = 'gone';
@@ -947,6 +984,13 @@ function decide(G, s) {
   if (!node) { goExit(G, s); return; }
   const close = s.night ? NIGHT_CLOSE - 15 : LIFT_CLOSE + (isWinter(G) ? 10 : 50);
   if (!s.wantsHome && (G.time >= s.leaveAt || s.energy <= 0 || s.mood < 12 || G.time >= close)) s.wantsHome = true;
+  // Après-Ski: Wer gern feiert, hört nachmittags früher auf, wenn eine Bar ohne Lift erreichbar ist, und steuert sie an
+  const apD = nav.apresDown && nav.apresDown[s.mode === 'tour' ? 'ski' : s.mode];
+  if (!s.wantsHome && s.party >= PARTY && !s.night && G.time >= 900 - s.party * 45 && G.time < LIFT_CLOSE && apD && isFinite(apD[n]) && rnd() < 0.08) {
+    s.wantsHome = true; think(s, 'Zeit für Après-Ski! 🎶');
+  }
+  if (s.wantsHome && !s.apresSeek && s.party >= PARTY && !s.night && G.time >= 860) s.apresSeek = true;
+  const toBar = s.apresSeek && !s.apresDone && G.time < APRES_LAST && apD && isFinite(apD[n]) && apD[n] > 0 && !(G.time - s.fullT < 20);
   if (s.mode === 'tour') {
     // Aufstieg auf der Route, oben angekommen wird abgefellt
     const up = (nav.out[n] || []).filter((e) => e.up && (!s.pid || e.id === s.pid) && pathUsable(G.byId.get(e.id)));
@@ -954,7 +998,7 @@ function decide(G, s) {
     s.mode = 'ski'; s.wantsHome = true; s.mood += 10; s.pid = 0; G.today.tourers += s.k;
     think(s, 'Gipfel erreicht! Felle runter, jetzt kommt die Abfahrt 🎿');
   }
-  if (node.valley && s.wantsHome) { if (tryVisit(G, s)) return; goExit(G, s); return; }
+  if (node.valley && s.wantsHome && !toBar) { if (tryVisit(G, s)) return; if (tryValleyBar(G, s)) return; goExit(G, s); return; }
   if (tryVisit(G, s)) return;
   // Freeride-Variante
   const fl = nav.free && nav.free.get(n);
@@ -972,8 +1016,13 @@ function decide(G, s) {
     const cost = (e) => e.len * (ski ? homePenalty(G, s.skill, e) : 1);
     // Talfahrt mit der Bahn, wenn das der kürzeste Weg ins Tal ist
     const dn = nav.downAt && nav.downAt.get(n);
-    if (dn && !node.valley && dD[n] >= dn.cost - 1 && G.byId.get(dn.l.id) && !dn.l.broken) { rideDown(G, s, dn.l); return; }
     let best = null, bd = Infinity;
+    // Lust auf Après-Ski: bergab zur nächsten Bar statt auf dem kürzesten Heimweg
+    // (nur Kanten, die wirklich näher bringen – sonst pendeln Gäste, wenn der kürzeste Weg gerade gesperrt ist)
+    if (toBar) for (const e of opts) { if (e.k === 2 || !(apD[e.to] + e.len <= apD[n] + 1)) continue; const d = apD[e.to] + cost(e); if (d < bd) { bd = d; best = e; } }
+    if (best && isFinite(bd)) { takeEdge(G, s, best); return; }
+    best = null; bd = Infinity;
+    if (dn && !node.valley && dD[n] >= dn.cost - 1 && G.byId.get(dn.l.id) && !dn.l.broken) { rideDown(G, s, dn.l); return; }
     for (const e of opts) { if (e.k === 2) continue; const d = dD[e.to] + cost(e); if (d < bd) { bd = d; best = e; } }
     // ohne Abfahrt bis ins Tal: kürzester Weg mit Liften – auch erst eine Piste hinunter zu einem Lift (z. B. zur Kabinenbahn)
     if (!best) for (const e of opts) { const d = dA[e.to] + cost(e); if (d < bd) { bd = d; best = e; } }
@@ -1092,7 +1141,7 @@ function tryVisit(G, s) {
     let want = 0;
     if (b.type === 'aussicht') want = s.visitedAussicht ? 0 : 0.35 * (isWinter(G) ? 0.5 : 1);
     else if (b.type === 'spielplatz') want = s.type === 'family' ? 0.6 : 0;
-    else if (def.apres) { if (G.time >= 860 && !s.apresDone && !s.night) want = s.wantsHome ? 0.55 : 0.3; }
+    else if (def.apres) { if (G.time >= 860 && G.time < APRES_LAST && !s.apresDone && !s.night) want = s.apresSeek ? 0.9 : s.wantsHome ? 0.4 : s.party >= PARTY ? 0.3 : 0.08; }
     else if (s.hunger > 0.55) want = 0.65;
     else if (s.cold > 0.6) want = 0.45;
     else if (b.type === 'kiosk' && s.hunger > 0.3) want = 0.2;
@@ -1100,7 +1149,7 @@ function tryVisit(G, s) {
     if (s.fullB === bid && G.time - s.fullT < 20) want = 0; // eben erst hier abgewiesen
     if (s.wantsHome && !def.apres) want *= 0.3;
     if (want && rnd() < want) {
-      if (def.cap && b.inside >= def.cap) { s.mood -= 2; s.fullB = bid; s.fullT = G.time; if (!def.apres) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } think(s, b.name + ' ist voll … 😕'); continue; }
+      if (def.cap && b.inside >= def.cap) { s.mood -= 2; s.fullB = bid; s.fullT = G.time; if (def.apres) s.apresFull = true; if (!def.apres) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } think(s, b.name + ' ist voll … 😕'); continue; }
       const door = bDoor(b);
       s.retNode = s.node;
       walkTo(s, door.x, door.z, { type: 'enter', b: bid });
@@ -1111,7 +1160,7 @@ function tryVisit(G, s) {
 }
 function enterBuilding(G, s, b) {
   const def = bDef(b);
-  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; s.fullB = b.id; s.fullT = G.time; if (!def.apres && !b.removed) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } resumeFrom(G, s); return; }
+  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; s.fullB = b.id; s.fullT = G.time; if (def.apres) s.apresFull = true; if (!def.apres && !b.removed) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } resumeFrom(G, s); return; }
   if (b.type === 'aussicht' || b.type === 'spielplatz') {
     s.visitedAussicht = true;
     const alt = (b.y - BASE_ALT) / 100;
@@ -1124,6 +1173,7 @@ function enterBuilding(G, s, b) {
   }
   b.inside++; s.st = 'inside'; s.building = b.id;
   s.timer = def.stay[0] + rnd() * (def.stay[1] - def.stay[0]);
+  if (def.apres) s.timer = Math.max(15, Math.min(s.timer, APRES_END - G.time)); // Sperrstunde
 }
 function leaveBuilding(G, s) {
   const b = G.byId.get(s.building);
@@ -1347,7 +1397,7 @@ function updateSkier(G, s, dt, dm) {
         if (l) { s.x = l.a.x - l.g.dx * 14; s.z = l.a.z - l.g.dz * 14; }
         // an einer Mittelstation weiter talwärts (umsteigen), sonst nach Hause
         if (l && !liftValley(G, l)) { s.st = 'idle'; s.timer = 0.01; s.node = nearestNode(G, s.x, s.z); s.afterIdle = null; if (s.node < 0) goExit(G, s); }
-        else if (s.wantsHome || G.time >= s.leaveAt) goExit(G, s);
+        else if (s.wantsHome || G.time >= s.leaveAt) { s.wantsHome = true; if (!s.apresSeek && s.party >= PARTY && !s.night && G.time >= 860) s.apresSeek = true; if (!tryValleyBar(G, s)) goExit(G, s); }
         else goToValleyLift(G, s); // unten angekommen: weiter Ski fahren
       }
       break;

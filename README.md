@@ -63,7 +63,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - **Bauzeit:** Bauen dauert Tage, mit sichtbarer Baustelle. Expressbau gibt es gegen Aufpreis.
 - **Gäste mit Persönlichkeit:**
   - Skifahrer haben unterschiedliches Können, werden hungrig und frieren.
-  - Sie kehren in Hütten ein und feiern Après-Ski.
+  - Sie kehren in Hütten ein und feiern Après-Ski: Wer Lust darauf hat, hört nachmittags früher auf, fährt zur nächsten Bar (Schirmbar oder die große Gaudi-Alm im Tal) und geht im Tal bis ca. 700 m zu Fuß hinüber. Ohne Bar fahren diese Gäste etwas enttäuscht heim.
   - Antippen zeigt, was ein Gast denkt. Mit „Folgen“ begleitet die Kamera ihn.
 - **Zeit:** Tempo 1× bis 8×, dazu „bis morgen vorspulen“ und eine 3-Tage-Wettervorhersage.
 - **Wirtschaft:** Ticketpreis frei wählbar (die Obergrenze wächst mit dem fairen Preis), Einnahmen aus Tickets, Gastronomie, Hotels, Verleih, Skischule und Parken. Große Gebiete kosten mehr: Liftpersonal je Bahn, Wareneinsatz, jedes weitere Grundstück wird teurer, am Saisonende fällt Gewinnsteuer an (Investitionen mindern sie), ältere Anlagen verschleißen und lassen sich per Generalrevision erneuern. Kredit bis 600.000 €.

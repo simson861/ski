@@ -192,6 +192,27 @@ function buildNav(G) {
     }
     foodDist[m] = d;
   }
+  // Après-Ski-Bars im Tal: Gäste gehen nach dem Skifahren zu Fuß hinüber (tryValleyBar) – erreichbar, wenn ein
+  // Wegpunkt im Tal (Pistenende, Talstation) höchstens VALLEY_BAR m entfernt ist
+  for (const b of G.buildings) if (BUILDINGS[b.type].apres && !reachB.has(b.id) && valleyBarOk(G, b.x, b.z, nodes)) reachB.add(b.id);
+  // Weg zur nächsten Après-Ski-Bar ohne Lifte (abends auf dem Heimweg): Gäste mit Lust auf Après-Ski folgen ihm (decide)
+  const apresDown = {};
+  const bar = new Uint8Array(N);
+  nearB.forEach((l, i) => { if (l && l.some((id) => { const b = G.byId.get(id); return b && !b.build && BUILDINGS[b.type].apres; })) bar[i] = 1; });
+  for (const m in modes) {
+    const d = new Float64Array(N).fill(Infinity), h = new MinHeap();
+    for (let i = 0; i < N; i++) if (bar[i]) { d[i] = 0; h.push(0, i); }
+    while (h.size) {
+      const [dv, t] = h.pop();
+      if (dv > d[t]) continue;
+      for (const r of rev[t]) {
+        if (r.k === 2 || !okType(modes[m], r)) continue;
+        const nd = dv + r.len;
+        if (nd < d[r.from]) { d[r.from] = nd; h.push(nd, r.from); }
+      }
+    }
+    apresDown[m] = d;
+  }
   // Licht
   const lamps = G.buildings.filter((b) => b.type === 'flutlicht');
   const litAt = (x, z) => lamps.some((b) => Math.hypot(b.x - x, b.z - z) <= bDef(b).radius);
@@ -249,14 +270,19 @@ function buildNav(G) {
   const timers = G.buildings.filter((b) => b.type === 'zeitmessung');
   for (const p of navPaths) p.timing = p.type === 'piste' && timers.some((b) => distToPath(p, b.x, b.z)[0] < p.width / 2 + 6);
   REAL.nightLifts = nightLifts;
-  REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, reachB, foodDist, lit, pathBase, liftTop, valleyLifts, free, downAt };
+  REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, reachB, foodDist, apresDown, lit, pathBase, liftTop, valleyLifts, free, downAt };
 }
 
 // Reichweite eines Gastrobetriebs (auch Spielplatz, Aussicht): halbe Gebäudegröße plus 45 m bis zum nächsten Wegpunkt
 function buildingReach(b) { const d = bDef(b); return Math.max(d.w, d.d) / 2 + 45; }
+// Bar im Tal, zu der Gäste nach dem Skifahren zu Fuß gehen: ein Wegpunkt im Tal höchstens VALLEY_BAR m entfernt
+function valleyBarOk(G, x, z, nodes) {
+  return inValley(G, x, z) && nodes.some((n) => n.valley && Math.abs(n.x - x) < VALLEY_BAR && Math.abs(n.z - z) < VALLEY_BAR && Math.hypot(n.x - x, n.z - z) < VALLEY_BAR);
+}
 // Kommt hier überhaupt ein Gast vorbei? (für Bauplanung: Punkt x/z mit der Reichweite eines Gebäudetyps)
 function spotOnRoute(G, type, x, z) {
   const nav = G.nav; if (!nav) return true;
+  if (BUILDINGS[type].apres && valleyBarOk(G, x, z, nav.nodes)) return true;
   const r = buildingReach({ type });
   return nav.nodes.some((n) => Math.abs(n.x - x) < r && Math.abs(n.z - z) < r && Math.hypot(n.x - x, n.z - z) < r);
 }

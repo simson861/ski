@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.55.0', items: [
+    '🎶 Lust auf Après-Ski: Viele Gäste wollen nach dem Skifahren feiern. Sie hören nachmittags früher auf, fahren zur nächsten Bar und gehen im Tal bis ca. 700 m zu Fuß hinüber. Gibt es keine Bar (oder ist sie voll), fahren sie etwas enttäuscht heim',
+    '🏔️ Neu: die Gaudi-Alm – die große Après-Ski-Alm an der Talstation mit Bühne, Außenbar und Terrasse für 80 Gästegruppen, ausbaubar mit Partyzelt. Ab Winter 3, nur im Tal',
+    '📊 Die Übersicht zeigt, wie viele Gäste feiern wollten, wie viele Platz fanden und ob die Bars voll waren. Einlass bis 19 Uhr, Sperrstunde 20:30',
+    '🅿️ Parkplätze und andere flache Anlagen versinken am Hang nicht mehr im Gelände: Der Boden wird darunter sauber eingeebnet, bergseitig hält eine Stützmauer aus Naturstein den Hang ab – auch bei schon gebauten Anlagen',
+  ] },
   { v: '2.54.1', items: [
     '🍽️ Die Gastro-Übersicht zeigt jetzt, wo Gäste Riesenhunger hatten (auf welcher Piste, an welchem Lift) – dort fehlt eine Hütte oder die Hütten sind zu klein',
     '🥨 Mittags werden Gäste etwas langsamer hungrig und machen sich früher auf den Weg zur nächsten Hütte',

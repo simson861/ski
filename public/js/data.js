@@ -34,6 +34,7 @@ const DAYS_WINTER = 30, DAYS_SUMMER = 20;
 const MIN_PER_SEC = 1.25;       // Spielminuten pro Sekunde bei Tempo 1
 const DAY_START = 465, DAY_END = 1350;    // 7:30 – 22:30
 const LIFT_OPEN = 510, LIFT_CLOSE = 990, NIGHT_CLOSE = 1260;
+const APRES_LAST = 1140, APRES_END = 1230; // Après-Ski: Einlass bis 19 Uhr, Sperrstunde 20:30
 
 // Seilbahnen und Lifte (Hersteller sind erfunden, die Bahntypen sind echte Systeme)
 const MAKERS = { alpitec: 'Alpitec', gipfelwerk: 'Gipfelwerk', tauern: 'Tauern-Seiltechnik' };
@@ -144,6 +145,7 @@ const BUILDINGS = {
   restaurant: { name: 'Bergrestaurant', cat: 'gastro', w: 26, d: 20, cost: 75000, maint: 420, cap: 22, spend: 23, stay: [30, 60], desc: 'Großes Restaurant mit Sonnenterrasse.' },
   kiosk:      { name: 'Kiosk', cat: 'gastro', w: 6, d: 6, cost: 7000, maint: 50, cap: 3, spend: 6, stay: [5, 12], desc: 'Kleiner Stand für Tee und Würstchen.' },
   schirmbar:  { name: 'Schirmbar', cat: 'gastro', w: 16, d: 16, cost: 32000, maint: 220, cap: 16, spend: 19, stay: [40, 90], apres: true, desc: 'Après-Ski! Ab dem Nachmittag wird gefeiert. Im Sommer: Sonnenterrasse.' },
+  gaudialm:   { name: 'Gaudi-Alm', cat: 'gastro', w: 34, d: 26, cost: 340000, maint: 1500, cap: 80, spend: 30, stay: [60, 150], apres: true, valley: true, from: [3, 'winter'], desc: 'Die große Après-Ski-Alm an der Talstation: Bühne mit Live-Musik, Außenbar und Terrasse. Ab dem Nachmittag wird gefeiert – wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber. Nur im Tal.' },
   parkplatz:  { name: 'Parkplatz', cat: 'service', w: 40, d: 30, cost: 18000, maint: 60, valley: true, guests: 180, desc: 'Platz für 180 weitere Tagesgäste. Nur im Tal.' },
   hotel:      { name: 'Hotel', cat: 'service', w: 30, d: 22, cost: 190000, maint: 950, beds: 90, night: 95, desc: '90 Betten. Übernachtungsgäste bringen Geld und kommen jeden Tag.' },
   resort:     { name: 'Resorthotel', cat: 'service', w: 58, d: 22, cost: 620000, maint: 2700, beds: 280, night: 115, from: [5, 'winter'], desc: 'Ein langes Ferienhotel mit 280 Betten – so viele wie drei Hotels, braucht aber einen großen, ebenen Bauplatz.' },
@@ -170,6 +172,7 @@ const BLEVELS = {
   restaurant: [{ name: 'Panoramarestaurant', up: 90000, cap: 32, spend: 26, maint: 560 }, { name: 'Gipfelrestaurant mit Sonnendeck', up: 160000, cap: 46, spend: 31, maint: 820 }],
   kiosk:      [{ name: 'Imbiss mit Sitzplätzen', up: 9000, cap: 6, spend: 8, maint: 70 }, { name: 'Schneebar', up: 18000, cap: 9, spend: 11, maint: 110 }],
   schirmbar:  [{ name: 'Après-Ski-Alm', up: 45000, cap: 26, spend: 22, maint: 320 }, { name: 'Partystadl', up: 90000, cap: 40, spend: 26, maint: 500 }],
+  gaudialm:   [{ name: 'Gaudi-Alm mit Partyzelt', up: 180000, cap: 120, spend: 33, maint: 2100 }],
   parkplatz:  [{ name: 'Großparkplatz', up: 25000, guests: 330, maint: 90 }, { name: 'Parkhaus', up: 120000, guests: 600, maint: 260 }, { name: 'Großparkhaus', up: 480000, guests: 2000, maint: 900 }],
   hotel:      [{ name: '4-Sterne-Hotel', up: 160000, beds: 130, night: 125, maint: 1400 }, { name: '5-Sterne-Wellnesshotel', up: 300000, beds: 170, night: 190, maint: 2200, rep: 0.01 }],
   resort:     [{ name: 'Resort mit Spa', up: 420000, beds: 360, night: 150, maint: 3900 }, { name: 'Grand Resort', up: 750000, beds: 440, night: 215, maint: 5600, rep: 0.015 }],
@@ -203,7 +206,7 @@ const wearFactor = (o) => 1 + Math.min(WEAR_MAX, wearAge(o) * WEAR_STEP);
 function wearState(o) { const a = o.age || 0; return a < 3 ? ['neuwertig', 'ok'] : a <= WEAR_FREE ? ['gut', 'ok'] : a <= WEAR_FREE + 4 ? ['abgenutzt', 'warn'] : ['marode', 'bad']; }
 
 // Bauzeit in Spieltagen
-const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
+const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, gaudialm: 10, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
 const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
 const _bdefCache = new Map();
@@ -272,8 +275,8 @@ const EVENTS = {
     check: (G) => G.paths.some((p) => p.type === 'piste' && p.diff >= 2 && p.len >= 600) },
   fackel:   { name: 'Fackelabfahrt & Feuerwerk', icon: '🎆', season: 'winter', cost: 4000, boost: 0.15, night: 2, rep: 0.02, cooldown: 5, need: 'Nachtskilauf (Flutlicht-Lift und beleuchtete Piste).',
     check: (G) => G.nightLifts > 0 },
-  party:    { name: 'Après-Ski-Party', icon: '🎶', season: 'winter', cost: 5000, boost: 0.2, apres: 2, rep: 0.01, cooldown: 4, need: 'Eine Schirmbar.',
-    check: (G) => G.buildings.some((b) => b.type === 'schirmbar') },
+  party:    { name: 'Après-Ski-Party', icon: '🎶', season: 'winter', cost: 5000, boost: 0.2, apres: 2, rep: 0.01, cooldown: 4, need: 'Eine Schirmbar oder die Gaudi-Alm.',
+    check: (G) => G.buildings.some((b) => BUILDINGS[b.type].apres) },
   bergfest: { name: 'Bergfest mit Blasmusik', icon: '🎺', season: 'summer', cost: 6000, boost: 0.35, rep: 0.03, cooldown: 5, need: 'Eine Hütte oder ein Restaurant.',
     check: (G) => G.buildings.some((b) => b.type === 'huette' || b.type === 'restaurant') },
   bikerace: { name: 'Bike-Rennen', icon: '🚵', season: 'summer', cost: 7000, boost: 0.35, rep: 0.03, cooldown: 6, need: 'Ein Bike-Trail mit mind. 800 m.',
@@ -307,6 +310,7 @@ const COMPLAINTS = {
   boring: { icon: '🥱', text: 'Zu wenig Abwechslung', tip: 'Mehr Pisten und Wege in verschiedenen Farben bauen.' },
   crowd:  { icon: '👥', text: 'Überfüllte Pisten', tip: 'Mehr Pisten bauen, um die Gäste zu verteilen.' },
   free:   { icon: '🏔️', text: 'Freeride-Hänge gesperrt', tip: 'Ein Lawinensprengmast hält die Hänge nach Neuschnee offen.' },
+  apres:  { icon: '🎶', text: 'Kein Après-Ski', tip: 'Baue eine Schirmbar oder die Gaudi-Alm im Tal – am besten am Ende der Talabfahrt.' },
 };
 function topComplaints(T, n = 2) {
   const c = T.cmp || {};

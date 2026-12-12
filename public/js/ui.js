@@ -421,7 +421,7 @@ const UI = {
         if (p.ok) s += '<br>' + this.buildTimeHtml(p);
         // Gastronomie: Gäste kehren nur ein, wenn sie nah vorbeikommen – schon beim Platzieren zeigen
         if (p.ok && d.cat === 'gastro') s += '<br>' + (spotOnRoute(G, t.type, p.x, p.z)
-          ? '<small class="pos">✅ Liegt an einer Piste oder einem Weg – hier kehren Gäste ein.</small>'
+          ? (d.apres && inValley(G, p.x, p.z) ? '<small class="pos">✅ Im Tal: Wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber (bis ca. ' + VALLEY_BAR + ' m von Pistenende oder Talstation).</small>' : '<small class="pos">✅ Liegt an einer Piste oder einem Weg – hier kehren Gäste ein.</small>')
           : '<small class="warnt">⚠️ Hier kommt kein Gast vorbei: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach({ type: t.type })) + ' m entfernt ist (Ringe zeigen die Reichweite der übrigen Betriebe).</small>');
         s += '<br><small>Gebäude ziehen zum Verschieben, Pfeile zum Drehen.</small>';
         if (p.ok && (p.days || t.express)) this.expressChip(t, ex, () => this.replanBuilding());
@@ -1064,6 +1064,7 @@ const UI = {
       h += stat('Unterhalt', fmtMoney(dd.maint * wearFactor(o)) + '/Tag') + this.wearStat(o) + '</div>';
       if (o.type === 'pistenraupe') h += this.groomHtml('🚜 Alle Pistenraupen im Gebiet'); // reichen alle Pistenraupen zusammen für das Gebiet?
       if (d.cat === 'gastro' && !d.apres) h += this.gastroHtml('🍲 Alle Hütten und Restaurants im Gebiet', o);
+      if (d.apres) h += this.apresHtml('🎶 Après-Ski im Gebiet', o);
       html = h;
     }
     return html;
@@ -1380,6 +1381,7 @@ const UI = {
     // Was die Gäste stört
     const cm = topComplaints(G.today, 3), lh = G.history[G.history.length - 1], list = cm.length ? cm : (lh && lh.cmp) || [];
     h += this.gastroHtml();
+    h += this.apresHtml();
     if (list.length) h += box('😕 Was die Gäste stört', '<ul class="help">' + list.map((k) => '<li>' + COMPLAINTS[k].icon + ' <b>' + COMPLAINTS[k].text + '</b> – ' + COMPLAINTS[k].tip + '</li>').join('') + '</ul>', 'warnbox');
     // Wie viele Gäste können kommen? Der kleinste Wert begrenzt – er wird hervorgehoben.
     const lim = [['📣', 'Nachfrage', L.demand || 0], ['🚗', 'Anreise / Parken', L.arrive || 0], ['🚡', 'Liftkapazität', L.lifts || 0]];
@@ -1400,6 +1402,27 @@ const UI = {
       (fac.rival ? row(f.verbund ? '🤝' : '🥊', f.verbund ? 'Skiverbund' : 'Konkurrenz', fac.rival, (f.verbund ? 'gemeinsamer Skipass mit ' : 'Vergleich mit ') + escapeHtml(G.rival ? G.rival.name : 'dem Nachbargebiet')) : '') +
       (fac.prestige > 1 ? row('🎖️', 'Prestige', fac.prestige, 'Rang und Gütesiegel') : ''));
     return h;
+  },
+  // Après-Ski: wer wollte feiern, wer fand Platz, wer fand keine Bar (Zahlen vom letzten Tag, gezählt beim Heimgehen)
+  apresHtml(title = '🎶 Après-Ski', self) {
+    const G = this.G, kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
+    const bars = G.buildings.filter((b) => !b.build && BUILDINGS[b.type].apres);
+    const last = G.history[G.history.length - 1], T = last && last.T && last.s === G.season ? last.T : null;
+    const want = T ? T.apresWant || 0 : 0, inn = T ? T.apresIn || 0 : 0, full = T ? T.apresFull || 0 : 0, none = T ? T.apresNone || 0 : 0;
+    const tip = '<p class="muted small">Wer gern feiert, hört nachmittags früher auf und fährt ohne Lift zur nächsten Bar; im Tal gehen Gäste bis ca. ' + VALLEY_BAR + ' m zu Fuß hinüber. Ohne Bar fahren sie etwas enttäuscht heim.</p>';
+    if (!bars.length) return box(title, '<p class="warnt">❌ Keine Après-Ski-Bar' + (want ? ': gestern wollten ' + fmtNum(want) + ' Gäste nach dem Skifahren feiern und sind enttäuscht heimgefahren.' : '.') + '</p><p class="muted small">Baue eine Schirmbar oder die Gaudi-Alm im Tal – am Ende der Talabfahrt oder neben einer Talstation.</p>' + tip, want ? 'warnbox' : '');
+    const off = bars.filter((b) => !gastroReachable(G, b));
+    let st, bad = false;
+    if (!want) st = '<p class="muted">Noch keine Zahlen – gefeiert wird ab dem Nachmittag.</p>';
+    else if (inn >= want * 0.75) st = '<p class="pos">✅ ' + Math.round(inn / want * 100) + ' % der Gäste mit Lust auf Après-Ski haben gestern gefeiert.</p>';
+    else {
+      bad = true;
+      st = '<p class="warnt"><b>⚠️ Nur ' + Math.round(inn / want * 100) + ' % haben gefeiert.</b> ' +
+        (full > none ? 'Die Bars waren voll – baue sie aus oder baue eine weitere.' : 'Viele fanden keine Bar auf dem Heimweg: Bars stehen am besten am Ende der Talabfahrten oder neben den Talstationen.') + '</p>';
+    }
+    return box(title, st + (off.length ? '<p class="warnt small">⚠️ Hier kommt nach dem Skifahren niemand vorbei: ' + off.map((b) => '<b>' + escapeHtml(b.name || bName(b)) + '</b>').join(', ') + '.</p>' : '') +
+      '<div class="kv">' + kv('Wollten feiern', fmtNum(want)) + kv('Haben gefeiert', fmtNum(inn)) + kv('Bar war voll', fmtNum(full)) + kv('Keine Bar gefunden', fmtNum(none)) +
+      kv('Tische', fmtNum(bars.reduce((s, b) => s + bDef(b).cap, 0)) + ' <small class="muted">(' + bars.length + (bars.length === 1 ? ' Bar' : ' Bars') + ')</small>') + '</div>' + tip, bad ? 'warnbox' : '');
   },
   // Personen je Gästegruppe heute (die Simulation rechnet mit Gruppen; Tische zählen Gruppen)
   groupK() { return this.G && this.G.plan ? this.G.plan.k : 1; },

@@ -117,10 +117,21 @@ function inVillage(x, z) {
 }
 
 // Gelände unter einem Rechteck einebnen (op: x, z, w, d, rot, pad, h)
+// Berührt eines der vier Geländefelder um den Rasterpunkt (x, z) das gedrehte Rechteck op? (Trennachsen-Test:
+// Quadrat ±CELL um den Punkt gegen das Rechteck)
+function cellTouchesRect(x, z, op, c, s) {
+  const dx = x - op.x, dz = z - op.z, hw = op.w / 2, hd = op.d / 2;
+  // Achsen der Welt: Ausdehnung des Rechtecks
+  const ex = Math.abs(c) * hw + Math.abs(s) * hd, ez = Math.abs(s) * hw + Math.abs(c) * hd;
+  if (Math.abs(dx) > CELL + ex || Math.abs(dz) > CELL + ez) return false;
+  // Achsen des Rechtecks: Ausdehnung des Quadrats
+  const q = CELL * (Math.abs(c) + Math.abs(s)), lx = dx * c + dz * s, lz = -dx * s + dz * c;
+  return Math.abs(lx) <= hw + q && Math.abs(lz) <= hd + q;
+}
 function applyLevel(G, op, compute = true) {
   const c = Math.cos(op.rot), s = Math.sin(op.rot);
   const pad = op.pad ?? 10;
-  const R = Math.hypot(op.w, op.d) / 2 + pad;
+  const R = Math.hypot(op.w, op.d) / 2 + pad + CELL * 1.5;
   if (compute && op.h === undefined) {
     let sum = 0, n = 0;
     for (let a = -0.5; a <= 0.5; a += 0.25) for (let b = -0.5; b <= 0.5; b += 0.25) {
@@ -136,7 +147,11 @@ function applyLevel(G, op, compute = true) {
     const lx = dx * c + dz * s, lz = -dx * s + dz * c;
     const ox = Math.max(0, Math.abs(lx) - op.w / 2), oz = Math.max(0, Math.abs(lz) - op.d / 2);
     const out = Math.hypot(ox, oz);
-    const w = out <= 0 ? 1 : 1 - smoothstep(0, pad + CELL * 0.6, out);
+    // Ganz eben wird jeder Rasterpunkt, dessen Geländefelder die Grundfläche berühren: sonst schneidet ein Gelände-
+    // dreieck zwischen einem eingeebneten Punkt innen und einem höheren Punkt außen schräg durch flache Anlagen
+    // (Parkplatz am Hang halb im Berg). Dahinter weicher Übergang.
+    const touch = out <= 0 || cellTouchesRect(i * CELL, j * CELL, op, c, s);
+    const w = touch ? 1 : 1 - smoothstep(0, pad + CELL * 0.6, Math.max(0, out - CELL));
     if (w <= 0) continue;
     const k = hIdx(i, j);
     G.H[k] = lerp(G.H[k], op.h, w);

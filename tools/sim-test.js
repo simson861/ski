@@ -79,6 +79,7 @@ const HARNESS = String.raw`(() => {
     if (G.mode !== 'sandbox' && !finite(G.money)) obs.badNumbers.push('Geld = ' + G.money);
     return {
       days: days_.length, guests: days_.map((h) => h.guests), stranded: days_.reduce((s, h) => s + (h.T.stranded || 0), 0),
+      apres: ['apresWant', 'apresIn', 'apresFull', 'apresNone'].map((k) => days_.reduce((s, h) => s + (h.T[k] || 0), 0)),
       ...obs,
     };
   };
@@ -365,6 +366,10 @@ const scenario = (name, r) => {
 
 check('Vorführgebiet aufgebaut', R.demo.lifts >= 8 && R.demo.paths >= 10, R.demo.lifts + ' Lifte, ' + R.demo.paths + ' Pisten');
 scenario('Vorführgebiet', R.demo.run);
+// Après-Ski (2.55.0): Gäste mit Lust auf Après-Ski finden im Vorführgebiet (Schirmbars, Gaudi-Alm im Tal) eine Bar;
+// im Heimweg-Gebiet ohne Bar fahren sie enttäuscht heim (Beschwerde „Kein Après-Ski“)
+{ const [w, i, f, n] = R.demo.run.apres; check('Après-Ski: Feierlustige finden im Vorführgebiet eine Bar', w > 0 && i >= w * 0.75 && i + f + n === w, 'wollten ' + w + ', gefeiert ' + i + ', voll ' + f + ', keine Bar ' + n); }
+{ const [w, i, , n] = R.home.run.apres; check('Après-Ski: ohne Bar fahren Feierlustige enttäuscht heim', w > 0 && i === 0 && n === w, 'wollten ' + w + ', gefeiert ' + i + ', ohne Bar ' + n); }
 check('Heimweg-Gebiet aufgebaut', R.home.ok, R.home.bad.length ? R.home.bad.join(', ') : 'Kabinenbahn, Sessellift am Berg, 2 Pisten, keine Talabfahrt');
 scenario('Heimweg nur per Kabinenbahn', R.home.run);
 check('Benchmark-Gebiet aufgebaut', R.bench.lifts === 10 && R.bench.paths >= 10, R.bench.lifts + ' Lifte, ' + R.bench.paths + ' Pisten, ' + R.bench.buildings + ' Gebäude');
@@ -400,7 +405,7 @@ check('Bewegung: Heimweg nicht über viel zu schwere Pisten', mw.home > 50 && mw
 check('Bewegung: Wanderer wählen den Lift nicht nach Pistenfarbe', ms.valleyLifts >= 2 && ms.hikeMin >= 0.15, 'seltenster Tallift: ' + Math.round(ms.hikeMin * 100) + ' % der ersten Wahl (Können 0)');
 const ew = R.ext.winter, es = R.ext.summer, lk = R.ext.lock, isLock = (t) => /gibt es erst ab/.test(t);
 check('Freischaltung: im ersten Jahr gesperrt', lk.y1.every(isLock) && /Winter 3/.test(lk.y1[0]) && /Sommer 2/.test(lk.y1[1]) && /Winter 2/.test(lk.y1[2]), lk.y1.join(' | '));
-check('Freischaltung: Zeitmessung ab Winter 2, Wanderweg ab Sommer 2, Rodelbahn ab Winter 3', isLock(lk.y2w[0]) && isLock(lk.y2w[1]) && !isLock(lk.y2w[2]) && !isLock(lk.y2s[0]) && !isLock(lk.y3[0]) && lk.fresh2s.join() === 'Wanderweg' && lk.fresh3w.join() === 'Rodelbahn', 'neu im Sommer 2: ' + list(lk.fresh2s) + ', neu im Winter 3: ' + list(lk.fresh3w));
+check('Freischaltung: Zeitmessung ab Winter 2, Wanderweg ab Sommer 2, Rodelbahn und Gaudi-Alm ab Winter 3', isLock(lk.y2w[0]) && isLock(lk.y2w[1]) && !isLock(lk.y2w[2]) && !isLock(lk.y2s[0]) && !isLock(lk.y3[0]) && lk.fresh2s.join() === 'Wanderweg' && lk.fresh3w.join() === 'Gaudi-Alm,Rodelbahn', 'neu im Sommer 2: ' + list(lk.fresh2s) + ', neu im Winter 3: ' + list(lk.fresh3w));
 check('Rodelbahn: gebaut, Rodler kommen und zahlen', ew.sled > 300 && ew.rodler > 0 && ew.income > 0 && ew.sledders > 0, ew.sled + ' m, ' + ew.rodler + ' Rodler (' + ew.sledders + ' Gruppen), ' + ew.income + ' €');
 check('Rodelbahn: zu Fuß hinauf, mit dem Schlitten hinunter', ew.sawUp && ew.sawDown && ew.maxRuns >= 1, 'bis zu ' + ew.maxRuns + ' Abfahrten');
 check('Rodelbahn: 90 min nach Liftschluss leer, niemand gestrandet', ew.sledLate === 0 && ew.stranded === 0 && ew.bad.length === 0, ew.sledLate + ' noch unterwegs, ' + ew.stranded + ' geborgen');
