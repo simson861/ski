@@ -1,7 +1,8 @@
 'use strict';
 // Wirtschafts-Simulation (Entwicklungswerkzeug, nicht Teil des Spiels): Ein Bot spielt eine Karriere auf dem
 // Fantasieberg über mehrere Saisons. Er baut eine feste Ausbau-Liste ab, sobald das Geld reicht (mit Reserve),
-// kauft die nötigen Grundstücke und setzt den Ticketpreis knapp unter „fair“. Ausgabe: Kontostand, Gewinn,
+// kauft die nötigen Grundstücke, setzt den Ticketpreis knapp unter „fair“ und holt nach jedem Tag alle Prämien ab
+// (Ziele, Kapitel, Medaillen, Gästewunsch). Ausgabe: Kontostand, Gewinn,
 // Steuer, Gäste und Ausbau je Saison – zum Einstellen der Spielbalance.
 //   node tools/economy-sim.js [Saisons=8] [Seed=1]
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -74,7 +75,7 @@ const harness = `
     for (let k = 0; k < 60; k++) {
       const a = k * 2.4, d = k * 14, x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d;
       // Gastronomie wie ein Spieler, der auf den Hinweis achtet: nur dort, wo Gäste vorbeikommen
-      if (BUILDINGS[type].cat === 'gastro' && !spotOnRoute(G, type, x, z)) continue;
+      if ((BUILDINGS[type].cat === 'gastro' || BUILDINGS[type].fly) && !spotOnRoute(G, type, x, z)) continue;
       const owned = G.owned.slice(); G.owned.fill(true); const p = planBuildingX(G, type, x, z, 0, null, false); G.owned = owned;
       if (p.ok) return { cost: p.cost, parcels: need([P(x, z)]), run: () => { placeBuilding(G, p); } };
     }
@@ -85,6 +86,25 @@ const harness = `
     const spots = [];
     for (const p of ps) for (let k = 4; k < p.pts.length && spots.length < n; k += 24) { const q = p.pts[k], q0 = p.pts[k - 1], dx = q.x - q0.x, dz = q.z - q0.z, l = Math.hypot(dx, dz) || 1; const pl = planBuildingX(G, 'kanone', q.x - dz / l * (p.width / 2 + 3), q.z + dx / l * (p.width / 2 + 3), 0, null, false); if (pl.ok && !spots.some((s) => Math.hypot(s.x - pl.x, s.z - pl.z) < 60)) spots.push(pl); }
     return { cost: spots.reduce((s, p) => s + p.cost, 0), parcels: [], run: () => { for (const p of spots) placeBuilding(G, p); } };
+  };
+  // Gebäude, die erst später freigeschaltet werden: bis dahin warten (statt sie zu überspringen)
+  const later = (type, mk) => () => (unlockLocked(G, BUILDINGS[type]) ? { cost: 0, parcels: [], run: () => {}, when: () => false } : mk());
+  // Zip-Line: von einer Bergstation (Sommerlift) ins Tal, Start an den Wegen, die günstigste gültige
+  const zip = (keys) => () => {
+    let best = null;
+    const owned = G.owned.slice(); G.owned.fill(true);
+    for (const k of keys) {
+      const l = L[k]; if (!l) continue;
+      for (const [ox, oz] of [[40, 0], [-40, 0], [0, 40], [0, -40], [50, 50], [-50, 50]]) for (let a = 0; a < 360; a += 20) for (const len of [450, 700, 1000, 1300]) {
+        const A = P(l.b.x + ox, l.b.z + oz), B = P(A.x + Math.cos(a * Math.PI / 180) * len, A.z + Math.sin(a * Math.PI / 180) * len);
+        const p = planZip(G, A, B);
+        if (p.ok && !p.offRoute) { p.v = inValley(G, p.ex, p.ez); if (!best || p.v > best.v || (p.v === best.v && p.cost < best.cost)) best = p; } // lieber ins Tal
+      }
+    }
+    G.owned = owned;
+    if (!best) return { err: 'keine Zip-Line-Strecke' };
+    const b = best;
+    return { cost: b.cost, parcels: lineParcels(P(b.x, b.z), P(b.ex, b.ez)), run: () => { placeZip(G, b); } };
   };
   const village = (id) => () => ({ cost: VILLAGE_PROJECTS[id].cost, parcels: [], run: () => startVillageProject(G, id), when: () => !G.village.proj && (!VILLAGE_PROJECTS[id].minStars || G.reputation * 5 >= VILLAGE_PROJECTS[id].minStars) });
   const at = (k, d = 45) => () => L[k] && P(L[k].b.x + L[k].g.dx * d, L[k].b.z + L[k].g.dz * d);
@@ -104,6 +124,10 @@ const harness = `
     ['Piste g1→s1', piste(T('g1'), B('s1'), 30, 120)],
     ['Skibus', village('bus')],
     ['Hotel 1', house('hotel', P(3900, 5300))],
+    // 2.58.0: Zip-Line (ab Sommer 2), Therme (ab Winter 3), Gleitschirm-Startplatz (ab Winter 4) – der Bot wartet darauf
+    ['Zip-Line', later('zipline', zip(['g1', 's1']))],
+    ['Therme', later('therme', house('therme', P(3700, 5350)))],
+    ['Gleitschirm', later('gleitschirm', house('gleitschirm', at('g1', 120)))],
     ['Sessel 6er West', lift('w1', 'sessel6', P(1700, 4850), P(1500, 3300))],
     ['Piste g1→w1', piste(T('g1'), B('w1'), 30, 120)],
     ['Hütte w1', house('huette', at('w1'))],
@@ -146,21 +170,27 @@ const harness = `
   // Saisons simulieren
   const rows = [];
   let seasonsDone = 0;
+  // wie ein Spieler, der jeden Abend ins Aufgabenbrett schaut: alles abholen (Kapitel schalten weitere frei)
+  const claimAll = () => { for (let k = 0; k < 20; k++) { const cl = claimable(G); if (!cl.length || !cl.map((c) => claim(G, c)).some(Boolean)) break; } };
   const priceUp = () => { if (G.forecast && isFinite(G.forecast.fair) && G.forecast.fair > 0) G.price = Math.max(15, Math.min(400, Math.round(G.forecast.fair * 0.95))); };
   tryBuild(); computePlan(G); priceUp();
   Bus.on((type, d) => {
     if (type === 'seasonEnd') {
       seasonsDone++;
-      rows.push({ s: (d.season === 'winter' ? 'W' : 'S') + d.year, geld: Math.round(G.money), gewinn: Math.round(d.income - d.costs - d.pause), steuer: Math.round(d.tax || 0),
+      const hs = G.history.slice(-(d.season === 'summer' ? DAYS_SUMMER : DAYS_WINTER)), sum = (k) => Math.round(hs.reduce((a, h) => a + ((h.T && h.T[k]) || 0), 0));
+      rows.push({ s: (d.season === 'winter' ? 'W' : 'S') + d.year, geld: Math.round(G.money), spa: sum('spa'), zip: sum('zip'), gewinn: Math.round(d.income - d.costs - d.pause), steuer: Math.round(d.tax || 0),
         gaeste: d.guests, lifte: G.lifts.length, pisten: G.paths.length, geb: G.buildings.length, grst: G.owned.filter(Boolean).length, schritt: next, gebaut: built.splice(0).join(', ') + (revisions.length ? ' | Revision: ' + revisions.splice(0).length + '×' : '') +
-          (d.tasks ? ' | Aufträge ' + d.tasks.filter((t) => t.ok).length + '/' + d.tasks.length : '') + (G.prestige ? ' | Prestige ' + G.prestige : '') + (d.seals && d.seals.length ? ' | Siegel: ' + d.seals.join(',') : '') +
+          (d.tasks ? ' | Aufträge ' + d.tasks.filter((t) => t.ok).length + '/' + d.tasks.length : '') + (G.prestige ? ' | Prestige ' + G.prestige + ' (' + prestigeRank(G.prestige).name + ')' : '') +
+          ' | Kapitel ' + CHAPTERS.filter((c) => chapterDone(G, c.n)).length + ', Medaillen ' + medalCount(G) + (d.seals && d.seals.length ? ' | Siegel: ' + d.seals.join(',') : '') +
           (d.rival ? ' | Nachbar ' + d.rival.km + ' km (Faktor ' + ((G.forecast && G.forecast.f.rival) || 1).toFixed(2) + ')' : '') + (d.trend ? ' | Trend ' + d.trend : '') + (d.warm ? ' | +' + d.warm + ' °C' : '') });
     }
   });
   let lastDay = -1, guard = 0;
   while (seasonsDone < ${SEASONS} && guard++ < 5e6) {
     step(G, 1);
-    if (G.day !== lastDay) { lastDay = G.day; tryBuild(); computePlan(G); priceUp(); }
+    // einmal je Saison (Tag 6) das günstigste mögliche Event planen, wenn das Geld locker reicht
+    if (G.day !== lastDay && G.day === 6 && !G.nextEvent) { const ev = Object.keys(EVENTS).filter((id) => (!EVENTS[id].season || EVENTS[id].season === G.season) && EVENTS[id].check(G)).sort((a, b) => EVENTS[a].cost - EVENTS[b].cost)[0]; if (ev && G.money > EVENTS[ev].cost + reserve * 2) scheduleEvent(G, ev); }
+    if (G.day !== lastDay) { lastDay = G.day; claimAll(); tryBuild(); computePlan(G); priceUp(); }
   }
   return { rows, out };
 })()`;
@@ -170,7 +200,7 @@ vm.createContext(ctx);
 const t0 = Date.now();
 const res = vm.runInContext(src + '\n;\n' + harness, ctx);
 const fmt = (v) => (v / 1000).toFixed(0).padStart(6) + 'k';
-console.log('Saison   Kontostand  Gewinn  Steuer   Gäste  Lifte Pisten Geb. Grst.  Ausbau');
-for (const r of res.rows) console.log(r.s.padEnd(6), fmt(r.geld), fmt(r.gewinn), fmt(r.steuer), String(r.gaeste).padStart(7), String(r.lifte).padStart(5), String(r.pisten).padStart(6), String(r.geb).padStart(4), String(r.grst).padStart(5), ' ', r.gebaut);
+console.log('Saison   Kontostand  Gewinn  Steuer   Gäste  Therme Zip/GS Lifte Pisten Geb. Grst.  Ausbau');
+for (const r of res.rows) console.log(r.s.padEnd(6), fmt(r.geld), fmt(r.gewinn), fmt(r.steuer), String(r.gaeste).padStart(7), fmt(r.spa), fmt(r.zip), String(r.lifte).padStart(5), String(r.pisten).padStart(6), String(r.geb).padStart(4), String(r.grst).padStart(5), ' ', r.gebaut);
 for (const l of res.out) console.log(l);
 console.log('(' + ((Date.now() - t0) / 1000).toFixed(0) + ' s)');

@@ -97,7 +97,7 @@ function startDay(G, first, loaded) {
   G.events = [];
   for (const l of G.lifts) { l.ridesToday = 0; l.broken = 0; l.waitSum = 0; l.waitN = 0; if (l.cars) { l.queue = []; for (const c of l.cars) c.riders = []; } }
   // Gastronomie: Werte von gestern merken (Auslastungsanzeige), dann neu zählen
-  for (const b of G.buildings) { b.peakY = b.peakT || 0; b.fullY = b.fullT || 0; b.peakT = 0; b.fullT = 0; b.inside = 0; b.visitsToday = 0; b.revenueToday = 0; }
+  for (const b of G.buildings) { b.peakY = b.peakT || 0; b.fullY = b.fullT || 0; b.peakT = 0; b.fullT = 0; b.inside = 0; b.visitsToday = 0; b.revenueToday = 0; b.nextStart = 0; }
   for (const p of G.paths) p.runsToday = 0;
   // Event des Tages
   G.activeEvent = null;
@@ -259,6 +259,9 @@ function computeDemand(G) {
   const sledKm = W ? G.paths.filter((p) => p.type === 'schlitten' && pathUsable(p)).reduce((s, p) => s + p.len, 0) / 1000 : 0;
   r.sled = sledKm > 0.15 ? Math.round((15 + Math.min(sledKm, 8) * 30) * (0.45 + G.reputation) * WEATHER[G.weather].guests * holidayFactor(seasonDate(G)) * (0.9 + rnd() * 0.2) * tm('sled')) : 0;
   r.total = r.xc + r.sled;
+  // Therme: Badegäste nur als Zahl (wie Hotelgäste, nicht in r.total) – bei schlechtem Wetter kommen mehr
+  const wf = WEATHER[G.weather].guests;
+  r.spa = countB(G, 'therme') ? Math.round(sumB(G, 'therme', 'bath') * (0.5 + G.reputation) * holidayFactor(seasonDate(G)) * (1.6 - Math.min(1.2, wf)) * (0.9 + rnd() * 0.2)) : 0;
   const pisteKm = usable.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) / 1000;
   const trailKm = usable.filter((p) => p.type === 'trail').reduce((s, p) => s + p.len, 0) / 1000;
   const wanderKm = usable.filter((p) => p.type === 'wander').reduce((s, p) => s + p.len, 0) / 1000;
@@ -274,7 +277,8 @@ function computeDemand(G) {
   const tourKm = W ? usable.filter((p) => p.type === 'tour').reduce((s, p) => s + p.len, 0) / 1000 : 0;
   const family = tm('family') > 1 ? (countB(G, 'skischule') + G.lifts.filter((l) => l.type === 'teppich' && !l.build).length) * 0.6 : 0;
   const attractions = (W ? freeN * 0.35 * (G.newSnow >= 15 ? 1.8 : 1) * tm('free') + Math.min(4, tourKm * 0.6) * tm('tour') + Math.min(3, loipeKm * 0.15) + Math.min(2, sledKm * 0.8) + Math.min(3, countB(G, 'zeitmessung')) * 0.4 * tm('park') + sumB(G, 'funpark', 'attract', 1) * tm('park')
-    : rodel * 1.5 * tm('rodel') + sumB(G, 'spielplatz', 'attract', 1) * tm('family') + sumB(G, 'aussicht', 'attract', 1) * 0.8 * tm('wander') + countB(G, 'bikeshop') * 0.5 * tm('bike')) + family;
+    : rodel * 1.5 * tm('rodel') + sumB(G, 'spielplatz', 'attract', 1) * tm('family') + sumB(G, 'aussicht', 'attract', 1) * 0.8 * tm('wander') + countB(G, 'bikeshop') * 0.5 * tm('bike')
+      + sumB(G, 'zipline', 'attract', 1) * 1.1 * tm('family') + sumB(G, 'gleitschirm', 'attract', 1) * 0.9 * tm('wander')) + family;
   if (!G.lifts.length) { r.reason = 'Noch kein Lift gebaut.'; return r; }
   if (!valley.length) { r.reason = W ? 'Kein Lift fährt vom Tal ab – Gäste kommen nicht auf den Berg.' : 'Kein sommertauglicher Lift (Sessel/Gondel) fährt vom Tal ab.'; if (!W && !rodel) return r; }
   const km = W ? pisteKm : pisteKm * 0.6 + trailKm * 1.2 * tm('bike') + wanderKm * tm('wander');
@@ -304,7 +308,10 @@ function computeDemand(G) {
   // Prestige: Rang und Gütesiegel
   f.prestige = 1 + (G.seals ? G.seals.length * SEAL_DEMAND : 0) + prestigeRank(G.prestige || 0).i * 0.02;
   f.price = clamp(1.35 - (G.price / fairV - 1) * 1.4, 0.1, 1.6);
-  f.weather = WEATHER[G.weather].guests * (G.newSnow >= 20 && G.weather !== 'sturm' ? 1.25 : 1);
+  // Therme: fängt einen Teil des Wettereinbruchs ab (mehrere Thermen zählen nicht doppelt)
+  const damp = maxB(G, 'therme', 'damp', 0);
+  f.weather = (wf < 1 ? wf + (1 - wf) * damp : wf) * (G.newSnow >= 20 && G.weather !== 'sturm' ? 1.25 : 1);
+  if (wf < 1 && damp > 0) r.spaDamp = damp;
   f.holiday = holidayFactor(seasonDate(G));
   f.event = G.activeEvent ? 1 + EVENTS[G.activeEvent.id].boost : 1;
   const rent = (W ? countB(G, 'verleih') : countB(G, 'bikeshop') + countB(G, 'verleih') * 0.5) ? 1.08 : 1;
@@ -312,7 +319,7 @@ function computeDemand(G) {
   // Grenzen
   const arrive = arriveCap(G);
   const liftLim = Math.round(liftCap * 0.75);
-  const occ = clamp(0.25 + G.reputation * 0.9, 0.2, 1) * clamp(f.price, 0.5, 1) * Math.min(1.1, f.holiday);
+  const occ = Math.min(1, clamp(0.25 + G.reputation * 0.9, 0.2, 1) * clamp(f.price, 0.5, 1) * Math.min(1.1, f.holiday) + 0.04 * maxB(G, 'therme', 'level', 0)); // Therme: Hotels besser belegt
   r.hotel = Math.round((sumB(G, 'hotel', 'beds') + sumB(G, 'resort', 'beds')) * occ);
   // Ferienwohnungen im Dorf
   r.vill = G.village ? Math.round(G.village.houses * VILLAGE_BEDS * occ * 0.9) : 0;
@@ -546,10 +553,15 @@ function endDay(G) {
   if (hotels.length && G.plan) {
     for (const h of hotels) { const per = G.plan.hotel * bDef(h).beds / beds; const r = per * bDef(h).night; if (bDef(h).rep) G.reputation = Math.min(1, G.reputation + bDef(h).rep * 0.1); earn(G, r, 'hotel'); h.revenueToday += r; h.revenueTotal += r; h.visitsToday = Math.round(per); }
   }
+  // Therme: Badegäste des Tages (computeDemand), anteilig nach Grundzahl auf die Thermen verteilt
+  const spas = G.buildings.filter((b) => BUILDINGS[b.type].spa && !b.build), bath = spas.reduce((s, b) => s + bDef(b).bath, 0);
+  if (spas.length && G.plan && G.plan.spa) {
+    for (const b of spas) { const d = bDef(b), per = G.plan.spa * d.bath / bath, r = per * d.spend; if (d.rep) G.reputation = Math.min(1, G.reputation + d.rep * 0.1); earn(G, r, 'spa'); b.revenueToday += r; b.revenueTotal += r; b.visitsToday += Math.round(per); }
+  }
   // Wareneinsatz: Essen, Zimmer, Leihgeräte und das Personal dort gehen vom Umsatz ab
-  const goods = T.gastro * GOODS.gastro + T.hotel * GOODS.hotel + T.service * GOODS.service;
+  const goods = T.gastro * GOODS.gastro + T.hotel * GOODS.hotel + (T.service + (T.spa || 0)) * GOODS.service;
   if (goods > 0) pay(G, Math.round(goods), 'costGoods');
-  const income = T.tickets + T.gastro + T.hotel + T.service + T.night + T.parking + T.rodel + (T.tour || 0) + (T.loipe || 0) + (T.schlitten || 0);
+  const income = T.tickets + T.gastro + T.hotel + T.service + T.night + T.parking + T.rodel + (T.tour || 0) + (T.loipe || 0) + (T.schlitten || 0) + (T.spa || 0) + (T.zip || 0);
   const costs = T.costLift + T.costMaint + T.costStaff + T.costSnow + T.costGroom + T.costInterest + T.costLight + T.costEvents + (T.costVillage || 0) + (T.costGoods || 0);
   const sat = T.satN ? T.satSum / T.satN : null;
   if (sat !== null) G.reputation = clamp(G.reputation * 0.8 + (sat / 100) * 0.2 + (G.activeEvent ? EVENTS[G.activeEvent.id].rep : 0), 0, 1);
@@ -558,7 +570,10 @@ function endDay(G) {
   const entry = { s: G.season, y: G.year, d: G.day, guests: T.guests, income, costs, build: T.build + T.land, sat, weather: G.weather, money: G.money, cmp: topComplaints(T), T: { ...T, cmp: undefined } };
   G.history.push(entry);
   if (G.history.length > 60) G.history.shift();
+  if (!isSandbox(G)) G.stats.rescues += T.rescues || 0;
   checkGoals(G);
+  taskFeedback(G);
+  wishStep(G, entry);
   const report = { ...entry };
 
   if (W) {
@@ -663,6 +678,8 @@ function endSeason(G) {
   rep.tax = isSandbox(G) ? 0 : seasonTax(rep.taxBase);
   if (rep.tax) G.money -= rep.tax;
   settleTasks(G, h, rep);
+  // Gästewunsch: ein laufender endet mit der Saison, ein geschaffter wartet aufs Abholen
+  if (G.wish && G.wish.id && !G.wish.won) G.wish = null;
   // Verschleiß: alles Fertige wird eine Saison älter
   for (const o of [...G.lifts, ...G.buildings]) if (!o.build) o.age = (o.age || 0) + 1;
   G.seasonLog.push(rep);
@@ -678,8 +695,8 @@ function endSeason(G) {
   G.water = waterCap(G); // Teiche füllen sich in der Pause
   growVillage(G, rep);
   for (const p of G.paths) { p.cannon.fill(0); p.groom.fill(1); }
-  checkGoals(G);
   lateSeason(G, rep);
+  checkGoals(G); // nach lateSeason: neue Gütesiegel zählen sofort
   Bus.emit('seasonEnd', rep);
 }
 
@@ -715,19 +732,30 @@ function settleTasks(G, h, rep) {
   for (const t of G.tasks) {
     if (!TASKS[t.id]) continue;
     const st = taskState(G, t, h);
-    rep.tasks.push({ icon: st.D.icon, text: st.text, ok: st.ok, reward: st.D.reward, prestige: st.D.prestige });
-    if (st.ok) { earn(G, st.D.reward, 'reward'); G.prestige = (G.prestige || 0) + st.D.prestige; } else all = false;
+    const reward = taskReward(G, st.D);
+    rep.tasks.push({ icon: st.D.icon, text: st.text, ok: st.ok, reward, prestige: st.D.prestige });
+    if (st.ok) { earn(G, reward, 'reward'); G.prestige = (G.prestige || 0) + st.D.prestige; G.stats.tasks++; } else all = false;
   }
   if (all && rep.tasks.length >= 3) { G.prestige = (G.prestige || 0) + TASKS_ALL; rep.tasksAll = TASKS_ALL; }
   G.tasks = [];
 }
-// Nach dem Saisonwechsel: Gütesiegel prüfen, Jahreswechsel (Klima, Konkurrenz, Trend), neue Aufträge ziehen
+// Nach dem Saisonwechsel: Gütesiegel prüfen, Jahreswechsel (Klima, Konkurrenz, Trend), neue Aufträge ziehen (ab TASK_YEAR)
 function lateSeason(G, rep) {
   if (isSandbox(G)) return;
   G.seals = G.seals || [];
   rep.seals = [];
   for (const id in SEALS) if (!G.seals.includes(id) && SEALS[id].check(G)) { G.seals.push(id); rep.seals.push(id); G.prestige = (G.prestige || 0) + SEAL_PRESTIGE; }
-  if (!lateOn(G)) return;
+  if (lateOn(G)) lateYear(G, rep);
+  if (G.year < TASK_YEAR) return;
+  // drei neue Aufträge für die neue Saison
+  const pool = Object.keys(TASKS).filter((id) => !TASKS[id].can || TASKS[id].can(G));
+  G.tasks = [];
+  while (G.tasks.length < 3 && pool.length) { const id = pool.splice(Math.floor(rnd() * pool.length), 1)[0]; G.tasks.push({ id, ...TASKS[id].init(G) }); }
+  rep.newTasks = G.tasks.map((t) => ({ icon: TASKS[t.id].icon, text: TASKS[t.id].text(t, G) }));
+  rep.prestige = G.prestige || 0;
+}
+// spätes Spiel (ab LATE_YEAR): Konkurrenz, Klima und Trend
+function lateYear(G, rep) {
   const first = !G.rival;
   ensureLate(G);
   if (G.season === 'winter') {
@@ -745,12 +773,6 @@ function lateSeason(G, rep) {
       rep.trend = G.trend.id;
     }
   }
-  // drei neue Aufträge für die neue Saison
-  const pool = Object.keys(TASKS).filter((id) => !TASKS[id].can || TASKS[id].can(G));
-  G.tasks = [];
-  while (G.tasks.length < 3 && pool.length) { const id = pool.splice(Math.floor(rnd() * pool.length), 1)[0]; G.tasks.push({ id, ...TASKS[id].init(G) }); }
-  rep.newTasks = G.tasks.map((t) => ({ icon: TASKS[t.id].icon, text: TASKS[t.id].text(t, G) }));
-  rep.prestige = G.prestige || 0;
 }
 
 function growVillage(G, rep) {
@@ -774,12 +796,71 @@ function growVillage(G, rep) {
   }
 }
 
+// Ziele: stellt nur fest, was erreicht ist – die Prämie gibt es erst beim Abholen (claim)
 function checkGoals(G) {
   if (isSandbox(G)) return;
   for (const g of GOALS) {
     if (G.goalsDone.includes(g.id)) continue;
-    if (g.check(G)) { G.goalsDone.push(g.id); if (g.reward) earn(G, g.reward, 'reward'); Bus.emit('goal', g); }
+    if (goalOk(G, g)) { G.goalsDone.push(g.id); Bus.emit('goal', g); }
   }
+}
+// Was abholbereit ist, wird aus dem Spielstand berechnet (nicht gespeichert): erreichte Ziele, das aktuelle Kapitel,
+// sobald alle seine Ziele abgeholt sind, Medaillen-Stufen, die der aktuelle Wert hergibt, und ein geschaffter Gästewunsch
+function claimable(G) {
+  if (isSandbox(G)) return [];
+  const out = GOALS.filter((g) => G.goalsDone.includes(g.id) && !G.goalsPaid.includes(g.id)).map((g) => ({ k: 'goal', id: g.id }));
+  const c = chapterNow(G);
+  if (c && chapterGoals(c.n).every((g) => G.goalsPaid.includes(g.id))) out.push({ k: 'chapter', id: c.n });
+  for (const id in MEDALS) if (medalTier(G, id) > (G.medals[id] || 0)) out.push({ k: 'medal', id });
+  if (G.wish && G.wish.won) out.push({ k: 'wish', id: G.wish.id });
+  return out;
+}
+// Belohnung abholen: Geld, Prestige, Medaille, Freischaltung. false, wenn es nichts (mehr) abzuholen gibt
+function claim(G, c) {
+  if (isSandbox(G) || !claimable(G).some((x) => x.k === c.k && x.id === c.id)) return false;
+  if (c.k === 'goal') { const g = GOALS.find((x) => x.id === c.id); G.goalsPaid.push(g.id); if (g.reward) earn(G, g.reward, 'reward'); }
+  else if (c.k === 'chapter') { const C = CHAPTERS[c.id - 1]; G.medals['k' + c.id] = 1; if (C.money) earn(G, C.money, 'reward'); G.prestige = (G.prestige || 0) + CHAPTER_PRESTIGE; }
+  else if (c.k === 'medal') { const t = medalTier(G, c.id); for (let i = G.medals[c.id] || 0; i < t; i++) G.prestige = (G.prestige || 0) + MEDAL_PRESTIGE[i]; G.medals[c.id] = t; }
+  else if (c.k === 'wish') { earn(G, WISH_REWARD, 'reward'); G.reputation = Math.min(1, G.reputation + WISH_REP); G.stats.wishes++; G.wish = { wait: WISH_PAUSE }; }
+  if (c.k !== 'goal') checkGoals(G); // Prestige, Gold-Medaillen
+  return true;
+}
+// Saisonaufträge: einmal am Tag Rückmeldung (erstmals erfüllt bzw. gerissen) und zur Halbzeit ein Zwischenstand
+function taskFeedback(G) {
+  if (isSandbox(G) || !G.tasks || !G.tasks.length) return;
+  let ok = 0, on = 0;
+  const frac = (G.day + 1) / seasonDays(G);
+  for (const t of G.tasks) {
+    if (!TASKS[t.id]) continue;
+    const st = taskState(G, t), D = st.D;
+    if (!D.end && !D.max && st.ok && !t.hit) { t.hit = true; Bus.emit('task', { t, text: st.text, icon: D.icon, state: 'ok' }); }
+    if (!D.end && D.max && !st.ok && !t.lost) { t.lost = true; Bus.emit('task', { t, text: st.text, icon: D.icon, state: 'lost' }); }
+    // auf Kurs: „höchstens“ noch nicht gerissen, Stand am Saisonende derzeit erfüllt, sonst mindestens so weit wie die Saison
+    if (t.hit) ok++; else if (!t.lost && (D.max || D.end ? st.ok : st.goal > 0 && st.cur / st.goal >= frac)) on++;
+  }
+  if (G.day + 1 === Math.round(seasonDays(G) / 2)) Bus.emit('task', { state: 'half', ok, on, n: G.tasks.length });
+}
+// Gästewunsch (nach dem Tageseintrag): auslösen, Tage zählen, geschafft oder verfehlt
+function wishStep(G, e) {
+  if (isSandbox(G)) return;
+  const W = G.wish;
+  if (W && W.won) return; // wartet aufs Abholen
+  if (W && W.id) {
+    if (!e.guests) return; // Tage ohne Gäste zählen nicht
+    W.ok = (e.cmp || []).includes(W.id) ? 0 : W.ok + 1;
+    W.left--;
+    if (W.ok >= WISH_OK) { G.wish = { id: W.id, won: true }; Bus.emit('wish', { id: W.id, state: 'ok' }); }
+    else if (W.left <= 0 || W.left < WISH_OK - W.ok) { G.wish = { wait: WISH_PAUSE }; Bus.emit('wish', { id: W.id, state: 'fail' }); }
+    return;
+  }
+  if (W && W.wait > 0) { if (--W.wait <= 0) G.wish = null; return; }
+  // neuer Wunsch: dieselbe Beschwerde an den letzten zwei Tagen dieser Saison, und es bleibt genug Zeit bis zum Saisonende
+  const p = G.history[G.history.length - 2];
+  if (!p || p.s !== e.s || p.y !== e.y || !e.guests || !p.guests || G.day + 1 + WISH_OK > seasonDays(G)) return;
+  const id = (e.cmp || []).find((k) => !WISH_SKIP.includes(k) && (p.cmp || []).includes(k));
+  if (!id) return;
+  G.wish = { id, left: WISH_DAYS, ok: 0 };
+  Bus.emit('wish', { id, state: 'new' });
 }
 
 function scheduleEvent(G, id) {
@@ -1078,6 +1159,26 @@ function tryValleyBar(G, s) {
   walkTo(s, door.x, door.z, { type: 'enter', b: best.id });
   return true;
 }
+// Therme im Tal: nach dem Skitag (Wandertag) zu Fuß hinüber zum Aufwärmen, höchstens VALLEY_BAR m, bis 18 Uhr. Wer friert,
+// will am ehesten, bei schlechtem Wetter viele, sonst wenige; die Entscheidung fällt einmal (spaDone)
+function tryValleySpa(G, s) {
+  if (s.spaDone || s.night || G.time >= 1080) return false;
+  let best = null, bd = VALLEY_BAR;
+  for (const b of G.buildings) {
+    if (b.build || !BUILDINGS[b.type].spa || (s.fullB === b.id && G.time - s.fullT < 20)) continue;
+    const d = Math.hypot(b.x - s.x, b.z - s.z); if (d < bd) { bd = d; best = b; }
+  }
+  if (!best) return false;
+  s.spaDone = true;
+  if (rnd() >= (s.cold > 0.5 ? 0.5 : WEATHER[G.weather].guests < 0.9 ? 0.3 : 0.06)) return false;
+  s.spaDone = false; // erst nach dem Bad erledigt (eine volle Therme darf später noch einmal versucht werden)
+  const door = bDoor(best);
+  s.retNode = nearestNode(G, s.x, s.z);
+  if (s.retNode < 0) s.retNode = null;
+  if (rnd() < 0.4) think(s, s.cold > 0.5 ? 'Jetzt ab in die Therme zum Aufwärmen! ♨️' : 'Noch ein bisschen in die Therme ♨️');
+  walkTo(s, door.x, door.z, { type: 'enter', b: best.id });
+  return true;
+}
 // Lust auf Après-Ski (0–1): ab 0,4 will die Gruppe nach dem Skifahren feiern. Vor allem Skifahrer, kaum Familien,
 // Tourengeher oder Nachtskiläufer; im Sommer (Sonnenterrasse) etwas weniger.
 function partyLust(G, type, night) {
@@ -1162,7 +1263,7 @@ function decide(G, s) {
     s.mode = 'ski'; s.wantsHome = true; s.mood += 10; s.pid = 0; G.today.tourers += s.k;
     think(s, 'Gipfel erreicht! Felle runter, jetzt kommt die Abfahrt 🎿');
   }
-  if (node.valley && s.wantsHome && !toBar) { if (tryVisit(G, s)) return; if (tryValleyBar(G, s)) return; goExit(G, s); return; }
+  if (node.valley && s.wantsHome && !toBar) { if (tryVisit(G, s)) return; if (tryValleyBar(G, s)) return; if (tryValleySpa(G, s)) return; goExit(G, s); return; }
   if (tryVisit(G, s)) return;
   // Freeride-Variante
   const fl = nav.free && nav.free.get(n);
@@ -1307,12 +1408,14 @@ function tryVisit(G, s) {
     if (b.type === 'aussicht') want = s.visitedAussicht ? 0 : 0.35 * (isWinter(G) ? 0.5 : 1);
     else if (b.type === 'spielplatz') want = s.type === 'family' ? 0.6 : 0;
     else if (def.apres) { if (G.time >= 860 && G.time < APRES_LAST && !s.apresDone && !s.night) want = s.apresSeek ? 0.9 : s.wantsHome ? 0.4 : s.party >= PARTY ? 0.3 : 0.08; }
+    else if (def.zip) want = s.mode === 'hike' && zipOk(G) ? (s.zipped ? def.share / 3 : def.share) : 0; // Wanderer, die oben vorbeikommen
+    else if (def.fly) want = s.mode === 'hike' && !s.flown && !s.wantsHome && flyOk(G) ? def.share : 0;
     else if (s.hunger > 0.55) want = 0.65;
     else if (s.cold > 0.6) want = 0.45;
     else if (b.type === 'kiosk' && s.hunger > 0.3) want = 0.2;
     if (s.visited === bid && G.time - s.visitT < 90) want = 0;
     if (s.fullB === bid && G.time - s.fullT < 20) want = 0; // eben erst hier abgewiesen
-    if (s.wantsHome && !def.apres) want *= 0.3;
+    if (s.wantsHome && !def.apres && !(def.zip && inValley(G, b.ex, b.ez))) want *= 0.3; // Zip-Line ins Tal: der schnellste Heimweg
     if (want && rnd() < want) {
       if (def.cap && b.inside >= def.cap) { s.mood -= 2; s.fullB = bid; s.fullT = G.time; if (def.apres) s.apresFull = true; if (!def.apres) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } think(s, b.name + ' ist voll … 😕'); continue; }
       const door = bDoor(b);
@@ -1325,7 +1428,7 @@ function tryVisit(G, s) {
 }
 function enterBuilding(G, s, b) {
   const def = bDef(b);
-  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; s.fullB = b.id; s.fullT = G.time; if (def.apres) s.apresFull = true; if (!def.apres && !b.removed) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } resumeFrom(G, s); return; }
+  if (b.removed || (def.cap && b.inside >= def.cap)) { s.mood -= 3; s.fullB = b.id; s.fullT = G.time; if (def.apres) s.apresFull = true; if (!def.apres && !def.spa && !b.removed) { G.today.gastroFull = (G.today.gastroFull || 0) + s.k; b.fullT = (b.fullT || 0) + s.k; } resumeFrom(G, s); return; }
   if (b.type === 'aussicht' || b.type === 'spielplatz') {
     s.visitedAussicht = true;
     const alt = (b.y - BASE_ALT) / 100;
@@ -1336,15 +1439,41 @@ function enterBuilding(G, s, b) {
     s.afterIdle = s.type === 'family' ? 'family' : 'resume';
     return;
   }
+  if (def.zip || def.fly) {
+    // Takt: Zip-Line ZIP.rate Fahrgäste je Minute und Seil, Gleitschirm ein Tandemflug je Pilot alle FLY.turn Minuten.
+    // Wer länger als ZIP.wait Minuten warten müsste, geht weiter.
+    if (!(def.zip ? zipOk(G) : flyOk(G))) { resumeFrom(G, s); return; }
+    const start = Math.max(G.time, b.nextStart || 0);
+    s.visited = b.id; s.visitT = G.time;
+    if (def.fly) s.flown = true;
+    if (start - G.time > ZIP.wait || (def.fly && !flyOk(G, start))) {
+      s.mood -= 2; think(s, def.zip ? 'Die Schlange an der Zip-Line ist mir zu lang' : 'Alle Tandempiloten sind ausgebucht 😕'); resumeFrom(G, s); return;
+    }
+    b.nextStart = start + (def.zip ? s.k / (ZIP.rate * (def.ropes || 1)) : s.k * FLY.pax * FLY.turn / def.pilots);
+    if (start - G.time < 0.2) startAir(G, s, b);
+    else { s.st = 'idle'; s.timer = start - G.time; s.afterIdle = 'air'; s.airB = b.id; }
+    return;
+  }
   b.inside++; s.st = 'inside'; s.building = b.id;
   s.timer = def.stay[0] + rnd() * (def.stay[1] - def.stay[0]);
   if (def.apres) s.timer = Math.max(15, Math.min(s.timer, APRES_END - G.time)); // Sperrstunde
+  if (def.spa) s.timer = Math.max(20, Math.min(s.timer, 1260 - G.time)); // Therme schließt um 21 Uhr
 }
 function leaveBuilding(G, s) {
   const b = G.byId.get(s.building);
   if (b) {
     const def = bDef(b);
     b.inside = Math.max(0, b.inside - 1);
+    if (def.spa) {
+      // Therme: Eintritt, warm und zufrieden nach Hause (Hunger bleibt)
+      const spend = def.spend * s.k * (0.8 + rnd() * 0.5);
+      earn(G, spend, 'spa'); b.revenueToday += spend; b.revenueTotal += spend; b.visitsToday += s.k;
+      s.mood += 10; s.cold = 0;
+      think(s, 'Herrlich warm in der Therme ♨️');
+      s.spaDone = true; s.wantsHome = true;
+      const d = bDoor(b); s.x = d.x; s.z = d.z;
+      resumeFrom(G, s); return;
+    }
     const party = def.apres && G.activeEvent && G.activeEvent.id === 'party' ? 2 : 1;
     const spend = def.spend * s.k * (0.8 + rnd() * 0.5) * party;
     earn(G, spend, 'gastro');
@@ -1542,13 +1671,24 @@ function updateSkier(G, s, dt, dm) {
       break;
     }
     case 'inside': s.timer -= dm; if (s.timer <= 0) leaveBuilding(G, s); break;
+    case 'air': {
+      const A = s.air, b = A && A.o;
+      if (!b) { s.st = 'idle'; s.timer = 0.1; break; }
+      if (b.removed) { endAir(G, s); break; } // abgerissen: sofort am Landepunkt
+      A.f += A.sp * dt / airLen(G, b, A.i);
+      if (A.f >= 1) { endAir(G, s); break; }
+      const p = airPos(G, b, A.f, A.i); s.x = p.x; s.z = p.z; s.ay = p.y; s.head = p.h;
+      break;
+    }
     case 'fallen': s.timer -= dt; if (s.timer <= 0) s.st = 'move'; break;
     case 'buried': case 'injured': if (!s.mis) { s.timer -= dm; if (s.timer <= 0) { s.st = 'fade'; s.timer = 1; } } break; // Einsatz: updateRescue
     case 'idle':
       s.timer -= dm;
       if (s.timer <= 0) {
         const a = s.afterIdle; s.afterIdle = null;
-        if (a === 'family') goFamily(G, s); else if (a === 'resume') resumeFrom(G, s); else decide(G, s);
+        if (a === 'family') goFamily(G, s); else if (a === 'resume') resumeFrom(G, s);
+        else if (a === 'air') { const b = G.byId.get(s.airB); if (b && !b.removed && (BUILDINGS[b.type].zip ? zipOk(G) : flyOk(G))) startAir(G, s, b); else resumeFrom(G, s); }
+        else decide(G, s);
       }
       break;
     case 'rodel': {
@@ -1563,7 +1703,7 @@ function updateSkier(G, s, dt, dm) {
         if (l) { s.x = l.a.x - l.g.dx * 14; s.z = l.a.z - l.g.dz * 14; }
         // an einer Mittelstation weiter talwärts (umsteigen), sonst nach Hause
         if (l && !liftValley(G, l)) { s.st = 'idle'; s.timer = 0.01; s.node = nearestNode(G, s.x, s.z); s.afterIdle = null; if (s.node < 0) goExit(G, s); }
-        else if (s.wantsHome || G.time >= s.leaveAt) { s.wantsHome = true; if (!s.apresSeek && s.party >= PARTY && !s.night && G.time >= 860) s.apresSeek = true; if (!tryValleyBar(G, s)) goExit(G, s); }
+        else if (s.wantsHome || G.time >= s.leaveAt) { s.wantsHome = true; if (!s.apresSeek && s.party >= PARTY && !s.night && G.time >= 860) s.apresSeek = true; if (!tryValleyBar(G, s) && !tryValleySpa(G, s)) goExit(G, s); }
         else goToValleyLift(G, s); // unten angekommen: weiter Ski fahren
       }
       break;
@@ -1642,6 +1782,100 @@ function nearestNode(G, x, z) {
   let best = -1, bd = 80;
   G.nav.nodes.forEach((n, i) => { const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = i; } });
   return best;
+}
+
+// ---------- In der Luft: Zip-Line und Gleitschirm (Zustand 'air') ----------
+// Ein Gebäude schickt die Gruppe auf einer festen Bahn zu einem Landepunkt: s.air = { b, o (Gebäude), f (0 … 1), i, sp }.
+// airPos/airLen sind kopflos und rechnen nur aus Gebäude, Anteil f und Index i (Seil bzw. Flieger); scene.js zeichnet damit
+// auch die Schau-Flieger. Zwischenwerte (Seil, Landewiese, Längen) stehen in b._air, buildNav setzt sie zurück.
+const zipOk = (G) => !isWinter(G) && G.weather !== 'gewitter' && G.wind <= 50 && G.time >= LIFT_OPEN && G.time < LIFT_CLOSE;
+const flyOk = (G, t = G.time) => !isWinter(G) && (G.weather === 'sonne' || G.weather === 'wolken') && G.wind <= 30 && t >= 600 && t <= 1020;
+function airCache(G, b) {
+  const A = b._air || (b._air = { len: {} });
+  if (BUILDINGS[b.type].zip) { if (!A.rope) A.rope = zipOf(b); }
+  else if (!A.fly) {
+    // Gleitschirm: Start an der Rampenkante in Falllinie (lokal +z), Landewiese neben der nächsten Talstation
+    const ux = -Math.sin(b.rot), uz = Math.cos(b.rot), d = BUILDINGS[b.type].d, land = flyLanding(G, b.x, b.z);
+    A.fly = { x0: b.x + ux * d / 2, z0: b.z + uz * d / 2, y0: th(G, b.x, b.z) + 1, ux, uz, lx: land.x, lz: land.z, yL: th(G, land.x, land.z) + 1 };
+  }
+  return A;
+}
+// Flugbahn eines Gleitschirms ohne Mindesthöhe: [x, y, z]. Drei Abschnitte: geradeaus von der Rampe (bis f 0,08), Thermik-
+// Kreise vor dem Hang (bis 0,55), dann in S-Kurven zur Landewiese, Höhe linear hinunter. Je Flieger i andere Kreise.
+function flyRaw(F, f, i) {
+  const side = i % 2 ? 1 : -1, a = 150 + (i * 37) % 101, R = 60 + (i * 53) % 31, turns = 2 + (i % 2);
+  const px = -F.uz * side, pz = F.ux * side; // Richtung zum Kreismittelpunkt
+  const x1 = F.x0 + F.ux * a, z1 = F.z0 + F.uz * a, y1 = F.y0 - 8;
+  if (f < 0.08) { const u = f / 0.08; return [F.x0 + F.ux * a * u, F.y0 - 8 * u, F.z0 + F.uz * a * u]; }
+  if (f < 0.55) {
+    const u = (f - 0.08) / 0.47, t = u * turns * Math.PI * 2, cs = Math.cos(t), sn = Math.sin(t);
+    return [x1 + px * R * (1 - cs) + F.ux * R * sn, y1 + 30 * Math.sin(u * Math.PI * 2), z1 + pz * R * (1 - cs) + F.uz * R * sn];
+  }
+  // Gleitflug: Bézierkurve, die in Rampenrichtung beginnt; seitliche Auslenkung klingt zum Ende ab
+  const u = (f - 0.55) / 0.45, o = ((i % 5) - 2) * 14;
+  const lx = F.lx - F.uz * o, lz = F.lz + F.ux * o, D = Math.hypot(lx - x1, lz - z1), K = Math.min(300, D * 0.4);
+  const qx = x1 + F.ux * K, qz = z1 + F.uz * K, v = 1 - u;
+  const bx = v * v * x1 + 2 * u * v * qx + u * u * lx, bz = v * v * z1 + 2 * u * v * qz + u * u * lz;
+  const tx = 2 * v * (qx - x1) + 2 * u * (lx - qx), tz = 2 * v * (qz - z1) + 2 * u * (lz - qz), tl = Math.hypot(tx, tz) || 1;
+  const sw = (40 + (i * 17) % 40) * Math.sin(u * Math.PI * 3) * v;
+  return [bx - tz / tl * sw, lerp(y1, F.yL, u), bz + tx / tl * sw];
+}
+// Lage bei Anteil f: { x, y, z, h } – y ist die Höhe der Figur (Fahrgast unter dem Seil bzw. Pilot), h die Flugrichtung
+function airPos(G, b, f, i = 0) {
+  const A = airCache(G, b);
+  if (A.rope) {
+    const r = A.rope, ropes = bDef(b).ropes || 1, off = ropes > 1 ? (i % 2 ? 1 : -1) * ZIP.ropeGap / 2 : 0;
+    return { x: lerp(r.x0, r.x1, f) - r.dz * off, y: zipY(r, f) - ZIP.hang, z: lerp(r.z0, r.z1, f) + r.dx * off, h: Math.atan2(r.dz, r.dx) };
+  }
+  const F = A.fly;
+  f = clamp(f, 0, 1);
+  const p = flyRaw(F, f, i), q = flyRaw(F, Math.min(1, f + 0.004), i);
+  // nie unter 15 m über dem Gelände – außer beim Abheben (die Rampe) und auf den letzten 5 % bis zur Landung
+  const clr = f < 0.95 ? 15 * Math.min(1, f / 0.03) : 15 * (1 - (f - 0.95) / 0.05);
+  const y = Math.max(p[1], th(G, p[0], p[2]) + clr);
+  const h = f >= 0.996 ? Math.atan2(p[2] - flyRaw(F, f - 0.004, i)[2], p[0] - flyRaw(F, f - 0.004, i)[0]) : Math.atan2(q[2] - p[2], q[0] - p[0]);
+  return { x: p[0], y, z: p[2], h };
+}
+// Bahnlänge in Metern (Gleitschirm: 40 Stützpunkte, je Flieger zwischengespeichert)
+function airLen(G, b, i = 0) {
+  const A = airCache(G, b);
+  if (A.rope) return A.rope.len;
+  if (!A.len[i]) { let L = 0, p = airPos(G, b, 0, i); for (let k = 1; k <= 40; k++) { const q = airPos(G, b, k / 40, i); L += Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z); p = q; } A.len[i] = Math.max(1, L); }
+  return A.len[i];
+}
+// Einsteigen: Preis buchen und los. Zip-Line: alle zahlen; Gleitschirm: nur etwa jeder Dritte fliegt Tandem mit
+function startAir(G, s, b) {
+  if (!b || b.removed || b.build) { resumeFrom(G, s); return; }
+  const def = bDef(b);
+  const n = s.k * (def.fly ? FLY.pax : 1), r = def.fee * n;
+  earn(G, r, 'zip'); b.revenueToday += r; b.revenueTotal += r; b.visitsToday += n;
+  if (s.pid) s.lastPid = s.pid;
+  s.pid = 0;
+  b.airN = (b.airN || 0) + 1;
+  const i = def.fly ? 10 + b.airN % 7 : b.airN % 2; // Flieger 10 … 16 (die Schau-Flieger sind 0 … 4), bei der Zip-Line das Seil
+  s.st = 'air'; s.air = { b: b.id, o: b, f: 0, i, sp: airLen(G, b, i) / (def.fly ? AIR_T.fly : AIR_T.zip) };
+  const p = airPos(G, b, 0, i); s.x = p.x; s.z = p.z; s.ay = p.y; s.head = p.h;
+  if (def.fly) think(s, 'Tandemflug! Und los … 🪂');
+}
+// Gelandet (auch sofort, wenn das Gebäude abgerissen wurde): weiter wie nach einer Talfahrt
+function endAir(G, s) {
+  const b = s.air.o, def = BUILDINGS[b.type];
+  if (def.zip) { const r = airCache(G, b).rope; s.x = r.x1 + r.dx * 9; s.z = r.z1 + r.dz * 9; } // von der Landeplattform herunter
+  else { const p = airPos(G, b, 1, s.air.i); s.x = p.x; s.z = p.z; }
+  s.air = null; s.ay = undefined;
+  if (def.fly) { s.mood += 14; think(s, 'Was für ein Flug! 🪂'); }
+  else { s.mood += 9; s.zipped = true; think(s, 'Juhuuu – einmal quer übers Tal! 🤸'); }
+  s.st = 'idle'; s.timer = 0.01; s.afterIdle = null;
+  if (inValley(G, s.x, s.z)) {
+    if (s.wantsHome || G.time >= s.leaveAt || G.time >= LIFT_CLOSE) {
+      s.wantsHome = true; if (!s.apresSeek && s.party >= PARTY && !s.night && G.time >= 860) s.apresSeek = true;
+      if (!tryValleyBar(G, s) && !tryValleySpa(G, s)) goExit(G, s);
+    } else goToValleyLift(G, s); // unten angekommen: weiter wandern
+    return;
+  }
+  const n = nearestNode(G, s.x, s.z);
+  if (n < 0) { goExit(G, s); return; }
+  walkTo(s, G.nav.nodes[n].x, G.nav.nodes[n].z, { type: 'resume', node: n }); // die paar Meter zum Weg zu Fuß
 }
 
 // ---------- Lifte ----------

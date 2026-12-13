@@ -1,9 +1,10 @@
 'use strict';
 // Admin-Bereich (nur für Konten aus ADMIN_EMAILS): alle Benutzer mit vollem Namen, E-Mail, Nickname, Aktivität und
-// Spielständen; Benutzer sperren und entsperren; Spielstände im Ansehen-Modus öffnen (nur lesen, nichts wird gespeichert).
+// Spielständen; Benutzer sperren und entsperren; Spielstände im Ansehen-Modus öffnen (nur lesen, nichts wird gespeichert);
+// Spielauswertung ein-/ausschalten, gesammelte Menge sehen und herunterladen.
 
 const Admin = {
-  users: [], filter: 'all', q: '',
+  users: [], filter: 'all', q: '', track: null,
   // Datum „08.12.2026“ bzw. mit Uhrzeit; Server liefert „2026-12-08 14:03:00“ (UTC)
   date(s, time) {
     if (!s) return '–';
@@ -32,7 +33,10 @@ const Admin = {
   close() { const p = $('#admin'); if (p) p.hidden = true; },
   async load() {
     let r = null;
+    const tr = Cloud.api('GET', '/admin/track').catch(() => null); // Größe der Spielauswertung, parallel
     try { r = await Cloud.api('GET', '/admin/users'); } catch (e) { r = null; }
+    const t = await tr;
+    this.track = t && t.status === 200 ? t.data : null;
     const body = $('#admin .adm-body');
     if (!r || r.status !== 200) { body.innerHTML = '<p class="negt">Die Benutzerliste konnte nicht geladen werden' + (r && r.status === 403 ? ' (kein Admin-Zugang).' : '. Bist du online?') + '</p>'; return; }
     this.users = r.data.users || [];
@@ -45,6 +49,7 @@ const Admin = {
     body.innerHTML = '<div class="kpis adm-kpis">' +
       [['Benutzer', U.length], ['Aktiv (7 Tage)', act(7)], ['Aktiv (30 Tage)', act(30)], ['Spielstände', saves], ['Gesperrt', U.filter((u) => u.blocked).length]]
         .map(([k, v]) => '<div class="kpi"><span>' + k + '</span><b>' + fmtNum(v) + '</b></div>').join('') + '</div>';
+    body.appendChild(this.trackBox());
     // Suche und Filter
     const bar = el('div', 'adm-bar');
     const inp = el('input'); inp.type = 'search'; inp.placeholder = 'Name, E-Mail oder Nickname suchen'; inp.value = this.q;
@@ -97,6 +102,48 @@ const Admin = {
       c.appendChild(r);
     }
     return c;
+  },
+  // ---------- Spielauswertung ----------
+  // Schalter (für alle Spieler; nach der Installation aus), gesammelte Menge je Monat, Download als ZIP
+  size(b) {
+    if (b < 1048576) return Math.max(b ? 0.1 : 0, Math.round(b / 102.4) / 10).toLocaleString('de-DE') + ' KB';
+    return (Math.round(b / 104857.6) / 10).toLocaleString('de-DE') + ' MB';
+  },
+  monthName(m, year) {
+    const d = new Date(m + '-01T12:00:00Z');
+    return isNaN(d) ? m : d.toLocaleString('de-DE', year ? { month: 'long', year: 'numeric' } : { month: 'long' });
+  },
+  trackBox() {
+    const T = this.track, c = el('section', 'box adm-track');
+    if (!T) { c.innerHTML = '<h3>📊 Spielauswertung</h3><p class="muted small">Der Stand der Spielauswertung konnte nicht geladen werden.</p>'; return c; }
+    const n = T.monate.length;
+    c.innerHTML = '<h3>📊 Spielauswertung</h3>' +
+      '<label class="adm-switch" style="display:flex;align-items:center;gap:8px;font-weight:600"><input type="checkbox"' + (T.an ? ' checked' : '') + '> ' + (T.an ? '🟢 eingeschaltet – das Spiel meldet pseudonyme Ereignisse' : '⚪ ausgeschaltet – es wird nichts gesammelt') + '</label>' +
+      (T.an ? '' : '<p class="muted small">Vor dem ersten Einschalten: Die Datenschutzerklärung muss die Auswertung beschreiben (Abschnitt „Auswertung des Spielverlaufs“).</p>') +
+      '<p class="small">Gesammelt: <b>' + this.size(T.bytes) + '</b>' + (n ? ' in ' + n + (n === 1 ? ' Monat' : ' Monaten') + ' (seit ' + escapeHtml(this.monthName(T.aeltester, true)) + ')' : '') + '</p>' +
+      (n ? '<p class="small">' + T.monate.map((m) => '<span' + (m.bytes > T.grenzeMonat * 0.8 ? ' class="warnt"' : '') + '>' + escapeHtml(this.monthName(m.monat)) + ' ' + this.size(m.bytes) + '</span>').join(' · ') + '</p>' : '') +
+      '<p class="muted small">Grenze: ' + this.size(T.grenzeMonat) + ' je Monat, ältere als ' + T.aufbewahrung + ' Monate werden gelöscht. Abschalten löscht nichts.</p>';
+    c.querySelector('input').onchange = (e) => this.setTrack(e.target.checked, e.target);
+    // normale Links: der Browser speichert die Datei direkt (kein fetch)
+    const row = el('div', 'btnrow');
+    row.appendChild(el('span', 'small', '📦 Herunterladen:'));
+    for (const [k, lab] of [[1, '1 Monat'], [3, '3 Monate'], [0, 'alles']]) {
+      const a = el('a', 'btn', lab); a.href = '/api/admin/auswertung?monate=' + k; a.setAttribute('download', '');
+      a.style.textDecoration = 'none'; a.style.color = 'inherit';
+      row.appendChild(a);
+    }
+    c.appendChild(row);
+    return c;
+  },
+  async setTrack(on, inp) {
+    if (on && !(await UI.confirmDlg('📊 Spielauswertung einschalten', 'Alle angemeldeten Spieler melden dann pseudonyme Ereignisse (Bauaktionen, Tageswerte, genutzte Funktionen) – ohne Namen, E-Mail- oder IP-Adressen. Laufende Spiele beginnen damit nach etwa einer Minute.<br><br>Steht die Auswertung schon in der Datenschutzerklärung?', '📊 Einschalten'))) { inp.checked = false; return; }
+    let r = null;
+    try { r = await Cloud.api('PUT', '/admin/track', { an: on }); } catch (e) { r = null; }
+    if (!r || r.status !== 200) { UI.toast('Das hat nicht geklappt.', 'warn'); inp.checked = !on; return; }
+    this.track = r.data;
+    UI.toast(on ? '📊 Spielauswertung eingeschaltet.' : '📊 Spielauswertung ausgeschaltet – die gesammelten Daten bleiben bis zum Ablauf der Aufbewahrung.', 'good');
+    const old = $('#admin .adm-track');
+    if (old) old.replaceWith(this.trackBox());
   },
   async block(u, on) {
     let reason = '';

@@ -76,6 +76,7 @@ const Ride = {
   start(p) {
     const G = Game.G;
     if (!this.can(p)) return;
+    Track.ride('fahren', p);
     if (this.active) this.reset(p);
     else {
       if (Photo.active) Photo.close();
@@ -119,6 +120,7 @@ const Ride = {
   },
   stop() {
     if (!this.active) return;
+    Track.ride('fahren_ende');
     const G = Game.G;
     this.active = false; this.r = null;
     S3.ride = null; S3.photo = false;
@@ -421,6 +423,9 @@ const Ride = {
   finish() {
     const r = this.r;
     r.done = true;
+    // eigene Abfahrt bis ins Ziel (Medaille „Selbst ist der Chef“) – nur im eigenen Spiel
+    if (!Game.viewing && !Game.demo && Game.G && Game.G.stats) Game.G.stats.rides++;
+    Track.ride('fahren_ziel');
     Sound.play('fanfare');
     this.setResult('🏁 <b>Ziel!</b> ' + escapeHtml(r.name || 'Piste') + ' in <b>' + this.fmt(r.t) + '</b> · Spitze ' + Math.round(r.vmax * 3.6 * RIDE.show) + ' km/h · ' + Math.round(r.hm) + ' Hm<br><small>Fahr einfach weiter – an der Talstation eines Lifts geht es wieder nach oben.</small>');
     this.hud(true);

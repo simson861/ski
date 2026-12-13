@@ -40,6 +40,7 @@ function buildNav(G) {
   }
   const liftTop = new Map();
   const allLifts = G.lifts;
+  for (const b of G.buildings) b._air = null; // Flugbahnen (sim.js airPos): Landewiese neu suchen, Längen neu messen
   G = { ...G, lifts: G.lifts.filter((l) => !l.build), buildings: G.buildings.filter((b) => !b.build) };
   for (const l of G.lifts) {
     liftTop.set(l.id, nodes.length);
@@ -274,7 +275,8 @@ function buildNav(G) {
 }
 
 // Reichweite eines Gastrobetriebs (auch Spielplatz, Aussicht) bis zum nächsten Wegpunkt: dreimal (halbe Gebäudegröße plus 45 m)
-function hasReach(type) { return BUILDINGS[type].cat === 'gastro' || type === 'spielplatz' || type === 'aussicht'; }
+// Zip-Line (Reichweite um die Startplattform) und Gleitschirm-Startplatz ebenso: Wanderer steigen nur ein, wenn sie vorbeikommen
+function hasReach(type) { const d = BUILDINGS[type]; return d.cat === 'gastro' || type === 'spielplatz' || type === 'aussicht' || !!d.zip || !!d.fly; }
 function buildingReach(b) { const d = bDef(b); return 3 * (Math.max(d.w, d.d) / 2 + 45); }
 // Bar im Tal, zu der Gäste nach dem Skifahren zu Fuß gehen: ein Wegpunkt im Tal höchstens VALLEY_BAR m entfernt
 function valleyBarOk(G, x, z, nodes) {

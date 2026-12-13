@@ -107,6 +107,9 @@ jobs:
       - name: Simulation (Regressionstests)
         run: node tools/sim-test.js
 
+      - name: Modelle (Zusammenhang und Dreiecksgrenzen)
+        run: node tools/model-check.js
+
       - name: Simulation (Rauchtest)
         run: |
           # zwei Saisons Karriere ohne Grafik: bricht bei Laufzeitfehlern ab, NaN im Ergebnis gilt als Fehler

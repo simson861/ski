@@ -145,6 +145,7 @@ const Cloud = {
   async conflict(n, s) {
     if (this.conflictOpen) return;
     this.conflictOpen = true;
+    Track.ev('technik', { art: 'konflikt' });
     const when = s.updated_at ? new Date(s.updated_at.replace(' ', 'T')).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'kürzlich';
     const takeServer = await UI.confirmDlg('Zwei Spielstände', 'Spielstand ' + n + ' (' + escapeHtml((Slots.info(n) || {}).name || '') + ') wurde auf einem anderen Gerät neuer gespeichert (' + escapeHtml(when) + '). Auf diesem Gerät gibt es aber auch Änderungen, die noch nicht auf dem Server sind.<br><br>Welchen Stand möchtest du behalten?', 'Stand vom Server', 'Dieses Gerät');
     this.conflictOpen = false;

@@ -53,6 +53,12 @@ const INJURY = 0.0015;     // Anteil der gestürzten Gäste, die sich verletzen 
 const MAKERS = { alpitec: 'Alpitec', gipfelwerk: 'Gipfelwerk', tauern: 'Tauern-Seiltechnik' };
 const LIFT_GROUPS = [['schlepp', '🎿 Schlepp & Band'], ['sessel', '🚡 Sessel'], ['kabine', '🚠 Kabinen'], ['pendel', '🚞 Pendel & Bahn']];
 const LIFT_COLORS = [0xd6453a, 0x2f7fd0, 0x2f9d6a, 0xf2b134, 0x3b3b4a, 0xf07c28, 0x9b59d0, 0xe8e8e8];
+// Aussehen der Stationen kuppelbarer Bahnen (gebietsweit, G.liftStyle): Körper, Rahmen, Glas, Form der Stirnseite am Umlenkrad
+const STATION_STYLES = [
+  { name: 'Weiß', body: 0xf2f3f5, frame: 0xe4e7ea, glass: 0x2f5f9e, nose: false },
+  { name: 'Silber', body: 0xc4c9ce, frame: 0xb0b6bc, glass: 0x3a3230, nose: true },
+  { name: 'Anthrazit', body: 0x3a3d44, frame: 0x2e3137, glass: 0x1f2329, nose: false },
+];
 const L_OPTS = {
   hood: { name: 'Wetterschutzhaube', icon: '🫧', cost: 0.1, comfort: 0.15 },
   heat: { name: 'Sitzheizung', icon: '🔥', cost: 0.06, comfort: 0.1 },
@@ -113,6 +119,7 @@ const BUILD_H = {
   parkplatz: [4, 6.5, 13.5, 21.5], hotel: [21.5, 26, 30.5], resort: [31, 35.5, 40], verleih: [10, 10, 10], skischule: [10, 10, 10],
   funpark: [5, 5, 6], zeitmessung: [6], rettung: [10, 10, 10], kanone: [9.5, 10, 11], teich: [6, 6, 7.5], sprengmast: [10, 10],
   pistenraupe: [9.5, 9.5, 9.5], flutlicht: [19, 20, 20], spielplatz: [7, 12, 12], aussicht: [10, 10, 18.5], bikeshop: [10, 10, 10],
+  therme: [8.1, 8.1, 8.1], zipline: [9.6, 9.6, 11], gleitschirm: [8.1, 8.1],
 };
 const HOUSE_H = [9, 9, 10.6, 9, 13.1, 13.1], CHURCH_H = 30.6;
 // halber Abstand zwischen Berg- und Talseil
@@ -137,7 +144,7 @@ function liftComfort(l) {
 const PATHS = {
   piste: { name: 'Piste', icon: '⛷️', perM2: 0.28, width: [16, 70], defW: 32, season: 'winter',
     desc: 'Punkte nacheinander antippen, von der Bergstation hinunter ins Tal. Die Steilheit bestimmt die Farbe.' },
-  trail: { name: 'Bike-Trail', icon: '🚵', perM2: 0.9, width: [4, 10], defW: 6, season: 'summer', from: [2, 'summer'],
+  trail: { name: 'Bike-Trail', icon: '🚵', perM2: 0.9, width: [4, 10], defW: 6, season: 'summer', from: [2, 'summer'], ch: 3,
     desc: 'Mountainbike-Strecke für den Sommer. Punkte bergab antippen.' },
   tour: { name: 'Skitourenroute', icon: '🥾', perM: 6, base: 1500, width: [3, 3], defW: 3, season: 'winter', attraction: true,
     desc: 'Aufstiegsspur für Tourengeher: Punkte vom Tal bergauf bis zu einer Piste antippen. Tourengeher zahlen 12 € und fahren über Pisten oder Tiefschnee ab.' },
@@ -147,12 +154,14 @@ const PATHS = {
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Punkte bergab antippen (max. 1,2 km).' },
   wander: { name: 'Wanderweg', icon: '🚶', perM: 4, base: 1000, width: [3, 5], defW: 3, season: 'summer', attraction: true,
     desc: 'Schmaler Bergweg für Wanderer – von einer Bergstation, Piste oder einem anderen Wanderweg hinunter ins Tal oder zu einem Lift. Flache Stücke und kleine Gegenanstiege sind erlaubt. Biker dürfen nicht drauf.' },
-  schlitten: { name: 'Rodelbahn', icon: '🛷', perM: 12, base: 6000, width: [4, 8], defW: 5, season: 'winter', attraction: true, from: [3, 'winter'],
+  schlitten: { name: 'Rodelbahn', icon: '🛷', perM: 12, base: 6000, width: [4, 8], defW: 5, season: 'winter', attraction: true, from: [3, 'winter'], ch: 2,
     desc: 'Naturrodelbahn für den Winter. Punkte bergab antippen (höchstens 3 km). Rodler zahlen 6 €, parken unten, ziehen den Schlitten zu Fuß hinauf und sausen hinunter – Lifte brauchen sie nicht.' },
 };
-// Freischaltung nach Saisons: from = [Jahr, Saison] – ab dann steht der Eintrag im Baumenü zur Verfügung (freies Bauen: sofort)
+// Freischaltung nach Saisons: from = [Jahr, Saison] – ab dann steht der Eintrag im Baumenü zur Verfügung (freies Bauen: sofort).
+// ch = Kapitel, dessen Abschluss den Eintrag schon früher freischaltet (der Kalender bleibt der späteste Zeitpunkt)
 function unlockLocked(G, def) {
   if (!def.from || G.mode === 'sandbox') return false;
+  if (def.ch && chapterDone(G, def.ch)) return false; // Kapitel abgeholt: vorzeitig frei
   const [y, s] = def.from;
   return G.year < y || (G.year === y && s === 'summer' && G.season === 'winter');
 }
@@ -160,7 +169,7 @@ const unlockLabel = (def) => (def.from[1] === 'summer' ? 'Sommer ' : 'Winter ') 
 // Was mit dem Beginn der laufenden Saison neu dazugekommen ist
 function unlockedNow(G) {
   const out = [];
-  for (const d of [...Object.values(BUILDINGS), ...Object.values(PATHS)]) if (d.from && d.from[0] === G.year && d.from[1] === G.season) out.push(d);
+  for (const d of [...Object.values(BUILDINGS), ...Object.values(PATHS)]) if (d.from && d.from[0] === G.year && d.from[1] === G.season && !(d.ch && chapterDone(G, d.ch))) out.push(d);
   return out;
 }
 
@@ -170,14 +179,16 @@ const BUILDINGS = {
   restaurant: { name: 'Bergrestaurant', cat: 'gastro', w: 26, d: 20, cost: 75000, maint: 420, cap: 22, spend: 23, stay: [30, 60], desc: 'Großes Restaurant mit Sonnenterrasse.' },
   kiosk:      { name: 'Kiosk', cat: 'gastro', w: 6, d: 6, cost: 7000, maint: 50, cap: 3, spend: 6, stay: [5, 12], desc: 'Kleiner Stand für Tee und Würstchen.' },
   schirmbar:  { name: 'Schirmbar', cat: 'gastro', w: 16, d: 16, cost: 32000, maint: 220, cap: 16, spend: 19, stay: [40, 90], apres: true, desc: 'Après-Ski! Ab dem Nachmittag wird gefeiert. Im Sommer: Sonnenterrasse.' },
-  gaudialm:   { name: 'Gaudi-Alm', cat: 'gastro', w: 34, d: 26, cost: 340000, maint: 1500, cap: 80, spend: 30, stay: [60, 150], apres: true, valley: true, from: [3, 'winter'], desc: 'Die große Après-Ski-Alm an der Talstation: Bühne mit Live-Musik, Außenbar und Terrasse. Ab dem Nachmittag wird gefeiert – wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber. Nur im Tal.' },
+  gaudialm:   { name: 'Gaudi-Alm', cat: 'gastro', w: 34, d: 26, cost: 340000, maint: 1500, cap: 80, spend: 30, stay: [60, 150], apres: true, valley: true, from: [3, 'winter'], ch: 4, desc: 'Die große Après-Ski-Alm an der Talstation: Bühne mit Live-Musik, Außenbar und Terrasse. Ab dem Nachmittag wird gefeiert – wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber. Nur im Tal.' },
   parkplatz:  { name: 'Parkplatz', cat: 'service', w: 40, d: 30, cost: 18000, maint: 60, valley: true, guests: 180, desc: 'Platz für 180 weitere Tagesgäste. Nur im Tal.' },
   hotel:      { name: 'Hotel', cat: 'service', w: 30, d: 22, cost: 190000, maint: 950, beds: 90, night: 95, desc: '90 Betten. Übernachtungsgäste bringen Geld und kommen jeden Tag.' },
-  resort:     { name: 'Resorthotel', cat: 'service', w: 58, d: 22, cost: 620000, maint: 2700, beds: 280, night: 115, from: [5, 'winter'], desc: 'Ein langes Ferienhotel mit 280 Betten – so viele wie drei Hotels, braucht aber einen großen, ebenen Bauplatz.' },
+  resort:     { name: 'Resorthotel', cat: 'service', w: 58, d: 22, cost: 620000, maint: 2700, beds: 280, night: 115, from: [5, 'winter'], ch: 6, desc: 'Ein langes Ferienhotel mit 280 Betten – so viele wie drei Hotels, braucht aber einen großen, ebenen Bauplatz.' },
+  therme:     { name: 'Therme', cat: 'service', w: 52, d: 38, cost: 480000, maint: 800, valley: true, from: [3, 'winter'], ch: 4, spa: true, cap: 60, spend: 32, stay: [90, 180], damp: 0.3, bath: 110,
+    desc: 'Warmes Wasser bei jedem Wetter: An Regen- und Sturmtagen bleiben weniger Gäste weg, Badegäste zahlen Eintritt, und wer friert, wärmt sich nach dem Skitag auf. Nur im Tal.' },
   verleih:    { name: 'Skiverleih', cat: 'service', w: 16, d: 12, cost: 28000, maint: 160, valley: true, desc: 'Leihausrüstung für 25 €. Es kommen mehr Anfänger (im Sommer: Bike-Verleih).' },
   skischule:  { name: 'Skischule', cat: 'service', w: 14, d: 12, cost: 24000, maint: 220, valley: true, desc: 'Kurse für 40 €. Anfänger lernen schneller und sind zufriedener.' },
   funpark:    { name: 'Funpark', cat: 'service', w: 30, d: 40, cost: 45000, maint: 160, onPiste: true, season: 'winter', desc: 'Schanzen und Rails auf der Piste. Lockt junge Profis an.' },
-  zeitmessung:{ name: 'Zeitmessanlage', cat: 'service', w: 12, d: 300, course: true, cost: 18000, maint: 60, onPiste: true, needPiste: true, season: 'winter', from: [2, 'winter'], desc: '300 m lange Rennstrecke mit Starthaus oben, Toren und Zielbogen unten – braucht ein gerades Pistenstück. Gäste messen sich gern – macht das Gebiet ein wenig attraktiver.' },
+  zeitmessung:{ name: 'Zeitmessanlage', cat: 'service', w: 12, d: 300, course: true, cost: 18000, maint: 60, onPiste: true, needPiste: true, season: 'winter', from: [2, 'winter'], ch: 1, desc: '300 m lange Rennstrecke mit Starthaus oben, Toren und Zielbogen unten – braucht ein gerades Pistenstück. Gäste messen sich gern – macht das Gebiet ein wenig attraktiver.' },
   rettung:    { name: 'Pistenrettung', cat: 'technik', w: 14, d: 12, cost: 38000, maint: 260, teams: 2, unit: 'akja', desc: 'Rückt bei Unfällen aus: Pistenretter fahren mit dem Lift hinauf und holen Verletzte mit dem Akja von der Piste. Nach Neuschnee sprengen sie Lawinen ab. Ausbau: Motorschlitten, dann Hubschrauber.' },
   kanone:     { name: 'Schneekanone', cat: 'technik', repeat: true, w: 4, d: 4, cost: 9000, maint: 25, radius: 70, onPiste: true, desc: 'Beschneit nachts bei Frost die Pisten im Umkreis (150 €/Nacht, 400 m³ Wasser).' },
   teich:      { name: 'Speicherteich', cat: 'technik', w: 46, d: 34, cost: 85000, maint: 160, water: 12000, desc: 'Speichert Wasser für die Schneekanonen. Ohne Teich reicht der Bach nur für wenige Kanonen pro Nacht.' },
@@ -187,6 +198,11 @@ const BUILDINGS = {
   spielplatz: { name: 'Abenteuerspielplatz', cat: 'sommer', w: 22, d: 18, cost: 26000, maint: 90, season: 'summer', desc: 'Familien bleiben länger und sind zufriedener (nur im Sommer).' },
   aussicht:   { name: 'Aussichtsplattform', cat: 'sommer', w: 10, d: 10, cost: 35000, maint: 60, desc: 'Je höher gelegen, desto mehr Begeisterung. Im Sommer ein Magnet.' },
   bikeshop:   { name: 'Bike-Station', cat: 'sommer', w: 14, d: 12, cost: 30000, maint: 140, valley: true, season: 'summer', desc: 'Bikeverleih und Werkstatt. Mehr Mountainbiker kommen.' },
+  // Zip-Line: Gebäude mit zweitem Endpunkt (b.ex, b.ez = Landeplattform), gebaut mit dem Zwei-Punkt-Werkzeug (planZip)
+  zipline:    { name: 'Zip-Line', cat: 'sommer', w: 10, d: 10, cost: 45000, perM: 90, maint: 220, season: 'summer', from: [2, 'summer'], ch: 3, zip: true, attract: 1.3, fee: 16, share: 0.3, ropes: 1, minLen: 250, maxLen: 1600,
+    desc: 'Am Stahlseil vom Berg ins Tal sausen. Erst die Startplattform oben antippen, dann die Landung unten. Wanderer, die oben vorbeikommen, zahlen 16 € pro Fahrt.' },
+  gleitschirm:{ name: 'Gleitschirm-Startplatz', cat: 'sommer', w: 16, d: 20, cost: 60000, maint: 180, season: 'summer', from: [4, 'winter'], ch: 5, fly: true, attract: 1.2, fee: 45, share: 0.12, pilots: 3,
+    desc: 'Startrampe mit Windsack hoch über dem Tal. Bei gutem Wetter kreisen Gleitschirme über dem Gebiet – ein Hingucker, der im Sommer Gäste anlockt. Braucht einen freien Hang und mindestens 250 m Höhe über dem Tal.' },
 };
 // Modellmaßstab: Gebäude in realistischer Größe (Grundfläche wächst mit)
 const BSCALE = { huette: 1.5, restaurant: 1.4, kiosk: 1.25, schirmbar: 1.3, hotel: 1.5, resort: 1.5, verleih: 1.35, skischule: 1.35, rettung: 1.35, bikeshop: 1.35, pistenraupe: 1.25, aussicht: 1.2, spielplatz: 1.15 };
@@ -213,6 +229,9 @@ const BLEVELS = {
   spielplatz: [{ name: 'Erlebnisspielplatz', up: 25000, maint: 130, attract: 1.5 }, { name: 'Wasserspielpark', up: 50000, maint: 200, attract: 2.1 }],
   aussicht:   [{ name: 'Skywalk', up: 50000, maint: 90, attract: 1.5 }, { name: 'Hängebrücke & Gipfelplattform', up: 110000, maint: 140, attract: 2.2 }],
   bikeshop:   [{ name: 'Bike-Center', up: 30000, maint: 200 }, { name: 'E-Bike-Station', up: 55000, maint: 280 }],
+  therme:     [{ name: 'Therme mit Saunawelt', up: 260000, cap: 90, spend: 36, damp: 0.4, bath: 160, maint: 1300 }, { name: 'Alpen-Spa mit Außenbecken', up: 420000, cap: 130, spend: 42, damp: 0.5, bath: 220, maint: 1900, rep: 0.01 }],
+  zipline:    [{ name: 'Doppel-Zip-Line', up: 40000, ropes: 2, fee: 18, attract: 1.7, maint: 320 }, { name: 'Flying Fox XXL', up: 90000, ropes: 2, fee: 24, attract: 2.3, share: 0.4, maint: 450 }],
+  gleitschirm:[{ name: 'Tandem-Flugschule', up: 55000, maint: 320, attract: 1.8, fee: 60, share: 0.2, pilots: 5 }],
 };
 // ---------- Wirtschaft im späten Spiel (Werte per tools/economy-sim.js eingestellt) ----------
 // Liftpersonal pro Betriebstag (Kasse, Ein- und Ausstieg, Technik) – große Bahnen brauchen viel mehr Leute
@@ -231,11 +250,23 @@ const wearFactor = (o) => 1 + Math.min(WEAR_MAX, wearAge(o) * WEAR_STEP);
 function wearState(o) { const a = o.age || 0; return a < 3 ? ['neuwertig', 'ok'] : a <= WEAR_FREE ? ['gut', 'ok'] : a <= WEAR_FREE + 4 ? ['abgenutzt', 'warn'] : ['marode', 'bad']; }
 
 // Bauzeit in Spieltagen
-const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, gaudialm: 10, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2 };
+const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, gaudialm: 10, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2, therme: 12, zipline: 4, gleitschirm: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
 // Zeitmessanlage: Länge der Rennstrecke (m); sie liegt auf einem geraden Pistenstück, die Mittellinie der Piste
 // darf höchstens COURSE_BEND m (bzw. ein Viertel der Pistenbreite) von der Geraden zwischen Start und Ziel abweichen
 const COURSE_LEN = 300, COURSE_BEND = 6;
+// Zip-Line (world.js planZip, sim.js airPos): Seil zwischen den Turmspitzen (top: Höhe über Start- bzw. Landeplattform),
+// in der Mitte sag × Länge Durchhang; Fahrgäste hängen hang m darunter. Bauregeln: Gefälle minG … maxG, Seil mindestens
+// clear m über dem Gelände, roof m über Dächern, lift m Höhenabstand zu Liftseilen; wo es tiefer als trees m hängt, fallen
+// die Bäume. Landung im Tal oder höchstens land m von einem Wegpunkt. Zwei Seile im Abstand ropeGap. Je Seil startet
+// rate Fahrgast pro Spielminute (eine Gruppe braucht k / rate Minuten); wer länger als wait Minuten warten müsste, geht.
+const ZIP = { top: [8, 4.5], sag: 0.035, hang: 2.2, minG: 0.06, maxG: 0.35, clear: 8, roof: 4, lift: 10, trees: 20, land: 60, ropeGap: 3, rate: 0.5, wait: 15 };
+// Gleitschirm-Startplatz: mindestens minH m über dem Tal, Hang ab slope; freier Abflug: ahead m voraus mindestens drop m
+// tiefer, kein Liftseil näher als lift m; Landewiese höchstens glide × Höhenunterschied entfernt. Tandemflüge: pax der
+// Gruppe fliegen mit, ein Tandempilot (pilots je Stufe) braucht turn Spielminuten je Flug samt Aufstieg.
+const FLY = { minH: 250, slope: 0.2, ahead: 150, drop: 25, lift: 40, glide: 8, pax: 0.3, turn: 90 };
+// Zustand „in der Luft“: so viele Sekunden dauert eine Zip-Fahrt bzw. ein Flug bei Tempo 1
+const AIR_T = { zip: 8, fly: 45 };
 const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
 const _bdefCache = new Map();
 function bDef(b) {
@@ -365,61 +396,224 @@ function topComplaints(T, n = 2) {
   return Object.keys(c).map((k) => [k, c[k] / total]).filter(([, v]) => v > 0.08).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
 }
 
+// Ziele: der Reihe nach in sieben Kapiteln (ch). Erreicht ist nicht abgeholt – die Prämie gibt es im Aufgabenbrett.
+// check(G) oder prog(G) → [Stand, Ziel] (ohne check gilt das Ziel als erreicht, wenn der Stand das Ziel erreicht),
+// tip = „So geht's“, go = wohin „Zeigen“ führt ({ cat, bcat, lcat } Bauleiste, { tab } Menü-Reiter, { sub } Aufgabenbrett),
+// season = nur in dieser Saison erreichbar (für das Fokus-Ziel), fmt 'money'/'km'/'stars' für die Anzeige des Stands
 const GOALS = [
-  { id: 'lift1', text: 'Baue einen Lift, der im Tal startet', reward: 8000, check: (G) => G.lifts.some((l) => inValley(G, l.a.x, l.a.z)) },
-  { id: 'piste2', text: 'Lege 2 Pisten an', reward: 8000, check: (G) => G.paths.filter((p) => p.type === 'piste').length >= 2 },
-  { id: 'huette', text: 'Eröffne eine Hütte oder ein Restaurant', reward: 6000, check: (G) => G.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro') },
-  { id: 'g200', text: '200 Gäste an einem Tag', reward: 12000, check: (G) => G.record >= 200 },
-  { id: 'farben', text: 'Je eine blaue, rote und schwarze Piste', reward: 15000, check: (G) => [1, 2, 3].every((d) => G.paths.some((p) => p.type === 'piste' && p.diff === d)) },
-  { id: 'land', text: 'Kaufe ein weiteres Grundstück', reward: 10000, check: (G) => G.owned.filter(Boolean).length > G.startOwned },
-  { id: 'kanone', text: 'Stelle 5 Schneekanonen auf', reward: 10000, check: (G) => G.buildings.filter((b) => b.type === 'kanone').length >= 5 },
-  { id: 'event', text: 'Veranstalte ein Event', reward: 8000, check: (G) => G.eventsHeld > 0 },
-  { id: 'stern4', text: 'Erreiche 4 Sterne', reward: 25000, check: (G) => G.reputation >= 0.8 },
-  { id: 'gondel', text: 'Baue eine Kabinenbahn', reward: 20000, check: (G) => G.lifts.some((l) => LIFTS[l.type].group === 'kabine') },
-  { id: 'gipfel', text: 'Baue eine Pendel- oder 3S-Bahn', reward: 60000, check: (G) => G.lifts.some((l) => l.type === 'pendel' || l.type === 'dreis') },
-  { id: 'sommer', text: 'Starte in die erste Sommersaison', reward: 15000, check: (G) => G.season === 'summer' },
-  { id: 'nacht', text: 'Biete Nachtskilauf an', reward: 15000, check: (G) => G.nightLifts > 0 },
-  { id: 'g1000', text: '1.000 Gäste an einem Tag', reward: 50000, check: (G) => G.record >= 1000 },
-  { id: 'hotel', text: 'Baue ein Hotel', reward: 30000, check: (G) => G.buildings.some((b) => BUILDINGS[b.type].beds) },
-  { id: 'km20', text: '20 km Pisten', reward: 40000, check: (G) => G.paths.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) >= 20000 },
-  { id: 'g3000', text: '3.000 Gäste an einem Tag', reward: 100000, check: (G) => G.record >= 3000 },
-  { id: 'teich', text: 'Baue einen Speicherteich', reward: 15000, check: (G) => G.buildings.some((b) => b.type === 'teich') },
-  { id: 'tour', text: 'Lege eine Skitourenroute an', reward: 10000, check: (G) => G.paths.some((p) => p.type === 'tour') },
-  { id: 'dorf', text: 'Das Dorf wächst auf 15 Ferienhäuser', reward: 40000, check: (G) => G.village && G.village.houses >= 15 },
-  { id: 'bahn', text: 'Hol den Bahnanschluss ins Dorf', reward: 80000, check: (G) => G.village && G.village.done.includes('rail') },
-  { id: 'mio', text: '1 Million € auf dem Konto', reward: 0, check: (G) => G.money >= 1e6 },
+  // Kapitel 1: Aller Anfang
+  { id: 'lift1', ch: 1, text: 'Baue einen Lift, der im Tal startet', reward: 8000, check: (G) => G.lifts.some((l) => inValley(G, l.a.x, l.a.z)),
+    tip: 'Unter Lifte → Sessel: Talstation in den grünen Talboden, Bergstation den Hang hinauf.', go: { cat: 'lift', lcat: 'sessel' } },
+  { id: 'piste2', ch: 1, text: 'Lege 2 Pisten an', reward: 8000, prog: (G) => [G.paths.filter((p) => p.type === 'piste').length, 2],
+    tip: 'Unter Wege → Piste: Punkte von der Bergstation bergab bis ins Tal oder zu einem Lift setzen.', go: { cat: 'path' } },
+  { id: 'huette', ch: 1, text: 'Eröffne eine Hütte oder ein Restaurant', reward: 6000, check: (G) => G.buildings.some((b) => BUILDINGS[b.type].cat === 'gastro'),
+    tip: 'Unter Gebäude → Gastro. Direkt neben eine Piste setzen, sonst kommt kein Gast vorbei.', go: { cat: 'build', bcat: 'gastro' } },
+  { id: 'g200', ch: 1, text: '200 Gäste an einem Tag', reward: 12000, prog: (G) => [G.record, 200],
+    tip: 'Mehr Lifte und Pisten, ein Parkplatz im Tal und zufriedene Gäste bringen mehr Besucher.', go: { tab: 'overview' } },
+  { id: 'plus', ch: 1, text: 'Schließe einen Tag mit Gewinn ab', reward: 6000, check: (G) => { const h = G.history[G.history.length - 1]; return !!h && h.income > h.costs; },
+    tip: 'Die Einnahmen müssen die Tageskosten übersteigen. Prüfe unter Finanzen den Ticketpreis und schließe Lifte, die kaum jemand nutzt.', go: { tab: 'finance' } },
+  // Kapitel 2: Ein richtiges Skigebiet
+  { id: 'farben', ch: 2, text: 'Je eine blaue, rote und schwarze Piste', reward: 15000, prog: (G) => [[1, 2, 3].filter((d) => G.paths.some((p) => p.type === 'piste' && p.diff === d)).length, 3],
+    tip: 'Die Steilheit bestimmt die Farbe: flach oder quer zum Hang wird blau, direkt hinunter rot oder schwarz.', go: { cat: 'path' } },
+  { id: 'land', ch: 2, text: 'Kaufe ein weiteres Grundstück', reward: 10000, check: (G) => G.owned.filter(Boolean).length > G.startOwned,
+    tip: 'Unter Land ein Grundstück antippen, das an dein Gebiet grenzt.', go: { cat: 'land' } },
+  { id: 'kanone', ch: 2, text: 'Stelle 5 Schneekanonen auf', reward: 10000, season: 'winter', prog: (G) => [G.buildings.filter((b) => b.type === 'kanone').length, 5],
+    tip: 'Schneekanonen stehen unter Gebäude → Technik. Stelle sie direkt neben die Piste.', go: { cat: 'build', bcat: 'technik' } },
+  { id: 'event', ch: 2, text: 'Veranstalte ein Event', reward: 8000, check: (G) => G.eventsHeld > 0,
+    tip: 'Im Menü unter Events ein Event für morgen planen – es lockt zusätzliche Gäste an.', go: { tab: 'events' } },
+  { id: 'raupe', ch: 2, text: 'Baue eine Pistenraupen-Garage', reward: 12000, check: (G) => G.buildings.some((b) => b.type === 'pistenraupe'),
+    tip: 'Unter Gebäude → Technik. Präpariert jede Nacht die Pisten – keine Buckelpisten mehr.', go: { cat: 'build', bcat: 'technik' } },
+  // Kapitel 3: Bergsommer
+  { id: 'sommer', ch: 3, text: 'Starte in die erste Sommersaison', reward: 15000, season: 'summer', check: (G) => G.season === 'summer',
+    tip: 'Spiele den Winter zu Ende – danach beginnt der Bergsommer.' },
+  { id: 'wander', ch: 3, text: 'Lege einen Wanderweg an', reward: 6000, check: (G) => G.paths.some((p) => p.type === 'wander'),
+    tip: 'Unter Wege → Wanderweg: von einer Bergstation hinunter ins Tal oder zu einem Lift.', go: { cat: 'path' } },
+  { id: 'sattr', ch: 3, text: 'Baue einen Spielplatz, eine Aussichtsplattform oder eine Sommerrodelbahn', reward: 10000,
+    check: (G) => G.buildings.some((b) => b.type === 'spielplatz' || b.type === 'aussicht') || G.paths.some((p) => p.type === 'rodel'),
+    tip: 'Unter Gebäude → Sommer stehen Spielplatz und Aussichtsplattform, die Sommerrodelbahn unter Wege.', go: { cat: 'build', bcat: 'sommer' } },
+  { id: 'slift2', ch: 3, text: '2 Lifte, die auch im Sommer fahren', reward: 10000, prog: (G) => [G.lifts.filter((l) => !l.feeder && LIFTS[l.type].summer).length, 2],
+    tip: 'Sessel-, Kabinen- und Pendelbahnen fahren auch im Sommer, Schlepplifte und Förderbänder nicht.', go: { cat: 'lift', lcat: 'sessel' } },
+  { id: 's300', ch: 3, text: '300 Gäste an einem Sommertag', reward: 15000, season: 'summer',
+    prog: (G) => [G.history.reduce((m, h) => (h.s === 'summer' ? Math.max(m, h.guests) : m), 0), 300],
+    tip: 'Wanderwege, Bike-Trails, die Sommerrodelbahn und Aussichtsplattformen locken Sommergäste.', go: { tab: 'overview' } },
+  // Kapitel 4: Komfort und Gaudi
+  { id: 'gondel', ch: 4, text: 'Baue eine Kabinenbahn', reward: 20000, check: (G) => G.lifts.some((l) => LIFTS[l.type].group === 'kabine'),
+    tip: 'Unter Lifte → Kabinen. Bequem, schnell und auch im Sommer in Betrieb.', go: { cat: 'lift', lcat: 'kabine' } },
+  { id: 'nacht', ch: 4, text: 'Biete Nachtskilauf an', reward: 15000, season: 'winter', check: (G) => G.nightLifts > 0,
+    tip: 'Stelle Flutlicht (Gebäude → Technik) an eine Piste, die zu einem Lift führt.', go: { cat: 'build', bcat: 'technik' } },
+  { id: 'hotel', ch: 4, text: 'Baue ein Hotel', reward: 30000, check: (G) => G.buildings.some((b) => BUILDINGS[b.type].beds),
+    tip: 'Unter Gebäude → Service. Übernachtungsgäste kommen jeden Tag und bringen Geld.', go: { cat: 'build', bcat: 'service' } },
+  { id: 'g1000', ch: 4, text: '1.000 Gäste an einem Tag', reward: 50000, prog: (G) => [G.record, 1000],
+    tip: 'Mehr Pistenkilometer, Parkplätze, Hotels, Skibus und Events bringen mehr Gäste.', go: { tab: 'overview' } },
+  { id: 'stern4', ch: 4, text: 'Erreiche 4 Sterne', reward: 25000, fmt: 'stars', prog: (G) => [Math.round(G.reputation * 50) / 10, 4],
+    tip: 'Zufriedene Gäste: kurze Wartezeiten, genug Hütten, gepflegte Pisten. Woran es hapert, steht in der Übersicht.', go: { tab: 'overview' } },
+  // Kapitel 5: Mehr als Pisten
+  { id: 'teich', ch: 5, text: 'Baue einen Speicherteich', reward: 15000, check: (G) => G.buildings.some((b) => b.type === 'teich'),
+    tip: 'Unter Gebäude → Technik. Ohne Teich reicht das Wasser nur für wenige Schneekanonen.', go: { cat: 'build', bcat: 'technik' } },
+  { id: 'tour', ch: 5, text: 'Lege eine Skitourenroute an', reward: 10000, check: (G) => G.paths.some((p) => p.type === 'tour'),
+    tip: 'Unter Wege → Skitourenroute: vom Tal bergauf bis zu einer Piste.', go: { cat: 'path' } },
+  { id: 'dorf', ch: 5, text: 'Das Dorf wächst auf 15 Ferienhäuser', reward: 40000, prog: (G) => [G.village ? G.village.houses : 0, 15],
+    tip: 'Das Dorf wächst am Saisonende mit deinen Gästen. Der Tourismusverband (Dorf) lässt es schneller wachsen.', go: { tab: 'village' } },
+  { id: 'km20', ch: 5, text: '20 km Pisten', reward: 40000, fmt: 'km', prog: (G) => [Math.floor(taskKm(G, ['piste']) * 10) / 10, 20],
+    tip: 'Lange Abfahrten von hohen Bergstationen bringen schnell Kilometer.', go: { cat: 'path' } },
+  { id: 'rettung', ch: 5, text: 'Baue eine Pistenrettung', reward: 12000, check: (G) => G.buildings.some((b) => b.type === 'rettung'),
+    tip: 'Unter Gebäude → Technik. Die Pistenretter holen Verletzte – nah an den Pisten sind sie schneller da.', go: { cat: 'build', bcat: 'technik' } },
+  // Kapitel 6: Ganz nach oben
+  { id: 'gipfel', ch: 6, text: 'Baue eine Pendel- oder 3S-Bahn', reward: 60000, check: (G) => G.lifts.some((l) => l.type === 'pendel' || l.type === 'dreis'),
+    tip: 'Unter Lifte → Pendel & Bahn. Die großen Bahnen gibt es ab 3 bzw. 3,5 Sternen.', go: { cat: 'lift', lcat: 'pendel' } },
+  { id: 'bahn', ch: 6, text: 'Hol den Bahnanschluss ins Dorf', reward: 80000, check: (G) => G.village && G.village.done.includes('rail'),
+    tip: 'Ein Dorfprojekt ab 3 Sternen – nur wo eine Bahnlinie in der Nähe ist.', go: { tab: 'village' } },
+  { id: 'g3000', ch: 6, text: '3.000 Gäste an einem Tag', reward: 100000, prog: (G) => [G.record, 3000],
+    tip: 'Große Bahnen, viele Hotels und Anreise per Bus und Bahn – und ein Event an einem Ferientag.', go: { tab: 'overview' } },
+  { id: 'mio', ch: 6, text: '1 Million € auf dem Konto', reward: 0, fmt: 'money', prog: (G) => [Math.max(0, Math.round(G.money)), 1e6],
+    tip: 'Sparen lohnt sich – denk an die Gewinnsteuer am Saisonende. Was du baust, mindert sie.', go: { tab: 'finance' } },
+  { id: 'siegel1', ch: 6, text: 'Erhalte ein Gütesiegel', reward: 50000, prog: (G) => [(G.seals || []).length, 1],
+    tip: 'Gütesiegel werden am Saisonende vergeben. Unter Umfeld siehst du, was jedem Siegel noch fehlt.', go: { sub: 'umfeld' } },
+  // Kapitel 7: Legende der Alpen
+  { id: 'siegel4', ch: 7, text: 'Sammle 4 Gütesiegel', reward: 100000, prog: (G) => [(G.seals || []).length, 4],
+    tip: 'Unter Umfeld stehen alle Siegel mit dem, was noch fehlt.', go: { sub: 'umfeld' } },
+  { id: 'verbund', ch: 7, text: 'Schließe den Skiverbund mit dem Nachbargebiet', reward: 100000, check: (G) => !!(G.rival && G.rival.link),
+    tip: 'Braucht eine Kabinen- oder Pendelbahn zum Rand deines Gebiets und 3,5 Sterne. Mehr unter Umfeld.', go: { sub: 'umfeld' } },
+  { id: 'rang', ch: 7, text: 'Erreiche den Rang „Weltklasse“', reward: 60000, prog: (G) => [G.prestige || 0, PRESTIGE_RANKS[3][0]],
+    tip: 'Prestige gibt es für Medaillen, Kapitel, Saisonaufträge und Gütesiegel.', go: { sub: 'medaillen' } },
+  { id: 'stern45', ch: 7, text: 'Beende eine Saison mit 4,5 Sternen', reward: 60000, check: (G) => G.seasonLog.some((s) => s.rating >= 0.9),
+    tip: 'Halte die Gäste die ganze Saison über zufrieden – am letzten Tag zählt die Bewertung.', go: { tab: 'overview' } },
+  { id: 'gold5', ch: 7, text: 'Hole 5 Medaillen in Gold', reward: 60000, prog: (G) => [Object.keys(MEDALS).filter((id) => (G.medals[id] || 0) >= 3).length, 5],
+    tip: 'Unter Medaillen siehst du, wie weit es bis Gold ist.', go: { sub: 'medaillen' } },
 ];
+const goalProg = (G, g) => (g.prog ? g.prog(G) : null);
+const goalOk = (G, g) => { if (g.check) return !!g.check(G); const [cur, goal] = g.prog(G); return cur >= goal; };
+
+// Kapitel: der rote Faden der Karriere. Betriebsleiter Schorsch leitet ein (intro) und gratuliert (outro).
+// Ein abgeholtes Kapitel bringt eine Medaille (G.medals.k1 …), money und CHAPTER_PRESTIGE und schaltet Bauten mit ch frei.
+const CHAPTERS = [
+  { n: 1, name: 'Aller Anfang', icon: '🚡', money: 10000,
+    intro: 'Servus, ich bin der Schorsch, dein Betriebsleiter. Ein Hang, ein Dorf und eine Idee – bringen wir die ersten Gäste auf den Berg.',
+    outro: 'Sauber! Der Anfang ist gemacht, im Dorf redet man schon über uns.' },
+  { n: 2, name: 'Ein richtiges Skigebiet', icon: '⛷️', money: 20000,
+    intro: 'Die Leut fragen nach mehr Auswahl – und nach gescheitem Schnee. Zeit, aus dem Übungshang ein richtiges Skigebiet zu machen.',
+    outro: 'Blau, Rot, Schwarz, Kunstschnee und frisch präpariert – jetzt sind wir ein richtiges Skigebiet!' },
+  { n: 3, name: 'Bergsommer', icon: '☀️', money: 25000,
+    intro: 'Wenn der Schnee weg ist, ist der Berg noch lange nicht zu. Wanderer und Familien wollen auch hinauf – lass die Lifte im Sommer laufen.',
+    outro: 'Was für ein Sommer! Der Berg lebt jetzt das ganze Jahr.' },
+  { n: 4, name: 'Komfort und Gaudi', icon: '🚠', money: 40000,
+    intro: 'Die Gäste werden anspruchsvoller: warme Kabinen, Flutlicht am Abend und ein Bett im Ort. Und feiern wollen sie auch.',
+    outro: 'Vier Sterne und ein volles Haus – so stellen sich die Leut Skiurlaub vor.' },
+  { n: 5, name: 'Mehr als Pisten', icon: '🏔️', money: 60000,
+    intro: 'Ein großes Gebiet braucht mehr als Pisten: Wasser für die Kanonen, Platz für Tourengeher, ein wachsendes Dorf – und jemand, der hilft, wenn was passiert.',
+    outro: 'Schneesicher, sicher und ein Dorf, das mit uns wächst. Respekt!' },
+  { n: 6, name: 'Ganz nach oben', icon: '🚞', money: 100000,
+    intro: 'Jetzt geht es um die großen Namen: eine Bahn bis zum Gipfel, ein Bahnhof im Dorf und das erste Gütesiegel.',
+    outro: 'Vom Tal bis zum Gipfel – unser Gebiet spielt jetzt in der ersten Liga.' },
+  { n: 7, name: 'Legende der Alpen', icon: '🏆', money: 0,
+    intro: 'Eins fehlt noch: dass man in den ganzen Alpen von uns redet. Siegel, Verbund, Weltklasse – pack ma’s!',
+    outro: 'Ich hab’s immer gewusst: Du bist eine Legende der Alpen. Es war mir eine Ehre, Chef!' },
+];
+const CHAPTER_PRESTIGE = 10;
+const chapterDone = (G, n) => !!(G.medals && G.medals['k' + n]); // Kapitel abgeholt
+const chapterGoals = (n) => GOALS.filter((g) => g.ch === n);
+// erstes Kapitel, das noch nicht abgeholt ist (null = alle geschafft)
+const chapterNow = (G) => CHAPTERS.find((c) => !chapterDone(G, c.n)) || null;
+// das Ziel für die HUD-Pille: erstes offenes Ziel in Kapitelreihenfolge, das in dieser Saison erreichbar ist
+const goalFocus = (G) => GOALS.find((g) => !G.goalsDone.includes(g.id) && (!g.season || g.season === G.season)) || null;
+// Bauten und Wege, die ein Kapitel vorzeitig freischaltet (Feld ch an den Einträgen mit from)
+const chapterUnlocks = (n) => [...Object.values(BUILDINGS), ...Object.values(PATHS)].filter((d) => d.ch === n);
+
+// Medaillen in Bronze, Silber und Gold: val liefert den aktuellen Wert, steps die Schwellen (oder (G) => Schwellen)
+const MEDAL_TIERS = ['Bronze', 'Silber', 'Gold'], MEDAL_ICONS = ['🥉', '🥈', '🥇'];
+const MEDAL_PRESTIGE = [2, 4, 8];
+// höchster Punkt des bebaubaren Gebiets über dem Tal (für die Höhen-Medaille; je Spiel einmal gerechnet, nicht gespeichert)
+function mapRelief(G) {
+  if (G._relief) return G._relief;
+  const H = G.H0 || G.H; let m = BASE_ALT;
+  if (H) for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) if (inPlay(i * CELL, j * CELL)) m = Math.max(m, H[hIdx(i, j)]);
+  return (G._relief = Math.max(150, m - BASE_ALT));
+}
+const MEDALS = {
+  gaeste:  { name: 'Publikumsmagnet', icon: '👥', unit: 'Gäste an einem Tag', steps: [500, 2000, 5000], val: (G) => G.record },
+  km:      { name: 'Pistenbauer', icon: '⛷️', unit: 'km Pisten', fmt: 'km', steps: [5, 20, 40], val: (G) => Math.floor(taskKm(G, ['piste']) * 10) / 10 },
+  // Gebiete mit wenig Höhenunterschied (Feldberg, Donautal): Schwellen als Anteil des möglichen Höhenunterschieds
+  hoehe:   { name: 'Gipfelstürmer', icon: '🏔️', unit: 'm Bergstation über dem Tal', steps: (G) => { const R = mapRelief(G); return [400, 800, 1200].map((s, i) => Math.min(s, Math.round(R * [0.35, 0.6, 0.85][i] / 10) * 10)); },
+    val: (G) => Math.round(G.lifts.reduce((m, l) => (l.build || l.feeder || !l.g ? m : Math.max(m, l.g.ay - BASE_ALT, l.g.by - BASE_ALT)), 0)) },
+  sterne:  { name: 'Gästeliebling', icon: '⭐', unit: 'Saisons mit 4 Sternen', steps: [1, 3, 6], val: (G) => G.seasonLog.filter((s) => s.rating >= 0.8).length },
+  sommer:  { name: 'Ganzjahresbetrieb', icon: '☀️', unit: 'Gäste in einem Sommer', steps: [5000, 20000, 50000], val: (G) => G.seasonLog.reduce((m, s) => (s.season === 'summer' ? Math.max(m, s.guests) : m), 0) },
+  events:  { name: 'Gastgeber', icon: '🎪', unit: 'Events', steps: [1, 8, 20], val: (G) => G.eventsHeld || 0 },
+  dorf:    { name: 'Dorfentwickler', icon: '🏘️', unit: 'Ferienhäuser', steps: [15, 30, 50], val: (G) => (G.village ? G.village.houses : 0) },
+  konto:   { name: 'Geschäftssinn', icon: '💶', unit: 'auf dem Konto', fmt: 'money', steps: [1e6, 5e6, 20e6], val: (G) => Math.max(0, Math.round(G.money)) },
+  siegel:  { name: 'Ausgezeichnet', icon: '🎖️', unit: 'Gütesiegel', steps: [1, 4, 8], val: (G) => (G.seals || []).length },
+  auftrag: { name: 'Verlässlich', icon: '📋', unit: 'erfüllte Saisonaufträge', steps: [3, 10, 25], val: (G) => G.stats.tasks },
+  rettung: { name: 'Schutzengel', icon: '🚑', unit: 'gerettete Gäste', steps: [10, 50, 200], val: (G) => G.stats.rescues },
+  wunsch:  { name: 'Offenes Ohr', icon: '💬', unit: 'erfüllte Gästewünsche', steps: [2, 8, 20], val: (G) => G.stats.wishes },
+  fahrt:   { name: 'Selbst ist der Chef', icon: '🏁', unit: 'eigene Abfahrten bis ins Ziel', steps: [1, 10, 30], val: (G) => G.stats.rides },
+};
+const newStats = (o) => ({ tasks: 0, rescues: 0, wishes: 0, rides: 0, ...(o || {}) });
+const medalSteps = (G, id) => { const s = MEDALS[id].steps; return typeof s === 'function' ? s(G) : s; };
+const medalTier = (G, id) => { const v = MEDALS[id].val(G); return medalSteps(G, id).filter((s) => v >= s).length; };
+// alle Medaillen: Stufen der Leistungs-Medaillen plus abgeholte Kapitel
+const medalCount = (G) => Object.keys(MEDALS).reduce((s, id) => s + ((G.medals && G.medals[id]) || 0), 0) + CHAPTERS.filter((c) => chapterDone(G, c.n)).length;
+
+// Gästewunsch: dieselbe Beschwerde an den letzten 2 Tagen → WISH_OK Tage hintereinander ohne sie in den nächsten WISH_DAYS Tagen
+const WISH_PAUSE = 5, WISH_DAYS = 8, WISH_OK = 3, WISH_REWARD = 5000, WISH_REP = 0.005;
+const WISH_SKIP = ['price', 'cold']; // lässt sich mit dem Preisregler beliebig auslösen bzw. nicht beheben
 
 // ---------- Spätes Spiel (Karriere ab Jahr LATE_YEAR): Saisonaufträge, Prestige, Gütesiegel, Klima, Konkurrenz, Trends ----------
 const LATE_YEAR = 3;
 // Klimawandel: ab Jahr WARM_FROM wird jeder Winter WARM_STEP °C wärmer (höchstens WARM_MAX), je Grad fällt WARM_SNOW weniger Neuschnee
 const WARM_FROM = 4, WARM_STEP = 0.2, WARM_MAX = 3, WARM_SNOW = 0.08;
 const warmSnow = (G) => 1 - (G.warm || 0) * WARM_SNOW;
-// Prestige: Punkte aus Saisonaufträgen und Gütesiegeln; der Rang bringt etwas mehr Nachfrage
-const PRESTIGE_RANKS = [[0, 'Geheimtipp'], [60, 'Regional bekannt'], [150, 'Alpen-Klassiker'], [300, 'Weltklasse'], [500, 'Legende der Alpen']];
+// Prestige: Punkte aus Medaillen, Kapiteln, Saisonaufträgen und Gütesiegeln; der Rang bringt etwas mehr Nachfrage
+const PRESTIGE_RANKS = [[0, 'Geheimtipp'], [80, 'Regional bekannt'], [200, 'Alpen-Klassiker'], [400, 'Weltklasse'], [700, 'Legende der Alpen']];
 function prestigeRank(p) { let i = 0; while (i + 1 < PRESTIGE_RANKS.length && p >= PRESTIGE_RANKS[i + 1][0]) i++; return { i, name: PRESTIGE_RANKS[i][1], from: PRESTIGE_RANKS[i][0], next: PRESTIGE_RANKS[i + 1] ? PRESTIGE_RANKS[i + 1][0] : null }; }
 const SEAL_PRESTIGE = 25, SEAL_DEMAND = 0.03, TASKS_ALL = 10; // Punkte je Siegel, Nachfrage je Siegel, Zusatzpunkte für alle drei Aufträge
 const bLevelN = (G, type, lv) => G.buildings.filter((b) => b.type === type && !b.build && (b.level || 1) >= lv).length;
-// Gütesiegel: werden am Saisonende geprüft und bleiben für immer
+// Gütesiegel: werden am Saisonende geprüft und bleiben für immer. parts = Teilbedingungen (ok(G) oder prog(G) → [Stand, Ziel]);
+// check (alle Teile erfüllt) und need (Fließtext) werden daraus abgeleitet
 const SEALS = {
-  familie: { name: 'Familienskigebiet', icon: '👨‍👩‍👧', need: 'Förderband, Kinderland (Skischule Stufe 2), 3 blaue Pisten und eine Rodelbahn oder ein Spielplatz.',
-    check: (G) => G.lifts.some((l) => l.type === 'teppich' && !l.build) && bLevelN(G, 'skischule', 2) > 0 && G.paths.filter((p) => p.type === 'piste' && p.diff === 1).length >= 3 &&
-      (G.paths.some((p) => p.type === 'schlitten' || p.type === 'rodel') || bLevelN(G, 'spielplatz', 1) > 0) },
-  freeride: { name: 'Freeride-Mekka', icon: '🏔️', need: '3 Freeride-Hänge, Lawinensprengmast, Skitourenroute und ein Heliport (Pistenrettung Stufe 3).',
-    check: (G) => !!(G.nav && G.nav.free && G.nav.free.size >= 3) && bLevelN(G, 'sprengmast', 1) > 0 && G.paths.some((p) => p.type === 'tour') && bLevelN(G, 'rettung', 3) > 0 },
-  genuss: { name: 'Genussregion', icon: '🍷', need: '3 Gastro-Betriebe auf höchster Stufe und ein 5-Sterne-Wellnesshotel oder Grand Resort.',
-    check: (G) => G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && (b.level || 1) >= maxLevel(b.type)).length >= 3 && bLevelN(G, 'hotel', 3) + bLevelN(G, 'resort', 3) > 0 },
-  sport: { name: 'Rennsport-Zentrum', icon: '🏁', need: 'Zeitmessanlage, Snowpark (Funpark Stufe 2), eine schwarze Piste ab 800 m und 5 veranstaltete Events.',
-    check: (G) => bLevelN(G, 'zeitmessung', 1) > 0 && bLevelN(G, 'funpark', 2) > 0 && G.paths.some((p) => p.type === 'piste' && p.diff === 3 && p.len >= 800) && G.eventsHeld >= 5 },
-  anreise: { name: 'Sanfte Anreise', icon: '🚆', need: 'Bahnanschluss und das regionale Skibus-Netz (Skibus Stufe 3).',
-    check: (G) => !!G.village && G.village.done.includes('rail') && G.village.done.includes('bus') && ((G.village.lv && G.village.lv.bus) || 0) >= 2 },
-  schnee: { name: 'Schneesicher', icon: '❄️', need: '15 Schneekanonen, ein großer Speicherteich (Stufe 2) und ein Pistenzentrum (Pistenraupen Stufe 3).',
-    check: (G) => bLevelN(G, 'kanone', 1) >= 15 && bLevelN(G, 'teich', 2) > 0 && bLevelN(G, 'pistenraupe', 3) > 0 },
-  ganzjahr: { name: 'Ganzjahresziel', icon: '🌄', need: 'Ein Sommer mit mindestens 90 % der Gäste des Winters davor (bei mindestens 25.000 Wintergästen).',
-    check: (G) => { const L = G.seasonLog, s = L[L.length - 1], w = L[L.length - 2]; return !!(s && w && s.season === 'summer' && w.season === 'winter' && w.guests >= 25000 && s.guests >= w.guests * 0.9); } },
-  spitze: { name: 'Spitzengebiet', icon: '🌟', need: 'Zwei Saisons hintereinander mit mindestens 4,5 Sternen beenden.',
-    check: (G) => { const L = G.seasonLog; return L.length >= 2 && L[L.length - 1].rating >= 0.9 && L[L.length - 2].rating >= 0.9; } },
+  familie: { name: 'Familienskigebiet', icon: '👨‍👩‍👧', parts: [
+    { text: 'Förderband', ok: (G) => G.lifts.some((l) => l.type === 'teppich' && !l.build) },
+    { text: 'Kinderland (Skischule Stufe 2)', ok: (G) => bLevelN(G, 'skischule', 2) > 0 },
+    { text: '3 blaue Pisten', prog: (G) => [G.paths.filter((p) => p.type === 'piste' && p.diff === 1).length, 3] },
+    { text: 'Rodelbahn oder Spielplatz', ok: (G) => G.paths.some((p) => p.type === 'schlitten' || p.type === 'rodel') || bLevelN(G, 'spielplatz', 1) > 0 },
+  ] },
+  freeride: { name: 'Freeride-Mekka', icon: '🏔️', parts: [
+    { text: '3 Freeride-Hänge', prog: (G) => [G.nav && G.nav.free ? G.nav.free.size : 0, 3] },
+    { text: 'Lawinensprengmast', ok: (G) => bLevelN(G, 'sprengmast', 1) > 0 },
+    { text: 'Skitourenroute', ok: (G) => G.paths.some((p) => p.type === 'tour') },
+    { text: 'Heliport (Pistenrettung Stufe 3)', ok: (G) => bLevelN(G, 'rettung', 3) > 0 },
+  ] },
+  genuss: { name: 'Genussregion', icon: '🍷', parts: [
+    { text: '3 Gastro-Betriebe auf höchster Stufe', prog: (G) => [G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && (b.level || 1) >= maxLevel(b.type)).length, 3] },
+    { text: '5-Sterne-Wellnesshotel oder Grand Resort', ok: (G) => bLevelN(G, 'hotel', 3) + bLevelN(G, 'resort', 3) > 0 },
+  ] },
+  sport: { name: 'Rennsport-Zentrum', icon: '🏁', parts: [
+    { text: 'Zeitmessanlage', ok: (G) => bLevelN(G, 'zeitmessung', 1) > 0 },
+    { text: 'Snowpark (Funpark Stufe 2)', ok: (G) => bLevelN(G, 'funpark', 2) > 0 },
+    { text: 'Schwarze Piste ab 800 m', ok: (G) => G.paths.some((p) => p.type === 'piste' && p.diff === 3 && p.len >= 800) },
+    { text: '5 veranstaltete Events', prog: (G) => [G.eventsHeld || 0, 5] },
+  ] },
+  anreise: { name: 'Sanfte Anreise', icon: '🚆', parts: [
+    { text: 'Bahnanschluss', ok: (G) => !!G.village && G.village.done.includes('rail') },
+    { text: 'Regionales Skibus-Netz (Skibus Stufe 3)', ok: (G) => !!G.village && G.village.done.includes('bus') && ((G.village.lv && G.village.lv.bus) || 0) >= 2 },
+  ] },
+  schnee: { name: 'Schneesicher', icon: '❄️', parts: [
+    { text: '15 Schneekanonen', prog: (G) => [bLevelN(G, 'kanone', 1), 15] },
+    { text: 'Großer Speicherteich (Stufe 2)', ok: (G) => bLevelN(G, 'teich', 2) > 0 },
+    { text: 'Pistenzentrum (Pistenraupen Stufe 3)', ok: (G) => bLevelN(G, 'pistenraupe', 3) > 0 },
+  ] },
+  ganzjahr: { name: 'Ganzjahresziel', icon: '🌄', parts: [
+    { text: 'Ein Sommer mit mindestens 90 % der Gäste des Winters davor (bei mindestens 25.000 Wintergästen)',
+      ok: (G) => { const L = G.seasonLog, s = L[L.length - 1], w = L[L.length - 2]; return !!(s && w && s.season === 'summer' && w.season === 'winter' && w.guests >= 25000 && s.guests >= w.guests * 0.9); } },
+  ] },
+  spitze: { name: 'Spitzengebiet', icon: '🌟', parts: [
+    { text: 'Zwei Saisons hintereinander mit mindestens 4,5 Sternen beenden', ok: (G) => { const L = G.seasonLog; return L.length >= 2 && L[L.length - 1].rating >= 0.9 && L[L.length - 2].rating >= 0.9; } },
+  ] },
 };
+const sealPartOk = (G, q) => { if (q.ok) return !!q.ok(G); const [cur, goal] = q.prog(G); return cur >= goal; };
+for (const id in SEALS) {
+  const S = SEALS[id];
+  S.check = (G) => S.parts.every((q) => sealPartOk(G, q));
+  S.need = S.parts.length > 1 ? S.parts.slice(0, -1).map((q) => q.text).join(', ') + ' und ' + S.parts[S.parts.length - 1].text + '.' : S.parts[0].text + '.';
+}
 // Gästetrends: wechseln alle TREND_YEARS Jahre; m = Faktoren in computeDemand
 const TREND_YEARS = 2;
 const TRENDS = {
@@ -445,7 +639,10 @@ const edgeDist = (x, z) => Math.min(x - PLAY_MIN, PLAY_MAX - x, z - PLAY_MIN, PL
 const verbundLifts = (G) => G.lifts.filter((l) => !l.build && l.g && (LIFTS[l.type].group === 'kabine' || LIFTS[l.type].group === 'pendel') && edgeDist(l.b.x, l.b.z) <= VERBUND.edge && l.g.by - BASE_ALT >= VERBUND.rise);
 const verbundOn = (G) => !!(G.rival && G.rival.link) && verbundLifts(G).length > 0;
 const verbundBonus = (R) => clamp(R.km / 180, 0.08, 0.35);
-// Saisonaufträge: jede Saison drei aus diesem Vorrat. init legt Zielwerte fest, prog liefert [Stand, Ziel]; max = „höchstens“
+// Saisonaufträge: jede Saison drei aus diesem Vorrat (ab Jahr TASK_YEAR, im ersten Auftragsjahr mit TASK_EARLY der Geldprämie).
+// init legt Zielwerte fest, prog liefert [Stand, Ziel]; max = „höchstens“; end = zählt erst der Stand am Saisonende (keine Meldung vorher)
+const TASK_YEAR = 2, TASK_EARLY = 0.5;
+const taskReward = (G, D) => Math.round(D.reward * (G.year < LATE_YEAR ? TASK_EARLY : 1));
 const seasonName = (s) => (s === 'summer' ? 'Sommer' : 'Winter');
 const lastSeasonLog = (G, season) => { for (let i = G.seasonLog.length - 1; i >= 0; i--) if (G.seasonLog[i].season === season) return G.seasonLog[i]; return null; };
 const taskKm = (G, types) => G.paths.reduce((s, p) => s + (types.includes(p.type) ? p.len : 0), 0) / 1000;
@@ -480,15 +677,15 @@ const TASKS = {
     init: (G) => { const l = lastSeasonLog(G, G.season); return { n: Math.ceil((l.income - l.costs) * 1.1 / 10000) * 10000 }; },
     text: (t) => 'Betriebsergebnis der Saison von mindestens ' + fmtMoney(t.n),
     prog: (G, h, t) => [h.reduce((s, e) => s + e.income - e.costs, 0), t.n] },
-  stars: { icon: '⭐', reward: 50000, prestige: 12, dec: 1,
+  stars: { icon: '⭐', reward: 50000, prestige: 12, dec: 1, end: true,
     init: (G) => ({ n: Math.min(4.8, Math.round((G.reputation * 5 + 0.2) * 10) / 10) }),
     text: (t) => 'Beende die Saison mit mindestens ' + String(t.n).replace('.', ',') + ' Sternen',
     prog: (G, h, t) => [Math.round(G.reputation * 50) / 10, t.n] },
-  wear: { icon: '🔧', reward: 40000, prestige: 8, max: true,
+  wear: { icon: '🔧', reward: 40000, prestige: 8, max: true, end: true,
     can: (G) => [...G.lifts, ...G.buildings].some((o) => (o.age || 0) > WEAR_FREE),
     init: () => ({ n: 0 }), text: () => 'Am Saisonende ist keine Anlage „abgenutzt“ oder „marode“ (Generalrevision)',
     prog: (G) => [[...G.lifts, ...G.buildings].filter((o) => !o.build && (o.age || 0) > WEAR_FREE).length, 0] },
-  rival: { icon: '🥊', reward: 60000, prestige: 12,
+  rival: { icon: '🥊', reward: 60000, prestige: 12, end: true,
     can: (G) => !!G.rival, init: () => ({ n: 100 }),
     text: (t, G) => 'Sei am Saisonende attraktiver als ' + (G.rival ? G.rival.name : 'das Nachbargebiet'),
     prog: (G, h, t) => [Math.round(((G.forecast && G.forecast.rivalS) || 0) * 100), t.n] },

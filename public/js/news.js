@@ -3,6 +3,25 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.0.0', items: [
+    '🎯 Dein Weg zur Legende: Schorsch führt dich in 7 Kapiteln vom Übungshang zum Alpen-Star. Oben in der Leiste siehst du, was als Nächstes dran ist',
+    '🎁 Prämien holst du jetzt selbst im Aufgabenbrett ab – einzeln oder alle auf einmal',
+    '🏅 Jedes geschaffte Kapitel bringt eine Medaille, Geld und Prestige und schaltet Bauten früher frei: Zeitmessanlage, Rodelbahn, Bike-Trail, Zip-Line, Gaudi-Alm, Therme, Gleitschirm-Startplatz und Resorthotel',
+    '🥉🥈🥇 13 Medaillen in Bronze, Silber und Gold: für Gäste, Pistenkilometer, Höhe, Sterne, Rettungen, eigene Abfahrten und mehr',
+    '📋 Saisonaufträge gibt es schon ab dem zweiten Winter, mit Zwischenstand zur Halbzeit',
+    '💬 Gästewunsch: Beschweren sich deine Gäste immer wieder über dasselbe, bitten sie dich um Abhilfe – und belohnen dich dafür',
+    '✅ Gütesiegel zeigen jetzt als Checkliste, was noch fehlt',
+    '♨️ Neu: Therme (ab Winter 3, nur im Tal). Bei Regen, Sturm und Nebel bleiben weniger Gäste weg, Badegäste zahlen Eintritt, und wer nach dem Skitag friert, wärmt sich auf. Ausbaubar zur Saunawelt und zum Alpen-Spa mit Außenbecken',
+    '🤸 Neu: Zip-Line (ab Sommer 2). Erst die Startplattform oben antippen, dann die Landung unten. Wanderer sausen am Stahlseil ins Tal und zahlen pro Fahrt; mit dem Ausbau gibt es zwei Seile',
+    '🪂 Neu: Gleitschirm-Startplatz (ab Winter 4). Bei Flugwetter kreisen bunte Schirme über deinem Gebiet und locken im Sommer Gäste an; vorbeikommende Wanderer fliegen Tandem bis zur Landewiese an der Talstation',
+    '👀 Gäste in der Luft kannst du antippen und mit der Kamera verfolgen',
+    '❄️ Pisten quer zum Hang liegen jetzt als flachere Spur im Schnee: Zur Talseite wird die Piste angehoben, darunter fällt eine Schneeböschung ab – so sieht sie aus wie frisch präpariert',
+    '🚡 Kuppelbare Bahnen haben moderne Stationen mit Glashaube. Liftfarbe und Stationsstil stellst du jetzt einmal für das ganze Gebiet ein (Menü → Lifte)',
+    '🔍 Du kannst jetzt viel näher heranzoomen. Aus der Nähe: Sessel mit Polstern und Hauben mit Rahmen, Kabinen mit echten Fenstern, Gäste mit Skibrille; Liftseile glänzen im Sonnenlicht',
+    '🛠️ Schlepp- und Tellerlifte und die Fahrzeuge der Pistenrettung sind neu gebaut',
+    '⚡ Rund um die Stationen läuft das Spiel flüssiger: Gäste in der Ferne brauchen weniger Rechenzeit',
+    '📊 Auf Wunsch des Betreibers kann das Spiel anonym mitschreiben, wie gespielt wird (was gebaut wird, wo es hakt), damit wir es besser machen können. Keine Namen, keine E-Mail-Adressen; Details in der Datenschutzerklärung',
+  ] },
   { v: '2.57.1', items: [
     '🎤 Die Stars singen jetzt selbst: Hansi Hüttenkracher, DJ Lawine und Resi Alpenglühn haben beim Berg-Konzert ihr eigenes Lied, die Après-Ski-Party hat ihre eigene Hymne',
     '🏁 Beim Skirennen läuft am Zielhang jetzt Rennmusik mit Kuhglocken und Stadionsprecher',
@@ -401,6 +420,7 @@ const News = {
     zu_schnell: 'Bitte warte einen Moment bis zum nächsten Eintrag.', zu_viele: 'Für heute hast du genug geschrieben – morgen geht es weiter.',
   },
   async guestbook() {
+    Track.ev('funktion', { name: 'gaestebuch' });
     const card = $('#modal .mcard');
     const close = () => { $('#modal').hidden = true; };
     card.innerHTML = '<h2>💬 Gästebuch</h2><p class="muted small">Wird geladen …</p>';
@@ -485,6 +505,7 @@ const News = {
     Game.loadString(r.data.view.data, { name: r.data.view.name || name, map });
   },
   async fame() {
+    Track.ev('funktion', { name: 'bestenliste' });
     const card = $('#modal .mcard');
     card.innerHTML = '<h2>🏆 Hall of Fame</h2><p class="muted small">Wird geladen …</p>';
     $('#modal').hidden = false;

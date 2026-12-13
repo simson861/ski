@@ -45,7 +45,7 @@ $title = $page === 'impressum' ? 'Impressum' : 'Datenschutzerklärung';
 <p>Echte Skigebiete: Gelände aus AWS Terrain Tiles (u. a. SRTM, Copernicus DEM), Karte © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap-Mitwirkende</a> (ODbL). Alle übrigen Grafiken und Töne werden im Spiel erzeugt.</p>
 <?php else: ?>
 <h1>Datenschutzerklärung</h1>
-<p>Hier steht, welche personenbezogenen Daten Pistengaudi verarbeitet, wofür und welche Rechte du hast. Pistengaudi ist ein privates, nicht kommerzielles Hobbyprojekt ohne Werbung, ohne Analyse- oder Tracking-Dienste.</p>
+<p>Hier steht, welche personenbezogenen Daten Pistengaudi verarbeitet, wofür und welche Rechte du hast. Pistengaudi ist ein privates, nicht kommerzielles Hobbyprojekt ohne Werbung und ohne fremde Tracking-Dienste.</p>
 
 <h2>1. Verantwortlicher</h2>
 <address>Moritz Epple<br>St. Barbara Weg 25<br>78567 Fridingen, Deutschland<br>E-Mail: <a href="mailto:mo@epple-online.de">mo@epple-online.de</a></address>
@@ -76,7 +76,19 @@ $title = $page === 'impressum' ? 'Impressum' : 'Datenschutzerklärung';
 <p>Andere Spieler sehen in der Hall of Fame nur deinen <b>Nickname</b> und deine Bestwerte, nicht deinen Namen oder deine E-Mail-Adresse. Sie können außerdem dein bestes Karriere-Skigebiet je Gebiet ansehen (nur anschauen, nicht verändern). In der Hall of Fame kannst du jederzeit einstellen, dass du dort nicht erscheinst; dann ist auch dein Skigebiet für andere nicht mehr sichtbar.</p>
 <p><b>Gästebuch:</b> Was du ins Gästebuch schreibst, sehen alle angemeldeten Spieler zusammen mit deinem Nickname (ohne Nickname: Vorname und Anfangsbuchstabe des Nachnamens) und dem Zeitpunkt. Angezeigt werden die letzten 200 Einträge. Der Betreiber kann Einträge löschen; möchtest du einen eigenen Eintrag entfernen lassen, schreib uns über die Kontaktangaben im Impressum.</p>
 
-<h2>6. Cookies und Speicher auf deinem Gerät</h2>
+<h2>6. Auswertung des Spielverlaufs</h2>
+<p>Damit wir sehen, wie Pistengaudi wirklich gespielt wird – wo der Einstieg hakt, was zu teuer oder zu schwer ist und welche Funktionen niemand findet –, kann das Spiel kleine Ereignisse an unseren Server melden. Ob das geschieht, legt der Betreiber für alle Spieler fest; ist die Auswertung eingeschaltet, gilt Folgendes:</p>
+<ul>
+  <li><b>Was erfasst wird:</b> Bauaktionen (was, wann, zu welchen Kosten), abgelehnte Aktionen und der Grund (z. B. „nicht genug Geld“), Tutorial-Schritte, Tages- und Saisonwerte deines Skigebiets (Gäste, Einnahmen, Zufriedenheit, Spieltempo), welche Funktionen du nutzt (z. B. Fotomodus, Selbst fahren, Menüs), die Spielversion sowie die Geräteklasse (Handy, Tablet oder Rechner), die Grafikstufe und technische Probleme (z. B. Grafikabstürze). Für die Auswertung werden außerdem die Kennzahlen deiner Spielstände (Lift-, Pisten- und Gebäudetypen, Geld, Spieljahr) und die Einträge im Gästebuch herangezogen.</li>
+  <li><b>Was nicht erfasst wird:</b> dein Name, deine E-Mail-Adresse, deine IP-Adresse, deine Browserkennung, Namen, die du im Spiel vergibst, und Klicks oder Fingerbewegungen.</li>
+  <li><b>Pseudonym:</b> Die Ereignisse werden nicht unter deinem Konto, sondern unter einem Pseudonym gespeichert, einer Zeichenfolge, die aus deiner Kontonummer und einem geheimen Schlüssel berechnet wird. Ohne diesen Schlüssel, den nur der Server kennt, lässt sich das Pseudonym keinem Konto zuordnen.</li>
+  <li><b>Speicherung:</b> auf unserem Server in Deutschland, getrennt von deinem Konto, höchstens <b>6 Monate</b>; ältere Daten werden automatisch gelöscht. Auf deinem Gerät wird dafür nichts gespeichert.</li>
+  <li><b>Zweck und Rechtsgrundlage:</b> das Spiel zu verbessern (Balancing, Einstieg, Fehler). Das ist unser berechtigtes Interesse (Art. 6 Abs. 1 lit. f DSGVO); es werden keine Profile über das Spiel hinaus gebildet und keine Daten an Werbe- oder Analysedienste gegeben.</li>
+  <li><b>Auswertung mit KI:</b> Die pseudonymen Daten (ohne den geheimen Schlüssel und ohne Kontodaten) können zur Auswertung mit einem KI-Dienst verarbeitet werden, derzeit Claude von Anthropic, PBC (USA).</li>
+  <li><b>Widerspruch:</b> Möchtest du nicht, dass dein Spielverlauf ausgewertet wird, schreib eine E-Mail an <a href="mailto:mo@epple-online.de">mo@epple-online.de</a>. Wir löschen dann die bereits gesammelten Daten deines Kontos und erfassen künftig nichts mehr davon (Art. 21 DSGVO). Löschst du dein Konto, werden diese Daten ebenfalls gelöscht.</li>
+</ul>
+
+<h2>7. Cookies und Speicher auf deinem Gerät</h2>
 <ul>
   <li><b>Anmelde-Cookie</b> („pistengaudi“): hält dich angemeldet, bis du dich abmeldest oder es nach höchstens 90 Tagen abläuft. Es ist technisch notwendig und wird nicht für Werbung oder Tracking genutzt.</li>
   <li><b>Lokaler Speicher</b> im Browser: Spielstände, Einstellungen (z. B. Grafik, Ton) und der Abgleich mit dem Server, damit das Spiel auch ohne Verbindung funktioniert.</li>
@@ -84,14 +96,14 @@ $title = $page === 'impressum' ? 'Impressum' : 'Datenschutzerklärung';
 </ul>
 <p>Diese Speicherungen sind für den von dir gewünschten Dienst unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG); eine Einwilligung ist dafür nicht nötig. Du kannst sie jederzeit in deinem Browser löschen.</p>
 
-<h2>7. Links zu anderen Seiten</h2>
+<h2>8. Links zu anderen Seiten</h2>
 <p>Pistengaudi enthält Links zu anderen Websites (z. B. zum Spiel Winzer Brat). Erst wenn du einen solchen Link öffnest, gelten dort die Bestimmungen des jeweiligen Anbieters.</p>
 
-<h2>8. Deine Rechte</h2>
+<h2>9. Deine Rechte</h2>
 <p>Du hast das Recht auf Auskunft über deine gespeicherten Daten (Art. 15 DSGVO), auf Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und auf Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Schreib dazu einfach eine E-Mail an <a href="mailto:mo@epple-online.de">mo@epple-online.de</a>.</p>
 <p>Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel beim <a href="https://www.baden-wuerttemberg.datenschutz.de" rel="noopener" target="_blank">Landesbeauftragten für den Datenschutz und die Informationsfreiheit Baden-Württemberg</a>.</p>
 
-<h2>9. Keine automatisierten Entscheidungen</h2>
+<h2>10. Keine automatisierten Entscheidungen</h2>
 <p>Es findet keine automatisierte Entscheidungsfindung oder Profilbildung statt.</p>
 <p class="muted">Stand: Dezember 2026</p>
 <?php endif; ?>

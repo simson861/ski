@@ -120,6 +120,13 @@ final class Http
         echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
+    /** leere Antwort (z. B. 204, 410) */
+    public static function empty(int $status): void
+    {
+        http_response_code($status);
+        header('Cache-Control: no-store');
+    }
+
     public static function text(int $status, string $text): void
     {
         http_response_code($status);
@@ -134,9 +141,15 @@ final class Http
         header('Cache-Control: no-store');
     }
 
+    /** Anfragekörper ersetzen – nur für Tests (auf der Kommandozeile ist php://input leer) */
+    public static ?string $input = null;
+
     /** Anfragekörper lesen, höchstens $max Bytes */
     public static function body(int $max): ?string
     {
+        if (self::$input !== null) {
+            return strlen(self::$input) > $max ? null : self::$input;
+        }
         $len = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
         if ($len > $max) {
             return null;

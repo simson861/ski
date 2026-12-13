@@ -15,6 +15,8 @@
 //     viel zu schwere Pisten, Wanderer wählen den Lift nicht nach Pistenfarbe
 //   - Pistenrettung: Unfälle werden Einsätze, Heliport schneller als Akja-Team, ohne Station kommt die Talrettung,
 //     nach Liftschluss liegt niemand mehr, auch im Sommer
+//   - Aufgaben (Kapitel, Medaillen, Gästewunsch, Saisonaufträge ab Winter 2): erreicht ist nicht abgeholt, jede Prämie
+//     genau einmal, Kapitel lückenlos, Freischaltung durch Kapitel, Gütesiegel-Checkliste entscheidet wie die alte Fassung
 //   - gleicher Zufall → gleiches Ergebnis (Benchmark-Gebiet zweimal; sonst wären die Tests nicht wiederholbar)
 // Aufruf: node tools/sim-test.js     Code 1, wenn eine Prüfung fehlschlägt.
 // SIM_DIR=/pfad/zu/js prüft Spieldateien aus einem anderen Ordner (z. B. absichtlich kaputte Kopie).
@@ -343,10 +345,11 @@ const HARNESS = String.raw`(() => {
 
   // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
   const o = JSON.parse(rt.text);
-  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm'];
+  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle'];
   for (const k of dropped) delete o[k];
   for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
-  for (const b of o.buildings) { delete b.level; delete b.age; }
+  for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; }
+  if (o.today) { delete o.today.spa; delete o.today.zip; }
   for (const p of o.paths) { p.groom = []; p.cannon = []; }
   try { const G3 = deserialize(JSON.stringify(o)); R.old = { ok: true, run: runDays(G3, 1), reputation: G3.reputation, village: !!G3.village }; }
   catch (e) { R.old = { ok: false, err: String(e && e.stack || e) }; }
@@ -458,6 +461,184 @@ const HARNESS = String.raw`(() => {
     return o;
   };
   R.resc = { heli: rescDay(3, 'winter'), akja: rescDay(1, 'winter'), none: rescDay(0, 'winter'), summer: rescDay(2, 'summer', true) };
+
+  // 10) Aufgaben: Erreicht ist nicht abgeholt. Benchmark-Karriere (2 Tage gelaufen, Ziele erreicht, nichts abgeholt):
+  //     ohne claim keine Prämie; dann alles abholen – Kapitel lückenlos ab 1, jede Prämie genau einmal, zweites claim false
+  {
+    const o = R.claim = { reward: K.history.reduce((s, h) => s + (h.T.reward || 0), 0), done: K.goalsDone.length, paid: K.goalsPaid.length };
+    const A = deserialize(rt.text); A.money = Math.max(A.money, 1.5e6); // Geschäftssinn in Bronze erreichbar
+    const m0 = A.money, p0 = A.prestige || 0, got = [];
+    for (let k = 0; k < 40; k++) { const cl = claimable(A); if (!cl.length) break; let any = false; for (const c of cl) if (claim(A, c)) { got.push(c); any = true; } if (!any) break; }
+    const val = (c) => (c.k === 'goal' ? GOALS.find((g) => g.id === c.id).reward : c.k === 'chapter' ? CHAPTERS[c.id - 1].money : c.k === 'wish' ? WISH_REWARD : 0);
+    o.money = A.money - m0; o.exp = got.reduce((s, c) => s + val(c), 0); o.todayReward = A.today.reward;
+    o.chapters = CHAPTERS.filter((c) => chapterDone(A, c.n)).map((c) => c.n);
+    o.gaps = o.chapters.some((n, i) => n !== i + 1);
+    const ids = got.map((c) => c.k + ':' + c.id); o.dupes = ids.length - new Set(ids).size;
+    o.n = got.length; o.left = claimable(A).length;
+    o.again = got.map((c) => claim(A, c)).filter(Boolean).length;
+    o.paidAll = A.goalsDone.every((id) => A.goalsPaid.includes(id));
+    let expP = o.chapters.length * CHAPTER_PRESTIGE;
+    for (const id in MEDALS) for (let i = 0; i < (A.medals[id] || 0); i++) expP += MEDAL_PRESTIGE[i];
+    o.prestige = (A.prestige || 0) - p0; o.expP = expP; o.medals = Object.keys(A.medals).filter((k) => k[0] !== 'k').map((k) => k + A.medals[k]).join(',');
+    // abgeholte Stufe bleibt, auch wenn der Wert fällt; erreichtes Ziel bleibt erreicht
+    const tier = A.medals.konto || 0; A.money = 0; checkGoals(A);
+    o.keep = { tier, after: A.medals.konto || 0, again: claimable(A).some((c) => c.k === 'medal' && c.id === 'konto') };
+    const ra = serialize(A); o.rt = ra === serialize(deserialize(ra));
+    // alter Spielstand ohne goalsPaid: alle erreichten Ziele gelten als bezahlt
+    const ob = JSON.parse(rt.text); delete ob.goalsPaid; const B = deserialize(JSON.stringify(ob));
+    o.old = { paid: B.goalsPaid.length, done: B.goalsDone.length, goalClaims: claimable(B).filter((c) => c.k === 'goal').length };
+  }
+  // Freischaltung durch Kapitel: mit medals.k2 ist die Rodelbahn schon im ersten Winter frei, ohne nicht
+  {
+    setWorld(null); __reseed(5);
+    const V = newGame('karriere', 5), c = [[3000, 3000], [3100, 3100]];
+    const L = () => planPath(V, 'schlitten', c, PATHS.schlitten.defW).err;
+    const o = R.unlock = { before: unlockLocked(V, PATHS.schlitten), errBefore: L() };
+    V.medals.k2 = 1;
+    o.after = unlockLocked(V, PATHS.schlitten); o.errAfter = L(); o.trail = unlockLocked(V, PATHS.trail);
+    V.year = 3; o.fresh3w = unlockedNow(V).map((d) => d.name); // Rodelbahn war schon frei: nicht „neu im Baumenü“
+  }
+  // Saisonaufträge ab Winter 2 (halbe Geldprämie), Jahr 1 ohne
+  {
+    setWorld(null); __reseed(6);
+    const T = newGame('karriere', 6); T.tutorial = -1;
+    endSeason(T); const s1 = T.tasks.length;
+    endSeason(T);
+    R.tasks2 = { s1, w2: T.tasks.length, year: T.year, season: T.season, half: T.tasks.every((t) => taskReward(T, TASKS[t.id]) === Math.round(TASKS[t.id].reward * TASK_EARLY)), rival: T.tasks.some((t) => t.id === 'rival') };
+  }
+  // Gästewunsch: zwei Tage dieselbe Beschwerde → Wunsch; drei Tage ohne → geschafft; nach dem Abholen 5 Tage Pause
+  {
+    setWorld(null); __reseed(7);
+    const W = newGame('karriere', 7); W.tutorial = -1;
+    const day = (cmp, guests = 100) => { const e = { s: W.season, y: W.year, d: W.day, guests, cmp }; W.history.push(e); wishStep(W, e); W.day++; return W.wish ? (W.wish.won ? 'won' : W.wish.wait ? 'wait' + W.wish.wait : W.wish.id + W.wish.ok + '/' + W.wish.left) : '-'; };
+    const seq = [day(['price']), day(['price']), day(['hunger']), day(['hunger', 'queue']), day([]), day([], 0), day(['hunger']), day([]), day(['queue']), day([])];
+    const m0 = W.money, ok = claim(W, { k: 'wish', id: 'hunger' }), again = claim(W, { k: 'wish', id: 'hunger' });
+    const pause = []; for (let i = 0; i < 7; i++) pause.push(day(['crowd']));
+    R.wish = { seq: seq.join(' '), ok, again, money: W.money - m0, wishes: W.stats.wishes, pause: pause.join(' ') };
+    // ein laufender Wunsch endet mit der Saison
+    W.wish = { id: 'crowd', left: 5, ok: 1 }; endSeason(W); R.wish.season = W.wish;
+  }
+  // echtes Szenario: Benchmark-Karriere ohne Hütten und Restaurants → die Gäste wünschen sich etwas zu essen
+  {
+    setWorld(null); __reseed(31);
+    const N = newGame('karriere', 31); N.owned.fill(true); N.money = 5e6;
+    Bench.layout(N); N.buildings = N.buildings.filter((b) => BUILDINGS[b.type].cat !== 'gastro' || BUILDINGS[b.type].apres);
+    rebuildIndex(N); buildNav(N); updatePathStatus(N); computePlan(N);
+    const run = runDays(N, 3);
+    R.wishReal = { wish: N.wish, cmp: N.history.slice(-3).map((h) => (h.cmp || []).join('+')).join(' | '), badNumbers: run.badNumbers.length };
+  }
+  // Gütesiegel als Checkliste: dieselbe Vergabe wie die alte Fassung (Prüffunktionen von 2.57.0)
+  {
+    const OLD = {
+      familie: (G) => G.lifts.some((l) => l.type === 'teppich' && !l.build) && bLevelN(G, 'skischule', 2) > 0 && G.paths.filter((p) => p.type === 'piste' && p.diff === 1).length >= 3 && (G.paths.some((p) => p.type === 'schlitten' || p.type === 'rodel') || bLevelN(G, 'spielplatz', 1) > 0),
+      freeride: (G) => !!(G.nav && G.nav.free && G.nav.free.size >= 3) && bLevelN(G, 'sprengmast', 1) > 0 && G.paths.some((p) => p.type === 'tour') && bLevelN(G, 'rettung', 3) > 0,
+      genuss: (G) => G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && (b.level || 1) >= maxLevel(b.type)).length >= 3 && bLevelN(G, 'hotel', 3) + bLevelN(G, 'resort', 3) > 0,
+      sport: (G) => bLevelN(G, 'zeitmessung', 1) > 0 && bLevelN(G, 'funpark', 2) > 0 && G.paths.some((p) => p.type === 'piste' && p.diff === 3 && p.len >= 800) && G.eventsHeld >= 5,
+      anreise: (G) => !!G.village && G.village.done.includes('rail') && G.village.done.includes('bus') && ((G.village.lv && G.village.lv.bus) || 0) >= 2,
+      schnee: (G) => bLevelN(G, 'kanone', 1) >= 15 && bLevelN(G, 'teich', 2) > 0 && bLevelN(G, 'pistenraupe', 3) > 0,
+      ganzjahr: (G) => { const L = G.seasonLog, s = L[L.length - 1], w = L[L.length - 2]; return !!(s && w && s.season === 'summer' && w.season === 'winter' && w.guests >= 25000 && s.guests >= w.guests * 0.9); },
+      spitze: (G) => { const L = G.seasonLog; return L.length >= 2 && L[L.length - 1].rating >= 0.9 && L[L.length - 2].rating >= 0.9; },
+    };
+    setWorld(null);
+    const S = newGame('sandbox', 20261207); buildDemo(S); buildNav(S);
+    const states = [['Benchmark', K], ['Vorführgebiet', S]];
+    const S2 = deserialize(serialize(S)); buildNav(S2);
+    S2.eventsHeld = 5; S2.seasonLog = [{ season: 'winter', guests: 30000, rating: 0.95 }, { season: 'summer', guests: 28000, rating: 0.92 }];
+    for (const b of S2.buildings) b.level = maxLevel(b.type);
+    S2.village.done.push('rail', 'bus'); S2.village.lv = { ...(S2.village.lv || {}), bus: 2 };
+    states.push(['Vorführgebiet voll ausgebaut', S2]);
+    const diff = [], yes = {};
+    for (const [nm, G_] of states) for (const id in SEALS) { const a = OLD[id](G_), b = SEALS[id].check(G_); if (a !== b) diff.push(nm + ' ' + id + ': alt ' + a + ', neu ' + b); if (b) yes[id] = 1; }
+    R.seals = { diff, yes: Object.keys(yes).join(','), parts: Object.values(SEALS).every((x) => x.parts.length && typeof x.need === 'string') };
+  }
+  // 11) In der Luft (2.58.0): Vorführgebiet im Sommer mit Zip-Line (von einer Bergstation ins Tal) und Gleitschirm-
+  //     Startplatz, ein sonniger Tag. Geprüft: Bauregeln, Flugbahnen endlich und über dem Gelände, Fahrten und Flüge
+  //     finden statt, nach Betriebsschluss ist niemand mehr in der Luft, Speichern und Laden mit Landeplattform.
+  //     Dazu ein Regentag mit Therme: Badegäste zahlen, der Wettereinbruch wird gedämpft, abends ist die Therme leer.
+  const airDay = () => {
+    setWorld(null); __reseed(5858);
+    const V = newGame('sandbox', 20261207); buildDemo(V);
+    V.season = 'summer'; buildNav(V); updatePathStatus(V);
+    const o = { zip: null, fly: null, errs: {} };
+    const tops = V.lifts.filter((l) => LIFTS[l.type].summer).map((l) => l.b);
+    let zp = null;
+    for (const t of tops) for (const [ox, oz] of [[40, 0], [-40, 0], [0, 40], [0, -40]]) for (let a = 0; a < 360 && !zp; a += 15) for (const len of [700, 1000, 1400]) {
+      const A = { x: t.x + ox, z: t.z + oz }, p = planZip(V, A, { x: A.x + Math.cos(a * Math.PI / 180) * len, z: A.z + Math.sin(a * Math.PI / 180) * len });
+      if (p.ok && !p.offRoute) { zp = p; break; }
+    }
+    // Bauregeln: Landung am Berg ohne Weg in der Nähe, zu flach, zu steil
+    if (zp) {
+      for (let a = 0; a < 360 && !o.offLand; a += 10) for (const len of [400, 600, 800, 1100]) {
+        const B = { x: zp.x + Math.cos(a * Math.PI / 180) * len, z: zp.z + Math.sin(a * Math.PI / 180) * len };
+        if (inValley(V, B.x, B.z) || V.nav.nodes.some((n) => Math.hypot(n.x - B.x, n.z - B.z) < 120)) continue;
+        const p = planZip(V, zp, B); o.errs[p.err] = (o.errs[p.err] || 0) + 1;
+        // nur Strecken, an denen sonst nichts auszusetzen wäre (Gefälle passt, Seil frei): dann muss die Landung scheitern
+        if (p.grade >= ZIP.minG && p.grade <= ZIP.maxG && (p.ok || /Landung muss/.test(p.err))) { o.offLand = { ok: p.ok, err: p.err }; break; }
+      }
+      // entlang der Höhenlinie (Richtung mit dem kleinsten Höhenunterschied auf 400 m): kaum Gefälle
+      let fb = null, fd = Infinity;
+      for (let a = 0; a < 360; a += 5) { const B = { x: zp.x + Math.cos(a * Math.PI / 180) * 400, z: zp.z + Math.sin(a * Math.PI / 180) * 400 }, d = Math.abs(th(V, B.x, B.z) - th(V, zp.x, zp.z)); if (d < fd) { fd = d; fb = B; } }
+      o.flat = planZip(V, zp, fb).err;
+      o.z = placeZip(V, zp); o.zip = { len: Math.round(zp.len), grade: +zp.grade.toFixed(2), cost: zp.cost };
+    }
+    let fly = null;
+    for (const t of tops) for (let r = 40; r < 200 && !fly; r += 20) for (let a = 0; a < 6.28 && !fly; a += 0.4) {
+      const p = planBuilding(V, 'gleitschirm', t.x + Math.cos(a) * r, t.z + Math.sin(a) * r, 0);
+      if (p.ok && spotOnRoute(V, 'gleitschirm', p.x, p.z)) fly = placeBuilding(V, p);
+    }
+    o.lowFly = planBuilding(V, 'gleitschirm', SPAWN.x + 200, SPAWN.z - 300, 0).err;
+    buildNav(V); updatePathStatus(V);
+    o.fly = !!fly;
+    // Flugbahnen: endlich, bis f = 0,95 über dem Gelände (Zip-Line: Fahrgast unter dem Seil)
+    o.path = [];
+    for (const b of [o.z, fly]) if (b) for (const i of [0, 3, 12]) {
+      let bad = 0, low = Infinity;
+      for (let f = 0; f <= 1.0001; f += 0.01) { const q = airPos(V, b, f, i); if (![q.x, q.y, q.z, q.h].every(finite)) bad++; if (f > 0.03 && f <= 0.95) low = Math.min(low, q.y - th(V, q.x, q.z)); }
+      o.path.push({ type: b.type, i, bad, low: +low.toFixed(1), len: Math.round(airLen(V, b, i)) });
+    }
+    V.reputation = 0.8; startDay(V, false, false); V.weather = 'sonne'; V.wind = 10; computePlan(V);
+    let maxAir = 0; o.lateAir = 0;
+    const d0 = V.history.length; V.speed = 1; V.tutorial = -1;
+    for (let n = 0; V.history.length === d0 && n < 2e6; n++) {
+      step(V, 0.25);
+      const na = V.skiers.filter((g) => g.st === 'air').length; maxAir = Math.max(maxAir, na);
+      if (V.time >= LIFT_CLOSE + 120 && V.time < DAY_END - 1) o.lateAir = Math.max(o.lateAir, na + V.skiers.filter((g) => g.afterIdle === 'air' && g.st === 'idle').length);
+    }
+    const T = V.history[V.history.length - 1].T;
+    Object.assign(o, { maxAir, rides: o.z ? o.z.airN || 0 : 0, flights: fly ? fly.airN || 0 : 0, zipRev: o.z ? Math.round(o.z.revenueTotal) : 0, flyRev: fly ? Math.round(fly.revenueTotal) : 0, T_zip: T.zip, stranded: T.stranded || 0, rescued: T.tal || 0 });
+    // Speichern und Laden: die Gebäude müssen gleich bleiben (der übrige Sommerstand des Vorführgebiets ist schon vor
+    // 2.58.0 nicht zeichengleich – Präparierwerte der Pisten)
+    const rt = roundtrip(V), V2 = deserialize(rt.text), z2 = o.z && V2.buildings.find((b) => b.id === o.z.id);
+    const bs = (t) => JSON.stringify(JSON.parse(t).buildings);
+    o.save = { same: bs(rt.text) === bs(serialize(V2)), diff: '', ex: !!z2 && z2.ex === o.z.ex && z2.ez === o.z.ez && finite(z2.ey) };
+    o.run2 = runDays(V2, 1);
+    // ohne Landeplattform (sehr alter oder kaputter Stand) fällt die Zip-Line beim Laden weg
+    const j = JSON.parse(rt.text); for (const b of j.buildings) if (b.type === 'zipline') delete b.ex;
+    o.noEx = !deserialize(JSON.stringify(j)).buildings.some((b) => b.type === 'zipline');
+    return o;
+  };
+  const spaDay = (therme) => {
+    setWorld(null); __reseed(6060);
+    const V = newGame('sandbox', 20261207); buildDemo(V);
+    let b = null;
+    if (therme) for (let r = 100; r < 1500 && !b; r += 60) for (let a = 0; a < 6.28 && !b; a += 0.3) {
+      const p = planBuilding(V, 'therme', SPAWN.x + Math.cos(a) * r, SPAWN.z - 200 + Math.sin(a) * r, 0);
+      if (p.ok) b = placeBuilding(V, p);
+    }
+    V.season = 'winter'; buildNav(V); updatePathStatus(V); V.reputation = 0.8;
+    startDay(V, false, false); V.weather = 'sturm'; V.wind = 30; V.temp = -12; V.snowBase = Math.max(V.snowBase, 60); snowTabReset(V); updatePathStatus(V); computePlan(V);
+    const o = { built: !!b, fw: V.plan.f.weather, spaPlan: V.plan.spa || 0, inLate: 0 };
+    const d0 = V.history.length; V.speed = 1; V.tutorial = -1;
+    for (let n = 0; V.history.length === d0 && n < 2e6; n++) {
+      step(V, 0.25);
+      if (V.time >= NIGHT_CLOSE + 30 && V.time < DAY_END - 1) o.inLate = Math.max(o.inLate, V.skiers.filter((g) => g.st === 'inside' && b && g.building === b.id).length);
+    }
+    const T = V.history[V.history.length - 1].T;
+    Object.assign(o, { spa: T.spa || 0, guests: V.history[V.history.length - 1].guests, visits: b ? Math.round(b.revenueTotal) : 0 });
+    return o;
+  };
+  R.air = airDay();
+  R.spa = { with: spaDay(true), without: spaDay(false) };
   setWorld(null);
   return JSON.stringify(R);
 })()`;
@@ -473,6 +654,7 @@ try {
   check('Simulation läuft ohne Fehler', false, e && e.stack ? e.stack.split('\n').slice(0, 6).join('\n') : String(e));
   rep.finish();
 }
+const WISH_REWARD_ = 5000;
 const list = (a) => (a.length ? a.length + ' – ' + a.slice(0, 5).join('; ') + (a.length > 5 ? ' …' : '') : 'keine');
 const scenario = (name, r) => {
   check(name + ': Gäste kommen', r.guests.every((g) => g > 0), 'Gäste je Tag ' + r.guests.join(', '));
@@ -530,7 +712,7 @@ check('Bewegung: Heimweg nicht über viel zu schwere Pisten', mw.home > 50 && mw
 check('Bewegung: Wanderer wählen den Lift nicht nach Pistenfarbe', ms.valleyLifts >= 2 && ms.hikeMin >= 0.15, 'seltenster Tallift: ' + Math.round(ms.hikeMin * 100) + ' % der ersten Wahl (Können 0)');
 const ew = R.ext.winter, es = R.ext.summer, lk = R.ext.lock, isLock = (t) => /gibt es erst ab/.test(t);
 check('Freischaltung: im ersten Jahr gesperrt', lk.y1.every(isLock) && /Winter 3/.test(lk.y1[0]) && /Sommer 2/.test(lk.y1[1]) && /Winter 2/.test(lk.y1[2]), lk.y1.join(' | '));
-check('Freischaltung: Zeitmessung ab Winter 2, Bike-Trail ab Sommer 2, Rodelbahn und Gaudi-Alm ab Winter 3', isLock(lk.y2w[0]) && isLock(lk.y2w[1]) && !isLock(lk.y2w[2]) && !isLock(lk.y2s[0]) && !isLock(lk.y3[0]) && lk.fresh2s.join() === 'Bike-Trail' && lk.fresh3w.join() === 'Gaudi-Alm,Rodelbahn', 'neu im Sommer 2: ' + list(lk.fresh2s) + ', neu im Winter 3: ' + list(lk.fresh3w));
+check('Freischaltung: Zeitmessung ab Winter 2, Bike-Trail und Zip-Line ab Sommer 2, Rodelbahn, Gaudi-Alm und Therme ab Winter 3', isLock(lk.y2w[0]) && isLock(lk.y2w[1]) && !isLock(lk.y2w[2]) && !isLock(lk.y2s[0]) && !isLock(lk.y3[0]) && lk.fresh2s.join() === 'Zip-Line,Bike-Trail' && lk.fresh3w.join() === 'Gaudi-Alm,Therme,Rodelbahn', 'neu im Sommer 2: ' + list(lk.fresh2s) + ', neu im Winter 3: ' + list(lk.fresh3w));
 check('Rodelbahn: gebaut, Rodler kommen und zahlen', ew.sled > 300 && ew.rodler > 0 && ew.income > 0 && ew.sledders > 0, ew.sled + ' m, ' + ew.rodler + ' Rodler (' + ew.sledders + ' Gruppen), ' + ew.income + ' €');
 check('Rodelbahn: zu Fuß hinauf, mit dem Schlitten hinunter', ew.sawUp && ew.sawDown && ew.maxRuns >= 1, 'bis zu ' + ew.maxRuns + ' Abfahrten');
 check('Rodelbahn: 90 min nach Liftschluss leer, niemand gestrandet', ew.sledLate === 0 && ew.stranded === 0 && ew.bad.length === 0, ew.sledLate + ' noch unterwegs, ' + ew.stranded + ' geborgen');
@@ -555,6 +737,38 @@ check('Pistenrettung: Stufe 3 ist schneller da als Stufe 1', rs.akja.rescues > 0
 check('Pistenrettung: ohne Station holt die Talrettung', rs.none.injured > 0 && rs.none.rescues === 0 && rs.none.tal >= rs.none.injured - 1 && rs.none.maxWait <= 61, rsTxt(rs.none)); // Talrettung nach 50 min, bei Lawinen 60
 check('Pistenrettung: 2 h nach Liftschluss liegt niemand mehr und alle Teams sind auf dem Rückweg', ['heli', 'akja', 'none', 'summer'].every((k) => rs[k].late === 0 && rs[k].stuckUnits === 0), ['heli', 'akja', 'none', 'summer'].map((k) => k + ' ' + rs[k].late + '/' + rs[k].stuckUnits).join(', '));
 check('Pistenrettung: auch im Sommer (Geländewagen)', rs.summer.injured > 0 && rs.summer.rescues === rs.summer.injured && rs.summer.tal === 0 && rs.summer.kinds === 'sled', rsTxt(rs.summer));
+const CL = R.claim;
+check('Aufgaben: ohne Abholen wird keine Prämie gebucht', CL.done > 0 && CL.reward === 0 && CL.paid === 0, CL.done + ' Ziele erreicht, Prämien gebucht ' + CL.reward + ' €');
+check('Aufgaben: Abholen bucht jede Prämie genau einmal', CL.n > 0 && CL.money === CL.exp && CL.todayReward === CL.exp && CL.dupes === 0 && CL.again === 0 && CL.left === 0 && CL.paidAll,
+  CL.n + ' abgeholt, +' + CL.money + ' € (erwartet ' + CL.exp + '), doppelt ' + CL.dupes + ', zweites Abholen ' + CL.again + ', übrig ' + CL.left);
+check('Aufgaben: Kapitel lückenlos ab 1', CL.chapters.length >= 1 && !CL.gaps, 'Kapitel ' + CL.chapters.join(', '));
+check('Aufgaben: Medaillen und Kapitel bringen genau ihr Prestige', CL.prestige === CL.expP && CL.medals.length > 0, '+' + CL.prestige + ' (erwartet ' + CL.expP + '), Medaillen ' + CL.medals);
+check('Aufgaben: abgeholte Medaille bleibt, wenn der Wert fällt', CL.keep.tier > 0 && CL.keep.after === CL.keep.tier && !CL.keep.again, 'Geschäftssinn Stufe ' + CL.keep.tier + ' → ' + CL.keep.after);
+check('Aufgaben: Speichern und Laden nach dem Abholen', CL.rt, CL.rt ? 'gleich' : 'verschieden');
+check('Aufgaben: alter Spielstand zahlt nichts doppelt', CL.old.paid === CL.old.done && CL.old.goalClaims === 0, CL.old.paid + ' von ' + CL.old.done + ' Zielen als bezahlt übernommen');
+const UL = R.unlock;
+check('Freischaltung: Kapitel 2 macht die Rodelbahn im ersten Winter frei', UL.before && /gibt es erst ab/.test(UL.errBefore) && !UL.after && !/gibt es erst ab/.test(UL.errAfter || '') && UL.trail && !UL.fresh3w.includes('Rodelbahn'),
+  'ohne: ' + UL.errBefore + ' | mit Kapitel 2: ' + (UL.errAfter || 'frei') + ' | neu in Winter 3: ' + list(UL.fresh3w));
+const T2 = R.tasks2;
+check('Saisonaufträge: Jahr 1 ohne, ab Winter 2 drei mit halber Geldprämie', T2.s1 === 0 && T2.w2 === 3 && T2.year === 2 && T2.season === 'winter' && T2.half && !T2.rival, 'Sommer 1: ' + T2.s1 + ', Winter ' + T2.year + ': ' + T2.w2 + ' Aufträge');
+const WI = R.wish;
+check('Gästewunsch: auslösen, zählen, abholen, Pause', WI.seq === '- - - hunger0/8 hunger1/7 hunger1/7 hunger0/6 hunger1/5 hunger2/4 won' && WI.ok && !WI.again && WI.money === WISH_REWARD_ && WI.wishes === 1 && WI.pause === 'wait4 wait3 wait2 wait1 - crowd0/8 crowd0/7' && WI.season === null,
+  WI.seq + ' | Pause: ' + WI.pause + ' | +' + WI.money + ' € | Saisonende: ' + JSON.stringify(WI.season));
+check('Gästewunsch: ohne Hütten wünschen sich die Gäste etwas zu essen', !!R.wishReal.wish && R.wishReal.wish.id === 'hunger' && R.wishReal.badNumbers === 0, JSON.stringify(R.wishReal.wish) + ' – Beschwerden ' + R.wishReal.cmp);
+check('Gütesiegel: Checkliste vergibt wie vorher', R.seals.diff.length === 0 && R.seals.parts && R.seals.yes.split(',').length >= 3, R.seals.diff.length ? R.seals.diff.join('; ') : 'gleich, erfüllt: ' + R.seals.yes);
+const AIR = R.air, SP = R.spa;
+check('Zip-Line: von einer Bergstation ins Tal baubar', !!AIR.zip, AIR.zip ? AIR.zip.len + ' m, Gefälle ' + Math.round(AIR.zip.grade * 100) + ' %, ' + AIR.zip.cost + ' €' : 'keine Strecke gefunden');
+check('Zip-Line: Landung am Berg abseits der Wege wird abgelehnt', !!AIR.offLand && !AIR.offLand.ok && /Landung muss/.test(AIR.offLand.err), AIR.offLand ? (AIR.offLand.ok ? 'gebaut!' : AIR.offLand.err) : 'kein Prüfpunkt gefunden: ' + JSON.stringify(AIR.errs));
+check('Zip-Line: zu flach wird abgelehnt', /flach/.test(AIR.flat || ''), AIR.flat || 'gebaut!');
+check('Gleitschirm: Startplatz am Hang baubar, im Tal nicht', AIR.fly && /über dem Tal|Tal/.test(AIR.lowFly || ''), 'Startplatz ' + AIR.fly + ', im Tal: ' + (AIR.lowFly || 'gebaut!'));
+check('In der Luft: Bahnen endlich und über dem Gelände', AIR.path.length >= 6 && AIR.path.every((q) => q.bad === 0 && q.low >= 4), AIR.path.map((q) => q.type + '/' + q.i + ' ' + q.len + ' m, tiefster ' + q.low + ' m' + (q.bad ? ', ' + q.bad + '× NaN' : '')).join('; '));
+check('In der Luft: Zip-Fahrten und Tandemflüge an einem Sommertag', AIR.rides > 0 && AIR.flights > 0 && AIR.T_zip > 0 && AIR.zipRev > 0 && AIR.flyRev > 0, AIR.rides + ' Fahrten (' + AIR.zipRev + ' €), ' + AIR.flights + ' Flüge (' + AIR.flyRev + ' €), höchstens ' + AIR.maxAir + ' gleichzeitig');
+check('In der Luft: nach Betriebsschluss niemand mehr in der Luft, niemand steckt fest', AIR.lateAir === 0 && AIR.stranded === 0, AIR.lateAir + ' in der Luft, ' + AIR.stranded + ' geborgen');
+check('In der Luft: Speichern und Laden mit Landeplattform', AIR.save.same && AIR.save.ex && AIR.noEx, (AIR.save.same ? 'Gebäude gleich' : 'Gebäude verschieden') + ', Landung ' + (AIR.save.ex ? 'erhalten' : 'fehlt') + ', ohne Landung ' + (AIR.noEx ? 'verworfen' : 'geladen'));
+check('In der Luft: nach dem Laden läuft der Tag weiter', AIR.run2.days === 1 && AIR.run2.stranded === 0 && AIR.run2.badNumbers.length === 0 && AIR.run2.still.length === 0, 'Gäste ' + AIR.run2.guests.join(', ') + ', geborgen ' + AIR.run2.stranded + ', Zahlen: ' + list(AIR.run2.badNumbers) + ', still: ' + list(AIR.run2.still));
+check('Therme: im Tal baubar', SP.with.built, SP.with.built ? 'gebaut' : 'kein Bauplatz');
+check('Therme: Sturmtag – Badegäste zahlen, weniger Gäste bleiben weg', SP.with.spa > 0 && isFinite(SP.with.spa) && SP.with.spaPlan > 0 && SP.with.fw > SP.without.fw && SP.with.guests > SP.without.guests, 'Therme ' + Math.round(SP.with.spa) + ' € (' + SP.with.spaPlan + ' Badegäste geplant), Wetterfaktor ' + SP.without.fw.toFixed(2) + ' → ' + SP.with.fw.toFixed(2) + ', Gäste ' + SP.without.guests + ' → ' + SP.with.guests);
+check('Therme: abends ist niemand mehr drin', SP.with.inLate === 0, SP.with.inLate + ' Gruppen noch in der Therme');
 check('Gleicher Zufall, gleiches Ergebnis', R.fingerprint === R2.fingerprint, R.fingerprint === R2.fingerprint ? 'wiederholbar' : R.fingerprint + ' / ' + R2.fingerprint);
 console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 rep.finish();

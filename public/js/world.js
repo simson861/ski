@@ -3,7 +3,7 @@
 
 function newToday() {
   return {
-    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, schlitten: 0, land: 0, reward: 0,
+    tickets: 0, gastro: 0, hotel: 0, service: 0, night: 0, parking: 0, rodel: 0, tour: 0, loipe: 0, schlitten: 0, land: 0, reward: 0, spa: 0, zip: 0,
     costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0, costGoods: 0,
     build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0, rodler: 0,
     cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0, apres: 0, help: 0 },
@@ -27,6 +27,8 @@ function newGame(mode, seed, opt) {
     nightLifts: 0, plan: null, tutorial: mode === 'karriere' ? 0 : -1,
     water: 0, village: newVillage(),
     prestige: 0, seals: [], tasks: [], rival: null, trend: null, warm: 0,
+    goalsPaid: [], medals: {}, stats: newStats(), wish: null,
+    liftColor: null, liftStyle: 0,
   };
   G.map = CURMAP ? CURMAP.id : null;
   if (mode !== 'sandbox' && !CURMAP) { G.owned[parcelIdx(2, 4)] = true; G.owned[parcelIdx(2, 3)] = true; G.owned[parcelIdx(1, 4)] = true; }
@@ -284,6 +286,13 @@ function distSeg(px, pz, ax, az, bx, bz) {
   const u = clamp(((px - ax) * dx + (pz - az) * dz) / L, 0, 1);
   return [Math.hypot(ax + dx * u - px, az + dz * u - pz), u];
 }
+// Schnittpunkt zweier Strecken A–B und C–D in der Ebene: [Anteil auf A–B, Anteil auf C–D] oder null
+function segCross(ax, az, bx, bz, cx, cz, dx, dz) {
+  const rx = bx - ax, rz = bz - az, sx = dx - cx, sz = dz - cz, den = rx * sz - rz * sx;
+  if (Math.abs(den) < 1e-9) return null;
+  const u = ((cx - ax) * sz - (cz - az) * sx) / den, v = ((cx - ax) * rz - (cz - az) * rx) / den;
+  return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? [u, v] : null;
+}
 // Abstand Punkt -> Weg (gibt [Abstand, Punktindex] zurück)
 // Loipe als Runde (Ende = Start)?
 function isLoopPath(p) { const a = p.pts[0], b = p.pts[p.pts.length - 1]; return Math.hypot(a.x - b.x, a.z - b.z) < 8; }
@@ -361,7 +370,10 @@ function splinePts(ctrl, step = 10) {
 // at: {x, z, r} beschränkt die Dorfhäuser auf die Umgebung (schnell bei echten Karten)
 function obstacles(G, skip, at) {
   const out = [];
-  for (const b of G.buildings) if (b !== skip) out.push({ x: b.x, z: b.z, w: BUILDINGS[b.type].w, d: BUILDINGS[b.type].d, rot: b.rot, ref: b });
+  for (const b of G.buildings) if (b !== skip) {
+    if (BUILDINGS[b.type].zip) for (const f of bFoot(b)) out.push({ ...f, ref: b }); // Zip-Line: Start- und Landeplattform
+    else out.push({ x: b.x, z: b.z, w: BUILDINGS[b.type].w, d: BUILDINGS[b.type].d, rot: b.rot, ref: b });
+  }
   for (const l of G.lifts) if (l !== skip) for (const s of liftStations(l)) out.push({ ...s, ref: l });
   if (CURMAP) for (const o of villageBuilt(G)) out.push({ x: o.x, z: o.z, w: o.w, d: o.d, rot: o.rot, ref: { kind: 'village' } });
   if (G.decor.length < 400 || at === undefined) for (const d of G.decor) out.push({ x: d.x, z: d.z, w: d.w, d: d.d, rot: d.rot, ref: d });
@@ -641,6 +653,14 @@ function planLift(G, type, a, b, editOf, opts) {
   const obs = obstacles(G, editOf, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, r: len / 2 + 60 });
   const linked = (o) => editOf && o.ref.kind === 'lift' && (o.ref.id === editOf.prev || o.ref.id === editOf.next);
   for (const s of liftStations(fake)) for (const o of obs) if (!linked(o) && obbOverlap(s, o, 2)) { res.err = 'Eine Station ist blockiert.'; return res; }
+  // Zip-Lines: wo sich die Seile kreuzen, mindestens ZIP.lift m übereinander (wie umgekehrt in planZip)
+  for (const q of G.buildings) {
+    if (!BUILDINGS[q.type].zip) continue;
+    const zr = zipOf(q), hit = segCross(a.x, a.z, b.x, b.z, zr.x0, zr.z0, zr.x1, zr.z1);
+    if (!hit) continue;
+    if (!fake.supports) { fake.g = liftGeom(G, fake); fake.supports = liftSupports(G, fake); }
+    if (Math.abs(cableY(fake, hit[0]) - zipY(zr, hit[1])) < ZIP.lift) { res.err = 'Zu nah am Seil einer Zip-Line.'; return res; }
+  }
   // Seilverlauf prüfen: Zwischenpunkte im eigenen Gelände
   for (let f = 0.1; f < 1; f += 0.1) if (!isOwned(G, lerp(a.x, b.x, f), lerp(a.z, b.z, f))) { res.err = 'Die Trasse führt über fremdes Gelände.'; return res; }
   // Schlepplifte und Förderbänder ziehen am Boden: nicht über Häuser und nicht übers Wasser (Seilbahnen schweben darüber)
@@ -658,6 +678,8 @@ function planLift(G, type, a, b, editOf, opts) {
 // Jeder Abschnitt ist ein eigener Lift (eigene Seilschleife), verbunden über prev/next.
 // Gäste können an der Mittelstation aus- und umsteigen.
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+// Farbe einer Bahn: gebietsweite Wahl, sonst die Farbe aus alten Spielständen, sonst die des Lifttyps
+function liftCol(G, l) { return G.liftColor ?? (l.opts && l.opts.color) ?? LIFTS[l.type].color; }
 function midBelow(G, l) { const p = l.prev && G.byId && G.byId.get(l.prev); return p && !p.removed && Math.hypot(p.b.x - l.a.x, p.b.z - l.a.z) < 12 ? p : null; }
 function liftChain(G, l) {
   let f = l; for (let g = 0; g < 8 && midBelow(G, f); g++) f = midBelow(G, f);
@@ -960,9 +982,48 @@ const COURSE_END = COURSE_LEN / 2 - 10;
 // Grundflächen zum Antippen und unter Liftseilen: bei der Rennstrecke nur Start- und Zielbereich, sonst das ganze Gebäude
 function bFoot(b) {
   const d = BUILDINGS[b.type];
+  if (d.zip) return [{ x: b.x, z: b.z, w: d.w, d: d.d, rot: b.rot }, { x: b.ex, z: b.ez, w: d.w, d: d.d, rot: b.rot }];
   if (!d.course) return [{ x: b.x, z: b.z, w: d.w, d: d.d, rot: b.rot }];
   const s = Math.sin(b.rot), c = Math.cos(b.rot);
   return [-COURSE_END, COURSE_END].map((lz) => ({ x: b.x - lz * s, z: b.z + lz * c, w: d.w + 4, d: 22, rot: b.rot }));
+}
+
+// ---------- Zip-Line: Seil zwischen Start- und Landeturm ----------
+// x0/z0 Start, x1/z1 Landung, y0/y1 Boden der Plattformen. Ergebnis mit Turmspitzen (y0, y1), Länge und Richtung.
+function zipRope(x0, z0, y0, x1, z1, y1) {
+  const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz) || 1;
+  return { x0, z0, x1, z1, y0: y0 + ZIP.top[0], y1: y1 + ZIP.top[1], len, dx: dx / len, dz: dz / len };
+}
+// Seilhöhe bei Anteil u (0 = Start, 1 = Landung): Gerade zwischen den Turmspitzen minus Durchhang
+const zipY = (r, u) => lerp(r.y0, r.y1, u) - ZIP.sag * r.len * 4 * u * (1 - u);
+const zipOf = (b) => zipRope(b.x, b.z, b.y, b.ex, b.ez, b.ey ?? b.y); // gebaute Zip-Line (b.y, b.ey: Plattformböden)
+
+// ---------- Gleitschirm-Startplatz ----------
+// Landewiese: neben der nächsten Talstation, sonst beim Ankunftsort. Nicht gespeichert (sim.js airPos merkt sie sich am
+// Gebäude, buildNav setzt das zurück)
+function flyLanding(G, x, z) {
+  let best = null, bd = Infinity;
+  for (const l of (G.nav && G.nav.valleyLifts) || []) { if (!l.g) continue; const d = Math.hypot(l.a.x - x, l.a.z - z); if (d < bd) { bd = d; best = l; } }
+  if (best) return { x: best.a.x - best.g.dx * 70 - best.g.dz * 40, z: best.a.z - best.g.dz * 70 + best.g.dx * 40 };
+  return { x: SPAWN.x, z: SPAWN.z - 70 };
+}
+// Bauregeln: hoch genug über dem Tal, steiler Hang, freier Abflug talwärts, Landewiese in Gleitweite.
+// Ergebnis: rot (Rampe zeigt in die Falllinie, lokal +z talwärts), land (Landewiese) oder err
+function planFly(G, x, z) {
+  const [gx, gz] = tgrad(G, x, z), gl = Math.hypot(gx, gz), y = th(G, x, z), res = {};
+  const ux = gl > 1e-6 ? -gx / gl : 0, uz = gl > 1e-6 ? -gz / gl : 1;
+  if (gl > 1e-6) res.rot = Math.atan2(-ux, uz);
+  if (y - BASE_ALT < FLY.minH) { res.err = 'Der Startplatz muss mindestens ' + FLY.minH + ' m über dem Tal liegen.'; return res; }
+  if (gl < FLY.slope) { res.err = 'Hier ist der Hang zu flach zum Starten.'; return res; }
+  const ax = x + ux * FLY.ahead, az = z + uz * FLY.ahead;
+  if (y - th(G, ax, az) < FLY.drop) { res.err = 'Kein freier Abflug: Vor der Rampe muss der Hang deutlich abfallen.'; return res; }
+  for (const l of G.lifts) for (let f = 0; f <= 1; f += 0.1) {
+    if (distSeg(lerp(x, ax, f), lerp(z, az, f), l.a.x, l.a.z, l.b.x, l.b.z)[0] < FLY.lift) { res.err = 'Ein Liftseil ist im Weg – die Flieger brauchen freien Luftraum.'; return res; }
+  }
+  const L = flyLanding(G, x, z);
+  if (Math.hypot(L.x - x, L.z - z) > FLY.glide * (y - th(G, L.x, L.z))) { res.err = 'Zu weit vom Tal – die Flieger kämen nicht bis zur Landewiese.'; return res; }
+  res.land = L; res.ok = true;
+  return res;
 }
 
 // ---------- Gebäude ----------
@@ -970,6 +1031,7 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   const def = BUILDINGS[type];
   const res = { ok: false, err: '', type, x, z, rot, cost: moveOf ? 2500 : def.cost, trees: [] };
   if (unlockLocked(G, def)) { res.err = def.name + ' gibt es erst ab ' + unlockLabel(def) + '.'; return res; }
+  if (def.zip) { res.err = def.name + ': Start und Landung mit dem Zwei-Punkt-Werkzeug setzen.'; return res; } // planZip
   res.instant = instantBuild(G, moveOf ? 'move' : 'building', type);
   res.days = res.instant ? 0 : BDAYS[type] || 2;
   // Rennstrecke: rastet auf ein gerades Pistenstück ein, Lage und Richtung kommen von der Piste
@@ -977,6 +1039,13 @@ function planBuilding(G, type, x, z, rot, moveOf) {
     const c = planCourse(G, x, z);
     if (!c.ok) { res.err = c.err; return res; }
     x = res.x = c.x; z = res.z = c.z; rot = res.rot = c.rot; res.snapped = true;
+  }
+  // Gleitschirm-Startplatz: Rampe dreht sich von selbst talwärts
+  if (def.fly) {
+    const f = planFly(G, x, z);
+    if (f.rot !== undefined) { rot = res.rot = f.rot; res.snapped = true; }
+    if (f.err) { res.err = f.err; return res; }
+    res.land = f.land;
   }
   const o = { x, z, w: def.w, d: def.d, rot };
   for (const [cx, cz] of rectCorners(o)) {
@@ -988,7 +1057,7 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   if (def.valley && !inValley(G, x, z)) { res.err = def.name + ' geht nur im Tal (grün markiert).'; return res; }
   let hmin = 1e9, hmax = -1e9;
   for (const [cx, cz] of rectCorners(o).concat([[x, z]])) { const h = th(G, cx, cz); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); }
-  if (!def.course && hmax - hmin > Math.max(8, Math.hypot(def.w, def.d) * 0.45)) { res.err = 'Zu steil zum Bauen.'; return res; }
+  if (!def.course && hmax - hmin > Math.max(8, Math.hypot(def.w, def.d) * (def.fly ? 0.9 : 0.45))) { res.err = 'Zu steil zum Bauen.'; return res; } // Startrampe steht auf Stelzen am Hang
   for (const ob of obstacles(G, moveOf, { x, z, r: def.course ? def.d / 2 + 20 : 60 })) {
     if (def.course && ob.ref.kind === 'building' && BUILDINGS[ob.ref.type].w <= 6) continue; // Schneekanonen & Co. am Pistenrand
     if (obbOverlap(o, ob, 2)) { res.err = def.course ? 'Auf der Strecke steht schon etwas.' : 'Hier steht schon etwas.'; return res; }
@@ -1030,7 +1099,7 @@ function placeBuilding(G, plan, moveOf) {
   }
   const from = moveOf ? { x: b.x, z: b.z } : null;
   Object.assign(b, { x: plan.x, z: plan.z, rot: plan.rot });
-  const small = def.w <= 6 || def.course; // die Rennstrecke folgt dem Hang, nichts einebnen
+  const small = def.w <= 6 || def.course || def.fly; // Rennstrecke und Startrampe folgen dem Hang, nichts einebnen
   if (def.course) b.course = 1;
   if (!small) {
     const op = { x: b.x, z: b.z, w: def.w, d: def.d, rot: b.rot, pad: 8, cut: 1 };
@@ -1046,6 +1115,88 @@ function placeBuilding(G, plan, moveOf) {
   pay(G, plan.cost, 'build');
   const r = Math.max(def.w, def.d);
   refreshLiftsNear(G, b.x, b.z, r); if (from) refreshLiftsNear(G, from.x, from.z, r);
+  return b;
+}
+// ---------- Zip-Line bauen ----------
+// a, b: die beiden angetippten Punkte (der höhere wird der Start). Ergebnis wie planBuilding, dazu ex/ez (Landung),
+// len, drop, grade und offRoute (am Start kommt kein Gast vorbei)
+function planZip(G, a, b, moveOf, express) {
+  const def = BUILDINGS.zipline;
+  const res = { ok: false, err: '', type: 'zipline', a: { ...a }, b: { ...b }, x: a.x, z: a.z, ex: b.x, ez: b.z, rot: 0, len: 0, drop: 0, grade: 0, cost: 0, trees: [], days: 0 };
+  if (unlockLocked(G, def)) { res.err = def.name + ' gibt es erst ab ' + unlockLabel(def) + '.'; return res; }
+  if (th(G, a.x, a.z) < th(G, b.x, b.z)) { res.a = { ...b }; res.b = { ...a }; }
+  const A = res.a, B = res.b, yA = th(G, A.x, A.z), yB = th(G, B.x, B.z);
+  const r = zipRope(A.x, A.z, yA, B.x, B.z, yB);
+  Object.assign(res, { x: A.x, z: A.z, ex: B.x, ez: B.z, len: r.len, drop: yA - yB, grade: (yA - yB) / r.len, rot: Math.atan2(-r.dx, r.dz) });
+  res.instant = instantBuild(G, moveOf ? 'move' : 'building', 'zipline');
+  res.days = res.instant ? 0 : BDAYS.zipline;
+  // Versetzen: wie bei Gebäuden, nur zusätzliches Seil kostet
+  res.cost = moveOf ? 2500 + Math.round(def.perM * Math.max(0, r.len - zipOf(moveOf).len)) : Math.round(def.cost + def.perM * r.len);
+  if (r.len < def.minLen) { res.err = 'Zu kurz (mind. ' + def.minLen + ' m).'; return res; }
+  if (r.len > def.maxLen) { res.err = 'Zu lang für eine Zip-Line (max. ' + fmtNum(def.maxLen) + ' m).'; return res; }
+  if (res.grade < ZIP.minG) { res.err = 'Zu flach – die Fahrt käme nicht in Schwung.'; return res; }
+  if (res.grade > ZIP.maxG) { res.err = 'Zu steil für eine Zip-Line.'; return res; }
+  // Plattformen (in Seilrichtung gedreht)
+  const obs = obstacles(G, moveOf, { x: (A.x + B.x) / 2, z: (A.z + B.z) / 2, r: r.len / 2 + 60 }), trees = new Set();
+  for (const P of [A, B]) {
+    const o = { x: P.x, z: P.z, w: def.w, d: def.d, rot: res.rot }, where = P === A ? 'Am Start' : 'An der Landung';
+    for (const [cx, cz] of rectCorners(o)) {
+      if (!inPlay(cx, cz)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
+      if (!isOwned(G, cx, cz)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe es unter „Land“.'; return res; }
+    }
+    if (inVillage(P.x, P.z)) { res.err = 'Im Dorf ist kein Platz.'; return res; }
+    if (inLake(P.x, P.z, def.w / 2)) { res.err = 'Nicht in den See bauen.'; return res; }
+    for (const ob of obs) if (obbOverlap(o, ob, 2)) { res.err = where + ' steht schon etwas.'; return res; }
+    for (const p of G.paths) { const [d] = distToPath(p, P.x, P.z); if (d < p.width / 2 + def.w * 0.3) { res.err = where + ': nicht auf die ' + PATHS[p.type].name + ' bauen – lieber daneben.'; return res; } }
+    for (const k of treesInRect(G, P.x, P.z, def.w, def.d, res.rot, 4)) trees.add(k);
+  }
+  for (let f = 0.1; f < 1; f += 0.1) if (!isOwned(G, lerp(A.x, B.x, f), lerp(A.z, B.z, f))) { res.err = 'Das Seil führt über fremdes Gelände.'; return res; }
+  // Seil alle 10 m (ohne die Türme an den Enden): über Gelände und Dächern; wo es tief hängt, fallen die Bäume
+  const ang = Math.atan2(r.dz, r.dx), roofs = liftRoofs(moveOf ? { ...G, buildings: G.buildings.filter((q) => q !== moveOf) } : G, { g: { ax: A.x, az: A.z, bx: B.x, bz: B.z, len: r.len, dx: r.dx, dz: r.dz } }, 4);
+  for (let sd = 15; sd <= r.len - 15; sd += 10) {
+    const u = sd / r.len, x = A.x + r.dx * sd, z = A.z + r.dz * sd, y = zipY(r, u), gnd = th(G, x, z);
+    if (y - gnd < ZIP.clear) { res.err = 'Das Seil hängt zu tief über dem Gelände.'; return res; }
+    for (const rf of roofs) if (u >= rf.f0 && u <= rf.f1 && y - rf.top < ZIP.roof) { res.err = 'Das Seil führt zu knapp über ein Dach.'; return res; }
+    if (y - gnd < ZIP.trees) for (const k of treesInRect(G, x, z, 10, 6, ang, 0)) trees.add(k);
+  }
+  // Liftseile und andere Zip-Lines kreuzen nur mit genug Höhenabstand
+  for (const l of G.lifts) {
+    if (!l.g || !l.supports) continue;
+    const hit = segCross(A.x, A.z, B.x, B.z, l.a.x, l.a.z, l.b.x, l.b.z);
+    if (hit && Math.abs(zipY(r, hit[0]) - cableY(l, hit[1])) < ZIP.lift) { res.err = 'Zu nah an einem Liftseil.'; return res; }
+  }
+  for (const q of G.buildings) {
+    if (q === moveOf || !BUILDINGS[q.type].zip) continue;
+    const r2 = zipOf(q), hit = segCross(A.x, A.z, B.x, B.z, r2.x0, r2.z0, r2.x1, r2.z1);
+    if (hit && Math.abs(zipY(r, hit[0]) - zipY(r2, hit[1])) < ZIP.lift) { res.err = 'Zu nah an einer anderen Zip-Line.'; return res; }
+  }
+  // Landung: im Tal oder direkt an einem Weg (von dort geht es weiter)
+  if (!inValley(G, B.x, B.z) && !(G.nav && G.nav.nodes.some((n) => Math.abs(n.x - B.x) <= ZIP.land && Math.abs(n.z - B.z) <= ZIP.land && Math.hypot(n.x - B.x, n.z - B.z) <= ZIP.land))) {
+    res.err = 'Die Landung muss im Tal oder direkt an einem Weg liegen.'; return res;
+  }
+  res.trees = [...trees];
+  res.cost += res.trees.length * TREE_CLEAR;
+  if (express && res.days) { res.express = true; res.cost = Math.round(res.cost * (1 + EXPRESS)); res.days = buildDays(res.days, true); }
+  res.offRoute = !spotOnRoute(G, 'zipline', A.x, A.z);
+  res.ok = true;
+  return res;
+}
+function placeZip(G, plan, moveOf) {
+  const def = BUILDINGS.zipline;
+  let b = moveOf;
+  if (!b) {
+    b = { id: G.nextId++, kind: 'building', type: 'zipline', level: 1, inside: 0, visitsToday: 0, revenueToday: 0, revenueTotal: 0, cost: plan.cost };
+    if (plan.days) b.build = { days: plan.days, total: plan.days };
+    G.buildings.push(b); G.byId.set(b.id, b);
+  }
+  const from = moveOf ? bFoot(moveOf) : [];
+  Object.assign(b, { x: plan.x, z: plan.z, rot: plan.rot, ex: plan.ex, ez: plan.ez });
+  // zwei kleine Einebnungen unter den Plattformen (nur abtragen, wie bei Gebäuden)
+  for (const f of bFoot(b)) { const op = { x: f.x, z: f.z, w: def.w, d: def.d, rot: b.rot, pad: 4, cut: 1 }; applyLevel(G, op, true); G.levels.push(op); }
+  b.y = buildingGround(G, b); b.ey = buildingGround(G, { x: b.ex, z: b.ez });
+  for (const t of plan.trees) cutTree(G, t);
+  pay(G, plan.cost, 'build');
+  for (const f of [...bFoot(b), ...from]) refreshLiftsNear(G, f.x, f.z, def.w);
   return b;
 }
 // Ausbau auf die nächste Stufe
@@ -1067,7 +1218,7 @@ function startUpgrade(G, b, plan) {
   b.level = (b.level || 1) + 1;
   b.age = 0; // Ausbau erneuert das Gebäude
   if (plan.days) b.build = { days: plan.days, total: plan.days, upgrade: true };
-  refreshLiftsNear(G, b.x, b.z, Math.max(BUILDINGS[b.type].w, BUILDINGS[b.type].d)); // höheres Gebäude
+  for (const f of bFoot(b)) refreshLiftsNear(G, f.x, f.z, Math.max(BUILDINGS[b.type].w, BUILDINGS[b.type].d)); // höheres Gebäude
 }
 
 // Generalrevision: Lift oder Gebäude wieder wie neu (kein Verschleiß mehr), kostet einen Teil des Neuwerts
@@ -1085,7 +1236,7 @@ function doRevision(G, o) {
 function bDoor(b) {
   const d = BUILDINGS[b.type];
   const c = Math.cos(b.rot), s = Math.sin(b.rot);
-  const lz = d.d / 2 + 4;
+  const lz = d.zip ? -(d.d / 2 + 6) : d.d / 2 + 4; // Zip-Line: Aufgang bergseitig hinter der Startplattform
   return { x: b.x - lz * s, z: b.z + lz * c };
 }
 
@@ -1144,7 +1295,10 @@ function removeObject(G, o) {
     refund = o.cost * 0.4; G.lifts = G.lifts.filter((l) => l !== o);
     for (const l of G.lifts) { if (l.prev === o.id) delete l.prev; if (l.next === o.id) delete l.next; }
   }
-  else if (o.kind === 'building') { refund = o.cost * 0.4; G.buildings = G.buildings.filter((b) => b !== o); refreshLiftsNear(G, o.x, o.z, Math.max(BUILDINGS[o.type].w, BUILDINGS[o.type].d)); }
+  else if (o.kind === 'building') {
+    refund = o.cost * 0.4; G.buildings = G.buildings.filter((b) => b !== o);
+    for (const f of bFoot(o)) refreshLiftsNear(G, f.x, f.z, Math.max(BUILDINGS[o.type].w, BUILDINGS[o.type].d));
+  }
   o.removed = true;
   G.byId.delete(o.id);
   if (!isSandbox(G)) G.money += refund;
@@ -1163,13 +1317,15 @@ function serialize(G) {
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
     lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined, prev: l.prev || undefined, next: l.next || undefined, age: l.age || undefined })),
-    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null, age: b.age || undefined, course: b.course || undefined })),
+    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null, age: b.age || undefined, course: b.course || undefined, ex: b.ex, ez: b.ez })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {},
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
     goalsDone: G.goalsDone, log: G.log.slice(-40), eventsHeld: G.eventsHeld, eventCool: G.eventCool, nextEvent: G.nextEvent, tutorial: G.tutorial,
     water: Math.round(G.water || 0), village: G.village, snowTab: G.snowTab ? G.snowTab.map((v) => Math.round(v * 10) / 10) : undefined,
     prestige: G.prestige || 0, seals: G.seals || [], tasks: G.tasks || [], rival: G.rival || null, trend: G.trend || null, warm: G.warm || 0,
+    goalsPaid: G.goalsPaid, medals: G.medals, stats: G.stats, wish: G.wish || null,
+    liftColor: G.liftColor ?? undefined, liftStyle: G.liftStyle || undefined,
   });
 }
 // Karten-ID eines Spielstands, ohne alles zu lesen
@@ -1197,7 +1353,13 @@ function deserialize(str) {
   }
   for (const l of o.lifts) { const type = LIFT_ALIAS[l.type] || l.type; G.lifts.push({ ...l, type, opts: l.opts || { color: LIFTS[type].color, extras: [] }, kind: 'lift', broken: 0, ridesToday: 0 }); }
   clearDecorAtLifts(G);
-  for (const b of o.buildings) G.buildings.push({ ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: buildingGround(G, b) });
+  for (const b of o.buildings) {
+    // Zip-Line ohne Landeplattform (ex, ez fehlen): nicht ladbar, fällt weg
+    if (BUILDINGS[b.type].zip && !(isFinite(b.ex) && isFinite(b.ez))) continue;
+    const q = { ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: buildingGround(G, b) };
+    if (BUILDINGS[b.type].zip) q.ey = buildingGround(G, { x: b.ex, z: b.ez });
+    G.buildings.push(q);
+  }
   // ältere Stände: die kurze Zeitmessanlage wird zur Rennstrecke längs der Piste (geht das nicht gerade, folgt sie der Pistenrichtung)
   for (const b of G.buildings) if (BUILDINGS[b.type].course && !b.course) {
     const c = planCourse(G, b.x, b.z);
@@ -1214,7 +1376,10 @@ function deserialize(str) {
     tutorial: o.tutorial ?? -1, speed: 1, time: DAY_START, activeEvent: null,
     water: o.water ?? 0, village: { ...newVillage(), ...(o.village || {}) }, snowTab: Array.isArray(o.snowTab) && o.snowTab.length === SNOW_N ? o.snowTab.slice() : null,
     prestige: o.prestige || 0, seals: o.seals || [], tasks: (o.tasks || []).filter((t) => TASKS[t.id]), rival: o.rival || null, trend: o.trend && TRENDS[o.trend.id] ? o.trend : null, warm: o.warm || 0,
+    // ältere Stände: alle erreichten Ziele waren damals schon bezahlt – nichts wird doppelt gezahlt
+    goalsPaid: (o.goalsPaid || o.goalsDone || []).slice(), medals: o.medals || {}, stats: newStats(o.stats), wish: o.wish || null,
   });
+  G.liftColor = LIFT_COLORS.includes(o.liftColor) ? o.liftColor : null; G.liftStyle = STATION_STYLES[o.liftStyle] ? o.liftStyle : 0;
   ensureLate(G); // ältere Stände ab Jahr 3: Nachbargebiet anlegen
   if (!G.snowTab) snowTabReset(G); // ältere Stände: Schneehöhe nach Höhe aus der Bezugsgröße
   clearVillageTrees(G);

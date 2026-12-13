@@ -4,7 +4,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 // Menü-Reiter: id, Symbol, Name
-const MENU_TABS = [['overview', '📊', 'Übersicht'], ['finance', '💶', 'Finanzen'], ['pisten', '⛷️', 'Pisten'], ['lifte', '🚡', 'Lifte'], ['gebaeude', '🏠', 'Gebäude'], ['village', '🏘️', 'Dorf'], ['events', '🎪', 'Events'], ['stats', '📈', 'Statistik'], ['goals', '🏆', 'Ziele'], ['log', '🔔', 'Meldungen'], ['game', '⚙️', 'Spiel']];
+const MENU_TABS = [['overview', '📊', 'Übersicht'], ['goals', '🎯', 'Aufgaben'], ['finance', '💶', 'Finanzen'], ['pisten', '⛷️', 'Pisten'], ['lifte', '🚡', 'Lifte'], ['gebaeude', '🏠', 'Gebäude'], ['village', '🏘️', 'Dorf'], ['events', '🎪', 'Events'], ['stats', '📈', 'Statistik'], ['log', '🔔', 'Meldungen'], ['game', '⚙️', 'Spiel']];
 // Kasten mit Überschrift für die Menü-Reiter
 function box(title, html, cls) { return '<section class="box' + (cls ? ' ' + cls : '') + '">' + (title ? '<h3>' + title + '</h3>' : '') + html + '</section>'; }
 function signed(v) { return '<span class="' + (v >= 0 ? 'pos' : 'negt') + '">' + (v > 0 ? '+' : v < 0 ? '−' : '') + fmtMoney(Math.abs(v)) + '</span>'; }
@@ -77,6 +77,7 @@ const UI = {
     $('#h-weather').onclick = () => this.openMenu('overview');
     $('#h-guests').onclick = () => this.openMenu('overview');
     $('#h-rating').onclick = () => this.openMenu('goals');
+    $('#h-goal').onclick = () => this.openMenu('goals');
     $('#sheet .close').onclick = () => this.closeSheet();
     Bus.on((type, data) => this.onEvent(type, data));
     // Solange ein Schieberegler bedient wird, nichts neu aufbauen (sonst reißt das Ziehen ab)
@@ -114,7 +115,7 @@ const UI = {
     // 2D/3D-Knopf zeigt, wohin er umschaltet
     const tl = S3.cam.pitch > 1.2 ? '3D' : '2D';
     if (this._tiltLab !== tl) { this._tiltLab = tl; $('#b-tilt').textContent = tl; }
-    $('#h-money b').textContent = isSandbox(G) ? '∞' : fmtMoney(G.money);
+    if (!this.moneyAnim) $('#h-money b').textContent = isSandbox(G) ? '∞' : fmtMoney(G.money);
     $('#h-money').classList.toggle('neg', !isSandbox(G) && G.money < 0);
     $('#h-date b').textContent = fmtDate(seasonDate(G), true) + ' · ' + fmtTime(G.time);
     const kmTypes = G.season === 'winter' ? ['piste'] : ['wander', 'trail'];
@@ -125,6 +126,7 @@ const UI = {
     $('#h-weather b').textContent = G.temp + '°';
     $('#h-guests b').textContent = fmtNum(G.skiers.reduce((s, k) => s + (k.st !== 'gone' ? k.k : 0), 0));
     $('#h-rating b').textContent = (Math.round(G.reputation * 50) / 10).toLocaleString('de-DE', { minimumFractionDigits: 1 });
+    if (force || now - (this.goalT || 0) > 700) { this.goalT = now; this.updateGoalPill(); }
     const ps = G.speed === 0 ? 'play' : 'pause';
     if ($('#b-play').dataset.s !== ps) { $('#b-play').dataset.s = ps; $('#b-play').innerHTML = ICON(ps); }
     $('#b-play').classList.toggle('pulse', G.speed === 0);
@@ -206,7 +208,11 @@ const UI = {
     box.prepend(t);
     while (box.children.length > 4) box.lastChild.remove();
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, ms);
+    return t;
   },
+  // Aktion abgelehnt: Hinweis zeigen und für die Spielauswertung merken (was: lift, weg, gebaeude, land, dorf, event …;
+  // grund: geld, platz, gesperrt …, ohne Angabe aus dem Text abgeleitet)
+  deny(text, was, grund, typ) { this.toast(text, 'warn'); Track.nein(was, grund || Track.grund(text), typ); },
   onEvent(type, d) {
     const G = this.G;
     if (!G || Game.demo) return;
@@ -243,8 +249,20 @@ const UI = {
       const vf = villageFocus(), x = d.kind === 'lift' ? d.a.x : d.kind === 'village' ? vf.x : d.x, z = d.kind === 'lift' ? d.a.z : d.kind === 'village' ? vf.z : d.z;
       S3.sparkle(x, z); Sound.play('fanfare');
     } else if (type === 'goal') {
-      this.toast('🏆 Ziel erreicht: <b>' + escapeHtml(d.text) + '</b>' + (d.reward ? ' (+' + fmtMoney(d.reward) + ')' : ''), 'good', null, 6500);
+      if (Game.viewing) return;
+      this.boardToast('🎁 Ziel erreicht: <b>' + escapeHtml(d.text) + '</b> – Prämie abholen', 6500);
       Sound.play('fanfare');
+    } else if (type === 'task') {
+      if (Game.viewing) return;
+      if (d.state === 'ok') this.boardToast('📋 Auftrag erfüllt: ' + d.icon + ' <b>' + escapeHtml(d.text) + '</b> <small>(Prämie am Saisonende)</small>', 6500);
+      else if (d.state === 'lost') this.boardToast('📋 Auftrag verfehlt: ' + d.icon + ' ' + escapeHtml(d.text), 6500, 'warn');
+      else if (d.state === 'half') this.boardToast('📋 Halbzeit: ' + d.ok + ' von ' + d.n + (d.n === 1 ? ' Auftrag' : ' Aufträgen') + ' erfüllt' + (d.on ? ', ' + d.on + ' auf Kurs' : '') + '.', 6500, 'info');
+    } else if (type === 'wish') {
+      if (Game.viewing) return;
+      const c = COMPLAINTS[d.id];
+      if (d.state === 'new') this.boardToast('💬 Schorsch: Seit Tagen klagen die Gäste über ' + c.icon + ' <b>' + c.text + '</b>. Schaffen wir ' + WISH_OK + ' Tage ohne diese Beschwerde?<br><small>Tipp: ' + c.tip + '</small>', 9000, 'info');
+      else if (d.state === 'ok') { this.boardToast('💬 Gästewunsch erfüllt: keine Klagen mehr über <b>' + c.text + '</b> – Prämie abholen', 7000); Sound.play('fanfare'); }
+      else this.boardToast('💬 Der Gästewunsch (' + c.text + ') hat diesmal nicht geklappt.', 6000, 'warn');
     } else if (type === 'seasonEnd') { if (Game.viewing) this.toast('🏁 Die Saison ist zu Ende.', 'info'); else this.seasonReport(d); }
     else if (type === 'tracks') S3.tracksDirty = true;
     else if (type === 'blast') { for (const b of G.buildings) if (b.type === 'sprengmast') S3.puff(b.x, b.z + 35, 25, 16); for (const p of G.paths.filter((q) => q.type === 'piste' && q.diff >= 2).slice(0, 3)) S3.puff(p.pts[0].x, p.pts[0].z - 60, 30, 18); Sound.play('boom'); }
@@ -265,7 +283,7 @@ const UI = {
     if (!spot) return;
     const title = E.icon + ' ' + escapeHtml(eventTitle(ev));
     if (Game.viewing || Game.skipping || Ride.active || Photo.active || !$('#modal').hidden) { this.toast(title + ' beginnt – tippe hier, um hinzuschauen.', 'good', spot, 9000); return; }
-    this.confirmDlg(title, EVENT_TEASER[id] + ' Möchtest du zusehen?', '👀 Ansehen', 'Später').then((yes) => { if (yes) this.watchEvent(); });
+    this.confirmDlg(title, EVENT_TEASER[id] + ' Möchtest du zusehen?', '👀 Ansehen', 'Später').then((yes) => { Track.ev('event', { id, aktion: yes ? 'zusehen' : 'spaeter' }); if (yes) this.watchEvent(); });
   },
   // In die Vogelperspektive über dem Event fliegen; schnelles Spieltempo für die Dauer der Schau auf normal stellen
   watchEvent() {
@@ -285,6 +303,7 @@ const UI = {
   // ---------- Bauleiste ----------
   openCat(id) {
     const G = this.G;
+    Track.count('kat_' + id);
     if (id === 'abriss') { this.setTool({ kind: 'bulldoze' }); this.closeTray(); this.markCat('abriss'); return; }
     if (id === 'land') { this.setTool({ kind: 'land' }); this.closeTray(); this.markCat('land'); return; }
     if (this.cat === id && !$('#tray').hidden) { this.closeTray(); return; }
@@ -296,7 +315,7 @@ const UI = {
       const d = PATHS[k];
       const off = d.season === 'summer' && W ? ' (Sommer)' : d.season === 'winter' && !W && k !== 'piste' ? ' (Winter)' : '';
       const locked = unlockLocked(G, d);
-      items.push({ name: d.name + off, price: locked ? '🔒 ab ' + unlockLabel(d) : d.attraction ? 'ab ' + fmtMoney(d.base) : (d.perM2 * d.defW * 1000 / 1000).toFixed(0) + ' €/m', icon: d.icon, off: locked, action: locked ? () => this.toast('🔒 ' + d.name + ' gibt es ab ' + unlockLabel(d) + '.', 'warn') : null, tool: { kind: 'path', type: k, width: d.defW } });
+      items.push({ name: d.name + off, price: locked ? this.lockShort(d) : d.attraction ? 'ab ' + fmtMoney(d.base) : (d.perM2 * d.defW * 1000 / 1000).toFixed(0) + ' €/m', icon: d.icon, off: locked, action: locked ? () => this.lockToast(d, 'weg', k) : null, tool: { kind: 'path', type: k, width: d.defW } });
     }
     if (id === 'lift') {
       const tabs = el('div', 'tabs traytabs');
@@ -313,7 +332,7 @@ const UI = {
       const tabs = el('div', 'tabs traytabs');
       for (const [c, n] of BCATS) { const b = el('button', this.bcat === c ? 'on' : '', n); b.onclick = () => { this.bcat = c; this.cat = null; this.openCat('build'); }; tabs.appendChild(b); }
       tray.appendChild(tabs);
-      for (const k in BUILDINGS) { const d = BUILDINGS[k]; if (d.cat !== this.bcat) continue; const locked = unlockLocked(G, d); items.push({ name: d.name, price: locked ? '🔒 ab ' + unlockLabel(d) : fmtMoney(d.cost), bthumb: k, off: locked, action: locked ? () => this.toast('🔒 ' + d.name + ' gibt es ab ' + unlockLabel(d) + '.', 'warn') : null, tool: { kind: 'building', type: k } }); }
+      for (const k in BUILDINGS) { const d = BUILDINGS[k]; if (d.cat !== this.bcat) continue; const locked = unlockLocked(G, d); items.push({ name: d.name, price: locked ? this.lockShort(d) : fmtMoney(d.cost), bthumb: k, off: locked, action: locked ? () => this.lockToast(d, 'gebaeude', k) : null, tool: d.zip ? { kind: 'zip', type: k } : { kind: 'building', type: k } }); }
       // Dorfausbau: Infrastruktur, die die Gemeinde baut (kein Bauplatz nötig)
       if (this.bcat === 'dorf') {
         const V = G.village;
@@ -355,13 +374,13 @@ const UI = {
     this.tool = t;
     this.closeSheet();
     S3.clearGhost();
-    if (t.kind === 'lift' || (t.kind === 'building' && BUILDINGS[t.type].valley)) S3.setOverlay('valley');
+    if (t.kind === 'lift' || t.kind === 'zip' || (t.kind === 'building' && BUILDINGS[t.type].valley)) S3.setOverlay('valley');
     else if (t.kind === 'land') S3.setOverlay('land');
     else if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
     if (t.kind === 'building') t.rot = S3.cam.yaw;
-    S3.showRadii(t.kind === 'building' ? t.type : null);
-    S3.setPlan(t.kind === 'path' || t.kind === 'lift' || t.kind === 'building');
-    if (t.kind === 'lift' && !t.opts) t.opts = { color: LIFTS[t.type].color, extras: [] };
+    S3.showRadii(t.kind === 'building' || t.kind === 'zip' ? t.type : null);
+    S3.setPlan(t.kind === 'path' || t.kind === 'lift' || t.kind === 'building' || t.kind === 'zip');
+    if (t.kind === 'lift' && !t.opts) t.opts = { extras: [] }; // Farbe gilt für das ganze Gebiet (Lifte-Reiter)
     if (t.kind === 'path' && !t.ctrl) this.replan();
     this.hint();
     Tutorial.check(this.G);
@@ -441,6 +460,22 @@ const UI = {
       if (!t.a) s = d.icon + ' <b>' + d.name + ':</b> ' + (this.isTouch() ? 'Tippe die <b>Talstation</b>, dann weiter oben die <b>Bergstation</b>. Ziehen verschiebt die Karte.' : 'Ziehe von der Talstation den Hang hinauf (oder tippe nacheinander Tal- und Bergstation).') + (G.lifts.some((l) => liftValley(G, l)) ? '' : '<br><small>Der erste Lift sollte im <b>grünen Talboden</b> starten.</small>');
       else if (!t.plan) s = d.icon + ' Jetzt die <b>Bergstation</b> antippen.';
       else this.liftPanel(t, ex, ok), s = this.liftHead;
+    } else if (t.kind === 'zip') {
+      const d = BUILDINGS[t.type];
+      if (!t.a) s = '🤸 <b>' + d.name + ':</b> Erst die <b>Startplattform</b> oben antippen, dann die <b>Landung</b> unten. <small>' + escapeHtml(d.desc.replace(/^.*?unten\. /, '')) + '</small>';
+      else if (!t.b) s = '🤸 Start gesetzt – jetzt die <b>Landung</b> weiter unten antippen (im Tal oder direkt an einem Weg).';
+      else {
+        const p = t.plan;
+        s = p && p.ok ? '🤸 <b>' + d.name + '</b> · ' + fmtNum(p.len) + ' m · ↓ ' + fmtNum(p.drop) + ' Hm · Gefälle ' + Math.round(p.grade * 100) + ' % · <b>' + fmtMoney(p.cost) + '</b>' + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>')
+          : '⚠️ ' + escapeHtml(p ? p.err : '') + (p && p.len ? ' <small>(' + fmtNum(p.len) + ' m, Gefälle ' + Math.round(p.grade * 100) + ' %)</small>' : '');
+        if (p && p.ok) {
+          s += '<br>' + this.buildTimeHtml(p);
+          s += '<br>' + (p.offRoute ? '<small class="warnt">⚠️ Start liegt abseits der Wege: Wanderer steigen nur ein, wenn ihr Weg höchstens ca. ' + Math.round(buildingReach({ type: t.type })) + ' m an der Startplattform vorbeiführt.</small>' : '<small class="pos">✅ Am Start kommen Wanderer vorbei.</small>');
+          if (p.days || t.express) this.expressChip(t, ex, () => this.rezip());
+        }
+        s += '<br><small class="tipline">Weiterer Tipp versetzt die zuletzt gesetzte Plattform · Plattformen ziehen zum Verschieben</small>';
+        if (p && p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.moveOf ? 'Versetzen' : 'Bauen'), () => this.confirm());
+      }
     } else if (t.kind === 'building') {
       const d = BUILDINGS[t.type];
       if (!t.plan && t.count) s = '✅ <b>' + t.count + ' × ' + d.name + '</b> aufgestellt. Tippe auf den nächsten Bauplatz – mit ✕ bist du fertig.';
@@ -453,10 +488,12 @@ const UI = {
         if (p.ok && d.cat === 'gastro') s += '<br>' + (spotOnRoute(G, t.type, p.x, p.z)
           ? (d.apres && inValley(G, p.x, p.z) ? '<small class="pos">✅ Im Tal: Wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber (bis ca. ' + VALLEY_BAR + ' m von Pistenende oder Talstation).</small>' : '<small class="pos">✅ Liegt an einer Piste oder einem Weg – hier kehren Gäste ein.</small>')
           : '<small class="warnt">⚠️ Hier kommt kein Gast vorbei: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach({ type: t.type })) + ' m entfernt ist (Ringe zeigen die Reichweite der übrigen Betriebe).</small>');
+        if (p.ok && d.spa) s += '<br><small>♨️ Bei Regen, Sturm und Nebel bleiben ' + Math.round(d.damp * 100) + ' % der sonst fehlenden Gäste trotzdem da; wer nach dem Skitag friert, geht bis ca. ' + VALLEY_BAR + ' m zu Fuß herüber.</small>';
+        if (p.ok && d.fly) s += '<br><small>🪂 Die Rampe zeigt von selbst talwärts. ' + (spotOnRoute(G, t.type, p.x, p.z) ? '✅ Wanderer kommen vorbei und fliegen Tandem.' : '⚠️ Abseits der Wege: Die Schau-Flieger locken trotzdem Gäste, Tandemflüge gibt es aber nur, wenn Wanderer vorbeikommen.') + ' Gelandet wird neben der nächsten Talstation.</small>';
         if (d.course) s += '<br><small>🏁 Die Strecke ist ' + COURSE_LEN + ' m lang und liegt auf einem geraden Pistenstück: Start oben, Ziel unten. Tippe woanders auf die Piste, um sie zu versetzen.</small>';
-        else s += '<br><small>Gebäude ziehen zum Verschieben, Pfeile zum Drehen.</small>';
+        else s += '<br><small>Gebäude ziehen zum Verschieben' + (d.fly ? '' : ', Pfeile zum Drehen') + '.</small>';
         if (p.ok && (p.days || t.express)) this.expressChip(t, ex, () => this.replanBuilding());
-        if (!d.course) {
+        if (!d.course && !d.fly) {
           ok('↺', () => { t.rot -= Math.PI / 12; this.replanBuilding(); }, 'sec');
           ok('↻', () => { t.rot += Math.PI / 12; this.replanBuilding(); }, 'sec');
         }
@@ -475,6 +512,7 @@ const UI = {
     }
     else if (t.kind === 'land') s = '🗺️ <b>Land:</b> Tippe auf ein Grundstück mit 🛒, um es zu kaufen. Kaufen kannst du nur Flächen, die an dein Gebiet grenzen – und jedes weitere wird teurer.';
     txt.innerHTML = s;
+    Track.plan(t);
     ok('✕', () => this.cancelTool(), 'no');
     h.hidden = false;
   },
@@ -543,12 +581,6 @@ const UI = {
   liftOptions(t, ex) {
     const d = LIFTS[t.type];
     const row = el('div', 'optrow');
-    for (const c of LIFT_COLORS) {
-      const b = el('button', 'swatch' + (t.opts.color === c ? ' on' : ''));
-      b.style.background = '#' + c.toString(16).padStart(6, '0');
-      b.onclick = () => { t.opts.color = c; this.relift(); };
-      row.appendChild(b);
-    }
     for (const o of d.opts || []) {
       const on = t.opts.extras.includes(o);
       const b = el('button', 'chip' + (on ? ' on' : ''), L_OPTS[o].icon + ' ' + L_OPTS[o].name + ' <small>+' + Math.round(L_OPTS[o].cost * 100) + ' %</small>');
@@ -570,8 +602,16 @@ const UI = {
     if (!row) { row = el('div', 'optrow'); ex.appendChild(row); }
     row.appendChild(b);
   },
+  // Zip-Line: Plan und Vorschau aus den beiden Plattformen (t.a, t.b)
+  rezip(noHint) {
+    const t = this.tool, G = this.G;
+    if (t.a && t.b) { t.plan = planZip(G, t.a, t.b, t.moveOf, t.express); S3.showGhost({ kind: 'zip', a: t.a, b: t.b, plan: t.plan }); }
+    else { t.plan = null; if (t.a) S3.showGhost({ kind: 'zip', a: t.a }); else S3.clearGhost(); }
+    if (!noHint) this.hint();
+  },
   relift() {
     const t = this.tool, G = this.G;
+    if (t.kind === 'zip') { this.rezip(); return; }
     if (t.a && t.b) { t.plan = this.planLiftTool(t); this.liftGhost(t); }
     void G;
     this.hint();
@@ -616,6 +656,16 @@ const UI = {
       if (!t.a && !touch) { const g = S3.pickGround(px, py); if (g) { t.a = { x: g.x, z: g.z }; this.drag = { end: 'b', fresh: true }; S3.showGhost({ kind: 'lift', a: t.a }); return 'tool'; } }
       return null;
     }
+    if (t.kind === 'zip') {
+      if (t.a && t.b) {
+        const i = this.handleHit(px, py, [[t.a.x, t.a.z], [t.b.x, t.b.z]], touch);
+        if (i < 0) return null;
+        this.drag = this.grip({ end: i ? 'b' : 'a' }, (i ? t.b : t.a).x, (i ? t.b : t.a).z, px, py);
+        return 'handle';
+      }
+      if (!t.a && !touch) { const g = S3.pickGround(px, py); if (g) { t.a = { x: g.x, z: g.z }; this.drag = { end: 'b', fresh: true }; this.rezip(true); return 'tool'; } }
+      return null;
+    }
     if (t.kind === 'building' && t.plan) {
       const g = S3.pickGround(px, py);
       const d = BUILDINGS[t.type];
@@ -649,8 +699,11 @@ const UI = {
       this.replan(true);
     } else if (d.end || d.mid !== undefined) {
       if (d.mid !== undefined) t.mids[d.mid] = { x: g.x, z: g.z }; else t[d.end] = { x: g.x, z: g.z };
-      if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) this.planLiftEnds(t);
-      this.liftGhost(t);
+      if (t.kind === 'zip') this.rezip(true);
+      else {
+        if (t.a && t.b && Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) > 10) this.planLiftEnds(t);
+        this.liftGhost(t);
+      }
       if (!d.live || performance.now() - d.live > 150) { d.live = performance.now(); this.hint(); }
     } else if (d.move) {
       t.plan = planBuildingX(this.G, t.type, g.x + d.ox, g.z + d.oz, t.rot, t.moveOf, t.express);
@@ -679,9 +732,10 @@ const UI = {
       t.midSel = wasTap && !d.moved ? (t.midSel === d.mid ? null : d.mid) : null;
       this.relift();
     } else if (d.end) {
-      if (d.fresh && (wasTap || !t.b || Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) < 15)) { t.b = null; t.plan = null; S3.showGhost({ kind: 'lift', a: t.a }); this.hint(); return; }
+      if (d.fresh && (wasTap || !t.b || Math.hypot(t.a.x - t.b.x, t.a.z - t.b.z) < 15)) { t.b = null; t.plan = null; S3.showGhost({ kind: t.kind === 'zip' ? 'zip' : 'lift', a: t.a }); this.hint(); return; }
       if (d.moved) t.last = d.end;
-      if (t.a && t.b) { this.planLiftEnds(t); this.liftGhost(t); }
+      if (t.kind === 'zip') this.rezip(true);
+      else if (t.a && t.b) { this.planLiftEnds(t); this.liftGhost(t); }
       this.hint(); Tutorial.check(G);
     } else if (d.move) this.hint();
     else if (d.trees) S3.afterChange(false);
@@ -784,7 +838,7 @@ const UI = {
     if (t.mode === 'plant') {
       for (let i = 0; i < 3; i++) {
         const x = g.x + (Math.random() - 0.5) * 30, z = g.z + (Math.random() - 0.5) * 30;
-        if (!canAfford(G, TREE_COST)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+        if (!canAfford(G, TREE_COST)) { this.deny('Nicht genug Geld.', 'baeume', 'geld'); return; }
         if (plantTree(G, x, z)) pay(G, TREE_COST, 'build');
       }
     } else {
@@ -812,6 +866,14 @@ const UI = {
       this.hint(); Tutorial.check(G);
       return;
     }
+    if (t.kind === 'zip') {
+      if (!g) return;
+      // erster Tipp Start, zweiter Landung, jeder weitere versetzt die zuletzt gesetzte Plattform
+      if (!t.a) t.a = { x: g.x, z: g.z };
+      else { if (!t.b) t.last = 'b'; t[t.last || 'b'] = { x: g.x, z: g.z }; }
+      this.rezip();
+      return;
+    }
     if (t.kind === 'building') {
       if (!g) return;
       t.plan = planBuildingX(G, t.type, g.x, g.z, t.rot, t.moveOf, t.express);
@@ -836,6 +898,7 @@ const UI = {
     if (t.kind === 'path' && t.plan && t.plan.ok) {
       if (!canAfford(G, t.plan.cost)) return;
       const p = buildPath(G, t.plan, t.editOf);
+      Track.bau(t.editOf ? 'umbau' : 'neu', p, t.plan.cost);
       this.afterBuild(p.pts[0].x, p.pts[0].z, t.plan.cost, false);
       updatePathStatus(G);
       if (p.type === 'piste' && p.closed && G.season === 'winter') this.toast('⚠️ ' + escapeHtml(p.name) + ': noch zu wenig Schnee – stelle Schneekanonen auf!', 'warn');
@@ -844,6 +907,7 @@ const UI = {
     } else if (t.kind === 'lift' && t.plan && t.plan.ok) {
       if (!canAfford(G, t.plan.cost)) return;
       const ls = buildLiftChain(G, t.plan, t.editOf), l = ls[ls.length - 1];
+      Track.bau(t.editOf ? 'umbau' : 'neu', l, t.plan.cost, { abschnitte: ls.length });
       const nm = ls.length > 1 ? ls[0].name.replace(/ I$/, '') + ' (' + ls.length + ' Abschnitte)' : l.name;
       this.afterBuild(l.b.x, l.b.z, t.plan.cost, true);
       if (l.build) this.toast('🏗️ Baustelle: <b>' + escapeHtml(nm) + '</b> (' + LIFTS[l.type].name + ') fährt in ' + l.build.days + ' ' + (l.build.days === 1 ? 'Tag' : 'Tagen') + '.', 'info');
@@ -852,6 +916,7 @@ const UI = {
     } else if (t.kind === 'building' && t.plan && t.plan.ok) {
       if (!canAfford(G, t.plan.cost)) return;
       const b = placeBuilding(G, t.plan, t.moveOf);
+      Track.bau(t.moveOf ? 'versetzt' : 'neu', b, t.plan.cost);
       this.afterBuild(b.x, b.z, t.plan.cost, BUILDINGS[b.type].w > 6);
       if (BUILDINGS[b.type].repeat && !t.moveOf) {
         // Schneekanonen & Co.: Werkzeug bleibt aktiv, gleich die nächste aufstellen
@@ -860,11 +925,21 @@ const UI = {
         if (b.build) this.toast('🏗️ Baustelle eröffnet: ' + escapeHtml(BUILDINGS[b.type].name) + ' ist in ' + b.build.days + ' ' + (b.build.days === 1 ? 'Tag' : 'Tagen') + ' fertig.', 'info');
         built = true;
       }
+    } else if (t.kind === 'zip' && t.plan && t.plan.ok) {
+      if (!canAfford(G, t.plan.cost)) return;
+      if (t.moveOf) this.detachSkiers(t.moveOf);
+      const b = placeZip(G, t.plan, t.moveOf);
+      Track.bau(t.moveOf ? 'versetzt' : 'neu', b, t.plan.cost);
+      this.afterBuild(b.x, b.z, t.plan.cost, true);
+      if (b.build && !t.moveOf) this.toast('🏗️ Baustelle eröffnet: Die Zip-Line ist in ' + b.build.days + ' ' + (b.build.days === 1 ? 'Tag' : 'Tagen') + ' fertig.', 'info');
+      else this.toast('🤸 <b>Zip-Line</b> ' + (t.moveOf ? 'versetzt.' : 'gebaut!') + (isWinter(G) ? '<br><small>Sie fährt ab dem Sommer.</small>' : ''), 'good');
+      built = true;
     } else if (t.kind === 'bulldoze' && t.target) {
       const o = t.target;
       const pos = this.objPos(o);
       this.detachSkiers(o);
       const refund = removeObject(G, o);
+      Track.bau('abriss', o, -refund);
       S3.puff(pos[0], pos[1], 24, 10);
       if (refund) this.toast('🧨 Abgerissen. Erstattung ' + fmtMoney(refund), 'info');
       buildNav(G); S3.afterChange(false);
@@ -890,6 +965,8 @@ const UI = {
     for (const s of G.skiers) {
       if (o.kind === 'lift' && ((s.st === 'queue' || s.st === 'ride') && s.lid === o.id)) { s.st = 'idle'; s.timer = 0.1; s.node = -1; s.afterIdle = null; s.wantsHome = true; s.x = o.a.x; s.z = o.a.z; }
       if (o.kind === 'building' && s.st === 'inside' && s.building === o.id) { s.st = 'idle'; s.timer = 0.1; s.afterIdle = 'resume'; }
+      if (o.kind === 'building' && s.st === 'air' && s.air && s.air.b === o.id) endAir(G, s); // sofort am Landepunkt
+      if (o.kind === 'building' && s.st === 'idle' && s.afterIdle === 'air' && s.airB === o.id) s.afterIdle = 'resume';
       if (o.kind === 'path' && s.pid === o.id) { s.st = 'fade'; s.timer = 0.6; }
       if (s.st === 'walk' && s.then && (s.then.b === o.id || s.then.lift === o.id)) { s.then = { type: 'exit' }; s.wantsHome = true; }
     }
@@ -904,7 +981,7 @@ const UI = {
       let best = null, bd = 26;
       for (const s of G.skiers) {
         if (s.st === 'inside' || s.st === 'gone' || (s.st === 'ride' && G.byId.get(s.lid) && !['chair', 'kombi', 'tbar', 'plate', 'belt'].includes(LIFTS[G.byId.get(s.lid).type].carrier))) continue;
-        const y = s.st === 'ride' ? th(G, s.x, s.z) : th(G, s.x, s.z) + 2;
+        const y = s.st === 'air' && s.ay !== undefined ? s.ay : s.st === 'ride' ? th(G, s.x, s.z) : th(G, s.x, s.z) + 2;
         const sc = S3.toScreen(s.x, y, s.z);
         const d = Math.hypot(sc.x - px, sc.y - py);
         if (d < bd) { bd = d; best = s; }
@@ -933,7 +1010,7 @@ const UI = {
   objName(o) { return o.kind === 'building' ? o.name || bName(o) : o.name; },
   objPos(o) { if (o.kind === 'path') return [o.pts[0].x, o.pts[0].z]; if (o.kind === 'lift') return [o.a.x, o.a.z]; return [o.x, o.z]; },
 
-  openSheet(s) { this.sheet = s; $('#sheet').classList.toggle('menu', s.kind === 'menu'); $('#sheet').hidden = false; $('#tray').hidden = true; this.refreshSheet(); },
+  openSheet(s) { Track.sheet(s); this.sheet = s; $('#sheet').classList.toggle('menu', s.kind === 'menu'); $('#sheet').hidden = false; $('#tray').hidden = true; this.refreshSheet(); },
   closeSheet() {
     if (this.sheet && (this.sheet.kind === 'obj' || this.sheet.kind === 'parcel')) S3.clearGhost();
     if (this.sheet && this.sheet.kind === 'guest' && S3.cam.follow) S3.cam.follow = null;
@@ -952,6 +1029,7 @@ const UI = {
       else if (s.kind === 'guest' && s.s.st !== 'gone') html = this.guestLive(s.s);
       else if (s.kind === 'menu' && s.tab === 'overview') html = this.overviewHtml();
       else if (s.kind === 'menu' && s.tab === 'lifte') html = this.liftsHtml();
+      else if (s.kind === 'menu' && s.tab === 'goals' && this.menuLive('goals')) html = this.goalsHtml();
       if (live && html !== null) { if (html !== s.lastLive) { s.lastLive = html; live.innerHTML = html; } return; }
     }
     s.built = true; s.lastLive = null;
@@ -980,8 +1058,9 @@ const UI = {
       if (!owned) {
         const row = el('div', 'btnrow');
         const b = btn('🛒 Für ' + fmtMoney(price) + ' kaufen', () => {
-          if (!parcelBuyable(G, p)) { this.toast('Du kannst nur Grundstücke kaufen, die an dein Gebiet grenzen.', 'warn'); return; }
-          if (!buyParcel(G, p)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+          if (!parcelBuyable(G, p)) { this.deny('Du kannst nur Grundstücke kaufen, die an dein Gebiet grenzen.', 'land', 'grenze'); return; }
+          if (!buyParcel(G, p)) { this.deny('Nicht genug Geld.', 'land', 'geld'); return; }
+          Track.bau('land', { kind: 'parcel' }, price);
           this.toast('🗺️ Neues Grundstück gekauft!', 'good'); Sound.play('build'); checkGoals(G);
           S3.renderSplat(); this.refreshSheet(); this.updateHud(true); Game.save();
         }, 'primary');
@@ -1025,7 +1104,11 @@ const UI = {
         const nx = BLEVELS[o.type][(o.level || 1) - 1];
         row.appendChild(btn('⬆ Ausbauen: ' + escapeHtml(nx.name), () => this.upgradeDlg(o), 'primary'));
       }
-      row.appendChild(btn('✥ Versetzen', () => { this.cancelTool(); this.setTool({ kind: 'building', type: o.type, moveOf: o }); this.tool.rot = o.rot; this.tool.plan = planBuildingX(G, o.type, o.x, o.z, o.rot, o); S3.showGhost({ kind: 'building', plan: this.tool.plan }); this.hint(); }));
+      row.appendChild(btn('✥ Versetzen', () => {
+        this.cancelTool();
+        if (BUILDINGS[o.type].zip) { this.setTool({ kind: 'zip', type: o.type, moveOf: o, a: { x: o.x, z: o.z }, b: { x: o.ex, z: o.ez }, last: 'b' }); this.rezip(); return; }
+        this.setTool({ kind: 'building', type: o.type, moveOf: o }); this.tool.rot = o.rot; this.tool.plan = planBuildingX(G, o.type, o.x, o.z, o.rot, o); S3.showGhost({ kind: 'building', plan: this.tool.plan }); this.hint();
+      }));
     }
     if (o.kind !== 'path' && !o.build && (o.age || 0) >= 3) row.appendChild(btn('🔧 Generalrevision · ' + fmtMoney(revisionCost(o)), () => this.revisionDlg(o)));
     if (o.kind !== 'building' || BUILDINGS[o.type].cat === 'gastro') row.appendChild(btn('✏️ Name', () => this.rename(o)));
@@ -1043,7 +1126,8 @@ const UI = {
     const G = this.G, c = revisionCost(o), name = this.objName(o);
     const ok = await this.confirmDlg('🔧 Generalrevision', '<b>' + escapeHtml(name) + '</b> wird komplett überholt und ist danach wieder wie neu: ' + (o.kind === 'lift' ? 'normale Betriebskosten und seltener Störungen.' : 'normaler Unterhalt.') + '<br><br>Kosten: <b>' + fmtMoney(c) + '</b> (' + Math.round(REVISION * 100) + ' % des Neuwerts)' + (canAfford(G, c) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🔧 Überholen');
     if (!ok) return;
-    if (!doRevision(G, o)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+    if (!doRevision(G, o)) { this.deny('Nicht genug Geld.', 'revision', 'geld', o.type); return; }
+    Track.bau('revision', o, c);
     this.toast('🔧 ' + escapeHtml(name) + ' ist wieder wie neu.', 'good'); Sound.play('build');
     this.refreshSheet(); this.updateHud(true); Game.save();
   },
@@ -1087,18 +1171,29 @@ const UI = {
       let h = '<div class="sub">' + (lv > 1 ? escapeHtml(d.name) + ' · ' : '') + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
         (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#ff9f0a') + '</p>' : '') +
         '<p class="muted">' + escapeHtml(o.type === 'parkplatz' ? 'Platz für ' + fmtNum(dd.guests) + ' weitere Tagesgäste. Nur im Tal.' : d.desc) + '</p>' +
-        ((d.cat === 'gastro' || o.type === 'spielplatz' || o.type === 'aussicht') && !o.build && !gastroReachable(G, o)
-          ? '<p class="warnt">⚠️ <b>Hier kommt kein Gast vorbei.</b> Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach(o)) + ' m entfernt ist. Versetze den Betrieb näher an eine Strecke oder führe eine Piste vorbei.' + (d.cat === 'gastro' ? ' Bis dahin zählt er nicht als Gastronomie.' : '') + '</p>' : '') +
+        (hasReach(o.type) && !o.build && !gastroReachable(G, o)
+          ? '<p class="warnt">⚠️ <b>Hier kommt kein Gast vorbei.</b> ' + (d.zip || d.fly ? 'Wanderer steigen nur ein, wenn ihr Weg höchstens ca. ' + Math.round(buildingReach(o)) + ' m entfernt ist. Versetze ' + (d.zip ? 'die Zip-Line' : 'den Startplatz') + ' näher an einen Weg oder eine Bergstation – Gäste anlocken tut ' + (d.zip ? 'sie' : 'er') + ' trotzdem.'
+            : 'Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach(o)) + ' m entfernt ist. Versetze den Betrieb näher an eine Strecke oder führe eine Piste vorbei.' + (d.cat === 'gastro' ? ' Bis dahin zählt er nicht als Gastronomie.' : '')) + '</p>' : '') +
         '<div class="stats">';
       if (d.cat === 'gastro') h += stat('Tische belegt', o.inside + ' / ' + dd.cap + ' <small class="muted">≈ ' + fmtNum(o.inside * this.groupK()) + ' Gäste</small>') + stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (BUILDINGS[o.type].beds) h += stat('Gäste letzte Nacht', fmtNum(o.visitsToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
       if (o.type === 'aussicht' || o.type === 'spielplatz') h += stat('Besucher heute', fmtNum(o.visitsToday)) + stat('Höhe', fmtNum(o.y) + ' m');
+      if (d.spa) h += stat('Badegäste heute', fmtNum(o.visitsToday) + (o.inside ? ' <small class="muted">· ' + fmtNum(o.inside * this.groupK()) + ' gerade drin</small>' : '')) + stat('Belegt', o.inside + ' / ' + dd.cap) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal));
+      if (d.zip || d.fly) h += stat(d.zip ? 'Fahrten heute' : 'Tandemflüge heute', fmtNum(o.visitsToday)) + stat('Umsatz heute', fmtMoney(o.revenueToday)) + stat('Umsatz gesamt', fmtMoney(o.revenueTotal)) + stat('Preis', fmtMoney(dd.fee) + (d.fly ? ' je Flug' : ' je Fahrt'));
+      if (d.zip) h += stat('Länge', fmtNum(Math.hypot(o.ex - o.x, o.ez - o.z)) + ' m') + stat('Seile', dd.ropes);
+      if (d.fly) h += stat('Tandempiloten', dd.pilots) + stat('Höhe über dem Tal', fmtNum(o.y - BASE_ALT) + ' m');
       if (dd.beds) h += stat('Betten', dd.beds); if (dd.guests) h += stat('Gäste/Tag', '+' + dd.guests); if (dd.groom) h += stat('Präpariert', fmtNum(dd.groom / 1000) + ' km/Nacht'); if (dd.radius) h += stat('Reichweite', dd.radius + ' m');
       h += stat('Unterhalt', fmtMoney(dd.maint * wearFactor(o)) + '/Tag') + this.wearStat(o) + '</div>';
       if (o.type === 'rettung' && !o.build) h += this.rescueHtml(o);
       if (o.type === 'pistenraupe') h += this.groomHtml('🚜 Alle Pistenraupen im Gebiet'); // reichen alle Pistenraupen zusammen für das Gebiet?
       if (d.cat === 'gastro' && !d.apres) h += this.gastroHtml('🍲 Alle Hütten und Restaurants im Gebiet', o);
       if (d.apres) h += this.apresHtml('🎶 Après-Ski im Gebiet', o);
+      if (d.spa && !o.build) {
+        const wf = WEATHER[G.weather].guests;
+        h += '<p class="small">' + (wf < 1 ? '♨️ Fängt heute <b>' + Math.round(dd.damp * 100) + ' %</b> des Wettereinbruchs ab (' + WEATHER[G.weather].name + ').' : '♨️ Bei Regen, Sturm oder Nebel fängt die Therme ' + Math.round(dd.damp * 100) + ' % des Wettereinbruchs ab. Heute ist dafür zu schönes Wetter.') + '</p>';
+      }
+      if (d.zip && !o.build) h += '<p class="muted small">' + (isWinter(G) ? '❄️ Im Winter steht die Zip-Line still.' : zipOk(G) ? '✅ In Betrieb – ' + ZIP.rate * 60 * dd.ropes + ' Fahrgäste pro Stunde.' : '⏸ Gerade kein Betrieb (Gewitter, Sturm oder außerhalb der Liftzeiten).') + '</p>';
+      if (d.fly && !o.build) h += '<p class="muted small">' + (isWinter(G) ? '❄️ Im Winter wird hier nicht geflogen.' : flyOk(G) ? '🪂 Flugwetter! Die Schirme kreisen über dem Gebiet.' : '⏸ Kein Flugwetter oder außerhalb der Flugzeit (10–17 Uhr, Sonne oder Wolken, wenig Wind).') + '</p>';
       html = h;
     }
     return html;
@@ -1121,7 +1216,9 @@ const UI = {
     else if (s.st === 'free') act = 'fährt im Tiefschnee abseits der Piste 🏔️';
     else if (s.st === 'queue') act = 'wartet am ' + (l ? l.name : 'Lift') + ' (' + Math.round(s.wait) + ' min)';
     else if (s.st === 'ride') act = 'fährt mit dem ' + (l ? l.name : 'Lift');
-    else if (s.st === 'inside') { const b = G.byId.get(s.building); act = 'kehrt ein: ' + (b ? b.name : 'Hütte'); }
+    else if (s.st === 'inside') { const b = G.byId.get(s.building); act = b && BUILDINGS[b.type].spa ? 'wärmt sich in der Therme auf ♨️' : 'kehrt ein: ' + (b ? b.name : 'Hütte'); }
+    else if (s.st === 'air') act = s.air && s.air.o && BUILDINGS[s.air.o.type].fly ? 'fliegt mit dem Gleitschirm 🪂' : 'saust die Zip-Line hinunter 🤸';
+    else if (s.st === 'idle' && s.afterIdle === 'air') act = 'wartet auf den Start 🤸';
     else if (s.st === 'walk') act = s.wantsHome ? 'geht nach Hause' : 'ist zu Fuß unterwegs';
     else if (s.st === 'fallen') act = 'ist gestürzt 🤕';
     else if (s.st === 'buried' || s.st === 'injured') {
@@ -1150,16 +1247,18 @@ const UI = {
     const nd = { ...cur, ...nx };
     const diff = (k, lab, f = (v) => v) => (nd[k] !== undefined && nd[k] !== cur[k] ? '<li>' + lab + ': ' + f(cur[k] ?? 0) + ' → <b>' + f(nd[k]) + '</b></li>' : '');
     card.innerHTML = '<h2>⬆ ' + escapeHtml(bName(b)) + ' ausbauen</h2><p>Nächste Stufe: <b>' + escapeHtml(nx.name) + '</b></p><ul class="help">' +
-      diff('cap', 'Tische') + diff('spend', 'Umsatz pro Gast', fmtMoney) + diff('beds', 'Betten') + diff('night', 'Preis pro Nacht', fmtMoney) + diff('guests', 'Zusätzliche Gäste') +
+      diff('cap', BUILDINGS[b.type].spa ? 'Plätze' : 'Tische') + diff('spend', 'Umsatz pro Gast', fmtMoney) + diff('bath', 'Badegäste (Grundzahl)') + diff('damp', 'Fängt Wettereinbruch ab', (v) => Math.round(v * 100) + ' %') +
+      diff('fee', 'Preis', fmtMoney) + diff('ropes', 'Seile') + diff('share', 'Anteil der Wanderer', (v) => Math.round(v * 100) + ' %') + diff('pilots', 'Tandempiloten') + diff('beds', 'Betten') + diff('night', 'Preis pro Nacht', fmtMoney) + diff('guests', 'Zusätzliche Gäste') +
       diff('water', 'Wasser', (v) => fmtNum(v) + ' m³') + diff('groom', 'Präparierung pro Nacht', (v) => fmtNum(v / 1000) + ' km') + diff('radius', 'Reichweite', (v) => v + ' m') + diff('attract', 'Attraktivität', (v) => '×' + v) + diff('teams', 'Rettungsteams') + diff('unit', 'Fahrzeug', (v) => (v ? RESC[v].name : '–')) + diff('heli', 'Hubschrauber', (v) => (v ? 'ja' : 'nein')) + diff('maint', 'Unterhalt/Tag', fmtMoney) + '</ul>';
     const row = el('div', 'btnrow');
     const go = (express) => {
       const p = planUpgrade(G, b, express);
-      if (!p.ok) { this.toast(p.err, 'warn'); return; }
-      if (!canAfford(G, p.cost)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+      if (!p.ok) { this.deny(p.err, 'ausbau', null, b.type); return; }
+      if (!canAfford(G, p.cost)) { this.deny('Nicht genug Geld.', 'ausbau', 'geld', b.type); return; }
       for (const s of G.skiers) if (s.st === 'inside' && s.building === b.id) { s.st = 'idle'; s.timer = 0.1; s.afterIdle = 'resume'; }
       b.inside = 0;
       startUpgrade(G, b, p);
+      Track.bau('ausbau', b, p.cost);
       $('#modal').hidden = true;
       buildNav(G); S3.syncAll(); S3.sparkle(b.x, b.z); Sound.play('build');
       this.toast(p.days ? '🏗️ Ausbau gestartet – fertig in ' + p.days + ' ' + (p.days === 1 ? 'Tag' : 'Tagen') + '.' : '⬆ Ausgebaut!', 'good');
@@ -1186,9 +1285,10 @@ const UI = {
       const item = el('div', 'evcard');
       item.innerHTML = '<div><b>' + d.icon + ' ' + (k === l.type ? 'Nachrüsten: ' + extras.filter((e) => !(l.opts.extras || []).includes(e)).map((e) => L_OPTS[e].name).join(' + ') : d.name) + '</b><br><small>' + (p.ok ? fmtNum(d.cap) + ' P/h · ' + (p.days ? p.days + ' Tage Umbau' : 'sofort') : '🔒 ' + escapeHtml(p.err)) + '</small></div>';
       const b = btn(fmtMoney(p.cost), () => {
-        if (!canAfford(G, p.cost)) { this.toast('Nicht genug Geld.', 'warn'); return; }
+        if (!canAfford(G, p.cost)) { this.deny('Nicht genug Geld.', 'modernisierung', 'geld', k); return; }
         this.detachSkiers(l);
         buildLift(G, p, l);
+        Track.bau('modernisierung', l, p.cost);
         $('#modal').hidden = true;
         this.afterBuild(l.b.x, l.b.z, p.cost, true);
         this.toast(l.build ? '🏗️ Umbau zur ' + d.name + ' gestartet – ' + l.build.days + ' Tage.' : '🔧 ' + escapeHtml(l.name) + ' modernisiert!', 'good');
@@ -1205,7 +1305,9 @@ const UI = {
   async rename(o) { const n = await this.ask('Neuer Name', this.objName(o)); if (n) { o.name = n.slice(0, 30); this.refreshSheet(); } },
 
   // ---------- Menü ----------
-  openMenu(tab) { this.openSheet({ kind: 'menu', tab, live: tab === 'overview' || tab === 'lifte' }); },
+  openMenu(tab) { this.openSheet({ kind: 'menu', tab, live: this.menuLive(tab) }); },
+  // Menü-Reiter, die sich etwa alle 700 ms selbst aktualisieren (Aufgabenbrett: außer „Umfeld“ mit dem Verbund-Knopf)
+  menuLive(tab) { return tab === 'overview' || tab === 'lifte' || (tab === 'goals' && this.goalSub !== 'umfeld'); },
   menu(tab) {
     const G = this.G, w = el('div');
     w.className = 'menuwrap';
@@ -1215,7 +1317,7 @@ const UI = {
       if (id === 'goals' && isSandbox(G)) continue;
       if (id === 'game' && Game.viewing) continue; // fremdes Skigebiet: kein Speichern, Laden, Exportieren
       const b = el('button', tab === id ? 'on' : '', '<span class="mi">' + ic + '</span><span class="mn">' + name + '</span>');
-      b.onclick = () => { this.sheet.tab = id; this.sheet.live = id === 'overview' || id === 'lifte'; this.refreshSheet(); $('#sheet .sheet-body').scrollTop = 0; };
+      b.onclick = () => { Track.count('reiter_' + id); this.sheet.tab = id; this.sheet.live = this.menuLive(id); this.refreshSheet(); $('#sheet .sheet-body').scrollTop = 0; };
       tabs.appendChild(b);
     }
     w.appendChild(tabs);
@@ -1241,7 +1343,7 @@ const UI = {
         const ok = E.check(G);
         const card = el('div', 'evcard');
         card.innerHTML = '<div><b>' + E.icon + ' ' + E.name + (id === 'konzert' ? ' mit einem Star' : '') + '</b><br><small>' + (ok ? '+' + Math.round(E.boost * 100) + ' % Gäste' + (E.night ? ', doppelt so viele Nachtskifahrer' : '') + (E.apres ? ', doppelter Après-Umsatz' : '') : '🔒 ' + E.need) + '</small></div>';
-        const b = btn(fmtMoney(E.cost), () => { const err = scheduleEvent(G, id); if (err) this.toast(err, 'warn'); else { this.toast(E.icon + ' ' + escapeHtml(eventTitle(G.nextEvent)) + ' ist für morgen geplant!', 'good'); Sound.play('build'); } this.refreshSheet(); }, 'primary');
+        const b = btn(fmtMoney(E.cost), () => { const err = scheduleEvent(G, id); if (err) this.deny(err, 'event', null, id); else { Track.ev('event', { id, aktion: 'gebucht' }); this.toast(E.icon + ' ' + escapeHtml(eventTitle(G.nextEvent)) + ' ist für morgen geplant!', 'good'); Sound.play('build'); } this.refreshSheet(); }, 'primary');
         if (!ok || G.nextEvent) b.disabled = true;
         card.appendChild(b); c.appendChild(card);
       }
@@ -1259,13 +1361,8 @@ const UI = {
         for (const s of G.seasonLog) t += '<tr><td>' + (s.season === 'winter' ? '❄️ ' : '☀️ ') + s.year + '</td><td>' + fmtNum(s.guests) + '</td><td>' + fmtMoney(s.income - s.costs - s.pause - (s.tax || 0)) + '</td><td>' + (s.rating * 5).toFixed(1) + '</td></tr>';
         c.insertAdjacentHTML('beforeend', box('📅 Vergangene Saisons', t + '</table>'));
       }
-    } else if (tab === 'goals') {
-      const nd = GOALS.filter((g) => G.goalsDone.includes(g.id)).length;
-      let t = '<div class="goalhead"><b>' + nd + ' von ' + GOALS.length + ' Zielen erreicht</b>' + bar(nd / GOALS.length, '#34c759') + '</div><ul class="goals">';
-      for (const g of GOALS) { const done = G.goalsDone.includes(g.id); t += '<li class="' + (done ? 'done' : '') + '">' + (done ? '✅' : '⬜') + ' ' + escapeHtml(g.text) + (g.reward ? ' <small>+' + fmtMoney(g.reward) + '</small>' : '') + '</li>'; }
-      c.innerHTML = this.lateHtml() + '<div id="verbund"></div>' + box('🏆 Ziele', t + '</ul><p class="muted">Rekord: ' + fmtNum(G.record) + ' Gäste an einem Tag.</p>');
-      this.verbundBox($('#verbund'));
-    } else if (tab === 'log') {
+    } else if (tab === 'goals') this.goalsTab(c);
+    else if (tab === 'log') {
       const L = G.log.slice().reverse();
       c.innerHTML = L.length ? '<ul class="log">' + L.map((m) => '<li class="' + m.kind + '"><small>Tag ' + (m.d + 1) + ' ' + fmtTime(m.t) + '</small> ' + escapeHtml(m.text) + '</li>').join('') + '</ul>' : '<p class="muted">Keine Meldungen.</p>';
     } else if (tab === 'game') {
@@ -1325,7 +1422,7 @@ const UI = {
     const last = G.history[G.history.length - 1];
     const lastT = last && last.T && last.s === G.season && last.y === G.year ? last.T : null;
     const INC = [['🎟️', 'Tickets', (T) => T.tickets + T.night], ['🍲', 'Gastronomie', (T) => T.gastro], ['🏨', 'Hotel', (T) => T.hotel], ['🎿', 'Verleih & Schule', (T) => T.service], ['🅿️', 'Parken', (T) => T.parking],
-      ['🛷', 'Rodelbahn', (T) => (T.rodel || 0) + (T.schlitten || 0)], ['🥾', 'Tourengeher', (T) => T.tour || 0], ['🎿', 'Loipen', (T) => T.loipe || 0], ['🏆', 'Zielprämien', (T) => T.reward || 0]];
+      ['🛷', 'Rodelbahn', (T) => (T.rodel || 0) + (T.schlitten || 0)], ['🥾', 'Tourengeher', (T) => T.tour || 0], ['🎿', 'Loipen', (T) => T.loipe || 0], ['♨️', 'Therme', (T) => T.spa || 0], ['🤸', 'Zip-Line & Gleitschirm', (T) => T.zip || 0], ['🏆', 'Zielprämien', (T) => T.reward || 0]];
     const OUT = [['🚡', 'Liftbetrieb', (T) => T.costLift], ['👷', 'Personal', (T) => T.costStaff], ['🔧', 'Unterhalt', (T) => T.costMaint], ['❄️', 'Beschneiung', (T) => T.costSnow], ['🚜', 'Präparierung', (T) => T.costGroom],
       ['💡', 'Flutlicht', (T) => T.costLight], ['🏦', 'Zinsen', (T) => T.costInterest], ['🎪', 'Events & Reparaturen', (T) => T.costEvents], ['🚌', 'Skibus', (T) => T.costVillage || 0], ['🧾', 'Wareneinsatz (Gastro, Hotel, Verleih)', (T) => T.costGoods || 0]];
     const sumOf = (L, T) => (T ? L.reduce((s, r) => s + r[2](T), 0) : 0);
@@ -1357,7 +1454,7 @@ const UI = {
       const st = pbox.querySelector('#pstate'); st.className = 'tag ' + cls; st.textContent = txt; st.hidden = !txt;
     };
     show();
-    r.oninput = () => { G.price = +r.value; show(); };
+    r.oninput = () => { Track.preis(G.price); G.price = +r.value; show(); };
     r.onchange = () => { computePlanKeep(G); };
     if (isSandbox(G)) return;
     // Einnahmen und Ausgaben: heute und gestern nebeneinander
@@ -1381,11 +1478,11 @@ const UI = {
     kb.innerHTML = '<h3>🏦 Kredit</h3><div class="loan"><div><span class="muted small">Offen</span><b>' + fmtMoney(G.loan) + '</b></div><div><span class="muted small">Zinsen pro Tag</span><b>' + fmtMoney(Math.round(G.loan * 0.0012)) + '</b></div><div><span class="muted small">Noch möglich</span><b>' + fmtMoney(MAXL - G.loan) + '</b></div></div>' +
       bar(G.loan / MAXL, G.loan > MAXL * 0.66 ? '#ff3b30' : G.loan > MAXL * 0.33 ? '#ff9f0a' : '#2f74e0') + '<p class="muted small">0,12 % Zinsen pro Tag · höchstens ' + fmtMoney(MAXL) + '</p>';
     const lr = el('div', 'btnrow');
-    const b1 = btn('+ 50.000 € leihen', () => { if (G.loan >= MAXL) return; G.loan += 50000; G.money += 50000; this.refreshSheet(); this.updateHud(true); });
-    const b2 = btn('50.000 € tilgen', () => { if (G.loan < 50000 || G.money < 50000) return; G.loan -= 50000; G.money -= 50000; this.refreshSheet(); this.updateHud(true); });
+    const b1 = btn('+ 50.000 € leihen', () => { if (G.loan >= MAXL) return; G.loan += 50000; G.money += 50000; Track.geld('kredit', 50000); this.refreshSheet(); this.updateHud(true); });
+    const b2 = btn('50.000 € tilgen', () => { if (G.loan < 50000 || G.money < 50000) return; G.loan -= 50000; G.money -= 50000; Track.geld('tilgung', 50000); this.refreshSheet(); this.updateHud(true); });
     b1.disabled = G.loan >= MAXL; b2.disabled = G.loan < 50000 || G.money < 50000;
     lr.append(b1, b2);
-    if (G.loan > 50000 && G.money >= G.loan) lr.appendChild(btn('Alles tilgen', () => { if (G.money < G.loan) return; G.money -= G.loan; G.loan = 0; this.refreshSheet(); this.updateHud(true); }));
+    if (G.loan > 50000 && G.money >= G.loan) lr.appendChild(btn('Alles tilgen', () => { if (G.money < G.loan) return; const t = G.loan; G.money -= G.loan; G.loan = 0; Track.geld('tilgung', t); this.refreshSheet(); this.updateHud(true); }));
     kb.appendChild(lr); c.appendChild(kb);
   },
 
@@ -1442,7 +1539,7 @@ const UI = {
       (winter ? row('❄️', 'Schnee & Pisten', fac.snow || 0, 'Schneekanonen, Pistenraupen') : '') +
       row('⭐', 'Ruf', fac.rep || 0, 'zufriedene Gäste') +
       row('💶', 'Preis-Leistung', fac.price || 0, 'fair wären ca. ' + (f.fair || '–') + ' €') +
-      row(wd.icon, 'Wetter', fac.weather || 0, wd.name) +
+      row(wd.icon, 'Wetter', fac.weather || 0, wd.name + (f.spaDamp ? ' · Therme fängt ' + Math.round(f.spaDamp * 100) + ' % ab' : '')) +
       (fac.holiday > 1 ? row('🎉', 'Ferien', fac.holiday, hol) : '') + (fac.event > 1 ? row('🎪', 'Event', fac.event, eventTitle(G.activeEvent)) : '') +
       (fac.rival ? row(f.verbund ? '🤝' : '🥊', f.verbund ? 'Skiverbund' : 'Konkurrenz', fac.rival, (f.verbund ? 'gemeinsamer Skipass mit ' : 'Vergleich mit ') + escapeHtml(G.rival ? G.rival.name : 'dem Nachbargebiet')) : '') +
       (fac.prestige > 1 ? row('🎖️', 'Prestige', fac.prestige, 'Rang und Gütesiegel') : ''));
@@ -1498,9 +1595,18 @@ const UI = {
       '<p class="muted small">An einem Tisch sitzt eine Gästegruppe (' + (g.k > 1 ? 'heute je ca. ' + g.k + ' Personen' : 'heute je 1 Person') + '). Gäste kehren nur ein, wenn ihre Strecke höchstens ca. 50 m am Betrieb vorbeiführt; ab etwa 12 Uhr suchen hungrige Gäste den Weg zur nächsten Hütte. Gemessen wird mittags von 11:30 bis 14 Uhr.</p>', bad ? 'warnbox' : '');
   },
   // Lifte: Auslastung heute (Fahrten gegen Förderleistung seit Betriebsbeginn), Wartezeit, Schlange
+  // Aussehen aller Bahnen (gebietsweit): Liftfarbe und Stil der Stationen kuppelbarer Bahnen
+  liftLookHtml() {
+    const G = this.G, lock = Game.viewing ? ' view-locked" disabled' : '"';
+    let h = '<div class="optrow"><span class="muted">Farbe</span><button class="chip' + (G.liftColor == null ? ' on' : '') + lock + ' data-act="lcol" data-v="">Je Bahntyp</button>';
+    for (const c of LIFT_COLORS) h += '<button class="swatch' + (G.liftColor === c ? ' on' : '') + lock + ' data-act="lcol" data-v="' + c + '" style="background:#' + c.toString(16).padStart(6, '0') + '" title="Liftfarbe"></button>';
+    h += '</div><div class="optrow"><span class="muted">Stationen</span>';
+    STATION_STYLES.forEach((s, i) => { h += '<button class="chip' + ((G.liftStyle || 0) === i ? ' on' : '') + lock + ' data-act="lstyle" data-v="' + i + '">' + s.name + '</button>'; });
+    return box('🎨 Aussehen der Bahnen', h + '</div><p class="muted small">Gilt für alle Bahnen im Gebiet.</p>');
+  },
   liftsHtml() {
     const G = this.G;
-    if (!G.lifts.length) return box('', '<p class="muted">Noch keine Lifte. Öffne unten <b>Lifte</b> und baue den ersten im grünen Talboden.</p>');
+    if (!G.lifts.length) return this.liftLookHtml() + box('', '<p class="muted">Noch keine Lifte. Öffne unten <b>Lifte</b> und baue den ersten im grünen Talboden.</p>');
     const t = clamp(G.time, LIFT_OPEN, isWinter(G) ? LIFT_CLOSE : LIFT_CLOSE + 60), hours = Math.max(0, (t - LIFT_OPEN) / 60);
     const rows = G.lifts.map((l) => {
       const def = LIFTS[l.type], q = l.queue ? l.queue.reduce((s, k) => s + k.k, 0) : 0, wait = l.waitN ? l.waitSum / l.waitN : null;
@@ -1512,7 +1618,7 @@ const UI = {
     const w = G.today.waitN ? G.today.waitSum / G.today.waitN : null;
     const worst = rows.filter((r) => r.wait !== null).sort((a, b) => b.wait - a.wait)[0];
     const kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
-    let h = box('🚡 Alle Lifte', '<div class="kv">' + kv('Förderleistung', fmtNum(capSum) + ' P/h') + kv('Fahrten heute', fmtNum(rides)) + kv('Ø Wartezeit heute', w !== null ? Math.round(w) + ' min' : '–') +
+    let h = this.liftLookHtml() + box('🚡 Alle Lifte', '<div class="kv">' + kv('Förderleistung', fmtNum(capSum) + ' P/h') + kv('Fahrten heute', fmtNum(rides)) + kv('Ø Wartezeit heute', w !== null ? Math.round(w) + ' min' : '–') +
       kv('Gäste heute', fmtNum(G.today.guests) + ' <small class="muted">/ ' + fmtNum(G.forecast ? G.forecast.total || 0 : 0) + ' erwartet</small>') + kv('Grenze Liftkapazität', fmtNum((G.forecast && G.forecast.limits.lifts) || 0) + ' Gäste') + '</div>' +
       (worst && worst.wait >= 12 ? '<p class="warnt small">⚠️ Längste Wartezeit: <b>' + escapeHtml(worst.l.name) + '</b> (Ø ' + Math.round(worst.wait) + ' min) – dort hilft eine Bahn mit mehr Förderleistung oder ein zweiter Lift daneben.</p>' : '') +
       '<p class="muted small">Auslastung = Fahrten heute im Verhältnis zur Förderleistung seit Betriebsbeginn (8:30 Uhr).</p>');
@@ -1539,6 +1645,11 @@ const UI = {
         card.classList.toggle('open', set.has(id)); return;
       }
       const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
+      if (b.dataset.act === 'lcol' || b.dataset.act === 'lstyle') { // Aussehen aller Bahnen (rein optisch, kein buildNav)
+        if (Game.viewing) return;
+        if (b.dataset.act === 'lcol') this.G.liftColor = b.dataset.v === '' ? null : +b.dataset.v; else this.G.liftStyle = +b.dataset.v;
+        S3.syncAll(); this.sheet.lastLive = null; this.refreshSheet(false); return;
+      }
       const card = b.closest('[data-lid]'), l = card && this.G.lifts.find((q) => q.id === +card.dataset.lid); if (!l) return;
       if (b.dataset.act === 'show') { S3.focus((l.a.x + l.b.x) / 2, (l.a.z + l.b.z) / 2, clamp(l.g.len * 1.2, 300, 2000)); this.selectObj(l); }
       else if (!Game.viewing) { l.open = !l.open; this.sheet.lastLive = null; this.refreshSheet(false); } // fremdes Skigebiet: nur ansehen
@@ -1738,7 +1849,8 @@ const UI = {
   },
   buildVillage(id) {
     const G = this.G, V = G.village;
-    if (!startVillageProject(G, id)) { this.toast(V.proj ? 'Es läuft schon ein Bauprojekt im Dorf.' : 'Nicht genug Geld.', 'warn'); return false; }
+    if (!startVillageProject(G, id)) { this.deny(V.proj ? 'Es läuft schon ein Bauprojekt im Dorf.' : 'Nicht genug Geld.', 'dorf', V.proj ? 'belegt' : 'geld', id); return false; }
+    Track.dorf(id);
     Sound.play('build'); S3.syncAll(); this.updateHud(true); Game.save();
     return true;
   },
@@ -1748,8 +1860,8 @@ const UI = {
     this.closeTray(); this.markCat(null);
     if (st.done) { this.toast(P.icon + ' ' + P.name + ' ist schon fertig.', 'info'); return; }
     if (st.busy) { this.toast('🏗️ ' + P.name + ' wird gerade gebaut – noch ' + V.proj.days + ' ' + (V.proj.days === 1 ? 'Tag' : 'Tage') + '.', 'info'); return; }
-    if (st.locked) { this.toast('🔒 ' + P.name + ' gibt es ab ' + P.minStars + ' ★ Bewertung.', 'warn'); return; }
-    if (V.proj) { this.toast('Im Dorf läuft schon ein Bauprojekt (' + escapeHtml(VILLAGE_PROJECTS[V.proj.id].name) + ').', 'warn'); return; }
+    if (st.locked) { this.deny('🔒 ' + P.name + ' gibt es ab ' + P.minStars + ' ★ Bewertung.', 'dorf', 'gesperrt', id); return; }
+    if (V.proj) { this.deny('Im Dorf läuft schon ein Bauprojekt (' + escapeHtml(VILLAGE_PROJECTS[V.proj.id].name) + ').', 'dorf', 'belegt', id); return; }
     const ok = await this.confirmDlg(P.icon + ' ' + P.name + (st.max > 1 ? ' <small class="muted">Stufe ' + P.lv + ' von ' + st.max + '</small>' : ''), (st.cur ? 'Bisher: <b>' + escapeHtml(st.cur.name) + '</b>.<br>' : '') + escapeHtml(P.desc) + '<br><br><b>' + fmtMoney(P.cost) + '</b> · ' + P.days + ' Tage Bauzeit' + (P.arrive ? ' · +' + fmtNum(P.arrive) + ' Gäste/Tag' : '') + (canAfford(G, P.cost) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🏗️ Bauen');
     if (!ok || !this.buildVillage(id)) return;
     this.toast('🏗️ ' + P.name + ' wird gebaut' + (isSandbox(G) ? '.' : ' – fertig in ' + P.days + ' Tagen.'), 'good');
@@ -1782,23 +1894,189 @@ const UI = {
     if (isSandbox(G)) r.appendChild(btn('🏘️ +5 Häuser', () => { V.houses = Math.min(villageSites(G).length, V.houses + 5); clearVillageTrees(G); refreshLiftsNear(G); computePlan(G); S3.syncAll(); this.refreshSheet(); }));
     c.appendChild(r);
   },
-  // Spätes Spiel im Ziele-Reiter: Saisonaufträge mit Stand, Prestige und Gütesiegel, Trend, Nachbargebiet, Klima
-  lateHtml() {
+  // ---------- Aufgaben: HUD-Pille, Aufgabenbrett, Abholen ----------
+  // Pille oben: Stand des aktuellen Kapitels (nach Kapitel 7: Zahl der Medaillen), roter Punkt = abholbereit
+  updateGoalPill() {
+    const G = this.G, p = $('#h-goal'); if (!p) return;
+    p.hidden = isSandbox(G);
+    if (p.hidden) return;
+    const C = chapterNow(G), n = Game.viewing ? 0 : claimable(G).length, f = goalFocus(G);
+    $('b', p).textContent = C ? chapterGoals(C.n).filter((g) => G.goalsDone.includes(g.id)).length + '/' + chapterGoals(C.n).length : '🏅 ' + medalCount(G);
+    const dot = $('.dot', p);
+    dot.hidden = !n; dot.textContent = n;
+    p.title = C ? 'Kapitel ' + C.n + ': ' + C.name + (f ? ' · Als Nächstes: ' + f.text : '') : 'Alle Kapitel geschafft';
+    // neue Belohnung: Pille leuchtet kurz auf
+    if (n > (this.goalN || 0)) { p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
+    this.goalN = n;
+  },
+  // Meldung, die beim Antippen das Aufgabenbrett öffnet
+  boardToast(text, ms, kind = 'good') {
+    const t = this.toast(text, kind, null, ms);
+    t.classList.add('link'); t.onclick = () => { t.remove(); this.goalSub = 'jetzt'; this.openMenu('goals'); };
+  },
+  // Baumenü: gesperrter Eintrag mit Kapitel (vorzeitig) und Kalender (spätestens)
+  lockShort(d) { return d.ch ? '🔒 Kapitel ' + d.ch : '🔒 ab ' + unlockLabel(d); },
+  lockToast(d, was, typ) {
+    Track.nein(was, 'gesperrt', typ);
+    if (d.ch) this.toast('🔒 ' + d.name + ': Belohnung für Kapitel ' + d.ch + ' „' + CHAPTERS[d.ch - 1].name + '“ – spätestens ab ' + unlockLabel(d) + '.', 'warn', null, 6500);
+    else this.toast('🔒 ' + d.name + ' gibt es ab ' + unlockLabel(d) + '.', 'warn');
+  },
+  goalsTab(c) {
+    const subs = [['jetzt', '🎯 Jetzt dran'], ['medaillen', '🏅 Medaillen'], ['frei', '🔓 Freischaltungen'], ['umfeld', '🌍 Umfeld']];
+    if (!subs.some(([k]) => k === this.goalSub)) this.goalSub = 'jetzt';
+    const tabs = el('div', 'tabs goaltabs');
+    for (const [k, n] of subs) {
+      const b = el('button', this.goalSub === k ? 'on' : '', n);
+      b.onclick = () => { this.goalSub = k; this.sheet.live = this.menuLive('goals'); this.refreshSheet(); $('#sheet .sheet-body').scrollTop = 0; };
+      tabs.appendChild(b);
+    }
+    c.appendChild(tabs);
+    if (this.goalSub === 'umfeld') {
+      const u = el('div', '', this.umfeldHtml() + '<div id="verbund"></div>');
+      c.appendChild(u);
+      this.verbundBox($('#verbund', u));
+      return;
+    }
+    const live = el('div', 'live', this.goalsHtml());
+    c.appendChild(live);
+    this.goalsBind(live);
+  },
+  goalsHtml() { return this.goalSub === 'medaillen' ? this.medalsHtml() : this.goalSub === 'frei' ? this.unlocksHtml() : this.nowHtml(); },
+  // Knopf im Brett: im Ansehen-Modus gesperrt (das HTML wird live neu gezeichnet, lockView greift dann nicht)
+  gBtn(label, attrs, cls) { return '<button class="btn ' + (cls || '') + (Game.viewing ? ' view-locked" disabled' : '"') + ' ' + attrs + '>' + label + '</button>'; },
+  // Stand eines Ziels oder einer Medaille lesbar
+  fmtProg(fmt, v) {
+    if (fmt === 'money') return fmtMoney(v);
+    if (fmt === 'km') return v.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km';
+    if (fmt === 'stars') return v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' ★';
+    return fmtNum(v);
+  },
+  // Kapitel, die (noch) auf den Sommer warten: offene Sommer-Ziele, während Winter ist
+  chapterWaits(n) { const G = this.G; return G.season === 'winter' && chapterGoals(n).some((g) => g.season === 'summer' && !G.goalsDone.includes(g.id)); },
+  // „Rodelbahn (sonst erst ab Winter 3)“ – aus den ch-Feldern der Bauten und Wege
+  unlockNames(n, long) {
     const G = this.G;
-    let h = '';
+    return chapterUnlocks(n).map((d) => (d.icon ? d.icon + ' ' : '') + escapeHtml(d.name) + (long && unlockLocked(G, { from: d.from, ch: 0 }) && !chapterDone(G, n) ? ' <small class="muted">(sonst erst ab ' + unlockLabel(d) + ')</small>' : '')).join(', ');
+  },
+  chapterReward(C, long) {
+    const un = this.unlockNames(C.n, long);
+    return '🏅 Medaille' + (C.money ? ' · ' + fmtMoney(C.money) : '') + ' · +' + CHAPTER_PRESTIGE + ' Prestige' + (un ? ' · 🔓 ' + un : '');
+  },
+  goalRow(g) {
+    const G = this.G, rw = g.reward ? '+' + fmtMoney(g.reward) : '', txt = escapeHtml(g.text);
+    if (G.goalsPaid.includes(g.id)) return '<li class="g-row paid"><span class="gi">✅</span><span class="gt">' + txt + '</span><span class="gr">' + rw + '</span></li>';
+    if (G.goalsDone.includes(g.id)) return '<li class="g-row ready"><span class="gi">🎁</span><span class="gt">' + txt + '</span>' + this.gBtn('Abholen' + (rw ? ' ' + rw : ''), 'data-act="claim" data-k="goal" data-id="' + g.id + '"', 'primary sm') + '</li>';
+    const p = goalProg(G, g), f = goalFocus(G);
+    const off = g.season && g.season !== G.season ? ' <small class="muted">(nur im ' + seasonName(g.season) + ')</small>' : '';
+    return '<li class="g-row open' + (f && f.id === g.id ? ' focus' : '') + '"><span class="gi">⬜</span><span class="gt">' + txt + off +
+      (p ? '<span class="gp">' + bar(p[1] ? p[0] / p[1] : 0, '#2f74e0') + '<small class="muted">' + this.fmtProg(g.fmt, Math.min(p[0], p[1])) + ' von ' + this.fmtProg(g.fmt, p[1]) + '</small></span>' : '') +
+      (g.tip ? '<span class="gtip">' + escapeHtml(g.tip) + '</span>' : '') + '</span><span class="gr">' + rw + (g.go ? this.gBtn('Zeigen', 'data-act="go" data-id="' + g.id + '"', 'sm') : '') + '</span></li>';
+  },
+  // Aufgabenbrett „Jetzt dran“: aktuelles Kapitel, Gästewunsch, Saisonaufträge, alle Kapitel eingeklappt
+  nowHtml() {
+    const G = this.G, cl = claimable(G), C = chapterNow(G);
+    let h = cl.length ? '<div class="claimall">' + this.gBtn('🎁 Alle abholen (' + cl.length + ')', 'data-act="all"', 'primary') + '</div>' : '';
+    if (C) {
+      const gs = chapterGoals(C.n), nd = gs.filter((g) => G.goalsDone.includes(g.id)).length, ready = cl.some((x) => x.k === 'chapter');
+      h += '<section class="box chap"><div class="goalhead"><b>' + C.icon + ' Kapitel ' + C.n + ' von ' + CHAPTERS.length + ' · ' + escapeHtml(C.name) + '</b>' + bar(nd / gs.length, '#34c759') + '<span class="muted small">' + nd + '/' + gs.length + '</span></div>' +
+        '<p class="schorsch">„' + C.intro + '“ <small>– Schorsch</small></p>' +
+        '<p class="small">Belohnung: ' + this.chapterReward(C, true) + '</p>' +
+        (this.chapterWaits(C.n) ? '<p class="muted small">☀️ Dieses Kapitel beginnt mit dem Sommer – bis dahin kannst du an Zielen der nächsten Kapitel arbeiten.</p>' : '') +
+        (ready ? '<div class="chready">' + this.gBtn('🏅 Kapitel abschließen', 'data-act="claim" data-k="chapter" data-id="' + C.n + '"', 'primary chbtn') + '</div>' : '') +
+        '<ul class="goals glist">' + gs.map((g) => this.goalRow(g)).join('') + '</ul></section>';
+    } else h += box('🏆 Alle Kapitel geschafft', '<p class="schorsch">„' + CHAPTERS[CHAPTERS.length - 1].outro + '“ <small>– Schorsch</small></p><p class="muted small">Unter Medaillen kannst du weiter Bronze, Silber und Gold sammeln.</p>');
+    h += this.wishHtml() + this.tasksHtml();
+    // alle anderen Kapitel: kommende zuerst, erledigte am Ende
+    const fold = (K) => {
+      const gs = chapterGoals(K.n), done = chapterDone(G, K.n), nd = gs.filter((g) => G.goalsDone.includes(g.id)).length, nr = gs.filter((g) => G.goalsDone.includes(g.id) && !G.goalsPaid.includes(g.id)).length;
+      const un = this.unlockNames(K.n);
+      const st = done ? 'geschafft' : (this.chapterWaits(K.n) && nd === 0 ? 'beginnt mit dem Sommer' : nd + '/' + gs.length) + (nr ? ' · 🎁 ' + nr : '') + (un ? ' · 🔓 ' + un : '');
+      return '<details class="chfold' + (done ? ' done' : '') + '" data-ch="' + K.n + '"' + (this.openCh && this.openCh.has(K.n) ? ' open' : '') + '><summary><b>' + (done ? '✓ ' : '') + 'Kapitel ' + K.n + ' · ' + escapeHtml(K.name) + '</b> <small class="muted">' + st + '</small></summary>' +
+        '<p class="schorsch">„' + (done ? K.outro : K.intro) + '“</p>' + (done ? '' : '<p class="small">Belohnung: ' + this.chapterReward(K, true) + '</p>') + '<ul class="goals glist">' + gs.map((g) => this.goalRow(g)).join('') + '</ul></details>';
+    };
+    const others = CHAPTERS.filter((K) => !C || K.n !== C.n);
+    if (others.length) h += box('📖 Alle Kapitel', others.filter((K) => !chapterDone(G, K.n)).map(fold).join('') + others.filter((K) => chapterDone(G, K.n)).map(fold).join(''));
+    return h;
+  },
+  // Gästewunsch unter „Jetzt dran“
+  wishHtml() {
+    const G = this.G, W = G.wish;
+    if (!W || !W.id) return '';
+    const c = COMPLAINTS[W.id];
+    if (W.won) return box('💬 Gästewunsch erfüllt', '<p>Keine Klagen mehr über ' + c.icon + ' <b>' + c.text + '</b> – die Gäste sind dir dankbar.</p><div class="btnrow">' + this.gBtn('🎁 Abholen +' + fmtMoney(WISH_REWARD), 'data-act="claim" data-k="wish" data-id="' + W.id + '"', 'primary') + '</div>', 'wish');
+    return box('💬 Gästewunsch', '<p class="schorsch">„Seit Tagen klagen die Gäste über ' + c.icon + ' <b>' + c.text + '</b>. Schaffen wir ' + WISH_OK + ' Tage hintereinander ohne diese Beschwerde?“ <small>– Schorsch</small></p>' +
+      '<div class="goalhead">' + bar(W.ok / WISH_OK, '#ff9f0a') + '<span class="muted small">' + W.ok + ' von ' + WISH_OK + ' Tagen · noch ' + W.left + (W.left === 1 ? ' Tag' : ' Tage') + '</span></div>' +
+      '<p class="muted small">Tipp: ' + c.tip + ' Belohnung: ' + fmtMoney(WISH_REWARD) + ' und etwas Ruf.</p>', 'wish');
+  },
+  // Saisonaufträge mit Stand (unter „Jetzt dran“)
+  tasksHtml() {
+    const G = this.G;
     if (G.tasks && G.tasks.length) {
       let t = '<ul class="goals tasks">';
       for (const q of G.tasks) {
         const st = taskState(G, q), D = st.D, f = (v) => (D.money ? fmtMoney(v) : D.dec ? String(v).replace('.', ',') : fmtNum(v));
-        t += '<li>' + D.icon + ' ' + escapeHtml(st.text) + ' <small>+' + fmtMoney(D.reward) + ' · +' + D.prestige + ' Prestige</small><br><span class="' + (st.ok ? 'pos' : 'muted') + ' small">' +
-          (D.max ? 'bisher ' + f(st.cur) + (st.ok ? ' ✓' : ' – zu viele') : f(st.cur) + ' von ' + f(st.goal) + (st.ok ? ' ✓' : '')) + '</span>' + (D.max ? '' : bar(st.goal ? st.cur / st.goal : 0, st.ok ? '#34c759' : '#2f74e0')) + '</li>';
+        const mark = q.hit ? ' ✓' : q.lost ? ' ✗' : '';
+        t += '<li class="' + (q.hit ? 'hit' : q.lost ? 'lost' : '') + '">' + D.icon + ' ' + escapeHtml(st.text) + mark + ' <small>+' + fmtMoney(taskReward(G, D)) + ' · +' + D.prestige + ' Prestige</small><br><span class="' + (st.ok ? 'pos' : 'muted') + ' small">' +
+          (D.max ? 'bisher ' + f(st.cur) + (st.ok ? ' ✓' : ' – zu viele') : f(st.cur) + ' von ' + f(st.goal) + (st.ok ? ' ✓' : '')) + (D.end ? ' · zählt am Saisonende' : '') + '</span>' + (D.max ? '' : bar(st.goal ? st.cur / st.goal : 0, st.ok ? '#34c759' : '#2f74e0')) + '</li>';
       }
-      h += box('📋 Saisonaufträge', t + '</ul><p class="muted small">Abgerechnet wird am Saisonende. Alle drei geschafft: zusätzlich +' + TASKS_ALL + ' Prestige.</p>');
-    } else if (G.year < LATE_YEAR) h += box('📋 Saisonaufträge', '<p class="muted">Ab Winter ' + LATE_YEAR + ' bekommst du jede Saison drei Aufträge. Dann taucht auch ein Nachbargebiet als Konkurrenz auf, und die Wünsche der Gäste ändern sich alle paar Jahre.</p>');
+      return box('📋 Saisonaufträge', t + '</ul><p class="muted small">Die Prämien gibt es mit dem Saisonbericht. Alle drei geschafft: zusätzlich +' + TASKS_ALL + ' Prestige.' + (G.year < LATE_YEAR ? ' Im ersten Jahr mit Aufträgen gibt es die halbe Geldprämie.' : '') + '</p>');
+    }
+    if (G.year < TASK_YEAR) return box('📋 Saisonaufträge', '<p class="muted">Ab Winter ' + TASK_YEAR + ' bekommst du jede Saison drei Aufträge. Ab Winter ' + LATE_YEAR + ' taucht auch ein Nachbargebiet als Konkurrenz auf, und die Wünsche der Gäste ändern sich alle paar Jahre.</p>');
+    return '';
+  },
+  // Brett „Medaillen“: Summe, Prestige-Rang, Kacheln für Kapitel- und Leistungs-Medaillen
+  medalsHtml() {
+    const G = this.G, cl = claimable(G), P = G.prestige || 0, R = prestigeRank(P);
+    const cnt = [0, 0, 0];
+    for (const id in MEDALS) { const t = G.medals[id] || 0; if (t) cnt[t - 1]++; }
+    let h = '<div class="medsum"><b>🥇 ' + cnt[2] + ' · 🥈 ' + cnt[1] + ' · 🥉 ' + cnt[0] + ' · 🏅 ' + CHAPTERS.filter((c) => chapterDone(G, c.n)).length + '/' + CHAPTERS.length + ' Kapitel</b></div>' +
+      '<div class="goalhead"><b>' + escapeHtml(R.name) + '</b>' + bar(R.next ? (P - R.from) / (R.next - R.from) : 1, '#af52de') + '<span class="muted small">' + P + (R.next ? ' / ' + R.next : '') + ' Prestige</span></div>' +
+      '<p class="muted small">Jede Medaillen-Stufe bringt Prestige (Bronze +' + MEDAL_PRESTIGE[0] + ', Silber +' + MEDAL_PRESTIGE[1] + ', Gold +' + MEDAL_PRESTIGE[2] + '), jedes Kapitel +' + CHAPTER_PRESTIGE + '. Ein höherer Rang lockt mehr Gäste an. Erreichte Stufen bleiben, sobald du sie abgeholt hast.</p><div class="medgrid">';
+    for (const K of CHAPTERS) { const d = chapterDone(G, K.n); h += '<div class="mtile ch' + (d ? ' t3' : ' t0') + '"><div class="mic">' + K.icon + '</div><b>Kapitel ' + K.n + '</b><small>' + escapeHtml(K.name) + '</small>' + (d ? '<small class="pos">✓ geschafft</small>' : '') + '</div>'; }
+    for (const id in MEDALS) {
+      const M = MEDALS[id], t = G.medals[id] || 0, st = medalSteps(G, id), v = M.val(G), nx = st[t], ready = cl.some((x) => x.k === 'medal' && x.id === id), reach = medalTier(G, id);
+      h += '<div class="mtile t' + t + (this.flipMedal === id ? ' flip' : '') + '"><div class="mic">' + M.icon + '</div><b>' + M.name + '</b><small>' + (t ? MEDAL_ICONS[t - 1] + ' ' + MEDAL_TIERS[t - 1] : 'noch keine') + '</small>' +
+        (nx !== undefined ? bar(v / nx, ready ? '#34c759' : '#2f74e0') + '<small class="muted">' + this.fmtProg(M.fmt, Math.min(v, nx)) + ' von ' + this.fmtProg(M.fmt, nx) + ' ' + (M.fmt ? M.unit.replace(/^(km|auf dem Konto)\s*/, '') : M.unit) + '</small>' : '<small class="muted">alle Stufen</small>') +
+        (ready ? this.gBtn('🎁 ' + MEDAL_TIERS[reach - 1] + ' abholen', 'data-act="claim" data-k="medal" data-id="' + id + '"', 'primary sm') : '') + '</div>';
+    }
+    this.flipMedal = null;
+    return h + '</div>';
+  },
+  // Brett „Freischaltungen“: alles Gesperrte und Freigeschaltete mit dem Weg dorthin
+  unlocksHtml() {
+    const G = this.G, stars = G.reputation * 5, sTxt = (v) => String(v).replace('.', ',');
+    const rows = [];
+    for (const d of [...Object.values(BUILDINGS), ...Object.values(PATHS)].filter((q) => q.from).sort((p, q) => (p.ch || 99) - (q.ch || 99))) {
+      const lock = unlockLocked(G, d), ch = d.ch && chapterDone(G, d.ch);
+      rows.push([lock, (d.icon ? d.icon + ' ' : '') + escapeHtml(d.name), ch ? 'Kapitel ' + d.ch + ' ✓' : !lock ? 'ab ' + unlockLabel(d) + ' ✓' : (d.ch ? 'Kapitel ' + d.ch + ' „' + escapeHtml(CHAPTERS[d.ch - 1].name) + '“ – oder ' : '') + 'ab ' + unlockLabel(d)]);
+    }
+    const byStars = {};
+    for (const k in LIFTS) if (LIFTS[k].minStars) (byStars[LIFTS[k].minStars] = byStars[LIFTS[k].minStars] || []).push(LIFTS[k].icon + ' ' + escapeHtml(LIFTS[k].name));
+    for (const id in VILLAGE_PROJECTS) { const P = VILLAGE_PROJECTS[id]; if (P.minStars) (byStars[P.minStars] = byStars[P.minStars] || []).push(P.icon + ' ' + escapeHtml(P.name)); }
+    for (const v of Object.keys(byStars).map(Number).sort((a, b) => a - b)) {
+      const lock = stars < v - 0.05;
+      rows.push([lock, byStars[v].join(', '), 'ab ' + sTxt(v) + ' Sternen' + (lock ? ' <small class="muted">(du hast ' + sTxt(Math.round(stars * 10) / 10) + ')</small>' : ' ✓')]);
+    }
+    const R = G.rival;
+    rows.push([!(R && R.link), '🤝 Skiverbund', R && R.link ? 'geschlossen ✓' : sTxt(VERBUND.minStars) + ' Sterne und eine Verbindungsbahn (ab Winter ' + LATE_YEAR + ')']);
+    rows.sort((a, b) => b[0] - a[0]); // stabil: Gesperrtes zuerst, sonst in Kapitel-Reihenfolge
+    return '<p class="muted small">Kapitel schalten Bauten früher frei – spätestens kommen sie mit dem Kalender. Große Bahnen und Dorfprojekte hängen an der Bewertung.</p>' +
+      '<table class="tbl unl">' + rows.map(([l, w, how]) => '<tr class="' + (l ? 'lk' : 'ok') + '"><td>' + (l ? '🔒' : '🔓') + ' ' + w + '</td><td>' + how + '</td></tr>').join('') + '</table>';
+  },
+  // Brett „Umfeld“: Prestige und Gütesiegel als Checkliste, Trend, Nachbargebiet, Klima (der Verbund-Kasten folgt darunter)
+  umfeldHtml() {
+    const G = this.G;
+    let h = '';
     const P = G.prestige || 0, R = prestigeRank(P), seals = G.seals || [];
     let s = '<div class="goalhead"><b>' + escapeHtml(R.name) + '</b>' + bar(R.next ? (P - R.from) / (R.next - R.from) : 1, '#af52de') + '<span class="muted small">' + P + (R.next ? ' / ' + R.next : '') + '</span></div>' +
-      '<p class="muted small">Prestige gibt es für Saisonaufträge und Gütesiegel. Jeder Rang und jedes Siegel lockt etwas mehr Gäste an; mit jedem Siegel zahlen sie auch einen etwas höheren Preis.</p><ul class="goals">';
-    for (const id in SEALS) { const S = SEALS[id], has = seals.includes(id); s += '<li>' + (has ? S.icon : '🔒') + ' <b>' + S.name + '</b>' + (has ? ' ✓' : '') + '<br><span class="muted small">' + S.need + '</span></li>'; }
+      '<p class="muted small">Prestige gibt es für Medaillen, Kapitel, Saisonaufträge und Gütesiegel. Jeder Rang und jedes Siegel lockt etwas mehr Gäste an; mit jedem Siegel zahlen sie auch einen etwas höheren Preis. Siegel werden am Saisonende vergeben.</p><ul class="goals seals">';
+    for (const id in SEALS) {
+      const S = SEALS[id], has = seals.includes(id), ok = S.parts.filter((q) => sealPartOk(G, q)).length;
+      s += '<li>' + (has ? S.icon : '🔒') + ' <b>' + S.name + '</b>' + (has ? ' ✓' : ' <small class="muted">' + ok + ' von ' + S.parts.length + '</small>') + (has ? '' : '<ul class="parts">' + S.parts.map((q) => {
+        const pr = q.prog ? q.prog(G) : null;
+        return '<li>' + (sealPartOk(G, q) ? '✅' : '⬜') + ' ' + q.text + (pr && pr[0] < pr[1] ? ' <small class="muted">(' + fmtNum(pr[0]) + ' von ' + fmtNum(pr[1]) + ')</small>' : '') + '</li>';
+      }).join('') + '</ul>') + '</li>';
+    }
     h += box('🎖️ Prestige & Gütesiegel', s + '</ul>');
     const T = lateOn(G) && G.trend && TRENDS[G.trend.id], Rv = lateOn(G) && G.rival;
     if (T || Rv || G.warm) {
@@ -1813,8 +2091,99 @@ const UI = {
       }
       if (G.warm) w += '<p>🌡️ <b>Klima:</b> Die Winter sind inzwischen ' + String(G.warm).replace('.', ',') + ' °C wärmer als am Anfang, es fällt ' + Math.round(G.warm * WARM_SNOW * 100) + ' % weniger Neuschnee. Hohe Lagen und Beschneiung werden wichtiger.</p>';
       h += box('🌍 Was sich um dich herum tut', w);
-    }
+    } else if (G.year < LATE_YEAR) h += box('🌍 Was sich um dich herum tut', '<p class="muted">Ab Winter ' + LATE_YEAR + ' taucht ein Nachbargebiet als Konkurrenz auf, die Gäste folgen wechselnden Trends, und später wird das Klima wärmer.</p>');
     return h;
+  },
+  goalsBind(c) {
+    c.onclick = (e) => {
+      const sm = e.target.closest('summary');
+      if (sm) { // Kapitel auf- oder zuklappen (bleibt beim Live-Neuzeichnen so)
+        e.preventDefault();
+        const d = sm.parentElement, n = +d.dataset.ch, set = (this.openCh = this.openCh || new Set());
+        if (set.has(n)) set.delete(n); else set.add(n);
+        d.open = set.has(n); return;
+      }
+      const b = e.target.closest('button[data-act]'); if (!b || b.disabled || Game.viewing) return;
+      const a = b.dataset.act;
+      if (a === 'all') this.claimAll();
+      else if (a === 'claim') this.claimOne({ k: b.dataset.k, id: b.dataset.k === 'chapter' ? +b.dataset.id : b.dataset.id });
+      else if (a === 'go') { const g = GOALS.find((q) => q.id === b.dataset.id); if (g && g.go) this.goTo(g.go); }
+    };
+  },
+  // „Zeigen“: Bauleiste, Menü-Reiter oder Bereich des Aufgabenbretts öffnen
+  goTo(go) {
+    if (go.sub) { this.goalSub = go.sub; this.sheet.live = this.menuLive('goals'); this.refreshSheet(); $('#sheet .sheet-body').scrollTop = 0; return; }
+    if (go.tab) { this.openMenu(go.tab); return; }
+    this.closeSheet();
+    if (go.bcat) this.bcat = go.bcat;
+    if (go.lcat) this.lcat = go.lcat;
+    this.cat = null; $('#tray').hidden = true;
+    this.openCat(go.cat);
+  },
+  claimOne(c) {
+    const G = this.G, m0 = G.money, p0 = G.prestige || 0;
+    if (!claim(G, c)) return;
+    if (c.k === 'chapter') { this.afterClaim(m0); this.chapterDlg([c.id]); return; }
+    Sound.play('fanfare');
+    if (c.k === 'goal') { const g = GOALS.find((q) => q.id === c.id); this.toast('🎁 Abgeholt: <b>' + escapeHtml(g.text) + '</b>' + (g.reward ? ' · +' + fmtMoney(g.reward) : ''), 'good'); }
+    else if (c.k === 'medal') { const t = G.medals[c.id]; this.flipMedal = c.id; this.toast(MEDAL_ICONS[t - 1] + ' <b>' + MEDALS[c.id].name + '</b> in ' + MEDAL_TIERS[t - 1] + ' · +' + ((G.prestige || 0) - p0) + ' Prestige', 'good'); }
+    else if (c.k === 'wish') this.toast('💬 Gästewunsch erfüllt: +' + fmtMoney(WISH_REWARD) + ' – die Gäste reden gut über dich.', 'good');
+    this.afterClaim(m0);
+  },
+  // „Alle abholen“: so lange, bis nichts mehr abholbereit ist (ein Kapitel kann das nächste freigeben)
+  claimAll() {
+    const G = this.G, m0 = G.money, p0 = G.prestige || 0, chs = [];
+    let n = 0;
+    for (let k = 0; k < 30; k++) {
+      const cl = claimable(G); if (!cl.length) break;
+      let any = false;
+      for (const c of cl) if (claim(G, c)) { any = true; n++; if (c.k === 'chapter') chs.push(c.id); }
+      if (!any) break;
+    }
+    if (!n) return;
+    const dm = G.money - m0, dp = (G.prestige || 0) - p0;
+    this.toast('🎁 ' + n + (n === 1 ? ' Prämie' : ' Prämien') + ' abgeholt' + (dm ? ' · +' + fmtMoney(dm) : '') + (dp ? ' · +' + dp + ' Prestige' : ''), 'good');
+    this.afterClaim(m0);
+    if (chs.length) this.chapterDlg(chs); else Sound.play('fanfare');
+  },
+  afterClaim(m0) {
+    this.moneyUp(m0, this.G.money);
+    if (this.sheet) { this.sheet.lastLive = null; this.refreshSheet(); }
+    this.updateHud(true);
+    Game.save();
+  },
+  // Geld im HUD hochzählen lassen
+  moneyUp(a, b) {
+    if (!(b > a) || isSandbox(this.G)) return;
+    const el2 = $('#h-money b'), t0 = performance.now(), dur = 900, pill = $('#h-money');
+    pill.classList.remove('gain'); void pill.offsetWidth; pill.classList.add('gain');
+    this.moneyAnim = true;
+    const tick = (now) => {
+      const f = Math.min(1, (now - t0) / dur), e = 1 - (1 - f) * (1 - f);
+      el2.textContent = fmtMoney(a + (b - a) * e);
+      if (f < 1) requestAnimationFrame(tick); else { this.moneyAnim = false; this.updateHud(true); }
+    };
+    requestAnimationFrame(tick);
+  },
+  // Kapitel abgeschlossen: Medaille, Schorschs Schlusssatz, Prämie, Freischaltung und Vorschau aufs nächste Kapitel
+  chapterDlg(ns) {
+    const G = this.G, card = $('#modal .mcard');
+    let h = '';
+    for (const n of ns) {
+      const C = CHAPTERS[n - 1], un = this.unlockNames(n);
+      h += '<div class="chdone"><div class="medal">' + C.icon + '</div><h2>Kapitel ' + n + ' geschafft!</h2><p class="chname">' + escapeHtml(C.name) + '</p>' +
+        '<p class="schorsch">„' + C.outro + '“ <small>– Schorsch</small></p>' +
+        '<p class="pos">🏅 Medaille' + (C.money ? ' · +' + fmtMoney(C.money) : '') + ' · +' + CHAPTER_PRESTIGE + ' Prestige</p>' +
+        (un ? '<p>🔓 <b>Neu im Baumenü:</b> ' + un + '</p>' : '') + '</div>';
+    }
+    const N = chapterNow(G);
+    h += N ? '<div class="chnext"><b>Als Nächstes: ' + N.icon + ' Kapitel ' + N.n + ' · ' + escapeHtml(N.name) + '</b><p class="schorsch">„' + N.intro + '“</p><small class="muted">Belohnung: ' + this.chapterReward(N, true) + '</small></div>'
+      : '<div class="chnext"><b>🏆 Du hast alle Kapitel geschafft!</b><p class="muted small">Unter Medaillen kannst du weiter Bronze, Silber und Gold sammeln.</p></div>';
+    card.innerHTML = h;
+    card.appendChild(btn('Weiter', () => { $('#modal').hidden = true; }, 'primary'));
+    $('#modal').hidden = false;
+    Sound.play('fanfare');
+    for (let i = 0; i < 4; i++) setTimeout(() => S3.firework(S3.cam.x + (Math.random() - 0.5) * 300, S3.cam.z - 200), i * 300);
   },
   // Skiverbund mit dem Nachbargebiet: Stand, was fehlt, Vertrag abschließen
   verbundBox(host) {
@@ -1861,14 +2230,15 @@ const UI = {
     const profit = r.income - r.costs - r.pause - (r.tax || 0);
     const card = $('#modal .mcard');
     const fresh = isSandbox(G) ? [] : unlockedNow(G); // mit dieser Saison freigeschaltet
-    const next = G.season === 'summer' ? '☀️ Jetzt beginnt der <b>Bergsommer</b>! Der Schnee ist geschmolzen: Sessel- und Gondelbahnen bringen ' + (unlockLocked(G, PATHS.trail) ? 'Wanderer und Familien auf den Berg. Baue Wanderwege, eine Sommerrodelbahn, Spielplätze und Aussichtsplattformen – Bike-Trails für Mountainbiker kommen ab ' + unlockLabel(PATHS.trail) + ' dazu.' : 'Wanderer und Mountainbiker auf den Berg. Baue Wanderwege, Bike-Trails, eine Sommerrodelbahn, Spielplätze und Aussichtsplattformen.') : '❄️ Der Winter kommt zurück! Schneekanonen und Pistenraupen machen die Pisten bereit.';
+    const next = G.season === 'summer' ? '☀️ Jetzt beginnt der <b>Bergsommer</b>! Der Schnee ist geschmolzen: Sessel- und Gondelbahnen bringen ' + (unlockLocked(G, PATHS.trail) ? 'Wanderer und Familien auf den Berg. Baue Wanderwege, eine Sommerrodelbahn, Spielplätze und Aussichtsplattformen – Bike-Trails für Mountainbiker kommen ab ' + unlockLabel(PATHS.trail) + ' dazu – oder früher, wenn du Kapitel ' + PATHS.trail.ch + ' abschließt.' : 'Wanderer und Mountainbiker auf den Berg. Baue Wanderwege, Bike-Trails, eine Sommerrodelbahn, Spielplätze und Aussichtsplattformen.') : '❄️ Der Winter kommt zurück! Schneekanonen und Pistenraupen machen die Pisten bereit.';
     card.innerHTML = '<h2>' + (r.season === 'winter' ? '🏔️ Wintersaison ' : '☀️ Sommersaison ') + r.year + ' beendet!</h2><div class="stars">' + starsHtml(r.rating) + '</div>' +
       '<div class="stats">' + stat('Gäste', fmtNum(r.guests)) + stat('Bester Tag', fmtNum(r.best)) +
       (isSandbox(G) ? '' : stat('Einnahmen', fmtMoney(r.income)) + stat('Betriebskosten', fmtMoney(r.costs)) + stat('Wartung (Pause)', fmtMoney(r.pause)) + (r.tax ? stat('Gewinnsteuer', fmtMoney(r.tax)) : '') + stat('Ergebnis', fmtMoney(profit))) + '</div>' +
       (r.tax ? '<p class="muted small">🧾 Steuer auf ' + fmtMoney(r.taxBase) + ' Gewinn nach Investitionen. Was du in der Saison baust oder kaufst, mindert die Steuer.</p>' : '') +
       (r.village ? '<p>🏘️ Das Dorf ist gewachsen: <b>' + r.village + ' neue Ferienhäuser</b> (' + r.village * VILLAGE_BEDS + ' Betten).</p>' : '') + '<p>' + next + '</p>' +
       (fresh.length ? '<p>🆕 <b>Neu im Baumenü:</b> ' + fresh.map((d) => (d.icon ? d.icon + ' ' : '') + escapeHtml(d.name)).join(', ') + '</p>' : '') + this.lateReportHtml(r);
-    const b = btn(G.season === 'summer' ? '☀️ In den Sommer starten' : '❄️ Wintersaison starten', () => { $('#modal').hidden = true; G.speed = this.prevSpeed || 1; }, 'primary');
+    const won = (r.tasks || []).some((t) => t.ok), go = G.season === 'summer' ? 'in den Sommer starten' : 'die Wintersaison starten';
+    const b = btn(won ? '🎁 Prämien abholen und ' + go : G.season === 'summer' ? '☀️ In den Sommer starten' : '❄️ Wintersaison starten', () => { $('#modal').hidden = true; G.speed = this.prevSpeed || 1; }, 'primary');
     card.appendChild(b);
     $('#modal').hidden = false;
     this.prevSpeed = G.speed || 1; G.speed = 0;

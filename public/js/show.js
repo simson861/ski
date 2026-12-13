@@ -204,6 +204,8 @@ const Show = {
     for (let k = 1; k < n; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
     // Ziel etwas oberhalb des Streckenendes: dort steht meist schon eine Talstation
     const TL = cum[n - 1], L = TL - Math.min(30, TL * 0.08);
+    // Höhe auf dem gezeichneten Gelände bzw. der Schneebank des Pistenbands (S3.walkH), sonst stünde man darin
+    const gy = (x, z) => (S3.terrainGeo ? S3.walkH(x, z) + 0.12 : th(G, x, z));
     // Punkt bei Streckenmeter d, seitlich um lat versetzt; h = Fahrtrichtung
     const at = (d, lat = 0) => {
       d = clamp(d, 0, TL);
@@ -213,21 +215,21 @@ const Show = {
       return { x: lerp(a.x, b.x, u) - dz * lat, z: lerp(a.z, b.z, u) + dx * lat, dx, dz, h: Math.atan2(dz, dx) };
     };
     const rider = (pose, d, lat, lean, ci) => {
-      const q = at(d, lat), y = th(G, q.x, q.z);
-      S3.putFig(pose, q.x, y, q.z, Math.PI / 2 - q.h, Math.atan2(y - th(G, q.x + q.dx * 2, q.z + q.dz * 2), 2) * 0.9, lean, ci, MAN);
+      const q = at(d, lat), y = gy(q.x, q.z);
+      S3.putFig(pose, q.x, y, q.z, Math.PI / 2 - q.h, Math.atan2(y - gy(q.x + q.dx * 2, q.z + q.dz * 2), 2) * 0.9, lean, ci, MAN);
       return q;
     };
-    const arch = (d, red) => { const q = at(d); this.solid(c, this.archGeo(W + 3, red), q.x, th(G, q.x, q.z), q.z, Math.atan2(q.dx, q.dz)); };
+    const arch = (d, red) => { const q = at(d); this.solid(c, this.archGeo(W + 3, red), q.x, gy(q.x, q.z), q.z, Math.atan2(q.dx, q.dz)); };
     // Zuschauer beidseits des Zielhangs, Blick zur Strecke
     const fans = (num, len) => {
       for (let i = 0; i < num; i++) {
         const d = L - Math.random() * len, sd = Math.random() < 0.5 ? -1 : 1, q = at(d, sd * (W / 2 + 2.5 + Math.random() * 5)), m = at(d);
-        c.people.push({ pose: 'walk', x: q.x, z: q.z, y: th(G, q.x, q.z), yaw: Math.PI / 2 - Math.atan2(m.z - q.z, m.x - q.x), ph: Math.random() * 6.28, w: 4.5 + Math.random(), amp: 0.2 + Math.random() * 0.3, sway: 0, ci: Math.floor(Math.random() * SKIER_COLORS.length) });
+        c.people.push({ pose: 'walk', x: q.x, z: q.z, y: gy(q.x, q.z), yaw: Math.PI / 2 - Math.atan2(m.z - q.z, m.x - q.x), ph: Math.random() * 6.28, w: 4.5 + Math.random(), amp: 0.2 + Math.random() * 0.3, sway: 0, ci: Math.floor(Math.random() * SKIER_COLORS.length) });
       }
     };
     const inst = (geo, list) => {
       const im = new THREE.InstancedMesh(geo, S3.matFigJ, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
-      list.forEach((o, i) => { m.compose(new THREE.Vector3(o.x, th(G, o.x, o.z), o.z), q.setFromEuler(e.set(0, o.ry, 0)), new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m); im.setColorAt(i, col.set(o.col)); });
+      list.forEach((o, i) => { m.compose(new THREE.Vector3(o.x, gy(o.x, o.z), o.z), q.setFromEuler(e.set(0, o.ry, 0)), new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m); im.setColorAt(i, col.set(o.col)); });
       im.frustumCulled = false; c.grp.add(im);
     };
     const end = c.spot;
@@ -245,7 +247,7 @@ const Show = {
         for (let k = Math.max(0, Math.ceil((t - (L - 20) / V) / EVERY)); k * EVERY <= t; k++) {
           const d = 20 + (t - k * EVERY) * V, ph = (d - D0) / GAP * Math.PI, in_ = d > D0 - GAP && d < L - 45;
           const q = rider('ski', d, in_ ? Math.cos(ph) * amp : 0, in_ ? Math.sin(ph) * 0.45 : 0, (k * 5) % SKIER_COLORS.length);
-          if (G.speed > 0 && Math.random() < 0.3) S3.emit('soft', { x: q.x, y: th(G, q.x, q.z) + 0.5, z: q.z, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 5, life: 0.8, max: 0.8, size: 2.4, grow: 1.5, col: [1, 1, 1], g: -3 });
+          if (G.speed > 0 && Math.random() < 0.3) S3.emit('soft', { x: q.x, y: gy(q.x, q.z) + 0.5, z: q.z, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 5, life: 0.8, max: 0.8, size: 2.4, grow: 1.5, col: [1, 1, 1], g: -3 });
         }
       });
     } else if (c.id === 'bikerace') {
@@ -259,7 +261,7 @@ const Show = {
       c.draw.push((t) => {
         for (let k = Math.max(0, Math.ceil((t - (L - 12) / V) / EVERY)); k * EVERY <= t; k++) {
           const d = 12 + (t - k * EVERY) * V, q = rider('bike', d, Math.sin(d / 23 + k) * W * 0.18, Math.cos(d / 23 + k) * 0.25, (k * 7) % SKIER_COLORS.length);
-          if (G.speed > 0 && Math.random() < 0.2) S3.emit('soft', { x: q.x, y: th(G, q.x, q.z) + 0.3, z: q.z, vx: (Math.random() - 0.5) * 3, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 0.9, max: 0.9, size: 2, grow: 1.8, col: [0.62, 0.5, 0.38], g: -1 });
+          if (G.speed > 0 && Math.random() < 0.2) S3.emit('soft', { x: q.x, y: gy(q.x, q.z) + 0.3, z: q.z, vx: (Math.random() - 0.5) * 3, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 0.9, max: 0.9, size: 2, grow: 1.8, col: [0.62, 0.5, 0.38], g: -1 });
         }
       });
     } else {
@@ -273,7 +275,7 @@ const Show = {
         for (let i = 0; i < N; i++) {
           const d = from + (t * V + Math.max(0, L - from - 280)) % round - i * SP, sp = tor[i];
           if (d < from || d > L - 6) { sp.visible = false; continue; }
-          const q = rider('ski', d, Math.sin(d / 38) * W * 0.3, Math.cos(d / 38) * 0.35, (i * 5) % SKIER_COLORS.length), y = th(G, q.x, q.z);
+          const q = rider('ski', d, Math.sin(d / 38) * W * 0.3, Math.cos(d / 38) * 0.35, (i * 5) % SKIER_COLORS.length), y = gy(q.x, q.z);
           sp.visible = true; sp.position.set(q.x, y + 2.6, q.z);
           if (G.speed > 0 && Math.random() < 0.12) S3.emit('glow', { x: q.x, y: y + 2.8, z: q.z, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.7, max: 0.7, size: 2, col: [1, 0.6, 0.2], g: 1 });
         }

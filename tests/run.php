@@ -15,6 +15,7 @@ use App\Http;
 use App\Migrator;
 use App\Paths;
 use App\Saves;
+use App\Track;
 
 ob_start(); // Ausgabe puffern, damit Sitzungsfunktionen wie im Webserver arbeiten (Header noch nicht gesendet)
 $fail = 0;
@@ -288,6 +289,164 @@ for ($i = 0; $i < Guestbook::SHOW; $i++) {
 }
 check('es werden höchstens ' . Guestbook::SHOW . ' gezeigt', count(Guestbook::list($uid)) === Guestbook::SHOW);
 check('löschen', Guestbook::delete($uid, $g1['entry']['id']) && !Guestbook::delete($uid, $g1['entry']['id']) && !in_array($g1['entry']['id'], array_column(Guestbook::list($uid), 'id'), true));
+
+echo "Spielauswertung\n";
+// API-Aufruf wie im Webserver: Status und Ausgabe
+$api = static function (string $method, string $path, ?string $body = null, bool $csrf = true): array {
+    $_SERVER['HTTP_X_PISTENGAUDI'] = $csrf ? '1' : '';
+    $_SERVER['CONTENT_TYPE'] = 'application/json';
+    Http::$input = $body;
+    $_GET = [];
+    parse_str((string) parse_url($path, PHP_URL_QUERY), $_GET);
+    $path = (string) parse_url($path, PHP_URL_PATH);
+    http_response_code(200);
+    ob_start();
+    App\Api::handle($method, $path);
+    $out = (string) ob_get_clean();
+    Http::$input = null;
+    return [http_response_code(), $out];
+};
+$pkt = static fn (array $ev, array $over = []): string => (string) json_encode($over + ['se' => 'k3f9x2', 'g' => 812734551, 'platz' => 1, 'modus' => 'karriere', 'karte' => 'montafon', 'v' => '2.58.0', 'ev' => $ev]);
+$evBau = [12, 'bau', '1w3', ['aktion' => 'neu', 'art' => 'lift', 'typ' => 'schlepp', 'kosten' => 85000, 'geld' => 215000]];
+$evTag = [301, 'tag', '1w3', ['gaeste' => 120, 'zufr' => 62.5, 'wetter' => 'sonne', 'besch' => ['queue', 'hunger'], 'tempo' => [0, 40, 150, 0, 0, 0], 'ruf' => null]];
+$month = Track::dir() . '/' . gmdate('Y-m') . '.jsonl';
+$lines = static fn (): array => is_file($month) ? array_values(array_filter(explode("\n", (string) file_get_contents($month)))) : [];
+// Kopf einer ZIP-Datei lesen (eigener kleiner Leser: prüft das selbst geschriebene Format, auch ohne Erweiterung zip)
+$unzip = static function (string $zip): array {
+    $eocd = strrpos($zip, pack('V', 0x06054b50));
+    if ($eocd === false) {
+        return [];
+    }
+    $e = unpack('Vsig/vd/vdc/ven/vtot/Vsize/Voff/vcl', substr($zip, $eocd, 22));
+    $out = [];
+    $pos = $e['off'];
+    for ($i = 0; $i < $e['tot']; $i++) {
+        $c = unpack('Vsig/vmade/vneed/vflag/vmeth/vtime/vdate/Vcrc/Vcsize/Vsize/vnlen/vxlen/vclen/vdisk/viattr/Veattr/Voff', substr($zip, $pos, 46));
+        $name = substr($zip, $pos + 46, $c['nlen']);
+        $l = unpack('Vsig/vneed/vflag/vmeth/vtime/vdate/Vcrc/Vcsize/Vsize/vnlen/vxlen', substr($zip, $c['off'], 30));
+        $data = (string) gzinflate(substr($zip, $c['off'] + 30 + $l['nlen'] + $l['xlen'], $c['csize']));
+        $out[$name] = ['data' => $data, 'ok' => $l['sig'] === 0x04034b50 && crc32($data) === $c['crc'] && $l['crc'] === $c['crc'] && strlen($data) === $c['size'] && $l['size'] === $c['size']];
+        $pos += 46 + $c['nlen'] + $c['xlen'] + $c['clen'];
+    }
+    return $out;
+};
+check('Datenschutz beschreibt die Auswertung (Pseudonym, 6 Monate, Widerspruch, KI)', str_contains($ds, 'Auswertung des Spielverlaufs') && str_contains($ds, 'Pseudonym') && str_contains($ds, '6 Monate') && str_contains($ds, 'Art. 21 DSGVO') && str_contains($ds, 'Anthropic') && !str_contains($ds, 'ohne Analyse- oder Tracking-Dienste'));
+putenv('ADMIN_EMAILS=a@b.de');
+Auth::logout();
+check('ohne Anmeldung 401', $api('POST', '/track', $pkt([$evBau]))[0] === 401);
+Auth::login('sub-2', 'c@d.de', 'Carl', '');
+check('ohne X-Pistengaudi abgelehnt', $api('POST', '/track', $pkt([$evBau]), false)[0] === 403);
+check('nach der Installation aus: 410', !Track::enabled() && $api('POST', '/track', $pkt([$evBau]))[0] === 410);
+check('dabei entsteht keine Datei (auch kein Salz)', !is_dir(Track::dir()) || glob(Track::dir() . '/*') === []);
+check('Schalter und Größe nur für Admins', $api('GET', '/admin/track')[0] === 403 && $api('PUT', '/admin/track', '{"an":true}')[0] === 403 && !Track::enabled());
+check('Download nur für Admins', $api('GET', '/admin/auswertung')[0] === 403);
+Auth::login('sub-1', 'a@b.de', 'Anna B.', '');
+[$st, $out] = $api('PUT', '/admin/track', '{"an":true}');
+$u = json_decode($out, true);
+check('Admin schaltet ein', $st === 200 && Track::enabled() && $u['an'] === true && $u['bytes'] === 0 && $u['monate'] === [] && $u['grenzeMonat'] === Track::MAX_MONTH && $u['aufbewahrung'] === 6);
+check('ungültiger Schalter abgelehnt', $api('PUT', '/admin/track', '{"an":"ja"}')[0] === 422 && Track::enabled());
+Auth::login('sub-2', 'c@d.de', 'Carl', '');
+$_SERVER['REMOTE_ADDR'] = '192.0.2.44';
+$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (iPhone) Testbrowser';
+check('eingeschaltet: gültiges Paket 204', $api('POST', '/track', $pkt([$evBau, $evTag]))[0] === 204);
+$L = $lines();
+$row = json_decode($L[0] ?? '', true);
+check('eine Zeile mit Pseudonym und Serverzeit', count($L) === 1 && $row['p'] === Track::pseudonym($uid2) && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/', $row['ts']) === 1 && $row['g'] === 812734551 && count($row['ev']) === 2 && $row['ev'][1][3]['besch'] === ['queue', 'hunger']);
+check('ohne E-Mail, Name, IP und Browserkennung', !str_contains($L[0], 'c@d.de') && !str_contains($L[0], 'Carl') && !str_contains($L[0], '192.0.2.44') && !str_contains($L[0], '198.51.100.9') && !str_contains($L[0], 'iPhone') && !isset($row['ip']));
+check('Pseudonym: 12 Zeichen, gleiches Konto gleich, anderes Konto anders', preg_match('/^[0-9a-f]{12}$/', Track::pseudonym($uid)) === 1 && Track::pseudonym($uid2) === $row['p'] && Track::pseudonym($uid) !== Track::pseudonym($uid2));
+check('Salz mit 32 Byte, nur für den Server lesbar', strlen((string) file_get_contents(Track::dir() . '/salz')) === 32 && (fileperms(Track::dir() . '/salz') & 0077) === 0);
+check('zu großer Körper: 413, nichts geschrieben', $api('POST', '/track', $pkt([$evBau], ['x' => str_repeat('a', Track::MAX_BODY)]))[0] === 413 && count($lines()) === 1);
+check('unbekannter Typ: nichts geschrieben', $api('POST', '/track', $pkt([[5, 'klick', '1w3', ['x' => 1]]]))[0] === 204 && count($lines()) === 1);
+check('Freitext in den Daten: nichts geschrieben', $api('POST', '/track', $pkt([[5, 'bau', '1w3', ['typ' => 'Hallo Welt!']], [6, 'nein', '1w3', ['was' => 'lift', 'mail' => 'a@b.de']]]))[0] === 204 && count($lines()) === 1);
+check('zu tief, Liste statt Objekt, ungültige Spielzeit: nichts geschrieben', $api('POST', '/track', $pkt([[5, 'bau', '1w3', ['a' => [['b' => 1]]]], [5, 'bau', '1w3', [1, 2]], [5, 'bau', 'Jahr 1', ['typ' => 'lift']], [-1, 'bau', '1w3', []]]))[0] === 204 && count($lines()) === 1);
+check('ungültige Kopfangaben oder mehr als 100 Ereignisse: nichts geschrieben', $api('POST', '/track', $pkt([$evBau], ['modus' => 'cheat']))[0] === 204 && $api('POST', '/track', $pkt([$evBau], ['v' => '<b>']))[0] === 204
+    && $api('POST', '/track', $pkt(array_fill(0, 101, $evBau)))[0] === 204 && $api('POST', '/track', 'kein json')[0] === 204 && count($lines()) === 1);
+check('ungültige Ereignisse fallen weg, gültige bleiben', $api('POST', '/track', $pkt([[5, 'klick', '1w3', []], [7, 'ui', '', ['reiter_finance' => 2]]]))[0] === 204 && count($lines()) === 2 && count(json_decode($lines()[1], true)['ev']) === 1 && str_contains($lines()[1], '"ui","",{"reiter_finance":2}'));
+Auth::login('sub-1', 'a@b.de', 'Anna B.', '');
+$api('POST', '/track', $pkt([$evBau], ['platz' => 3, 'modus' => 'sandbox', 'karte' => 'fantasie']));
+[$st, $out] = $api('GET', '/admin/track');
+$u = json_decode($out, true);
+clearstatcache();
+check('Größenanzeige stimmt mit der Datei überein', $st === 200 && count($lines()) === 3 && $u['bytes'] === filesize($month) && $u['monate'][0]['monat'] === gmdate('Y-m') && $u['monate'][0]['bytes'] === filesize($month) && $u['aeltester'] === gmdate('Y-m'));
+// Monatsgrenze: Datei auf MAX_MONTH aufblähen (dünn, belegt keinen Platz)
+$big = Track::dir() . '/' . gmdate('Y-m', strtotime('+40 days')) . '.jsonl';
+$h = fopen($big, 'w'); ftruncate($h, Track::MAX_MONTH); fclose($h);
+check('volle Monatsdatei: nichts mehr geschrieben', !Track::store($uid, $pkt([$evBau]), strtotime('+40 days')) && filesize($big) === Track::MAX_MONTH);
+unlink($big);
+// Widerspruch
+$pCarl = Track::exclude($uid2);
+Auth::login('sub-2', 'c@d.de', 'Carl', '');
+check('Konto auf der Widerspruchsliste: 410, nichts geschrieben', Track::excluded($pCarl) && $api('POST', '/track', $pkt([$evBau]))[0] === 410 && count($lines()) === 3);
+check('Widerspruchsliste ohne doppelte Einträge', Track::exclude($uid2) === $pCarl && count(file(Track::dir() . '/ohne')) === 1);
+file_put_contents(Track::dir() . '/ohne', '');
+// Kennzahlen eines Spielstands (Quelle A)
+$snap = Track::snapshot(['format' => 'gipfelglueck', 'mode' => 'karriere', 'map' => 'montafon', 'year' => 3, 'season' => 'winter', 'day' => 11, 'money' => 412000.4, 'loan' => 0, 'reputation' => 0.7123, 'record' => 840, 'price' => 44, 'tutorial' => -1,
+    'lifts' => [['type' => 'schlepp', 'name' => 'Annas Lift'], ['type' => 'schlepp'], ['type' => 'sessel4', 'build' => ['days' => 3]], ['type' => 'gondel', 'feeder' => true]],
+    'paths' => [['type' => 'piste', 'name' => 'Geheimtipp'], ['type' => 'rodel']], 'buildings' => [['type' => 'huette', 'level' => 2, 'name' => 'Zur Gams'], ['type' => 'huette'], ['type' => 'kanone'], ['type' => '<script>']],
+    'village' => ['done' => ['bus']], 'goalsDone' => ['lift1', 'piste2'], 'seals' => ['x'], 'history' => [[], []], 'seasonLog' => [['year' => 1, 'season' => 'winter', 'income' => 310000, 'costs' => 240000, 'pause' => 10000, 'tax' => 9000, 'guests' => 8200, 'build' => 5]]]);
+check('Spielstand: Zahlen und Typen je Art', $snap['modus'] === 'karriere' && $snap['karte'] === 'montafon' && $snap['tag'] === 12 && $snap['geld'] === 412000 && $snap['ruf'] === 0.71
+    && $snap['lifte'] === ['schlepp' => 2, 'sessel4' => 1] && $snap['zubringer'] === 1 && $snap['wege'] === ['piste' => 1, 'rodel' => 1] && $snap['gebaeude'] === ['huette' => ['1' => 1, '2' => 1], 'kanone' => ['1' => 1]] && $snap['baustellen'] === 1
+    && $snap['dorf'] === ['bus'] && $snap['ziele'] === 2 && $snap['siegel'] === 1 && $snap['tage'] === 2 && $snap['saisons'][0] === ['j' => 1, 's' => 'winter', 'ein' => 310000, 'aus' => 250000, 'steuer' => 9000, 'bau' => 5, 'gaeste' => 8200]);
+check('Spielstand: keine frei vergebenen Namen, fehlende Felder bleiben weg', !str_contains((string) json_encode($snap), 'Anna') && !str_contains((string) json_encode($snap), 'Gams') && !str_contains((string) json_encode($snap), 'script')
+    && !isset(Track::snapshot(['format' => 'gipfelglueck'])['geld']) && Track::snapshot(['format' => 'gipfelglueck'])['karte'] === 'fantasie');
+// Download
+Saves::store($uid2, 2, json_encode(['format' => 'gipfelglueck', 'v' => 2, 'mode' => 'karriere', 'map' => 'montafon', 'year' => 2, 'money' => 5000, 'lifts' => [['type' => 'schlepp', 'name' => 'Carls Lift']]]), 'force', '2.58.0', '{"name":"Carls Gebiet"}');
+Auth::login('sub-1', 'a@b.de', 'Anna B.', '');
+[$st, $zip] = $api('GET', '/admin/auswertung?monate=3');
+$Z = $unzip($zip);
+$salt = (string) file_get_contents(Track::dir() . '/salz');
+$all = implode("\n", array_column($Z, 'data'));
+check('Download: ZIP mit den erwarteten Dateien', $st === 200 && array_keys($Z) === ['LIESMICH.md', 'ereignisse-' . gmdate('Y-m') . '.jsonl', 'spielstaende.jsonl', 'gaestebuch.jsonl'] && !in_array(false, array_column($Z, 'ok'), true));
+check('Download: Ereignisse unverändert, kein Salz', $Z['ereignisse-' . gmdate('Y-m') . '.jsonl']['data'] === file_get_contents($month) && !str_contains($zip, 'salz') && !str_contains($zip, $salt) && !str_contains($all, $salt) && !str_contains($all, bin2hex($salt)));
+check('Download: ohne E-Mail-Adressen und Namen', !str_contains($all, 'a@b.de') && !str_contains($all, 'c@d.de') && !str_contains($all, 'Carl') && !str_contains($all, 'Talfahrer') && !str_contains($all, 'Anna'));
+$sl = array_map(static fn ($l) => json_decode($l, true), array_filter(explode("\n", $Z['spielstaende.jsonl']['data'])));
+$carlSave = array_values(array_filter($sl, static fn ($r) => $r['p'] === Track::pseudonym($uid2) && $r['platz'] === 2))[0] ?? null;
+check('Download: Spielstände mit Pseudonym (Quelle A)', count($sl) === count(App\Db::pdo()->query('SELECT 1 FROM save_slots')->fetchAll()) && $carlSave !== null && $carlSave['lifte'] === ['schlepp' => 1] && $carlSave['v'] === '2.58.0' && $carlSave['geld'] === 5000);
+$gl = array_map(static fn ($l) => json_decode($l, true), array_filter(explode("\n", $Z['gaestebuch.jsonl']['data'])));
+check('Download: Gästebuch mit Pseudonym statt Namen', count($gl) > 0 && in_array(Track::pseudonym($uid2), array_column($gl, 'p'), true) && in_array('Mehr Lifte bitte', array_column($gl, 'text'), true) && !isset($gl[0]['name']));
+check('Download: LIESMICH beschreibt alle Ereignistypen', !array_filter(array_keys(Track::TYPES), static fn ($t) => !str_contains($Z['LIESMICH.md']['data'], '### `' . $t . '`')) && str_contains($Z['LIESMICH.md']['data'], 'spielstaende.jsonl'));
+if (class_exists('ZipArchive')) {
+    $zf = tempnam(sys_get_temp_dir(), 'pgzip');
+    file_put_contents($zf, $zip);
+    $za = new ZipArchive();
+    check('Download: ZipArchive liest das Paket', $za->open($zf) === true && $za->numFiles === 4 && $za->getFromName('gaestebuch.jsonl') === $Z['gaestebuch.jsonl']['data']);
+    $za->close();
+    unlink($zf);
+}
+App\Admin::setBlocked($uid, $uid2, true, 'Test');
+$Zb = $unzip(file_get_contents($f = Track::export(0)) ?: '');
+unlink($f);
+check('Download: gesperrte Konten fehlen in Spielständen und Gästebuch', !str_contains($Zb['spielstaende.jsonl']['data'], Track::pseudonym($uid2)) && !str_contains($Zb['gaestebuch.jsonl']['data'], Track::pseudonym($uid2)));
+App\Admin::setBlocked($uid, $uid2, false);
+// Löschen, Aufbewahrung, Abschalten
+$before = count($lines());
+Track::store($uid2, $pkt([$evTag]));
+$mine = static fn (int $u): int => count(array_filter($lines(), static fn ($l) => json_decode($l, true)['p'] === Track::pseudonym($u)));
+$nCarl = $mine($uid2);
+$nAnna = $mine($uid);
+check('forget entfernt genau die Zeilen eines Kontos', $nCarl >= 2 && $nAnna >= 1 && Track::forget($uid2) === $nCarl && $mine($uid2) === 0 && $mine($uid) === $nAnna && count($lines()) === $before + 1 - $nCarl);
+$old = Track::dir() . '/' . gmdate('Y-m', gmmktime(0, 0, 0, (int) gmdate('n') - 6, 1, (int) gmdate('Y'))) . '.jsonl';
+$keep = Track::dir() . '/' . gmdate('Y-m', gmmktime(0, 0, 0, (int) gmdate('n') - 5, 1, (int) gmdate('Y'))) . '.jsonl';
+file_put_contents($old, "{}\n");
+file_put_contents($keep, "{}\n");
+Track::prune();
+check('prune löscht Monate älter als 6 Monate', !is_file($old) && is_file($keep) && is_file($month));
+file_put_contents($old, "{}\n");
+$next = gmmktime(0, 0, 0, (int) gmdate('n') + 1, 15, (int) gmdate('Y'));
+Track::store($uid, $pkt([$evBau]), $next);
+check('neue Monatsdatei räumt auf', !is_file($old) && !is_file($keep) && is_file(Track::dir() . '/' . gmdate('Y-m', $next) . '.jsonl'));
+unlink(Track::dir() . '/' . gmdate('Y-m', $next) . '.jsonl');
+check('Download nur der letzten Monate', array_keys($unzip(file_get_contents($f = Track::export(1)) ?: ''))[1] === 'ereignisse-' . gmdate('Y-m') . '.jsonl');
+unlink($f);
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../bin/console') . ' track:forget a@b.de 2>&1', $cout, $crc);
+check('Konsole: track:forget löscht und setzt auf die Widerspruchsliste', $crc === 0 && $mine($uid) === 0 && Track::excluded(Track::pseudonym($uid)) && str_contains(implode("\n", $cout), 'Widerspruchsliste'));
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../bin/console') . ' track:forget niemand@x.de 2>&1', $cout2, $crc2);
+check('Konsole: unbekannte E-Mail-Adresse', $crc2 === 1);
+[$st, $out] = $api('PUT', '/admin/track', '{"an":false}');
+check('Abschalten löscht nichts, danach 410', $st === 200 && json_decode($out, true)['an'] === false && is_file($month) && $api('POST', '/track', $pkt([$evBau]))[0] === 410);
+putenv('ADMIN_EMAILS');
+array_map('unlink', glob(Track::dir() . '/*') ?: []);
+@rmdir(Track::dir());
 
 // aufräumen
 array_map('unlink', glob($tmp . '/sessions/*') ?: []);

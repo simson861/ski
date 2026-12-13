@@ -1,12 +1,14 @@
 #!/usr/bin/env php
 <?php
-// Kommandozeile: php bin/console migrate | status
+// Kommandozeile: php bin/console migrate | status | track:forget <E-Mail|ID>
 declare(strict_types=1);
 
 require __DIR__ . '/../src/bootstrap.php';
 
+use App\Db;
 use App\Migrator;
 use App\Paths;
+use App\Track;
 
 $cmd = $argv[1] ?? 'help';
 switch ($cmd) {
@@ -21,7 +23,29 @@ switch ($cmd) {
         echo 'Angewendet: ' . (implode(', ', Migrator::applied()) ?: '–') . PHP_EOL;
         echo 'Offen: ' . (implode(', ', $pending) ?: '–') . PHP_EOL;
         exit($pending ? 1 : 0);
+    case 'track:forget':
+        // Löschwunsch oder Widerspruch (Art. 17/21 DSGVO): Daten der Spielauswertung entfernen, nichts Neues mehr sammeln
+        $who = trim((string) ($argv[2] ?? ''));
+        if ($who === '') {
+            echo "Aufruf: php bin/console track:forget <E-Mail|ID>\n";
+            exit(1);
+        }
+        if (ctype_digit($who)) {
+            $uid = (int) $who; // auch für schon gelöschte Konten: das Pseudonym hängt nur an der ID
+        } else {
+            $st = Db::pdo()->prepare('SELECT id FROM users WHERE lower(email) = lower(?)');
+            $st->execute([$who]);
+            $uid = (int) $st->fetchColumn();
+            if ($uid <= 0) {
+                echo 'Kein Konto mit der E-Mail-Adresse ' . $who . " gefunden.\n";
+                exit(1);
+            }
+        }
+        $n = Track::forget($uid);
+        $p = Track::exclude($uid);
+        echo 'Konto #' . $uid . ' (Pseudonym ' . $p . '): ' . $n . ' Zeile(n) der Spielauswertung gelöscht, steht jetzt auf der Widerspruchsliste.' . PHP_EOL;
+        exit(0);
     default:
-        echo "Pistengaudi-Konsole\n  php bin/console migrate   Datenbank anlegen/aktualisieren (ohne Rückfragen)\n  php bin/console status    offene Migrationen anzeigen\n";
+        echo "Pistengaudi-Konsole\n  php bin/console migrate   Datenbank anlegen/aktualisieren (ohne Rückfragen)\n  php bin/console status    offene Migrationen anzeigen\n  php bin/console track:forget <E-Mail|ID>   Daten der Spielauswertung eines Kontos löschen und nichts mehr sammeln\n";
         exit($cmd === 'help' ? 0 : 1);
 }

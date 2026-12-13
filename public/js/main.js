@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '2.57.1';
+const GAME_VERSION = '3.0.0';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
@@ -11,6 +11,7 @@ const Game = {
     S3.init($('#game'));
     Input.init($('#game'));
     UI.init();
+    Track.init(); // Spielauswertung (an/aus bestimmt der Server)
     this.watchCrash(); // vor dem ersten Geländeaufbau
     this.setupStart();
     this.showStart();
@@ -41,6 +42,7 @@ const Game = {
       this.wasIdle = idle; this.lastDraw = now;
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
       if (G && !this.demo && !this.skipping && !idle) this.autoQuality(raw);
+      if (G && !this.demo && !this.skipping && !idle) Track.frame(raw);
       if (G) {
         if (this.demo) { S3.cam.yaw += dt * 0.03; demoTick(G, dt); }
         else if (this.skipping) this.skipTick();
@@ -96,6 +98,7 @@ const Game = {
       e.preventDefault(); // sonst gibt der Browser den Kontext nie zurück (three.js tut das auch)
       if (this.ctxLost) return;
       this.ctxLost = true;
+      Track.ev('technik', { art: 'kontext', sichtbar: !document.hidden });
       // mitten im Spiel verloren (nicht im Hintergrund oder gleich nach dem Zurückkehren): Der Speicher reicht nicht
       if (!document.hidden && performance.now() - this.shownAt > 10000) S3.setLowMem();
       this.save();
@@ -118,6 +121,7 @@ const Game = {
     if (!S3.isMobile() || Bench.on) return;
     const KEY = 'gipfelglueck-run', mark = () => { Store.set(KEY, document.hidden ? '0' : '1'); if (!document.hidden) this.shownAt = performance.now(); };
     if (Store.get(KEY) === '1') {
+      Track.ev('technik', { art: 'absturz' });
       S3.setLowMem();
       if (!S3.lowMem) { S3.lowMem = S3.autoQ = true; S3.setQuality(S3.defaultQuality(), false, true); }
       UI.toast('📉 Das Spiel wurde zuletzt unerwartet beendet, vermutlich war der Speicher voll. Die Grafik läuft jetzt sparsamer – ändern kannst du das im Menü unter „Grafikqualität“.', 'info', null, 9000);
@@ -309,6 +313,7 @@ const Game = {
       const G = newGame(mode, 0, { map, feeders });
       G.speed = mode === 'sandbox' ? 1 : 0;
       this.slot = slot || Slots.firstFree() || Slots.cur;
+      Track.spiel(G, 'neu');
       this.use(G);
       // noch nicht speichern: erst wenn gebaut wurde (siehe save) – nur Anschauen belegt keinen Platz und
       // überschreibt keinen alten Spielstand
@@ -412,6 +417,7 @@ const Game = {
         G.speed = 0;
         this.viewing = view || null;
         if (view) { G.tutorial = -1; G.speed = 1; }
+        if (!view) Track.spiel(G, 'geladen');
         this.use(G);
         this.viewUi();
         if (view) UI.toast('👀 Du siehst dir das Skigebiet von <b>' + escapeHtml(view.name) + '</b> an. Schau dich um, tippe Pisten, Lifte und Gäste an – gespeichert wird hier nichts.', 'info', null, 8000);

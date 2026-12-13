@@ -3,18 +3,19 @@
 
 let TEX = 2048;               // Kantenlänge der Geländetextur (S3.splatRes: 4096 ab „Hoch“, sonst 2048)
 const QUAL = {
-  niedrig: { name: 'Niedrig', dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
-  mittel:  { name: 'Mittel', dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 2048 },
-  hoch:    { name: 'Hoch', dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 4096 },
-  ultra:   { name: 'Ultra', dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true, tex: 4096 },
+  niedrig: { name: 'Niedrig', close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
+  mittel:  { name: 'Mittel', close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 2048 },
+  hoch:    { name: 'Hoch', close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 4096 },
+  ultra:   { name: 'Ultra', close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
 const PLACE_FAR = [Infinity, 12000, 9000, 3000];
+// close: Reichweite der Nahstufe (Nahmodelle von Fahrzeugen und Figuren) in Metern zur Kamera; 0 = keine Nahstufe
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
 // Nahstufe der Ortshäuser echter Karten: Kachelgröße, größte Kameraentfernung, Abstand über dem Radius (QUAL.town) bis zum Wegräumen
 const TOWN_LOD = { cell: 160, dist: 750, keep: 220 };
-const FIG_LOD = 520; // ab dieser Kameraentfernung die einfachen Figuren
+const FIG_LOD = { near: 80, mid: 350 }; // Meter zur Kamera je Figur: Nahmodell bis near (nur wenn QUAL.close > 0), Mittelstufe bis mid, darüber Fernstufe
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 const LOWMEM_DAYS = 14; // so lange nach einem Absturz bleibt ein Handy oder Tablet auf der sparsamen Grafik
 const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
@@ -217,9 +218,16 @@ const S3 = {
     this.patchBuildings(this.matBodyM, true); this.patchBuildings(this.matRoofM, true);
     this.mergedMat = new Map([[this.matBody, this.matBodyM], [this.matRoof, this.matRoofM], [this.matWin, this.matWin]]);
     this.matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+    this.matGlassSt = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }); // Glashaube der Stationen
+    // Figuren: Jacke und Rest in einer Geometrie, die Instanzfarbe wirkt nur, wo aTint = 1 (figMerge)
     this.matFig = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.matFigJ = new THREE.MeshLambertMaterial({ vertexColors: true });
-    for (const m of [this.matBody, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matTreeV, this.matFig, this.matFigJ]) this.patchSun(m);
+    this.matFig.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint;')
+        .replace('#include <color_vertex>', THREE.ShaderChunk.color_vertex.replace('vColor.rgb *= instanceColor.rgb;', 'vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, aTint);'));
+    };
+    this.matFig.customProgramCacheKey = () => 'figT';
+    this.matFigJ = new THREE.MeshLambertMaterial({ vertexColors: true }); // ganz eingefärbt (Publikum in show.js)
+    for (const m of [this.matBody, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matTreeV, this.matFig, this.matFigJ, this.matGlass, this.matGlassSt]) this.patchSun(m);
     this.glowTex = radialTexture([[0, 'rgba(255,240,200,1)'], [0.25, 'rgba(255,200,120,0.6)'], [1, 'rgba(255,180,100,0)']]);
     this.lightPoolTex = radialTexture([[0, 'rgba(255,245,215,0.9)'], [0.5, 'rgba(255,235,190,0.35)'], [1, 'rgba(255,230,180,0)']]);
     this.puffTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']], 64);
@@ -338,6 +346,7 @@ const S3 = {
     this.freeOsm();
     this.treeGroup = null; this.treeChunks = []; this.treeRegions = []; this.treeMake = null;
     this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null; this.cuts = null; this.cutCache = null; this.cutSig = null;
+    this.bankGrid = this.bankOf = this.bankP = null; this.bankN = 0;
   },
 
   // Teil aus der Szene nehmen und seine eigenen Netze auf der Grafikkarte freigeben (gemeinsame Modelle bleiben).
@@ -525,7 +534,7 @@ const S3 = {
         float bNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-        float bH = 0.0;
+        float bH = 0.0, bGl = 1.0;
         int bm = int(vMat + 0.5);
         if (bm > 0) {
           vec3 an = abs(vLn);
@@ -586,11 +595,17 @@ const S3 = {
           } else if (bm == 11) { // Sand: feine Körnung, flache Wellen
             float n = bNoise(uv * 9.0) * 0.5 + bNoise(uv * 38.0) * 0.5, w = bNoise(uv * vec2(0.7, 2.6));
             k = 0.9 + 0.1 * n + 0.08 * w; bH = n * 0.25 + w * 0.5;
+          } else if (bm == 12) { // Glas: senkrechte Sprossen alle 1,1 m (Spiegelung siehe unten)
+            k = mix(0.3, 1.0, smoothstep(0.487, 0.472, abs(fract(uv.x / 1.1) - 0.5)));
+          } else if (bm == 14) { // Polster: Steppnähte alle 12 cm, weiche Wölbung dazwischen, feines Gewebe
+            float f = fract(uv.x / 0.12), s = smoothstep(0.0, 0.18, f) * smoothstep(1.0, 0.82, f), n = bNoise(uv * 12.0);
+            k = (0.86 + 0.12 * s) * (0.98 + 0.04 * n); bH = s * 0.4;
           }
           // feine Muster mit der Pixelgröße ausblenden (kein Flimmern aus der Ferne)
           float bAA = smoothstep(0.035, 0.12, length(fwidth(uv)));
           k = mix(k, 0.92, bAA); bH *= 1.0 - bAA;
           diffuseColor.rgb *= k;
+          if (bm == 12) bGl = k;
         }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (bm > 0) {
@@ -600,9 +615,22 @@ const S3 = {
           vec2 bdh = vec2(dFdx(bH), dFdy(bH)) * 0.6;
           vec3 bgrad = sign(bdet) * (bdh.x * br1 + bdh.y * br2);
           normal = normalize(abs(bdet) * normal - bgrad);
-        }`);
+        }
+        if (bm == 12) { // Glas (deckend): Tönung aus der Eckpunktfarbe, je flacher der Blick, desto mehr Himmel
+          float bFr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.64, 0.84) * bGl, 0.25 + 0.6 * bFr);
+        }`)
+        // Glanzlicht für Lack (13) und Glas (12): im Verhältnis zum schon gedämpften direkten Licht (Berg- und
+        // Wolkenschatten aus patchSun, Schattenkarte), sonst bliebe es im Schatten hell. Lambert kennt kein directSpecular.
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+        if (bm == 12 || bm == 13) {
+          float bS = pow(max(dot(normal, normalize(directionalLights[0].direction + normalize(vViewPosition))), 0.0), bm == 12 ? 90.0 : 40.0) * (bm == 12 ? 0.5 : 0.25);
+          reflectedLight.directDiffuse += reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(0.002)) * bS;
+        }
+        #endif`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM2' : 'bld2');
+    mat.customProgramCacheKey = () => (merged ? 'bldM3' : 'bld3');
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
@@ -1567,11 +1595,12 @@ const S3 = {
 
   // ---------- Modelle ----------
   modelCache: {},
-  model(key, fn) { if (!this.modelCache[key]) { const m = fn(); for (const g of [m.body, m.roof, m.win]) if (g) g.shared = true; this.modelCache[key] = m; } return this.modelCache[key]; },
+  model(key, fn) { if (!this.modelCache[key]) { const m = fn(); for (const g of [m.body, m.roof, m.win, m.glass]) if (g) g.shared = true; this.modelCache[key] = m; } return this.modelCache[key]; },
   instModel(m, x, y, z, rot, opts = {}) {
     const grp = new THREE.Group();
     const add = (geo, mat, cast) => { if (!geo) return; const me = new THREE.Mesh(geo, mat); me.castShadow = cast; me.receiveShadow = true; me.userData.stat = true; grp.add(me); return me; };
     add(m.body, opts.mat || this.matBody, true); add(m.roof, opts.mat || this.matRoof, true); add(m.win, opts.mat || this.matWin, false);
+    const gl = add(m.glass, opts.mat || this.matGlassSt, false); if (gl) gl.renderOrder = 4; // durchsichtiges Glas (Stationen)
     grp.position.set(x, y, z); grp.rotation.y = -rot + (opts.extraRot || 0);
     grp.userData.lights = m.lights;
     if (!opts.ghost) { this.addGlows(grp, m.lights); this.nightList = null; }
@@ -1616,14 +1645,14 @@ const S3 = {
     }
     // kleine bewegte Objekte: Schatten nur aus der Nähe
     const near = this.photo || c.dist < 700;
-    for (const k in this.fig) this.fig[k].o.castShadow = this.fig[k].j.castShadow = near;
+    for (const k in this.fig) { const t = this.fig[k].t; for (let i = 0; i < 2; i++) if (t[i]) t[i].im.castShadow = near; } // Fernstufe nie
     if (this.catMesh) this.catMesh.castShadow = near;
     if (this.carMesh) this.carMesh.castShadow = this.busMesh.castShadow = near;
     // nahe Liftfahrzeuge: nur wenn die Trasse den Schattenbereich berührt
     for (const l of this.G.lifts) {
       const o = this.objs.get(l.id), cars = o && o.group.userData.cars; if (!cars || !l.g) continue;
       const inArea = distSeg(c.x, c.z, l.g.ax, l.g.az, l.g.bx, l.g.bz)[0] < R;
-      for (const k in cars) cars[k].im.castShadow = inArea;
+      for (const k in cars) { cars[k].im.castShadow = inArea; if (cars[k].nh) cars[k].nh.castShadow = inArea; }
     }
   },
   // Modell mit vereinfachter Fernversion (ab LIFT_LOD.station Metern): Baukörper und Dach als Quader
@@ -1730,7 +1759,43 @@ const S3 = {
       const isFar = !!F && F.far.length > 0 && !anyNear;
       if (F) { F.isFar = isFar; for (const me of F.far) me.visible = isFar; for (const lod of F.lods) lod.visible = !isFar; }
       for (const ch of P) { ch.full.visible = !isFar && ch.near; ch.low.visible = !isFar && !ch.near; }
+      // Seil: in der Nähe beleuchtetes Sechskantrohr statt des schwarzen Kreuzes (nicht auf „Niedrig“)
+      const rp = o.group.userData.rope;
+      if (rp) {
+        const on = anyNear && this.Q.close > 0;
+        if (on && !rp.mesh) { rp.mesh = this.ropeNear(rp.P, rp.R); o.group.add(rp.mesh); }
+        if (rp.mesh) rp.mesh.visible = on;
+        rp.cross.visible = !on;
+      }
     }
+  },
+  // Seil als Sechskantrohr mit weichen Normalen entlang der Punktlisten P (erst beim ersten Gebrauch gebaut)
+  ropeNear(Ps, R) {
+    const pos = [], nor = [], idx = [], t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (const P of Ps) {
+      const base = pos.length / 3;
+      for (let k = 0; k < P.length; k++) {
+        const a = P[Math.max(0, k - 1)], c = P[Math.min(P.length - 1, k + 1)];
+        t.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]).normalize();
+        n.crossVectors(t, up).normalize(); b.crossVectors(n, t);
+        for (let j = 0; j < 6; j++) {
+          const w = j * Math.PI / 3, cx = Math.cos(w), sy = Math.sin(w);
+          const dx = n.x * cx + b.x * sy, dy = n.y * cx + b.y * sy, dz = n.z * cx + b.z * sy;
+          pos.push(P[k][0] + dx * R, P[k][1] + dy * R, P[k][2] + dz * R); nor.push(dx, dy, dz);
+        }
+      }
+      for (let k = 0; k < P.length - 1; k++) for (let j = 0; j < 6; j++) {
+        const q = base + k * 6, a = q + j, c = q + (j + 1) % 6;
+        idx.push(a, a + 6, c, c, a + 6, c + 6);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+    g.computeBoundingSphere();
+    if (!this.ropeMatN) { this.ropeMatN = new THREE.MeshLambertMaterial({ color: 0x3c3f46 }); this.patchSun(this.ropeMatN); }
+    const m = new THREE.Mesh(g, this.ropeMatN);
+    m.frustumCulled = false;
+    return m;
   },
   addGlows(grp, lights) {
     if (!lights) return;
@@ -2011,10 +2076,11 @@ const S3 = {
     for (const b of G.buildings) { live.add(b.id); this.syncBuilding(b); }
     for (const l of G.lifts) { live.add(l.id); this.syncLift(l); }
     this.bridgeList(); // vor den Wegen: ihre Bänder liegen auf den Brücken
+    this.bankPrep(); // Hindernisse für die Schneebank der Bänder
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
     this.syncCuts();
     for (const [id, o] of this.objs) if (!live.has(id)) {
-      this.drop(o.group); this.drop(o.extra);
+      this.drop(o.group); this.drop(o.extra); this.bankSet(id, null);
       if (o.cell != null) (this.cellDirty || (this.cellDirty = new Set())).add(o.cell);
       this.objs.delete(id);
     }
@@ -2030,12 +2096,12 @@ const S3 = {
     const o = this.objs.get(b.id);
     const lv = b.level || 1;
     const cap = b.type === 'teich' ? waterCap(this.G) : 0, fill = cap ? clamp((this.G.water || 0) / cap, 0, 1) : 0;
-    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '');
+    const sig = b.x + ',' + b.z + ',' + b.rot + ',' + b.y + ',' + lv + ',' + (b.build ? b.build.days : '') + (b.type === 'teich' ? ',' + Math.round(fill * 20) + this.G.season : '') + (b.ex !== undefined ? ',' + b.ex + ',' + b.ez + ',' + b.ey : '');
     if (o && o.sig === sig) return;
     if (!this.cellDirty) this.cellDirty = new Set();
     if (o) { this.drop(o.group); this.drop(o.extra); if (o.cell != null) this.cellDirty.add(o.cell); }
-    const course = BUILDINGS[b.type].course;
-    const grp = course ? this.courseModel(b.x, b.y, b.z, b.rot) : this.instModel(this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv)), b.x, b.y, b.z, b.rot);
+    const course = BUILDINGS[b.type].course, zip = BUILDINGS[b.type].zip;
+    const grp = course ? this.courseModel(b.x, b.y, b.z, b.rot) : zip ? this.zipModel(b, lv) : this.instModel(this.model('b-' + b.type + lv, () => makeBuilding(b.type, lv)), b.x, b.y, b.z, b.rot);
     grp.userData.ref = b;
     const ms = BUILDINGS[b.type].ms || 1;
     grp.scale.setScalar(ms);
@@ -2045,6 +2111,9 @@ const S3 = {
         const x = b.x - lz * Math.sin(b.rot), z = b.z + lz * Math.cos(b.rot), site = this.siteProps(0, 0, 12);
         site.position.set(8, th(this.G, x, z) - b.y, lz); grp.add(site);
       }
+    } else if (b.build && zip) {
+      // Zip-Line: Baustelle an beiden Plattformen (die Gruppe liegt im Ursprung, nicht stauchen)
+      for (const [x, y, z] of [[b.x, b.y, b.z], [b.ex, b.ey, b.ez]]) { const site = this.siteProps(0, 0, 9); site.position.set(x, y, z); grp.add(site); }
     } else if (b.build) {
       const prog = 1 - b.build.days / b.build.total;
       grp.scale.y = ms * (b.build.upgrade ? 1 : 0.15 + 0.7 * prog);
@@ -2086,6 +2155,33 @@ const S3 = {
     put('zm-finish', 0, COURSE_END);
     return grp;
   },
+  // Zip-Line: Startturm und Landeturm (beide in Seilrichtung gedreht) und Seil(e) dazwischen; Gruppe im Ursprung,
+  // alles in Weltkoordinaten. Im Bau noch ohne Seil. opts.ghost: Vorschau (ohne Lichter).
+  zipModel(b, lv, opts = {}) {
+    const grp = new THREE.Group(), ropes = (lv > 1 ? BLEVELS.zipline[lv - 2].ropes : 0) || BUILDINGS.zipline.ropes;
+    grp.add(this.instModel(this.model('b-zipline' + lv, () => makeBuilding('zipline', lv)), b.x, b.y, b.z, b.rot, opts));
+    grp.add(this.instModel(this.model('b-zip-end' + Math.min(lv, 2), () => makeBuilding('zip-end', lv)), b.ex, b.ey, b.ez, b.rot, opts));
+    if (b.build && !opts.ghost) return grp;
+    const r = zipRope(b.x, b.z, b.y, b.ex, b.ez, b.ey), n = Math.max(12, Math.ceil(r.len / 15)), R = 0.05;
+    const pos = [], idx = [], lin = [];
+    for (let i = 0; i < ropes; i++) {
+      const off = ropes > 1 ? (i ? 1 : -1) * ZIP.ropeGap / 2 : 0, P = [];
+      for (let k = 0; k <= n; k++) { const u = k / n; P.push([lerp(r.x0, r.x1, u) - r.dz * off, zipY(r, u), lerp(r.z0, r.z1, u) + r.dx * off]); }
+      for (let k = 0; k < n; k++) lin.push(...P[k], ...P[k + 1]); // 1-Pixel-Linie für die Fernsicht
+      for (const [ox, oy] of [[R, 0], [0, R]]) {
+        const base = pos.length / 3;
+        for (const q of P) pos.push(q[0] + r.dz * ox, q[1] - oy, q[2] - r.dx * ox, q[0] - r.dz * ox, q[1] + oy, q[2] + r.dx * ox);
+        for (let k = 0; k < n; k++) { const q = base + k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      }
+    }
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setIndex(idx);
+    if (!this.ropeMat) this.ropeMat = new THREE.MeshBasicMaterial({ color: 0x2a2a30, side: THREE.DoubleSide });
+    grp.add(new THREE.Mesh(rg, this.ropeMat));
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lin, 3));
+    if (!this.zipLineMat) this.zipLineMat = new THREE.LineBasicMaterial({ color: 0x2a2a30 });
+    grp.add(new THREE.LineSegments(lg, this.zipLineMat));
+    return grp;
+  },
   // Mittellinie der Rennstrecke (Weltpunkte alle 10 m) für Markierungen
   coursePts(x, z, rot) {
     const s = Math.sin(rot), c = Math.cos(rot), out = [];
@@ -2099,6 +2195,11 @@ const S3 = {
   // mit dem Geländematerial, also Schnee/Wiese wie ringsum. Nicht dort, wo Pisten, Wege, Liftstationen oder andere
   // Häuser im Weg wären. Eigener Durchgang mit eigener Kennzahl (syncCuts), damit Gebäude nicht ständig neu entstehen.
   CUT: { dw: 1.2, k: 1.15, kf: 0.75, ts: 2.5, ds: 2, wallMax: 4, min: 1.2 },
+  // Schneebank: Pisten und Rodelbahnen quer zum Hang liegen als flachere Spur im Schnee (buildRibbon/bankRows).
+  // keep: Querneigung, die bleibt; max: größte Anhebung an der Talkante (m); run: Böschung, m waagerecht je m Höhe;
+  // smooth: Glättung längs über ± Reihen; fade: Auslauf an den Pistenenden (m); ramp: Auslauf an Einmündungen, Stationen,
+  // Gebäuden, Brücken (m); min: darunter keine Bank; cell: Zellgröße des Ortsrasters für walkH (m)
+  BANK: { keep: 0.08, max: 3, run: 1.5, smooth: 5, fade: 30, ramp: 15, min: 0.25, cell: 16 },
   // Hindernisse im Böschungsbereich: Pisten, Wege und Liftstationen nehmen die Böschung in ihrer ganzen Richtung weg
   // (sonst läge die Piste in einem Graben), Häuser nur um sich herum
   cutObstacles(b, R) {
@@ -2311,19 +2412,21 @@ const S3 = {
   syncLift(l) {
     const o = this.objs.get(l.id);
     const opts = l.opts || { color: LIFTS[l.type].color, extras: [] };
-    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + opts.color + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '') + ',' + (l.prev || '') +
+    const col = liftCol(this.G, l), style = LIFTS[l.type].station === 'modern' ? this.G.liftStyle || 0 : '', through = !!l.next;
+    const sig = l.a.x + ',' + l.a.z + ',' + l.b.x + ',' + l.b.z + ',' + l.type + ',' + col + ',' + style + ',' + through + ',' + opts.extras.join('+') + ',' + (l.build ? 'bau' + l.build.days : '') + ',' + (l.prev || '') +
       ',' + l.supports.map((s) => s.f.toFixed(4) + ':' + s.top.toFixed(1)).join(';'); // Stützen ändern sich nach Bauten in der Nähe
     if (o && o.sig === sig) return;
     if (o) this.drop(o.group);
     const G = this.G, def = LIFTS[l.type], g = l.g;
     const grp = new THREE.Group(); grp.userData.ref = l;
-    const col = opts.color;
-    const sb = this.model('st-' + l.type + 'b' + col, () => makeStation(l.type, false, col)), st = this.model('st-' + l.type + 't' + col, () => makeStation(l.type, true, col));
+    // Modellschlüssel mit Farbe, Stil und Durchfahrt (modelCache lebt über Spielwechsel hinweg)
+    const kb = 'st-' + l.type + 'b' + col + 's' + style, kt = 'st-' + l.type + 't' + col + 's' + style + (through ? 'd' : '');
+    const sb = this.model(kb, () => makeStation(l.type, false, col, style, false)), st = this.model(kt, () => makeStation(l.type, true, col, style, through));
     // Mittelstation: die Talstation eines Folgeabschnitts steckt in der Bergstation des vorigen
     const mid = midBelow(G, l);
     const lods = [];
-    if (!mid) lods.push(this.lodModel(sb, 'st-' + l.type + 'b' + col, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
-    lods.push(this.lodModel(st, 'st-' + l.type + 't' + col, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
+    if (!mid) lods.push(this.lodModel(sb, kb, l.a.x, th(G, l.a.x, l.a.z), l.a.z, g.ang));
+    lods.push(this.lodModel(st, kt, l.b.x, th(G, l.b.x, l.b.z), l.b.z, g.ang));
     for (const lod of lods) grp.add(lod);
     // nachts Lichtschein unter dem Stationsdach
     if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of mid ? [l.b] : [l.a, l.b]) {
@@ -2355,8 +2458,9 @@ const S3 = {
     if (def.carrier !== 'belt' && !def.rail && !l.build) {
       const offs = def.cables === 2 ? [tr - 1.5, tr + 1.5] : def.cables === 3 ? [tr - 0.9, tr + 0.9, tr] : [tr];
       // Seil als dünner Kreuzquerschnitt (sichtbar aus allen Richtungen), Umlaufseil mit Bogen ums Umlenkrad
-      const pos = [], idx = [], lin = [], R = def.cables >= 2 ? 0.09 : 0.065;
+      const pos = [], idx = [], lin = [], R = def.cables >= 2 ? 0.09 : 0.065, ropeP = [];
       const strip = (P) => {
+        ropeP.push(P); // für das beleuchtete Seil in der Nähe (ropeNear)
         for (let k = 0; k < P.length - 1; k++) lin.push(...P[k], ...P[k + 1]); // 1-Pixel-Linie für die Fernsicht
         for (const [ox, oy] of [[R, 0], [0, R]]) {
           const base = pos.length / 3;
@@ -2391,7 +2495,9 @@ const S3 = {
       }
       const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setIndex(idx); rg.computeVertexNormals();
       if (!this.ropeMat) this.ropeMat = new THREE.MeshBasicMaterial({ color: 0x2a2a30, side: THREE.DoubleSide });
-      grp.add(new THREE.Mesh(rg, this.ropeMat));
+      const cross = new THREE.Mesh(rg, this.ropeMat);
+      grp.add(cross);
+      grp.userData.rope = { P: ropeP, R, cross, mesh: null };
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lin, 3));
       grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2a30 })));
     }
@@ -2444,7 +2550,8 @@ const S3 = {
         grp.add(im, lo);
         let gl = null;
         if (m.glass) { gl = new THREE.InstancedMesh(m.glass, this.matGlass, n); gl.frustumCulled = false; gl.renderOrder = 4; gl.count = 0; grp.add(gl); }
-        return { im, gl, lo };
+        // Nahstufe (nh/ngl): erst beim ersten Fahrzeug im Nahbereich anlegen (carNear)
+        return { im, gl, lo, n, grp, type: kind === 'gondola' ? 'gondel' : l.type, col, hood: hood && kind !== 'gondola', heat: kind !== 'gondola' && opts.extras.includes('heat'), nh: null, ngl: null, nearOk: undefined };
       };
       grp.userData.cars = { main: mk('main') };
       if (def.carrier === 'kombi') grp.userData.cars.gondola = mk('gondola');
@@ -2453,11 +2560,28 @@ const S3 = {
     this.root.add(grp);
     this.objs.set(l.id, { group: grp, sig });
   },
+  // Nahstufe eines Fahrzeugsatzes beim ersten Gebrauch anlegen (iPad-Speicher); false, wenn es kein Nahmodell gibt
+  carNear(set) {
+    if (set.nearOk !== undefined) return set.nearOk;
+    const key = 'carnear-' + set.type + set.col + (set.hood ? 'h' : '') + (set.heat ? 'w' : '');
+    if (!(key in this.modelCache)) {
+      const m = makeCarrierNear(set.type, set.col, set.hood, set.heat);
+      if (m) { m.body.shared = true; if (m.glass) m.glass.shared = true; }
+      this.modelCache[key] = m;
+    }
+    const m = this.modelCache[key];
+    if (!m) return (set.nearOk = false);
+    set.nh = new THREE.InstancedMesh(m.body, this.matBody, set.n); set.nh.castShadow = true; set.nh.frustumCulled = false; set.nh.count = 0; set.grp.add(set.nh);
+    if (m.glass) { set.ngl = new THREE.InstancedMesh(m.glass, this.matGlass, set.n); set.ngl.frustumCulled = false; set.ngl.renderOrder = 4; set.ngl.count = 0; set.grp.add(set.ngl); }
+    return (set.nearOk = true);
+  },
   syncPath(p) {
     const o = this.objs.get(p.id);
-    const sig = p.pts.length + ',' + p.width + ',' + p.pts[0].x + ',' + p.pts[p.pts.length - 1].z + ',' + this.G.season + ',' + p.pts[0].y;
+    let sig = p.pts.length + ',' + p.width + ',' + p.pts[0].x + ',' + p.pts[p.pts.length - 1].z + ',' + this.G.season + ',' + p.pts[0].y;
+    if (this.G.season === 'winter' && (p.type === 'piste' || p.type === 'schlitten')) sig += '|' + this.bankSig(p); // Schneebank blendet an Hindernissen aus
     if (o && o.sig === sig) return;
     if (o) this.drop(o.group);
+    this.bankSet(p.id, null);
     const grp = new THREE.Group(); grp.userData.ref = p;
     if (p.type === 'rodel') {
       const curve = new THREE.CatmullRomCurve3(p.pts.map((q) => new THREE.Vector3(q.x, q.y + 1.3, q.z)));
@@ -2516,8 +2640,8 @@ const S3 = {
     const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
     return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
   },
-  // wie surfH, auf einer Brücke aber die Höhe der Fahrbahn (Pistenband, Figuren, Selbstfahren)
-  walkH(x, z) {
+  // wie surfH, auf einer Brücke aber die Höhe der Fahrbahn (Grundlage des Pistenbands)
+  groundH(x, z) {
     const h = this.surfH(x, z);
     if (this.bridges) for (const b of this.bridges) {
       const px = x - b.x0, pz = z - b.z0, t = px * b.dx + pz * b.dz;
@@ -2525,6 +2649,72 @@ const S3 = {
       return Math.max(h, b.y0 + (b.y1 - b.y0) * t / b.L);
     }
     return h;
+  },
+  // wie groundH, auf einer Schneebank aber deren Oberfläche samt Böschung (Figuren, Pistenraupen, Markierungen, Selbstfahren).
+  // Läuft pro Figur und Bild: ohne Bank in der Rasterzelle nur ein Map-Zugriff, keine Objekte anlegen.
+  walkH(x, z) {
+    let h = this.groundH(x, z);
+    if (!this.bankN) return h;
+    const cs = this.BANK.cell, list = this.bankGrid.get(((x / cs) | 0) * 65536 + ((z / cs) | 0));
+    if (!list) return h;
+    // hin: bester Wert zwischen zwei Querlinien; hout: knapp davor/dahinter, zählt nur, wenn der Punkt zwischen keinem
+    // Querlinienpaar liegt (Lücken außen in Kurven). inside: der Punkt liegt neben einem Abschnitt zwischen dessen Querlinien
+    let hin = -Infinity, hout = -Infinity, inside = false;
+    for (let i = 0; i < list.length; i++) {
+      // zwischen den Querlinien zweier Reihen (wie die Vierecke des Bandes): t längs, u quer
+      const e = list[i], px = x - e.x0, pz = z - e.z0, qx = x - e.x1, qz = z - e.z1, a0 = px * e.dx0 + pz * e.dz0, a1 = qx * e.dx1 + qz * e.dz1;
+      if (a0 < -2.5 || a1 > 2.5 || a0 - a1 < 0.01) continue;
+      const t = a0 <= 0 ? 0 : a1 >= 0 ? 1 : a0 / (a0 - a1), u0 = pz * e.dx0 - px * e.dz0, u = u0 + (qz * e.dx1 - qx * e.dz1 - u0) * t;
+      const inn = a0 >= -1e-6 && a1 <= 1e-6 && u > -e.hw - 6 && u < e.hw + 6;
+      if (inn) inside = true;
+      const yl = e.yl0 + (e.yl1 - e.yl0) * t, yr = e.yr0 + (e.yr1 - e.yr0) * t;
+      let y;
+      if (u < -e.hw) { // Böschung links
+        const k = e.kl0 + (e.kl1 - e.kl0) * t, d = -e.hw - u;
+        if (d >= k) continue;
+        y = yl + (e.fl0 + (e.fl1 - e.fl0) * t - yl) * d / k;
+      } else if (u > e.hw) { // Böschung rechts
+        const k = e.kr0 + (e.kr1 - e.kr0) * t, d = u - e.hw;
+        if (d >= k) continue;
+        y = yr + (e.fr0 + (e.fr1 - e.fr0) * t - yr) * d / k;
+      } else { // Ebene, aber nie mehr als die Anhebung über dem Gelände (in Mulden quer zur Piste keine Brücke)
+        const f = (u + e.hw) / (2 * e.hw), al = e.al0 + (e.al1 - e.al0) * t;
+        y = Math.min(yl + (yr - yl) * f, h + al + (e.ar0 + (e.ar1 - e.ar0) * t - al) * f);
+      }
+      if (inn) { if (y > hin) hin = y; } else if (y > hout) hout = y;
+    }
+    const b = inside ? hin : hout;
+    return b > h ? b : h;
+  },
+  // Einträge der Schneebank eines Wegs im Ortsraster austauschen (list leer/null: entfernen)
+  bankSet(pid, list) {
+    if (!this.bankGrid) { this.bankGrid = new Map(); this.bankOf = new Map(); this.bankN = 0; }
+    const old = this.bankOf.get(pid);
+    if (old) {
+      for (const key of old.keys) {
+        const l = this.bankGrid.get(key); if (!l) continue;
+        const f = l.filter((e) => e.pid !== pid);
+        if (f.length) this.bankGrid.set(key, f); else this.bankGrid.delete(key);
+      }
+      this.bankN -= old.n; this.bankOf.delete(pid);
+    }
+    if (!list || !list.length) return;
+    const cs = this.BANK.cell, keys = new Set();
+    for (const e of list) {
+      // Viereck des Abschnitts (längs ± 2,5 m, quer samt Böschungen) in alle berührten Zellen eintragen
+      const ql = -e.hw - Math.max(e.kl0, e.kl1) - 1, qr = e.hw + Math.max(e.kr0, e.kr1) + 1;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [cx, cz, dx, dz, a] of [[e.x0, e.z0, e.dx0, e.dz0, -2.5], [e.x1, e.z1, e.dx1, e.dz1, 2.5]]) for (const u of [ql, qr]) {
+        const x = cx + dx * a - dz * u, z = cz + dz * a + dx * u;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      }
+      for (let i = (x0 / cs) | 0; i <= ((x1 / cs) | 0); i++) for (let j = (z0 / cs) | 0; j <= ((z1 / cs) | 0); j++) {
+        const key = i * 65536 + j; let l = this.bankGrid.get(key);
+        if (!l) this.bankGrid.set(key, (l = []));
+        l.push(e); keys.add(key);
+      }
+    }
+    this.bankOf.set(pid, { keys, n: list.length }); this.bankN += list.length;
   },
   onBridge(x, z) {
     if (this.bridges) for (const b of this.bridges) {
@@ -2574,18 +2764,43 @@ const S3 = {
       us.push(1 - e2, 1 - e1, 1);
     }
     const R = rows.length, C = us.length;
-    const pos = new Float32Array(R * C * 3), uv = new Float32Array(R * C * 2), col = new Float32Array(R * C * 3);
+    // Fahrtrichtung je Reihe (über ± 3 Reihen gemittelt); quer dazu liegt der Querschnitt
+    const dir = new Float64Array(R * 2);
     for (let r = 0; r < R; r++) {
       const a = rows[Math.max(0, r - 3)], b = rows[Math.min(R - 1, r + 3)];
-      let dx = b.x - a.x, dz = b.z - a.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      const dx = b.x - a.x, dz = b.z - a.z, dl = Math.hypot(dx, dz) || 1; dir[r * 2] = dx / dl; dir[r * 2 + 1] = dz / dl;
+    }
+    // Schneebank (Pisten und Rodelbahnen im Winter): Ebene je Reihe; je Seite außen zwei Spalten (sk): die Kante noch einmal
+    // in Schneefarbe (scharfe Kante ohne Farbverlauf vom Randstreifen) und der Fuß der Böschung
+    const bk = this.G.season === 'winter' && (p.type === 'piste' || p.type === 'schlitten') ? this.bankRows(p, rows, dir) : null;
+    this.bankSet(p.id, bk && bk.list);
+    const sk = bk ? 2 : 0, CC = C + 2 * sk;
+    const pos = new Float32Array(R * CC * 3), uv = new Float32Array(R * CC * 2), col = new Float32Array(R * CC * 3);
+    for (let r = 0; r < R; r++) {
+      const dx = dir[r * 2], dz = dir[r * 2 + 1], yl = bk ? bk.yl[r] : 0, yr = bk ? bk.yr[r] : 0, al = bk ? bk.al[r] : 0, ar = bk ? bk.ar[r] : 0;
       for (let c = 0; c < C; c++) {
-        const off = (us[c] - 0.5) * W, x = rows[r].x - dz * off, z = rows[r].z + dx * off, i = r * C + c;
-        pos[i * 3] = x; pos[i * 3 + 1] = this.walkH(x, z) + 0.12; pos[i * 3 + 2] = z;
+        const off = (us[c] - 0.5) * W, x = rows[r].x - dz * off, z = rows[r].z + dx * off, i = r * CC + c + sk, g = this.groundH(x, z);
+        // Ebene von Kante zu Kante, aber höchstens so hoch angehoben wie an dieser Stelle vorgesehen (keine Brücke über Mulden)
+        pos[i * 3] = x; pos[i * 3 + 1] = (bk ? g + clamp(yl + (yr - yl) * us[c] - g, 0, al + (ar - al) * us[c]) : g) + 0.12; pos[i * 3 + 2] = z;
         uv[i * 2] = us[c] * W / 9; uv[i * 2 + 1] = rows[r].s / 40;
+      }
+      // Böschung: talseitig A × run weiter außen auf dem Gelände (bankRows), sonst deckungsgleich mit der Kante (entartete Dreiecke)
+      if (bk) for (const [c, d, e, k, fy] of [[0, 1, 2, bk.kl[r], bk.fl[r]], [CC - 1, CC - 2, CC - 3, bk.kr[r], bk.fr[r]]]) {
+        const i = r * CC + c, j = r * CC + d, o = r * CC + e;
+        for (const n of [i, j]) { pos[n * 3] = pos[o * 3]; pos[n * 3 + 1] = pos[o * 3 + 1]; pos[n * 3 + 2] = pos[o * 3 + 2]; uv[n * 2] = uv[o * 2]; uv[n * 2 + 1] = uv[o * 2 + 1]; }
+        if (k > 0) {
+          const off = (c ? 1 : -1) * (W / 2 + k);
+          pos[i * 3] = rows[r].x - dz * off; pos[i * 3 + 1] = fy; pos[i * 3 + 2] = rows[r].z + dx * off;
+          uv[i * 2] = (off / W + 0.5) * W / 9;
+        }
       }
     }
     const idx = [];
-    for (let r = 0; r < R - 1; r++) for (let c = 0; c < C - 1; c++) { const a = r * C + c, b = a + 1, d = a + C, f = d + 1; idx.push(a, b, d, b, f, d); }
+    for (let r = 0; r < R - 1; r++) for (let c = 0; c < CC - 1; c++) {
+      // Schneebank: Böschungsdreiecke nur, wo es eine Böschung gibt; zwischen Kante und ihrer Kopie nie (immer entartet)
+      if (sk && (c === sk - 1 || c === CC - 1 - sk || (c < sk && !bk.kl[r] && !bk.kl[r + 1]) || (c > CC - 1 - sk && !bk.kr[r] && !bk.kr[r + 1]))) continue;
+      const a = r * CC + c, b = a + 1, d = a + CC, f = d + 1; idx.push(a, b, d, b, f, d);
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -2593,14 +2808,141 @@ const S3 = {
     g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, this.ribbonMaterial());
     m.receiveShadow = true; m.renderOrder = 1;
-    m.userData.rib = { p, rowK: rows.map((q) => q.k), us };
+    m.userData.rib = { p, rowK: rows.map((q) => q.k), us, sk };
     this.colorRibbon(m);
     return m;
   },
+  // ---------- Schneebank ----------
+  // Je Reihe des Bandes: Höhe der Ebene an linker/rechter Kante (yl/yr), Anhebung dort (al/ar, Obergrenze quer linear
+  // dazwischen), Breite (kl/kr) und Fußhöhe (fl/fr) der Böschung.
+  // Wie eine Pistenraupe: Die Bergkante bleibt am Gelände, die Talkante wird um A angehoben (Querneigung bis auf
+  // BANK.keep), längs geglättet und an Enden, Einmündungen, Stationen, Gebäuden, Brücken und Galerien ausgeblendet.
+  // list: Abschnitte für walkH (bankSet). null: nirgends eine Bank (das Band bleibt wie ohne Schneebank).
+  bankRows(p, rows, dir) {
+    const B = this.BANK, W = p.width, hw = W / 2, R = rows.length, S = rows[R - 1].s;
+    if (R < 3 || S < B.fade) return null;
+    const yl = new Float64Array(R), yr = new Float64Array(R), raw = new Float64Array(R), side = new Int8Array(R);
+    for (let r = 0; r < R; r++) {
+      const dx = dir[r * 2], dz = dir[r * 2 + 1];
+      const hL = this.groundH(rows[r].x + dz * hw, rows[r].z - dx * hw), hR = this.groundH(rows[r].x - dz * hw, rows[r].z + dx * hw), q = (hL - hR) / W;
+      yl[r] = hL; yr[r] = hR; side[r] = q > 0 ? 1 : -1; // 1: Talseite rechts
+      // mit Vorzeichen: in Kehren heben sich beide Seiten beim Glätten auf, statt die Spur zu verdrehen
+      raw[r] = Math.sign(q) * clamp((Math.abs(q) - B.keep) * W, 0, B.max);
+    }
+    // Ausblenden: Abstand längs zur nächsten gesperrten Reihe
+    const mask = this.bankMask(p, rows, dir, side), dm = new Float64Array(R);
+    let last = -Infinity;
+    for (let r = 0; r < R; r++) { if (mask[r]) last = rows[r].s; dm[r] = rows[r].s - last; }
+    last = Infinity;
+    for (let r = R - 1; r >= 0; r--) { if (mask[r]) last = rows[r].s; dm[r] = Math.min(dm[r], last - rows[r].s); }
+    const kl = new Float64Array(R), kr = new Float64Array(R), fl = new Float64Array(R), fr = new Float64Array(R), al = new Float64Array(R), ar = new Float64Array(R), A = new Float64Array(R), N = B.smooth;
+    let any = false;
+    for (let r = 0; r < R; r++) {
+      let m = 0, n = 0;
+      for (let j = Math.max(0, r - N); j <= Math.min(R - 1, r + N); j++) { m += raw[j]; n++; }
+      m /= n;
+      const s = rows[r].s, f = clamp(Math.min(s / B.fade, (S - s) / B.fade, dm[r] / B.ramp), 0, 1), right = m > 0;
+      // nie höher als die Bergkante; unter min weich auf null
+      let a = Math.min(Math.abs(m) * f * f * (3 - 2 * f), Math.max(0, right ? yl[r] - yr[r] : yr[r] - yl[r]));
+      a = a < B.min ? 0 : a < 2 * B.min ? (a - B.min) * 2 : a;
+      fl[r] = yl[r] + 0.12; fr[r] = yr[r] + 0.12; // ohne Böschung: Fuß = Kante (Höhe wie die Eckpunkte des Bandes)
+      if (!a) continue;
+      any = true; A[r] = a;
+      const k = a * B.run, off = (right ? 1 : -1) * (hw + k), fy = this.groundH(rows[r].x - dir[r * 2 + 1] * off, rows[r].z + dir[r * 2] * off) + 0.05;
+      if (right) { yr[r] += a; ar[r] = a; kr[r] = k; fr[r] = fy; } else { yl[r] += a; al[r] = a; kl[r] = k; fl[r] = fy; }
+    }
+    if (!any) return null;
+    // Abschnitte von Reihe zu Reihe für walkH: Ebene und Böschung linear dazwischen (Höhen ohne den Abstand 0,12 des Bandes)
+    const list = [];
+    for (let r = 0; r < R - 1; r++) {
+      if (!A[r] && !A[r + 1]) continue;
+      if (Math.hypot(rows[r + 1].x - rows[r].x, rows[r + 1].z - rows[r].z) < 0.01) continue;
+      list.push({ pid: p.id, x0: rows[r].x, z0: rows[r].z, dx0: dir[r * 2], dz0: dir[r * 2 + 1], x1: rows[r + 1].x, z1: rows[r + 1].z, dx1: dir[r * 2 + 2], dz1: dir[r * 2 + 3], hw, yl0: yl[r], yl1: yl[r + 1], yr0: yr[r], yr1: yr[r + 1], al0: al[r], al1: al[r + 1], ar0: ar[r], ar1: ar[r + 1],
+        kl0: kl[r], kl1: kl[r + 1], kr0: kr[r], kr1: kr[r + 1], fl0: fl[r] - 0.12, fl1: fl[r + 1] - 0.12, fr0: fr[r] - 0.12, fr1: fr[r + 1] - 0.12 });
+    }
+    return { yl, yr, al, ar, kl, kr, fl, fr, list };
+  },
+  // Reihen, an denen keine Bank sein darf: in oder nahe an anderen Bändern, an Liftstationen, Gebäuden und Häusern,
+  // auf Brücken und über Galerien. side: Talseite je Reihe (1 rechts, −1 links)
+  bankMask(p, rows, dir, side) {
+    const G = this.G, B = this.BANK, R = rows.length, hw = p.width / 2, reach = hw + B.max * B.run, mask = new Uint8Array(R);
+    const P = this.bankP || this.bankPrep(), [x0, z0, x1, z1] = P.box.get(p) || this.pathBox(p);
+    const inBox = (x, z, pad) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad;
+    const obs = P.obs.filter((o) => inBox(o.x, o.z, reach + 24 + 2 * o.r));
+    // Abschnitte der anderen Bänder in einem groben Raster (32 m), jeweils mit ihrem Sperrabstand eingetragen
+    const segs = new Map(), SC = 32;
+    for (const q of G.paths) {
+      if (q === p || !this.bankWith(q)) continue;
+      const d = q.width / 2 + hw + 10, Q = q.pts;
+      const qb = P.box.get(q);
+      if (!qb || qb[2] < x0 - d || qb[0] > x1 + d || qb[3] < z0 - d || qb[1] > z1 + d) continue;
+      for (let k = 0; k < Q.length - 1; k++) {
+        const a = Q[k], b = Q[k + 1], sx0 = Math.min(a.x, b.x) - d, sx1 = Math.max(a.x, b.x) + d, sz0 = Math.min(a.z, b.z) - d, sz1 = Math.max(a.z, b.z) + d;
+        if (sx1 < x0 || sx0 > x1 || sz1 < z0 || sz0 > z1) continue;
+        for (let i = Math.floor(sx0 / SC); i <= Math.floor(sx1 / SC); i++) for (let j = Math.floor(sz0 / SC); j <= Math.floor(sz1 / SC); j++) {
+          const key = i * 65536 + j; let l = segs.get(key);
+          if (!l) segs.set(key, (l = []));
+          l.push(a.x, a.z, b.x, b.z, d);
+        }
+      }
+    }
+    // Häuser echter Orte und der Fantasie-Dörfer (unveränderlich, darum nicht in der Kennzahl)
+    const dec = (G.decor || []).length < 400 ? G.decor || [] : (() => { const near = decorNear(G), set = new Set(); for (const a of p.pts) for (const o of near(a.x, a.z, reach + 40)) set.add(o); return set; })();
+    for (const o of dec) { const r = Math.max(o.w || 12, o.d || 12) / 2; if (inBox(o.x, o.z, reach + 24 + 2 * r)) obs.push({ x: o.x, z: o.z, r }); }
+    const gal = pathGalleries(p.pts, p.width).list;
+    for (let r = 0; r < R; r++) {
+      const cx = rows[r].x, cz = rows[r].z, dx = dir[r * 2], dz = dir[r * 2 + 1];
+      let m = this.onBridge(cx, cz) || this.onBridge(cx + dz * hw, cz - dx * hw) || this.onBridge(cx - dz * hw, cz + dx * hw);
+      for (let i = 0; !m && i < gal.length; i++) m = Math.hypot(cx - gal[i].x, cz - gal[i].z) < gal[i].half + gal[i].hw + 10;
+      const sl = segs.get(Math.floor(cx / SC) * 65536 + Math.floor(cz / SC));
+      if (sl) for (let i = 0; !m && i < sl.length; i += 5) m = distSeg(cx, cz, sl[i], sl[i + 1], sl[i + 2], sl[i + 3])[0] < sl[i + 4];
+      for (let i = 0; !m && i < obs.length; i++) {
+        const o = obs[i], px = o.x - cx, pz = o.z - cz, a = px * dx + pz * dz, u = (pz * dx - px * dz) * side[r]; // u > 0: talseitig
+        if (Math.abs(a) > o.r + 12) continue;
+        // Liftstationen auf beiden Seiten; Gebäude nur, wo das Band angehoben wird (Talseite bis über die Mitte)
+        m = o.st ? Math.abs(u) < reach + o.r + 12 : u + o.r > -hw * 0.5 && u - o.r < reach + 12;
+      }
+      mask[r] = m ? 1 : 0;
+    }
+    return mask;
+  },
+  // Bänder, an deren Einmündung die Bank ausläuft (alles, was im Winter als Band gezeichnet wird)
+  bankWith(q) { return q.pts && q.pts.length > 1 && (q.type === 'piste' || q.type === 'tour' || q.type === 'loipe' || q.type === 'schlitten'); },
+  pathBox(p) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const a of p.pts) { x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z); }
+    return [x0, z0, x1, z1];
+  },
+  // einmal je syncAll: Hindernisse (Gebäude, Liftstationen, Ortshäuser) und Begrenzungsrechtecke der Wege
+  bankPrep() {
+    const G = this.G, obs = [], box = new Map(), id = (k, x, z) => k + '@' + Math.round(x) + ',' + Math.round(z);
+    for (const b of G.buildings) {
+      const d = BUILDINGS[b.type], s = Math.sin(b.rot || 0), c = Math.cos(b.rot || 0), key = id('b' + b.id, b.x, b.z);
+      if (d.course) for (let lz = -d.d / 2; lz <= d.d / 2; lz += 20) obs.push({ id: key, x: b.x - lz * s, z: b.z + lz * c, r: d.w / 2 + 2 }); // Rennstrecke: ganze Länge
+      else obs.push({ id: key, x: b.x, z: b.z, r: Math.max(d.w, d.d) / 2 });
+    }
+    for (const l of G.lifts) for (const st of liftStations(l)) obs.push({ id: id('l' + l.id, st.x, st.z), x: st.x, z: st.z, r: Math.max(st.w, st.d) / 2, st: true });
+    if (G.village && G.village.houses) for (const h of villageBuilt(G)) obs.push({ id: id('v', h.x, h.z), x: h.x, z: h.z, r: Math.max(h.w || 12, h.d || 12) / 2 });
+    for (const q of G.paths) if (q.pts && q.pts.length) box.set(q, this.pathBox(q));
+    return (this.bankP = { obs, box });
+  },
+  // Kennzahl der Umgebung eines Bandes mit Schneebank: Hindernisse und andere Bänder in der Nähe. Ändert sie sich
+  // (Gebäude gebaut, Lift verlegt, Piste mündet neu ein), wird nur dieses Band neu gebaut.
+  bankSig(p) {
+    const P = this.bankP || this.bankPrep(), [x0, z0, x1, z1] = P.box.get(p) || this.pathBox(p), pad = p.width / 2 + this.BANK.max * this.BANK.run + 30, ids = new Set();
+    for (const o of P.obs) { const d = pad + 2 * o.r; if (o.x > x0 - d && o.x < x1 + d && o.z > z0 - d && o.z < z1 + d) ids.add(o.id); }
+    for (const q of this.G.paths) {
+      if (q === p || !this.bankWith(q)) continue;
+      const b = P.box.get(q), d = pad + q.width / 2;
+      if (b && b[0] < x1 + d && b[2] > x0 - d && b[1] < z1 + d && b[3] > z0 - d) ids.add(q.id + ':' + q.pts.length + ':' + q.width + ':' + q.pts[0].x.toFixed(1) + ':' + q.pts[q.pts.length - 1].z.toFixed(1));
+    }
+    return [...ids].join(',');
+  },
   // Teile eines Bandes, die innerhalb einer anderen Piste liegen (Ein- und Ausfahrten)
   ribbonInside(m) {
-    const { p, us } = m.userData.rib, pos = m.geometry.attributes.position.array, C = us.length, R = pos.length / 3 / C;
-    const ins = new Uint8Array(R * C), lower = new Uint8Array(R * C);
+    // sk: Böschungsspalten außen (Schneebank); sie übernehmen die Absenkung ihrer Kante
+    const { p, us, sk } = m.userData.rib, pos = m.geometry.attributes.position.array, C = us.length, CC = C + 2 * sk, R = pos.length / 3 / CC;
+    const ins = new Uint8Array(R * CC), lower = new Uint8Array(R * CC);
     const others = this.G.paths.filter((q) => q !== p && q.type === 'piste' && q.pts && q.pts.length > 1);
     if (!others.length) return { ins, lower };
     for (const q of others) {
@@ -2608,20 +2950,21 @@ const S3 = {
       for (const a of q.pts) { x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z); }
       const pad = q.width / 2 + p.width / 2 + 4;
       for (let r = 0; r < R; r++) {
-        const mi = (r * C + (C >> 1)) * 3, cx = pos[mi], cz = pos[mi + 2];
+        const mi = (r * CC + sk + (C >> 1)) * 3, cx = pos[mi], cz = pos[mi + 2];
         if (cx < x0 - pad || cx > x1 + pad || cz < z0 - pad || cz > z1 + pad) continue;
         if (distToPath(q, cx, cz)[0] > pad) continue;
         for (let c = 0; c < C; c++) {
-          const i = r * C + c, d = distToPath(q, pos[i * 3], pos[i * 3 + 2])[0];
+          const i = r * CC + c + sk, d = distToPath(q, pos[i * 3], pos[i * 3 + 2])[0];
           if (d < q.width / 2 + 0.5) { ins[i] = 1; if (p.id > q.id) lower[i] = 1; }
         }
+        for (let c = 0; c < sk; c++) { lower[r * CC + c] = lower[r * CC + sk]; lower[r * CC + CC - 1 - c] = lower[r * CC + CC - 1 - sk]; }
       }
     }
     return { ins, lower };
   },
   colorRibbon(m) {
-    const { p, rowK, us } = m.userData.rib, G = this.G, ov = this.overlay;
-    const col = m.geometry.attributes.color.array, C = us.length;
+    const { p, rowK, us, sk } = m.userData.rib, G = this.G, ov = this.overlay;
+    const col = m.geometry.attributes.color.array, C = us.length, CC = C + 2 * sk;
     const pos = m.geometry.attributes.position.array;
     if (!m.userData.baseY) m.userData.baseY = Float32Array.from({ length: pos.length / 3 }, (_, i) => pos[i * 3 + 1]);
     const key = this.G.paths.map((q) => q.id + ':' + q.pts.length + ':' + q.width + ':' + (q.pts[0] && q.pts[0].x.toFixed(1))).join(',');
@@ -2648,10 +2991,12 @@ const S3 = {
       else if (p.type === 'wander') base = [0.72, 0.65, 0.53]; // heller Schotter
       else base = [0.56, 0.43, 0.3];
       for (let c = 0; c < C; c++) {
-        const edge = C > 3 && (c < 2 || c > C - 3) && !ins[r * C + c];
-        const v = edge ? edgeCol : base, i = (r * C + c) * 3;
+        const edge = C > 3 && (c < 2 || c > C - 3) && !ins[r * CC + c + sk];
+        const v = edge ? edgeCol : base, i = (r * CC + c + sk) * 3;
         col[i] = v[0]; col[i + 1] = v[1]; col[i + 2] = v[2];
       }
+      // Böschung der Schneebank: Schneefarbe der Reihe, etwas dunkler, ohne Randstreifen
+      for (let c = 0; c < 2 * sk; c++) { const i = (r * CC + (c < sk ? c : C + c)) * 3; col[i] = base[0] * 0.96; col[i + 1] = base[1] * 0.96; col[i + 2] = base[2] * 0.96; }
     }
     m.geometry.attributes.color.needsUpdate = true;
   },
@@ -2733,7 +3078,7 @@ const S3 = {
         const a = p.pts[k - 1], b = p.pts[k + 1], q = p.pts[k];
         const L = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L;
         const x = q.x + nx * side * (p.width / 2 + 1.5), z = q.z + nz * side * (p.width / 2 + 1.5);
-        list.push([x, th(G, x, z), z, DIFF[p.diff].hex, Math.atan2(b.x - a.x, b.z - a.z)]);
+        list.push([x, this.terrainGeo ? this.walkH(x, z) : th(G, x, z), z, DIFF[p.diff].hex, Math.atan2(b.x - a.x, b.z - a.z)]); // auf der Böschung der Schneebank
       }
     }
     if (!list.length) return;
@@ -2775,19 +3120,22 @@ const S3 = {
   },
 
   // ---------- Figuren ----------
+  // Figuren: je Pose drei Stufen { im, n, cap } – nah (erst beim ersten Gebrauch, nur mit Nahmodell), mittel, fern.
+  // putFig wählt die Stufe je Figur nach ihrem Abstand zur Kamera (FIG_LOD).
+  figTier(geo, cap, cast) {
+    const im = new THREE.InstancedMesh(geo, this.matFig, cap);
+    im.frustumCulled = false; im.castShadow = cast; im.count = 0; im.userData.fig = true;
+    im.setColorAt(0, new THREE.Color(1, 1, 1));
+    this.root.add(im);
+    return { im, n: 0, cap };
+  },
   buildFigures() {
     const poses = ['ski', 'stand', 'walk', 'sit', 'bike', 'fallen', 'tour'];
-    this.fig = {}; this.figLow = undefined;
+    this.fig = {};
     for (const p of poses) {
-      const f = this.model('fig-' + p, () => { const r = makeFigure(p); return { body: r.other, roof: r.jacket }; });
-      const cap = 1600;
-      const o = new THREE.InstancedMesh(f.body, this.matFig, cap), j = new THREE.InstancedMesh(f.roof, this.matFigJ, cap);
-      o.frustumCulled = j.frustumCulled = false; o.castShadow = j.castShadow = true;
-      j.setColorAt(0, new THREE.Color(1, 1, 1));
-      this.root.add(o, j);
-      // Fernstufe: bei weit herausgezoomter Kamera genügen wenige Flächen je Figur (siehe updateDynamic)
-      const lo = this.model('figfern-' + p, () => { const r = makeFigureLow(p); return { body: r.other, roof: r.jacket }; });
-      this.fig[p] = { o, j, n: 0, hi: f, lo };
+      const mid = this.model('fig-' + p, () => ({ body: figMerge(makeFigure(p)) }));
+      const far = this.model('figfern-' + p, () => ({ body: figMerge(makeFigureLow(p)) }));
+      this.fig[p] = { t: [null, this.figTier(mid.body, 1600, true), this.figTier(far.body, 1600, false)], nearOk: undefined };
     }
     const cat = makeCat();
     this.catMesh = new THREE.InstancedMesh(cat, this.matBody, 12); this.catMesh.frustumCulled = false; this.catMesh.castShadow = true; this.root.add(this.catMesh);
@@ -2795,6 +3143,11 @@ const S3 = {
     // Pistenrettung: Akja, Motorschlitten, Geländewagen, Hubschrauber mit eigenem Rotor
     const inst = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.matBody, n); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; };
     this.resc = { akja: inst(makeAkja(), 24), sled: inst(makeSnowmobile(), 12), car: inst(makeRescueCar(), 12), heli: inst(makeHeli(), 6), rotor: inst(makeRotor(), 6), spin: 0 };
+    // In der Luft (sim.js 'air'): Gleitschirme (Kappe in Instanzfarbe, Leinen) und Laufkatzen der Zip-Line
+    const gl = makeGlider(), canopy = new THREE.InstancedMesh(gl.canopy, this.matFigJ, 32);
+    canopy.frustumCulled = false; canopy.count = 0; canopy.setColorAt(0, new THREE.Color(1, 1, 1)); this.root.add(canopy);
+    const lines = new THREE.InstancedMesh(gl.lines, this.matFig, 32); lines.frustumCulled = false; lines.count = 0; this.root.add(lines);
+    this.air = { canopy, lines, trolley: inst(makeTrolley(), 48) };
     this.headlights = [];
     for (let i = 0; i < 12; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false }));
@@ -2816,24 +3169,41 @@ const S3 = {
     if (im.userData.colDirty) { this.uploadRange(im.instanceColor, n * 3); im.userData.colDirty = false; }
   },
   uploadRange(a, count) { a.clearUpdateRanges(); a.addUpdateRange(0, count); a.needsUpdate = true; },
+  // Nahstufe einer Pose beim ersten Gebrauch anlegen (nur mit Nahmodell; auf „Niedrig“ nie, siehe updateDynamic)
+  figNearTier(pose) {
+    const f = this.fig[pose];
+    if (f.nearOk === undefined) {
+      const m = this.model('fignah-' + pose, () => { const r = makeFigureNear(pose); return { body: r ? figMerge(r) : null }; });
+      f.nearOk = !!(m && m.body);
+      if (f.nearOk) f.t[0] = this.figTier(m.body, 200, true);
+    }
+    return f.t[0];
+  },
   putFig(pose, x, y, z, yaw, pitch, roll, ci, scale = MAN, fixed) {
     const f = this.fig[pose];
     if (!fixed) scale *= this.figBoost || 1;
-    if (f.n >= 1600) return;
+    // Stufe nach dem Abstand zur Kamera; ist sie voll oder fehlt sie, die nächstgröbere
+    const cp = this.camera.position, d2 = (x - cp.x) ** 2 + (y - cp.y) ** 2 + (z - cp.z) ** 2;
+    let k = d2 < this.figNear2 ? 0 : d2 < this.figMid2 ? 1 : 2, T = null;
+    if (k === 0 && !this.figNearTier(pose)) k = 1;
+    for (; k < 3; k++) { T = f.t[k]; if (T && T.n < T.cap) break; T = null; }
+    if (!T) return;
     this._e.set(pitch, yaw, roll); this._q.setFromEuler(this._e);
     this._m.compose(this._v.set(x, y, z), this._q, this._s.set(scale, scale, scale));
-    f.o.setMatrixAt(f.n, this._m); f.j.setMatrixAt(f.n, this._m);
+    T.im.setMatrixAt(T.n, this._m);
     if (!this.skierLin) this.skierLin = SKIER_COLORS.map((h) => new THREE.Color(h));
-    const c = this.skierLin[ci]; this.setInstCol(f.j, f.n, c.r, c.g, c.b);
-    f.n++;
+    const c = this.skierLin[ci]; this.setInstCol(T.im, T.n, c.r, c.g, c.b);
+    T.n++;
   },
   updateDynamic() {
     const G = this.G;
-    for (const k in this.fig) this.fig[k].n = 0;
+    for (const k in this.fig) for (const T of this.fig[k].t) if (T) T.n = 0;
     // nah: echte Größe; weit weg werden Gäste vergrößert, damit man sie noch sieht
     this.figBoost = this.photo ? 1 : clamp(1 + (this.cam.dist - 280) / 420, 1, 3);
-    const figLow = !this.photo && this.cam.dist > FIG_LOD;
-    if (figLow !== this.figLow) { this.figLow = figLow; for (const k in this.fig) { const f = this.fig[k], m = figLow ? f.lo : f.hi; f.o.geometry = m.body; f.j.geometry = m.roof; } }
+    // Nahstufe (Fahrzeuge und Figuren): Reichweite aus der Grafikstufe, im Fotomodus und beim Selbstfahren überall; auf „Niedrig“ nie
+    const closeR = !this.Q.close ? 0 : this.photo || this.ride ? Infinity : this.Q.close;
+    const fn = closeR ? FIG_LOD.near * (this.photo ? 2 : 1) : 0;
+    this.figNear2 = fn * fn; this.figMid2 = this.photo ? Infinity : FIG_LOD.mid * FIG_LOD.mid;
     const winter = G.season === 'winter';
     // Lifte
     for (const l of G.lifts) {
@@ -2849,9 +3219,9 @@ const S3 = {
         continue;
       }
       if (!cars) continue;
-      const cnt = { main: 0, gondola: 0 }, far = { main: 0, gondola: 0 };
+      const cnt = { main: 0, gondola: 0 }, far = { main: 0, gondola: 0 }, cls = { main: 0, gondola: 0 };
       const slope = Math.atan2(l.g.by - l.g.ay, l.g.len);
-      const cp = this.camera.position, N2 = LIFT_LOD.near * LIFT_LOD.near, F2 = LIFT_LOD.far * LIFT_LOD.far;
+      const cp = this.camera.position, N2 = LIFT_LOD.near * LIFT_LOD.near, F2 = LIFT_LOD.far * LIFT_LOD.far, C2 = closeR * closeR;
       for (const c of l.cars) {
         const kind = c.kind || 'main';
         const set = cars[kind]; if (!set) continue;
@@ -2866,7 +3236,8 @@ const S3 = {
         this._e.order = 'YXZ';
         const sc = def.rail ? 1 : CARRIER_S;
         this._m.compose(this._v.set(p.x, y, p.z), this._q, this._s.set(sc, sc, sc));
-        if (near) { const i = cnt[kind]++; set.im.setMatrixAt(i, this._m); if (set.gl) set.gl.setMatrixAt(i, this._m); } else set.lo.setMatrixAt(far[kind]++, this._m);
+        if (d2 < C2 && this.carNear(set)) { const i = cls[kind]++; set.nh.setMatrixAt(i, this._m); if (set.ngl) set.ngl.setMatrixAt(i, this._m); }
+        else if (near) { const i = cnt[kind]++; set.im.setMatrixAt(i, this._m); if (set.gl) set.gl.setMatrixAt(i, this._m); } else set.lo.setMatrixAt(far[kind]++, this._m);
         if (!c.riders.length || kind === 'gondola') continue;
         if (def.carrier === 'chair' || def.carrier === 'kombi') {
           const n = def.seats;
@@ -2887,12 +3258,13 @@ const S3 = {
       for (const k in cars) {
         const set = cars[k]; this.flushInst(set.im, cnt[k]); this.flushInst(set.lo, far[k]);
         if (set.gl) this.flushInst(set.gl, cnt[k]);
+        if (set.nh) { this.flushInst(set.nh, cls[k]); if (set.ngl) this.flushInst(set.ngl, cls[k]); }
       }
     }
     // Gäste
     let nSled = 0; // Schlitten: zuerst die der Rodler im Winter, danach die Wagen der Sommerrodelbahn
     for (const s of G.skiers) {
-      if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel' || s.st === 'down') continue;
+      if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel' || s.st === 'down' || s.st === 'air') continue;
       let pose = 'stand', pitch = 0, roll = 0;
       // Höhe auf den Dreiecken des gezeichneten Netzes: th() glättet anders, aus der Nähe versinken Figuren sonst im Schnee
       const y = this.terrainGeo ? this.walkH(s.x, s.z) + 0.12 : th(G, s.x, s.z);
@@ -2918,7 +3290,7 @@ const S3 = {
           this.emit('soft', { x: s.x + Math.cos(s.head) * back, y: y + 0.6, z: s.z + Math.sin(s.head) * back, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * (fr ? 6 : 3), vz: (Math.random() - 0.5) * 6, life: fr ? 1.3 : 0.8, max: fr ? 1.3 : 0.8, size: 2 + (G.newSnow > 10 || fr ? 2.5 : 0), grow: 1.5, col: [1, 1, 1], g: -3 });
         }
         const fx = Math.cos(s.head), fz = Math.sin(s.head);
-        pitch = Math.atan2(y - th(G, s.x + fx * 2, s.z + fz * 2), 2) * 0.9;
+        pitch = Math.atan2(y - (this.terrainGeo ? this.walkH(s.x + fx * 2, s.z + fz * 2) + 0.12 : th(G, s.x + fx * 2, s.z + fz * 2)), 2) * 0.9;
         roll = s.lean || 0;
       } else if (s.st === 'walk') pose = s.mode === 'tour' ? 'tour' : 'walk';
       else if (s.st === 'queue' || s.st === 'idle') pose = winter && s.mode === 'ski' ? 'stand' : 'walk';
@@ -2940,7 +3312,7 @@ const S3 = {
     let n = 0;
     G.cats.forEach((c, i) => {
       if (i >= 12) return;
-      const y = th(G, c.x, c.z);
+      const y = this.terrainGeo ? this.walkH(c.x, c.z) + 0.05 : th(G, c.x, c.z); // auf der Schneebank
       this._e.set(0, Math.PI / 2 - c.head, 0); this._q.setFromEuler(this._e);
       this._m.compose(this._v.set(c.x, y, c.z), this._q, this._s.set(1.4, 1.4, 1.4));
       this.catMesh.setMatrixAt(n, this._m);
@@ -2951,6 +3323,7 @@ const S3 = {
     this.flushInst(this.catMesh, n);
     for (let i = n; i < 12; i++) { this.headlights[i].material.opacity = 0; this.headlights[i].visible = false; }
     this.drawRescue(G, winter);
+    this.drawAir(G);
     // Rodel
     n = nSled;
     for (const s of G.sleds) {
@@ -2963,9 +3336,52 @@ const S3 = {
     }
     this.flushInst(this.sledMesh, n);
     Show.figs(); // Publikum, Rennläufer und Musiker eines laufenden Events (show.js)
-    for (const k in this.fig) { const f = this.fig[k]; this.flushInst(f.o, f.n); this.flushInst(f.j, f.n); }
+    for (const k in this.fig) for (const T of this.fig[k].t) if (T) this.flushInst(T.im, T.n);
   },
 
+  // In der Luft: Gäste an der Zip-Line (sitzend unter der Laufkatze) und im Gleitschirm (sim.js 'air'), dazu bei
+  // Flugwetter die Schau-Flieger jedes Startplatzes (def.pilots, immer im Kreis: Start, Thermik, Landung, Pause).
+  drawAir(G) {
+    const A = this.air, cp = this.camera.position, far2 = 4000 * 4000;
+    let nc = 0, nt = 0;
+    const glider = (b, f, i, ci) => {
+      if (nc >= 32) return;
+      const p = airPos(G, b, f, i);
+      if ((p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 > far2 && !this.photo) return;
+      const q = airPos(G, b, Math.min(1, f + 0.006), i);
+      let dh = q.h - p.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      const bank = f > 0.97 ? 0 : clamp(dh * 6, -0.5, 0.5), yaw = Math.PI / 2 - p.h, sc = Math.max(1, (this.figBoost || 1) * 0.8);
+      this._e.set(0, yaw, -bank, 'YXZ'); this._q.setFromEuler(this._e);
+      this._m.compose(this._v.set(p.x, p.y, p.z), this._q, this._s.set(sc, sc, sc));
+      A.canopy.setMatrixAt(nc, this._m); A.lines.setMatrixAt(nc, this._m);
+      if (!this.skierLin) this.skierLin = SKIER_COLORS.map((h) => new THREE.Color(h));
+      const c = this.skierLin[ci % this.skierLin.length]; this.setInstCol(A.canopy, nc, c.r, c.g, c.b);
+      nc++;
+      this.putFig('sit', p.x, p.y, p.z, yaw, 0, -bank, ci, MAN, true);
+    };
+    for (const s of G.skiers) {
+      if (s.st !== 'air' || !s.air || !s.air.o) continue;
+      const b = s.air.o;
+      if (BUILDINGS[b.type].fly) { glider(b, s.air.f, s.air.i, s.ci); continue; }
+      if (nt >= 48 || (s.x - cp.x) ** 2 + (s.z - cp.z) ** 2 > far2) continue;
+      const yaw = Math.PI / 2 - s.head;
+      this._e.set(0, yaw, 0, 'YXZ'); this._q.setFromEuler(this._e);
+      this._m.compose(this._v.set(s.x, s.ay + ZIP.hang, s.z), this._q, this._s.set(1, 1, 1));
+      A.trolley.setMatrixAt(nt++, this._m);
+      this.putFig('sit', s.x, s.ay - 0.6, s.z, yaw, 0, 0, s.ci, MAN, true);
+    }
+    // Schau-Flieger: Flugdauer wie bei Gästen, je Pilot versetzt; nur Flüge, die bei Flugwetter gestartet sind
+    if (!isWinter(G) && G.time >= 600) for (const b of G.buildings) {
+      const d = BUILDINGS[b.type]; if (!d.fly || b.build) continue;
+      const n = bDef(b).pilots, D = AIR_T.fly * MIN_PER_SEC, T = D + 25;
+      for (let i = 0; i < n; i++) {
+        const t = (G.time - 600 + i * T / n) % T;
+        if (t > D || !flyOk(G, G.time - t) || !flyOk(G, Math.min(G.time, 1020))) continue;
+        glider(b, t / D, i, (b.id * 7 + i * 3) % SKIER_COLORS.length);
+      }
+    }
+    this.flushInst(A.canopy, nc); this.flushInst(A.lines, nc); this.flushInst(A.trolley, nt);
+  },
   // Pistenrettung im Einsatz (sim.js, G.resc): Fahrzeuge, Retter (rote Jacke) und der Verletzte auf dem Rückweg
   drawRescue(G, winter) {
     const R = this.resc, c = { akja: 0, sled: 0, car: 0, heli: 0 }, RED = 9;
@@ -3523,7 +3939,7 @@ const S3 = {
     return lerp(ringH(j), ringH(j + 1), clamp((r - R[j]) / (R[j + 1] - R[j]), 0, 1));
   },
   // Grenzen der Kamera – an einer Stelle für Eingabe (Input) und updateCamera
-  zoomMin() { return this.photo ? 12 : 60; },
+  zoomMin() { return this.photo ? 12 : 25; },
   zoomMax() { return CURMAP ? 7000 : 4200; },
   pitchMin() { return this.photo ? 0.03 : 0.2; },
   pitchMax() { return 1.45; },
@@ -3538,7 +3954,8 @@ const S3 = {
     c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
     // Blickziel weich auf den Boden ziehen – außer retarget() hat es absichtlich in die Luft gelegt (Blick über ein Tal
     // oder einen Grat hinweg): Sonst wandert das Bild nach jeder Geste von selbst weiter
-    if (!c.hold || c.hold.x !== c.x || c.hold.z !== c.z) { c.hold = null; c.y += (th(this.G, c.x, c.z) - c.y) * 0.25; }
+    const air = c.follow && c.follow.st === 'air' && c.follow.ay !== undefined; // Gast in der Luft: Blickziel mitfliegen lassen
+    if (!c.hold || c.hold.x !== c.x || c.hold.z !== c.z) { c.hold = null; c.y += ((air ? c.follow.ay : th(this.G, c.x, c.z)) - c.y) * 0.25; }
     this.syncCamera();
     if (this.plan && (this.lblTick = (this.lblTick || 0) + 1) % 6 === 0) this.sizeContourLabels();
   },
@@ -3587,7 +4004,10 @@ const S3 = {
     // Kein Treffer in der Nähe (Blick übers Tal): Ziel in der Luft. Der Abstand richtet sich dann nach der Höhe über
     // dem Boden – sonst spränge er an jedem Grat auf mehrere Kilometer und mit ihm Tempo und Zoom
     const lo = this.zoomMin(), hi = clamp((py - below) * 6, lo, this.zoomMax());
-    let t = lo, h = at(lo), hit = h <= 0;
+    // Suche ab der Hälfte des Abstands (höchstens 60 m wie vor der Zoomgrenze 25 m): sonst sprängen Ziel und Abstand
+    // beim Drehen am Steilhang auf Gelände dicht vor der Kamera
+    const s0 = Math.min(hi, clamp(c.dist * 0.5, lo, 60));
+    let t = s0, h = at(s0), hit = h <= 0;
     while (!hit && t < hi) {
       const t0 = t;
       t = Math.min(hi, t + Math.max(3, h * 0.4)); h = at(t);
@@ -3600,7 +4020,7 @@ const S3 = {
     const x = px - ux * t, z = pz - uz * t;
     if (x < 200 || z < 200 || x > WORLD - 200 || z > WORLD - 100) return; // außerhalb: lieber nichts ändern
     c.x = x; c.y = py - uy * t; c.z = z; c.dist = t;
-    c.hold = !hit || t === lo ? { x, z } : null;
+    c.hold = !hit || t === s0 ? { x, z } : null;
   },
   // Meter pro CSS-Pixel an einem Weltpunkt (für Trefferflächen in Pixeln)
   metersPerPx(x, y, z) {
@@ -3743,6 +4163,23 @@ const S3 = {
         if (sel) grp.add(this.ringMesh(m.x, m.z, hs * 2.6, 0x0a84ff));
       });
       if (spec.b) grp.add(this.handleMesh(spec.b.x, spec.b.z, 0xd6453a, hs * 1.2));
+    } else if (spec.kind === 'zip') {
+      // Zip-Line: Start (grün) und Landung (rot); mit Plan Türme, Seil und Plattformen in Grün bzw. Rot (Fehler)
+      const pl = spec.plan, ok = !pl || pl.ok, col = ok ? 0x1f9a4a : 0xd03030;
+      if (pl && pl.len > 20) {
+        const mat = new THREE.MeshBasicMaterial({ color: ok ? 0x6fdc8c : 0xff6a5a, transparent: true, opacity: 0.55, depthWrite: false });
+        grp.add(this.zipModel({ x: pl.x, z: pl.z, y: th(G, pl.x, pl.z), ex: pl.ex, ez: pl.ez, ey: th(G, pl.ex, pl.ez), rot: pl.rot }, 1, { mat, ghost: true }));
+        const d = BUILDINGS.zipline;
+        for (const [x, z] of [[pl.x, pl.z], [pl.ex, pl.ez]]) {
+          const corners = rectCorners({ x, z, w: d.w, d: d.d, rot: pl.rot });
+          const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...corners, corners[0]].map(([cx, cz]) => new THREE.Vector3(cx, th(G, cx, cz) + 0.8, cz))), new THREE.LineBasicMaterial({ color: col, depthTest: false }));
+          ln.renderOrder = 9; grp.add(ln);
+        }
+        grp.add(this.strip([{ x: pl.x, z: pl.z }, { x: pl.ex, z: pl.ez }], 4, ok ? 0x2fbf6a : 0xd03030, 0.3));
+      }
+      const top = pl && pl.len > 20 ? { x: pl.x, z: pl.z } : spec.a, bot = pl && pl.len > 20 ? { x: pl.ex, z: pl.ez } : spec.b;
+      grp.add(this.handleMesh(top.x, top.z, 0x2f9d6a, hs * 1.2));
+      if (bot) grp.add(this.handleMesh(bot.x, bot.z, 0xd6453a, hs * 1.2));
     } else if (spec.kind === 'building') {
       const pl = spec.plan;
       const mat = new THREE.MeshBasicMaterial({ color: pl.ok ? 0x6fdc8c : 0xff6a5a, transparent: true, opacity: 0.55, depthWrite: false });
@@ -3766,12 +4203,20 @@ const S3 = {
         const R = BUILDINGS[pl.type].radius, m = new THREE.Mesh(this.drapedDisc(pl.x, pl.z, R, 24), this.radiusDiscMat(pl.ok ? 0x34c759 : 0xff3b30));
         m.renderOrder = 5; grp.add(m);
       }
+      // Gleitschirm: Landewiese und Flugrichtung
+      if (pl.land) {
+        grp.add(this.ringMesh(pl.land.x, pl.land.z, 22, 0x0a84ff));
+        const a = new THREE.Vector3(pl.x, th(G, pl.x, pl.z) + 20, pl.z), b = new THREE.Vector3(pl.land.x, th(G, pl.land.x, pl.land.z) + 20, pl.land.z);
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: 0x0a84ff, dashSize: 14, gapSize: 10, depthTest: false }));
+        line.computeLineDistances(); line.renderOrder = 9; grp.add(line);
+      }
     } else if (spec.kind === 'sel') {
       const o = spec.obj;
       if (o.kind === 'path') grp.add(this.strip(o.pts, o.width + 6, 0xffc400, 0.35));
       else if (o.kind === 'building') {
         const d = BUILDINGS[o.type];
         if (d.course) grp.add(this.strip(this.coursePts(o.x, o.z, o.rot), d.w + 6, 0xffc400, 0.35));
+        else if (d.zip) { grp.add(this.ringMesh(o.x, o.z, 12, 0xffc400)); grp.add(this.ringMesh(o.ex, o.ez, 12, 0xffc400)); grp.add(this.strip([{ x: o.x, z: o.z }, { x: o.ex, z: o.ez }], 3, 0xffc400, 0.3)); }
         else grp.add(this.ringMesh(o.x, o.z, Math.max(d.w, d.d) * 0.75 + 3, 0xffc400));
         if (d.radius) grp.add(this.ringMesh(o.x, o.z, bDef(o).radius, 0x58b4ff));
         // Einzugsbereich (Gastro, Spielplatz, Aussicht): nur wer innerhalb vorbeikommt, kehrt ein

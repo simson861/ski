@@ -57,6 +57,10 @@ final class Api
             self::guestbook($user, $method);
             return;
         }
+        if ($path === '/track' && $method === 'POST') {
+            self::track($user);
+            return;
+        }
         if ($path === '/saves' && $method === 'GET') {
             Http::json(200, ['slots' => Saves::list($user['id']), 'max' => Saves::SLOTS]);
             return;
@@ -111,6 +115,26 @@ final class Api
         Http::json(405, ['error' => 'methode']);
     }
 
+    /**
+     * Spielauswertung: ein Paket mit Ereignissen aus dem Spiel. Abgeschaltet oder widersprochen: 410 (das Spiel hört
+     * dann in dieser Sitzung auf), nichts wird gelesen oder geschrieben. Sonst immer 204, auch wenn verworfen wurde.
+     * Die Datenbank wird nur für die Anmeldung gebraucht, das Paket landet in einer Datei.
+     */
+    private static function track(array $user): void
+    {
+        if (!Track::enabled() || Track::excluded(Track::pseudonym($user['id']))) {
+            Http::empty(410);
+            return;
+        }
+        $body = Http::body(Track::MAX_BODY);
+        if ($body === null) {
+            Http::empty(413);
+            return;
+        }
+        Track::store($user['id'], $body);
+        Http::empty(204);
+    }
+
     /** Admin-Bereich: nur für Konten aus ADMIN_EMAILS */
     private static function admin(array $user, string $method, string $path): void
     {
@@ -127,6 +151,36 @@ final class Api
             $uid = is_array($in) && is_int($in['user'] ?? null) ? $in['user'] : 0;
             $err = Admin::setBlocked($user['id'], $uid, is_array($in) && !empty($in['blocked']), is_array($in) && is_string($in['reason'] ?? null) ? $in['reason'] : '');
             Http::json($err === null ? 200 : 422, $err === null ? ['ok' => true, 'blocked' => Admin::blocked($uid)] : ['error' => $err]);
+            return;
+        }
+        if ($path === '/track' && ($method === 'GET' || $method === 'PUT')) {
+            // Spielauswertung ein-/ausschalten und gesammelte Menge anzeigen
+            if ($method === 'PUT') {
+                $in = json_decode((string) Http::body(4096), true);
+                if (!is_array($in) || !is_bool($in['an'] ?? null)) {
+                    Http::json(422, ['error' => 'an']);
+                    return;
+                }
+                Track::enable($in['an']);
+                error_log('Admin #' . $user['id'] . ': Spielauswertung ' . ($in['an'] ? 'eingeschaltet' : 'abgeschaltet'));
+            }
+            Http::json(200, Track::usage());
+            return;
+        }
+        if ($path === '/auswertung' && $method === 'GET') {
+            // Download für die Auswertung (ZIP): Ereignisse, Kennzahlen der Spielstände, Gästebuch – mit Pseudonym, ohne Salz
+            $months = ctype_digit((string) ($_GET['monate'] ?? '')) ? (int) $_GET['monate'] : 0;
+            $file = Track::export($months);
+            try {
+                http_response_code(200);
+                header('Content-Type: application/zip');
+                header('Content-Disposition: attachment; filename="pistengaudi-auswertung-' . date('Y-m-d') . '.zip"');
+                header('Content-Length: ' . filesize($file));
+                header('Cache-Control: no-store');
+                readfile($file);
+            } finally {
+                @unlink($file);
+            }
             return;
         }
         if ($path === '/save' && $method === 'GET') {

@@ -13,6 +13,7 @@ const Photo = {
   active: false, filter: 0, bar: null,
   open() {
     if (!Game.G || this.active) return;
+    Track.ev('funktion', { name: 'foto' });
     UI.cancelTool(); UI.closeSheet();
     this.active = true; S3.photo = true; S3.photoT = null;
     this.camSave = { ...S3.cam, follow: null };
@@ -65,6 +66,7 @@ const Photo = {
     Sound.play('shutter');
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
     if (!blob) return;
+    Track.ev('funktion', { name: 'foto_bild' });
     const d = new Date(), pad = (n) => String(n).padStart(2, '0');
     const name = 'pistengaudi-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.jpg';
     try {

@@ -347,6 +347,35 @@ const PATH_NAME = { wander: 'Wanderweg', piste: 'Piste' };
         return { ok, log };
       });
       check('Lift: weitere Tipps lassen die erste Station stehen', lift.ok, lift.log.join(' | '));
+      // Zip-Line (2.58.0): Start und Landung tippen, weiterer Tipp versetzt die Landung, Griff ziehen, bauen
+      const zip = await page.evaluate(() => {
+        // Das freie Spiel hat jedes Mal anderes Gelände, und das Seil hängt durch (braucht eine Mulde): Strecke auf der
+        // ganzen Karte suchen (ohne Wege muss die Landung im Tal liegen) und die Kamera darauf richten
+        const G = S3.G; let A = null, B = null;
+        const ok = (ax, az, bx, bz) => planZip(G, { x: ax, z: az }, { x: bx, z: bz }).ok;
+        for (let ax = 600; ax <= WORLD - 600 && !B; ax += 150) for (let az = 600; az <= WORLD - 600 && !B; az += 150) {
+          for (const len of [500, 800, 1100, 1400]) for (let a = 0; a < 360 && !B; a += 15) {
+            const bx = Math.round(ax + Math.cos(a * Math.PI / 180) * len), bz = Math.round(az + Math.sin(a * Math.PI / 180) * len);
+            if (ok(ax, az, bx, bz)) { A = [ax, az]; B = [bx, bz]; }
+          }
+        }
+        if (!A) return { found: false };
+        LAB.tool({ kind: 'zip', type: 'zipline' }); // setzt die Kamera zurück, darum danach auf die Strecke richten
+        { Input.stopMotion(); Object.assign(S3.cam, { x: (A[0] + B[0]) / 2, z: (A[1] + B[1]) / 2, dist: Math.max(1500, Math.hypot(B[0] - A[0], B[1] - A[1]) * 2.8), pitch: 1.2, yaw: 0, follow: null }); S3.cam.y = th(G, S3.cam.x, S3.cam.z); S3.syncCamera(); }
+        LAB.tap(...A); LAB.tap(...B);
+        const off = Math.round(S3.cam.dist / 25); // gut 30 Pixel neben die Landung, außerhalb ihres Griffs
+        const ok1 = !!(UI.tool.plan && UI.tool.plan.ok), err = UI.tool.plan && UI.tool.plan.err;
+        LAB.tap(B[0] + off, B[1]);
+        const keep = LAB.near(UI.tool.a, A[0], A[1]) && LAB.near(UI.tool.b, B[0] + off, B[1]);
+        LAB.move(LAB.at(B[0] + off, B[1]), LAB.at(B[0], B[1]));
+        const moved = LAB.near(UI.tool.a, A[0], A[1]) && LAB.near(UI.tool.b, B[0], B[1], 30);
+        const n0 = G.buildings.length;
+        if (UI.tool.plan && UI.tool.plan.ok) UI.confirm();
+        const z = G.buildings.find((b) => b.type === 'zipline');
+        return { found: true, ok1, err, keep, moved, built: !!z && isFinite(z.ex) && G.buildings.length === n0 + 1, tool: !!UI.tool };
+      });
+      check('Zip-Line: Start und Landung tippen, versetzen und bauen', zip.found && zip.ok1 && zip.keep && zip.moved && zip.built && !zip.tool,
+        !zip.found ? 'keine gültige Strecke gefunden' : 'Plan ' + (zip.ok1 ? 'ok' : zip.err) + ', Start bleibt ' + zip.keep + ', Griff ' + zip.moved + ', gebaut ' + zip.built);
     }
 
     // 10) Hilfe und Tutorial beschreiben die neuen Gesten

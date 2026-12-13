@@ -37,13 +37,16 @@ const Slots = {
     return { mode: G.mode, map: G.map || null, name: this.mapName(G.map), season: G.season, year: G.year, day: G.day + 1, money: isFinite(G.money) ? Math.round(G.money) : null,
       lifts: G.lifts.length, pistes: G.paths.filter((p) => p.type === 'piste').length,
       // für die Hall of Fame
-      km: Math.round(G.paths.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) / 10) / 100, guests: G.record || 0, rating: Math.round((G.reputation || 0) * 1000) / 1000 };
+      km: Math.round(G.paths.filter((p) => p.type === 'piste').reduce((s, p) => s + p.len, 0) / 10) / 100, guests: G.record || 0, rating: Math.round((G.reputation || 0) * 1000) / 1000,
+      // Prestige-Rang und Medaillen für die Spielstand-Liste
+      rank: prestigeRank(G.prestige || 0).name, medals: G.medals ? medalCount(G) : 0 };
   },
   parse(str) {
     try {
       const o = JSON.parse(str);
       return { mode: o.mode, map: o.map || null, name: this.mapName(o.map), season: o.season, year: o.year, day: (o.day || 0) + 1, money: o.money,
-        lifts: (o.lifts || []).length, pistes: (o.paths || []).filter((p) => p.type === 'piste').length };
+        lifts: (o.lifts || []).length, pistes: (o.paths || []).filter((p) => p.type === 'piste').length,
+        rank: prestigeRank(o.prestige || 0).name, medals: medalCount({ medals: o.medals || {} }) };
     } catch (e) { return null; }
   },
   mapName(id) {
@@ -61,7 +64,8 @@ const Slots = {
     return '<b>' + escapeHtml(info.name || 'Spielstand') + '</b> · ' + (sandbox ? 'Freies Bauen' : 'Karriere') +
       '<br><small class="muted">Platz ' + n + ' · ' + (info.season === 'summer' ? 'Sommer' : 'Winter') + ' ' + (info.year || 1) + ', Tag ' + (info.day || 1) +
       ' · ' + (info.lifts || 0) + ' ' + (info.lifts === 1 ? 'Lift' : 'Lifte') + ', ' + (info.pistes || 0) + ' ' + (info.pistes === 1 ? 'Piste' : 'Pisten') +
-      (!sandbox && info.money !== null && info.money !== undefined ? ' · ' + fmtMoney(info.money) : '') + '</small>';
+      (!sandbox && info.money !== null && info.money !== undefined ? ' · ' + fmtMoney(info.money) : '') +
+      (!sandbox && info.rank ? '<br>' + escapeHtml(info.rank) + ' · 🏅 ' + (info.medals || 0) : '') + '</small>';
   },
   // Platz für einen neuen Spielstand: der erste freie, sonst fragen, welcher überschrieben wird
   async forNew(title) {
