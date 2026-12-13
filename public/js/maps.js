@@ -99,7 +99,125 @@ const Maps = {
     for (const r of M.rivers) r.valley = nearTown(r);
     const lineV = (m, pts, w, v) => { for (let k = 0; k < pts.length - 1; k++) { const [ax, az] = pts[k], [bx, bz] = pts[k + 1], L = Math.hypot(bx - ax, bz - az), st = Math.max(1, Math.ceil(L / (cellM * 0.5))); for (let q = 0; q <= st; q++) { const x = ax + (bx - ax) * q / st, z = az + (bz - az) * q / st, rr = w / 2, i0 = Math.max(0, Math.floor((x - rr) / cellM)), i1 = Math.min(N - 1, Math.floor((x + rr) / cellM)), j0 = Math.max(0, Math.floor((z - rr) / cellM)), j1 = Math.min(N - 1, Math.floor((z + rr) / cellM)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (m[j * N + i] !== 1) m[j * N + i] = v; } } };
     for (const r of M.rivers) if (r.w >= 6) lineV(M.flow, r.p, r.w, r.valley ? 1 : 2);
+    this.cliffPrep(M);
     return M;
+  },
+  // Felswände (M.cliffs aus OSM, Talseite rechts): Das 50-m-Raster zeigt sie nur als geglätteten Hang. Talseitig wird es
+  // abgetragen (Wandfuß, darunter eine steile Schutthalde bis zum natürlichen Hangfuß), dazu die bergseitigen Ecken der
+  // Rasterfelder, durch die die Wand läuft. th() gibt bergseitig die abgetragene Höhe wieder dazu (cliffAdd): Bergseits
+  // bleibt das natürliche Gelände, talseits das abgetragene, dazwischen springt die Höhe an der Linie – die Wand, für
+  // Simulation und Grafik gleich. M.Hnat: Raster vor dem Abtragen, M.cl: D (abgetragene Meter je Rasterpunkt), Zellen mit
+  // den Wandstücken in der Nähe (Seitentest), die Linien mit Wandhöhe für die Darstellung (S3.buildCliffs).
+  cliffPrep(M) {
+    if (!M.cliffs || !M.cliffs.length) return;
+    const n = M.hn, cell = M.world / (n - 1), Hn = M.Hnat || (M.Hnat = Float32Array.from(M.H)), H = Float32Array.from(Hn);
+    const hn = (x, z) => {
+      const fx = clamp(x / cell, 0, n - 1.001), fz = clamp(z / cell, 0, n - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+      return (Hn[j * n + i] * (1 - tx) + Hn[j * n + i + 1] * tx) * (1 - tz) + (Hn[(j + 1) * n + i] * (1 - tx) + Hn[(j + 1) * n + i + 1] * tx) * tz;
+    };
+    const ST = 5, lines = [], segs = [];
+    for (const c of M.cliffs) {
+      const pts = []; for (let k = 0; k < c.length; k += 2) pts.push([c[k], c[k + 1]]);
+      const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+      const L = cum[cum.length - 1]; if (L < 20) continue;
+      // Punkt, Richtung und Normale (talwärts) bei Bogenlänge s
+      const at = (s) => {
+        let k = 1; while (k < pts.length - 1 && cum[k] < s) k++;
+        const [ax, az] = pts[k - 1], [bx, bz] = pts[k], l = cum[k] - cum[k - 1] || 1, t = (s - cum[k - 1]) / l;
+        return [ax + (bx - ax) * t, az + (bz - az) * t, (bx - ax) / l, (bz - az) / l];
+      };
+      // Wandhöhe je 5 m: Höhe an der Kante, natürlicher Hang talwärts bis dahin, wo er flacher als 0,3 wird (Hangfuß)
+      const ns = Math.max(2, Math.ceil(L / ST) + 1), top = new Float32Array(ns), W = new Float32Array(ns), foot = new Float32Array(ns), Ds = new Float32Array(ns);
+      for (let q = 0; q < ns; q++) {
+        const s = Math.min(L, q * ST), [x, z, dx, dz] = at(s), nx = -dz, nz = dx;
+        top[q] = hn(x - nx * 4, z - nz * 4);
+        let D = 250, prev = hn(x, z);
+        for (let d = 10; d <= 250; d += 10) { const h = hn(x + nx * d, z + nz * d); if (d >= 30 && prev - h < 3) { D = d - 10; break; } prev = h; }
+        Ds[q] = D; foot[q] = Math.min(top[q], hn(x + nx * D, z + nz * D));
+        W[q] = clamp(0.6 * (top[q] - foot[q]) - 6, 0, Math.min(85, L * 0.8));
+      }
+      // längs glätten, an den Enden auslaufen
+      const Wsm = new Float32Array(ns), F = new Float32Array(ns);
+      for (let q = 0; q < ns; q++) {
+        let a = 0; for (let r = -3; r <= 3; r++) a += W[clamp(q + r, 0, ns - 1)];
+        const s = Math.min(L, q * ST); F[q] = smoothstep(0, 25, s) * smoothstep(0, 25, L - s); Wsm[q] = a / 7 * F[q];
+      }
+      let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity; for (const [x, z] of pts) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z); }
+      const line = { pts, cum, L, ST, top, W: Wsm, F, foot, D: Ds, at, box: [bx0, bz0, bx1, bz1], s0: segs.length / 6 };
+      lines.push(line);
+      for (let k = 0; k < pts.length - 1; k++) { const [ax, az] = pts[k], [bx, bz] = pts[k + 1], l = Math.hypot(bx - ax, bz - az); if (l > 0.01) segs.push(ax, az, bx, bz, -(bz - az) / l, (bx - ax) / l); }
+      line.s1 = segs.length / 6;
+    }
+    if (!lines.length) return;
+    // Abtragen je Linie (mehrere Linien: das Tiefste gilt)
+    for (const ln of lines) {
+      const { pts, cum, L, ST: st } = ln, par = (arr, s) => { const f = clamp(s / st, 0, arr.length - 1), q = Math.min(arr.length - 2, Math.floor(f)); return arr.length < 2 ? arr[0] : arr[q] + (arr[q + 1] - arr[q]) * (f - q); };
+      // bergseitige Ecken der Rasterfelder, durch die die Wand läuft
+      const corner = new Set();
+      for (let s = 0; s <= L; s += 4) { const [x, z] = ln.at(s), i = Math.floor(x / cell), j = Math.floor(z / cell); for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) corner.add((j + b) * n + i + a); }
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      const i0 = Math.max(0, Math.floor((x0 - 260) / cell)), i1 = Math.min(n - 1, Math.ceil((x1 + 260) / cell)), j0 = Math.max(0, Math.floor((z0 - 260) / cell)), j1 = Math.min(n - 1, Math.ceil((z1 + 260) / cell));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const px = i * cell, pz = j * cell;
+        let best = Infinity, bs = 0, bd = 0, out = false;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const [ax, az] = pts[k], [bx, bz] = pts[k + 1], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, tr = ((px - ax) * dx + (pz - az) * dz) / l2, t = clamp(tr, 0, 1);
+          const qx = ax + dx * t, qz = az + dz * t, dd = Math.hypot(px - qx, pz - qz);
+          if (dd < best) { best = dd; const l = Math.sqrt(l2); bs = cum[k] + t * l; bd = ((px - qx) * -dz + (pz - qz) * dx) / l; out = (k === 0 && tr < 0) || (k === pts.length - 2 && tr > 1); }
+        }
+        if (out) continue; // vor dem Anfang oder hinter dem Ende der Wand
+        const k = j * n + i, h = Hn[k], Wv = par(ln.W, bs);
+        if (Wv < 0.5) continue;
+        // Abtrag läuft an den Enden und bei niedrigen Wänden weich aus
+        const tp = par(ln.top, bs), ft = par(ln.foot, bs), D = Math.max(20, par(ln.D, bs)), fade = par(ln.F, bs) * smoothstep(0.5, 8, Wv);
+        let tgt;
+        if (bd >= 0) { if (bd >= D) continue; tgt = Math.max(ft, tp - Wv - Math.max(0, tp - Wv - ft) * Math.pow(bd / D, 0.7)); }
+        else { if (!corner.has(k) || -bd > 75) continue; tgt = tp - Wv; }
+        if (tgt < h) H[k] = Math.min(H[k], h - (h - tgt) * fade);
+      }
+    }
+    const D = new Float32Array(n * n); let any = false;
+    for (let k = 0; k < D.length; k++) { const v = Hn[k] - H[k]; if (v > 0.01) { D[k] = v; any = true; } }
+    if (!any) return;
+    M.H = H;
+    // Zellen mit abgetragenen Ecken: Wandstücke im Umkreis von 200 m für den Seitentest
+    const nc = n - 1, cellIdx = new Int32Array(nc * nc).fill(-1), list = [], S = Float32Array.from(segs), sn = S.length / 6;
+    for (let j = 0; j < nc; j++) for (let i = 0; i < nc; i++) {
+      const k = j * n + i; if (!(D[k] || D[k + 1] || D[k + n] || D[k + n + 1])) continue;
+      const cx = (i + 0.5) * cell, cz = (j + 0.5) * cell; cellIdx[j * nc + i] = list.length;
+      for (const ln of lines) {
+        const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - 200 || cx > bx1 + 200 || cz < bz0 - 200 || cz > bz1 + 200) continue;
+        for (let s = ln.s0; s < ln.s1; s++) if (distSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3])[0] < 200) list.push(s);
+      }
+      list.push(-1);
+    }
+    // Felder, deren bikubische Umgebung (± 2 Punkte) einen abgetragenen Punkt enthält: dort zeichnet S3.meshHeight linear
+    const nearC = new Uint8Array(nc * nc);
+    for (let k = 0; k < D.length; k++) if (D[k]) { const pi = k % n, pj = Math.floor(k / n); for (let j = Math.max(0, pj - 2); j <= Math.min(nc - 1, pj + 1); j++) for (let i = Math.max(0, pi - 2); i <= Math.min(nc - 1, pi + 1); i++) nearC[j * nc + i] = 1; }
+    M.cl = { D, S, cell: cellIdx, list: Int32Array.from(list), lines, nc, cs: cell, near: nearC };
+    // Felder ohne Wand darin, deren Ecken und Mitte auf derselben Seite liegen: ohne Seitentest (-1 talseitig, -3 bergseitig)
+    const C = M.cl, near = (cx, cz) => { for (const ln of lines) { const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - cell || cx > bx1 + cell || cz < bz0 - cell || cz > bz1 + cell) continue; for (let s = ln.s0; s < ln.s1; s++) if (distSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3])[0] < cell * 0.75) return true; } return false; };
+    for (let j = 0; j < nc; j++) for (let i = 0; i < nc; i++) {
+      if (cellIdx[j * nc + i] < 0) continue;
+      const sd = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].map(([a, b]) => this.cliffSide(C, (i + a) * cell, (j + b) * cell) < 0);
+      if (sd.every((v) => v === sd[0]) && !near((i + 0.5) * cell, (j + 0.5) * cell)) cellIdx[j * nc + i] = sd[0] ? -3 : -1;
+    }
+    // bergseitige Rasterpunkte (für Bergschatten und Reliefschattierung, die das natürliche Gelände sehen sollen)
+    const hi = []; for (let k = 0; k < D.length; k++) if (D[k] && this.cliffSide(M.cl, (k % n) * cell, Math.floor(k / n) * cell) < 0) hi.push(k);
+    M.cl.hi = Int32Array.from(hi);
+  },
+  // Seite einer Felswand an (x, z): < 0 bergseitig (Abstand zur Linie), > 0 talseitig, 1e9 ohne Wand in der Nähe
+  cliffSide(C, x, z) {
+    const i = Math.floor(x / C.cs), j = Math.floor(z / C.cs);
+    if (i < 0 || j < 0 || i >= C.nc || j >= C.nc) return 1e9;
+    let o = C.cell[j * C.nc + i]; if (o < 0) return o === -3 ? -1 : 1e9;
+    const S = C.S, Ls = C.list; let best = Infinity, side = 1e9;
+    for (let s = Ls[o]; s >= 0; s = Ls[++o]) {
+      const b = s * 6, ax = S[b], az = S[b + 1], dx = S[b + 2] - ax, dz = S[b + 3] - az, l2 = dx * dx + dz * dz;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), qx = x - ax - dx * t, qz = z - az - dz * t, d2 = qx * qx + qz * qz;
+      if (d2 < best) { best = d2; side = qx * S[b + 4] + qz * S[b + 5]; }
+    }
+    return side;
   },
   // Abfragen auf den Masken (Weltkoordinaten)
   maskAt(M, m, x, z) { const N = M.mask.n, i = Math.floor(x / M.world * N), j = Math.floor(z / M.world * N); return i < 0 || j < 0 || i >= N || j >= N ? 0 : m[j * N + i]; },

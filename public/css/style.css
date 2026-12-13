@@ -55,6 +55,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .toast.good::before { background: var(--green); } .toast.warn::before { background: var(--orange); } .toast.bad::before { background: var(--red); } .toast.day::before { background: var(--purple); }
 .toast small { color: var(--muted); }
 .toast.link { cursor: pointer; }
+.toast.schorsch-t { padding-left: 58px; min-height: 64px; }
+.toast.schorsch-t::before { left: 9px; top: 8px; width: 42px; height: 48px; border-radius: 0; background: url(../img/schorsch.svg) no-repeat center / contain; }
 /* über einem Dialog: Meldungen nur zeigen, Klicks gehen an den Dialog darunter */
 body:has(#modal:not([hidden])) .toast { pointer-events: none; }
 /* bei offenem Dialog ganz an den oberen Rand (die HUD-Leiste ist dann ohnehin verdeckt) */
@@ -273,7 +275,8 @@ body.photo #viewbar { display: none; }
 #tut .tut-step { float: right; font-size: 11px; opacity: 0.8; font-weight: 650; margin-left: 6px; }
 #tut .btn { background: rgba(255, 255, 255, 0.2); color: #fff; padding: 7px 12px; font-size: 13px; box-shadow: none; }
 #tut .btn.primary { background: #fff; color: var(--accent); }
-#tut .btnrow { margin-top: 8px; }
+#tut .btnrow { margin-top: 8px; clear: both; }
+#tut .tut-fig { float: left; width: 40px; height: 46px; margin: 0 10px 2px -2px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25)); }
 #tut:not([hidden]) ~ #toasts { top: calc(var(--hudh, 52px) + 116px + var(--sat)); }
 .tut-hl { animation: hl 1.2s ease-in-out infinite; position: relative; z-index: 2; }
 @keyframes hl { 0%, 100% { box-shadow: 0 0 0 0 rgba(10, 132, 255, 0.7); } 50% { box-shadow: 0 0 0 6px rgba(10, 132, 255, 0), 0 0 22px 6px rgba(10, 132, 255, 0.55); } }
@@ -514,8 +517,10 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 @keyframes mgain { 0% { background: rgba(52, 199, 89, 0.45); } 100% { } }
 .goaltabs { margin: 4px 0 8px; }
 .claimall { display: flex; justify-content: flex-end; margin: 6px 0; }
-.box.chap .schorsch, .chfold .schorsch, .box.wish .schorsch { margin: 4px 0 6px; }
-.schorsch { font-style: italic; font-size: 13.5px; line-height: 1.4; }
+/* Schorsch spricht: Sprechblase mit kleiner Figur links daneben (Bild aus img/schorsch.svg, kein Markup nötig) */
+.schorsch { position: relative; margin: 6px 0 8px 52px; min-height: 51px; padding: 8px 11px; border-radius: 14px; background: rgba(10, 132, 255, 0.09); text-align: left; font-style: italic; font-size: 13.5px; line-height: 1.4; }
+.schorsch::before { content: ""; position: absolute; left: -52px; bottom: 0; width: 44px; height: 51px; background: url(../img/schorsch.svg) no-repeat center bottom / contain; }
+.schorsch::after { content: ""; position: absolute; left: -7px; bottom: 14px; border-style: solid; border-width: 6px 7px 6px 0; border-color: transparent rgba(10, 132, 255, 0.09) transparent transparent; }
 .schorsch small { font-style: normal; color: var(--muted); }
 .chready { margin: 8px 0 4px; } .btn.chbtn { width: 100%; padding: 13px; font-size: 16px; border-radius: 16px; }
 .glist { margin: 4px 0 0; }
@@ -556,7 +561,7 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 .chdone .medal { width: 84px; height: 84px; margin: 4px auto 8px; border-radius: 50%; display: grid; place-items: center; font-size: 42px; background: radial-gradient(circle at 35% 30%, #fff6cc, #ffd34d 60%, #e0a800); box-shadow: 0 6px 18px rgba(224, 168, 0, 0.45), inset 0 0 0 4px rgba(255, 255, 255, 0.6); animation: mflip 1s ease-out; }
 .chdone h2 { margin-bottom: 2px; } .chdone .chname { margin: 0 0 8px; font-weight: 600; color: var(--muted); }
 .chnext { margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--fill); font-size: 13.5px; }
-.chnext .schorsch { margin: 4px 0; }
+.chnext .schorsch { margin: 6px 0 6px 52px; }
 /* PC: breiteres Menü mit Reiter-Leiste links */
 @media (min-width: 900px) {
   #sheet.menu { width: 680px; max-width: calc(100vw - 40px); }
@@ -565,6 +570,7 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
   .menutabs button { justify-content: flex-start; padding: 9px 12px; border-radius: 12px; font-size: 14px; flex: 0 0 auto; }
   .menutabs button:hover:not(.on) { background: var(--fill); }
   .menutabs button.on { background: var(--accent); color: #fff; box-shadow: 0 3px 10px rgba(10, 132, 255, 0.28); }
+  .menutabs button.menuhome { margin-top: 14px; }
   .menuwrap .tabbody { padding-top: 0; }
   .menuwrap .tabbody > :first-child { margin-top: 0; }
   .kv { grid-template-columns: repeat(3, minmax(0, 1fr)); }

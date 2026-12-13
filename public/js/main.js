@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.0.0';
+const GAME_VERSION = '3.0.1';
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
@@ -12,6 +12,7 @@ const Game = {
     Input.init($('#game'));
     UI.init();
     Track.init(); // Spielauswertung (an/aus bestimmt der Server)
+    this.mobile = S3.isMobile(); this.saver = Store.get('gipfelglueck-saver') === '1';
     this.watchCrash(); // vor dem ersten Geländeaufbau
     this.setupStart();
     this.showStart();
@@ -35,14 +36,19 @@ const Game = {
       const G = this.G;
       // Grafik verloren: nichts zeichnen und die Zeit anhalten, bis sie zurück ist (oder neu geladen wird)
       if (this.ctxLost) { last = now; return; }
+      // Bildrate begrenzen (siehe fpsCap): Bilder dazwischen auslassen. Die Schwelle liegt unter dem Abstand der
+      // Bildrate, damit ein Bild im Takt des Bildschirms nicht knapp verworfen wird (120 Hz → 60, 90 Hz bleibt 90).
+      const cap = this.fpsCap(now);
+      if (cap && now - (this.lastDraw || 0) < (cap >= 60 ? 10.5 : 1000 / cap - 6)) return;
+      if (cap !== this.capWas) { this.capWas = cap; if (this.aq) this.aq.warm = Math.max(this.aq.warm, 0.5); }
       // Leerlauf (pausiert, Kamera steht, nichts bewegt sich): nur zweimal pro Sekunde zeichnen
       const idle = !!G && this.isIdle(G, now);
       if (idle && now - (this.lastDraw || 0) < 500) return;
       if (this.wasIdle && !idle && this.aq) this.aq.warm = 1; // Messfenster nach dem Leerlauf neu beginnen
       this.wasIdle = idle; this.lastDraw = now;
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
-      if (G && !this.demo && !this.skipping && !idle) this.autoQuality(raw);
-      if (G && !this.demo && !this.skipping && !idle) Track.frame(raw);
+      // gemessen wird nur ohne Sparbremse: Mit 30 Bildern pro Sekunde sähe jedes Gerät zu langsam aus
+      if (G && !this.demo && !this.skipping && !idle && cap !== 30) { this.autoQuality(raw); Track.frame(raw); }
       if (G) {
         if (this.demo) { S3.cam.yaw += dt * 0.03; demoTick(G, dt); }
         else if (this.skipping) this.skipTick();
@@ -50,6 +56,7 @@ const Game = {
         Input.tick(dt);
         Ride.tick(dt);
         S3.frame(dt);
+        if (this.saver) this.camWatch(now);
         if (!this.demo) { UI.updateHud(); if (!Photo.active && !Ride.active) UI.updateLabels(); }
         if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); Music.update(this.demo ? null : G, S3); }
       }
@@ -161,6 +168,26 @@ const Game = {
     this.resumeCam = r.cam;
     this.load(r.slot);
   },
+
+  // Bildrate: Jedes gezeichnete Bild kostet Strom und macht das Handy warm, mehr als nötig bringt nichts.
+  // 0 = so oft wie der Bildschirm (Rechner). Handys und Tablets höchstens 60-mal pro Sekunde (viele Bildschirme
+  // liefen sonst mit 120), der Startbildschirm 30-mal (der Berg dreht sich langsam hinter der Startkarte).
+  // „Akku sparen“ (saver): 30-mal, solange niemand die Kamera bewegt; beim Selbstfahren nie.
+  saver: false,
+  fpsCap(now) {
+    if (Bench.on || this.skipping || !this.G) return 0;
+    if (this.demo) return 30;
+    if (this.saver && !Ride.active && now - Math.max(this.lastInput, this.camAt || 0) > 1200) return 30;
+    return this.mobile ? 60 : 0;
+  },
+  // bewegt sich die Kamera ohne Eingabe (Trägheit, Gast verfolgen, Kameraflug)? Dann bremst „Akku sparen“ nicht
+  camWatch(now) {
+    const c = S3.cam, k = this.camK || (this.camK = {});
+    let moved = false;
+    for (const f of ['x', 'z', 'y', 'dist', 'pitch', 'yaw']) if (!(Math.abs(c[f] - k[f]) <= 1e-3)) { k[f] = c[f]; moved = true; }
+    if (moved) this.camAt = now;
+  },
+  setSaver(on) { this.saver = !!on; Store.set('gipfelglueck-saver', on ? '1' : '0'); },
 
   // Leerlauf: Spiel pausiert (oder Fenster offen), keine Eingabe seit gut einer Sekunde, Kamera steht,
   // keine Partikel, kein Niederschlag – dann ändert sich das Bild nicht und muss nicht jedes Mal neu gezeichnet werden

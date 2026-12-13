@@ -3,6 +3,19 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.0.1', items: [
+    '🪨 Skiarena Donautal: Die Kalkfelsen über der Donau ragen jetzt als echte, fast senkrechte Felswände auf – allen voran der Stiegelesfels bei Fridingen. Oben bleibt der Wald bis an die Kante, unten liegt eine steile Schutthalde. Pisten und Wege kommen nicht über die Wand',
+    '🚠 Die 3S-Bahn hat neue Stationen: ein Baukörper mit Lärchenholz auf Betonsockel, darüber eine getönte Glastonne. Am Berg trägt eine Stahlstütze das Vordach, der Ausgang nach hinten ist offen; im Tal stehen Kassa und Kabinenbahnhof daneben',
+    '🏠 Skiarena Donautal: Am Antoni-Lift in Fridingen steht jetzt die echte Skihütte – Fachwerk mit grünen Läden, Solardach, Anbau und Terrasse, dahinter die Garage',
+    '🔋 Das Spiel rechnet deutlich weniger: Handy und Tablet bleiben kühler, der Akku hält länger. Am Bild ändert sich nichts',
+    '🏘️ Größere Skigebiete laufen spürbar ruhiger. Ab vielen Gebäuden lief bisher eine Berechnung für die Böschungen ständig im Hintergrund mit und wurde nie fertig – manchen Gebäuden am Hang fehlte deshalb auch die Böschung',
+    '📱 Handys und Tablets zeichnen höchstens 60 Bilder pro Sekunde (manche Bildschirme liefen mit 120, ohne dass man es dem Spiel ansah)',
+    '🔋 Neu im Menü unter „Grafikqualität“: Akku sparen. Solange du die Ansicht nicht bewegst, wird nur halb so oft gezeichnet – die Grafik bleibt gleich, Gäste und Lifte bewegen sich etwas weniger flüssig',
+    '🔇 Bei ausgeschaltetem Ton und im Hintergrund ruht jetzt auch die Klangerzeugung',
+    '❄️ Schneekanonen und Flutlicht in Serie: Nach dem Aufstellen steht die nächste schon als Vorschlag weiter unten an derselben Piste – einfach ✓ Bauen tippen, oder woanders hintippen',
+    '🏠 Zum Hauptmenü geht es jetzt direkt aus dem Menü – ganz unten in der Reiterleiste',
+    '⛷️ Schorsch zeigt sich: Im Einstieg, im Aufgabenbrett und beim Kapitelabschluss steht dein Betriebsleiter jetzt neben seinen Sprechblasen',
+  ] },
   { v: '3.0.0', items: [
     '🎯 Dein Weg zur Legende: Schorsch führt dich in 7 Kapiteln vom Übungshang zum Alpen-Star. Oben in der Leiste siehst du, was als Nächstes dran ist',
     '🎁 Prämien holst du jetzt selbst im Aufgabenbrett ab – einzeln oder alle auf einmal',

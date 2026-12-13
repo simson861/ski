@@ -1481,6 +1481,104 @@ function makeChalet(v) {
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
 
+// ---------- Besondere echte Gebäude (LANDMARKS in data.js) ----------
+// Ursprung in der Mitte des OSM-Hauses am Boden, x entlang dessen Längsachse; Sockel reichen 2 m unter den Boden (Hang).
+// Skihütte am Antoni-Lift in Fridingen: Fachwerk mit weißen Gefachen und grünen Läden, flaches Satteldach mit
+// Solarfeld zur Sonnenseite (+z), dunkler Brettergiebel, der zum Lift hin (+x) vorspringt; hinten (−x) der flache
+// Anbau mit überdachten Plätzen, davor die gepflasterte Terrasse.
+function makeAntoniHut() {
+  const B = new GB(), R = new GB(), W = new GB(), lights = [];
+  const x0 = -8, x1 = 6, hd = 4.6, yF = 0.3, hW = 2.7, yE = yF + hW, rise = 1.9, xc = (x0 + x1) / 2, len = x1 - x0;
+  const beam = 0x4a2f1e, plaster = 0xf2ede2, green = 0x2f6a4a, pave = 0xb9a48f, yT = 0.12;
+  // Terrasse (vor dem Giebel und an der Sonnenseite), Sockel, verputzter Baukörper
+  B.mt(MT.ASPHALT).box(len + 4.5, 2 + yT, 3.5, xc + 2.25, -2, hd + 1.75, pave); B.box(4.5, 2 + yT, 2 * hd, x1 + 2.25, -2, 0, pave);
+  B.mt(MT.STONE).box(len + 0.3, 2 + yF, 2 * hd + 0.3, xc, -2, 0, PAL.stone);
+  B.mt(MT.PLASTER).box(len, hW, 2 * hd, xc, yF, 0, plaster);
+  // Fachwerk der Längsseiten: Schwelle, Brüstungs- und Sturzriegel, Rähm, Pfosten alle 2 m, Andreaskreuze unter den
+  // Fenstern, Streben in den Eckfeldern
+  const side = (s, wins) => {
+    const z = s * (hd + 0.02), face = s > 0 ? 0 : 1;
+    B.mt(MT.PLAIN);
+    for (const y of [yF, yF + 1.0, yF + 2.2, yE - 0.16]) B.box(len, 0.16, 0.1, xc, y, z, beam);
+    for (let x = x0; x <= x1 + 0.01; x += 2) B.box(0.16, hW, 0.1, clamp(x, x0 + 0.08, x1 - 0.08), yF, z, beam);
+    for (const [a, b] of [[x0 + 0.1, x0 + 1.9], [x1 - 0.1, x1 - 1.9]]) limbBox(B, [a, yF + 0.1, z], [b, yF + 1.0, z], 0.14, 0.1, beam);
+    for (const x of wins) {
+      for (const d of [-1, 1]) limbBox(B, [x - d * 0.85, yF + 0.12, z], [x + d * 0.85, yF + 1.0, z], 0.13, 0.1, beam);
+      winF(B, W, lights, x, yF + 1.1, s * hd, 0.9, 1.0, face, { shutter: green, frame: 0xf4f1ea, glow: x === wins[1] ? 5 : 0 });
+    }
+  };
+  side(1, [-5, -3, 1, 3]); side(-1, [-3, 3]);
+  // Giebelwand zum Lift: Tür, Fenster mit Läden, Pfosten, Riegel und Eckstreben; Rückwand nur mit Eckpfosten
+  B.mt(MT.PLAIN);
+  for (const z of [-hd + 0.08, -2.35, -0.85, 0.7, 3.1, hd - 0.08]) B.box(0.1, hW, 0.16, x1 + 0.02, yF, z, beam);
+  for (const y of [yF, yE - 0.16]) B.box(0.1, 0.16, 2 * hd, x1 + 0.02, y, 0, beam);
+  for (const [a, b] of [[-0.85, hd], [-hd, -2.35]]) for (const y of [yF + 1.0, yF + 2.2]) B.box(0.1, 0.16, b - a, x1 + 0.02, y, (a + b) / 2, beam);
+  limbBox(B, [x1 + 0.02, yF + 0.1, hd - 0.1], [x1 + 0.02, yF + 1.0, 3.15], 0.14, 0.1, beam);
+  limbBox(B, [x1 + 0.02, yF + 0.1, -hd + 0.1], [x1 + 0.02, yF + 1.0, -2.4], 0.14, 0.1, beam);
+  for (const d of [-1, 1]) limbBox(B, [x1 + 0.02, yF + 0.12, 1.9 - d * 1.1], [x1 + 0.02, yF + 1.0, 1.9 + d * 1.1], 0.13, 0.1, beam);
+  doorF(B, W, x1, yF, -1.6, 1.1, 2.1, 2, 0x5a3620);
+  winF(B, W, lights, x1, yF + 1.1, 1.9, 1.0, 1.0, 2, { shutter: green, frame: 0xf4f1ea, glow: 5 });
+  for (const z of [-hd + 0.08, 0, hd - 0.08]) B.box(0.1, hW, 0.16, x0 - 0.02, yF, z, beam);
+  B.box(0.1, 0.16, 2 * hd, x0 - 0.02, yE - 0.16, 0, beam);
+  // Dach: 1,4 m Vorsprung des Giebels zum Lift (Kopfbänder), dunkle Bretter im Giebel, Uhr
+  const ov = 1.4, over = 1.0;
+  snowRoof(B, R, xc + ov / 2, yE, 0, len + ov, 2 * hd, rise, over, false, 0x3a2618);
+  B.mt(MT.PLAIN).box(0.16, 0.18, 2 * hd, x1 + ov - 0.1, yE - 0.17, 0, beam);
+  for (const s of [-1, 1]) limbBox(B, [x1 + 0.05, yE - 1.3, s * (hd - 0.1)], [x1 + ov - 0.1, yE - 0.08, s * (hd - 0.1)], 0.14, 0.14, beam);
+  B.box(0.14, 0.62, 0.5, x1 + ov + 0.05, yE + 0.5, 0, 0x8a5a36); hcyl(B, 0.17, 0.05, x1 + ov + 0.14, yE + 0.86, 0, 0xf4f1ea, 'x', 10);
+  B.prism(0.2, 0.7, 0.3, x1 + ov + 0.05, yE + 1.12, 0, 0x5a3620);
+  // Solarfeld auf der Sonnenseite: zwei Reihen in zwei Blöcken, liegt auf der Dachhaut (auch auf dem Schnee)
+  {
+    const ang = Math.atan2(rise, hd), D = hd + over, n = [0, Math.cos(ang), Math.sin(ang)], up = [0, Math.sin(ang), -Math.cos(ang)];
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(ang, 0, 0)), one = new THREE.Vector3(1, 1, 1);
+    B.mt(MT.GLAS);
+    for (const [px, pl] of [[-4.6, 5.4], [1.5, 5.4]]) for (const r of [0, 1]) {
+      const sh = 1.35 - r * 1.85, c = [px, yE + 0.12 + rise - D / 2 * Math.tan(ang) + n[1] * 0.31 + up[1] * sh, D / 2 + n[2] * 0.31 + up[2] * sh];
+      B.add(new THREE.BoxGeometry(pl, 0.08, 1.75), 0x1d2c4a, new THREE.Matrix4().compose(new THREE.Vector3(...c), q, one));
+    }
+  }
+  // zwei Kamine am First
+  for (const [x, w, h] of [[-3.4, 0.7, 1.2], [-1.7, 0.9, 1.5]]) { B.mt(MT.PLAIN).box(w, h, w, x, yE + rise - 0.75, -0.9, 0x34302d); R.mt(MT.SNOW).box(w + 0.16, 0.12, w + 0.16, x, yE + rise - 0.75 + h, -0.9, PAL.snow); }
+  // Anbau hinten: Bretterwände an Rück- und Stirnseite, zur Terrasse offen mit Pfosten und Brüstung, flaches helles Dach
+  {
+    const a0 = -17, a1 = x0, ac = (a0 + a1) / 2, al = a1 - a0, za = -3.9, zb = 4.1, hA = 2.3, wd = 0x7a5236;
+    B.mt(MT.STONE).box(al, 2 + yF, zb - za + 0.2, ac, -2, (za + zb) / 2, PAL.stone);
+    B.mt(MT.BOARD).box(al, hA, 0.15, ac, yF, za + 0.08, wd); B.box(0.15, hA, zb - za, a0 + 0.08, yF, (za + zb) / 2, wd);
+    for (const x of [a0 + 0.1, a0 + 3, a0 + 6, a1 - 0.2]) B.mt(MT.PLAIN).box(0.16, hA, 0.16, x, yF, zb - 0.1, beam);
+    B.mt(MT.BOARD).box(6, 0.95, 0.08, a0 + 3, yF, zb - 0.1, wd);
+    B.mt(MT.PLAIN).box(al, 0.16, 0.16, ac, yF + hA - 0.16, zb - 0.1, beam);
+    B.mt(MT.METAL).box(al + 0.7, 0.14, zb - za + 0.9, ac - 0.2, yF + hA, (za + zb) / 2 + 0.1, 0xe2e4e6);
+    R.mt(MT.SNOW).box(al + 0.7, 0.2, zb - za + 0.9, ac - 0.2, yF + hA + 0.14, (za + zb) / 2 + 0.1, PAL.snow);
+    tableSet(B, a0 + 2.6, 1.4, Math.PI / 2, null, yF); tableSet(B, a0 + 5.6, 1.4, Math.PI / 2, null, yF);
+    W.mt(MT.PLAIN).box(1.4, 0.1, 0.3, ac, yF + hA - 0.3, 0, 0xfff2d0); lights.push([ac, yF + 1.6, 1.5, 6]);
+  }
+  // Terrasse: Tische an der Sonnenseite, Bank am Giebel, Laterne und Skiständer
+  for (const x of [-5.2, -1.2, 2.8]) tableSet(B, x, hd + 1.9, 0, null, yT);
+  bank(B, x1 + 0.55, 1.9, Math.PI / 2, yT);
+  laterne(B, x1 + 3.9, hd + 2.9, 2.8, yT); lights.push([x1 + 3.9, yT + 3.0, hd + 2.9, 7]);
+  lights.push([x1 + 1.2, yF + 2.2, -1.6, 5]);
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
+  return { body: B.build(), roof: R.build(), win: W.build(), lights };
+}
+// Garage hinter der Hütte: Bretterschuppen mit grauem Satteldach, Tor an der Giebelseite zur Hütte (+x), Holzstoß
+function makeAntoniGarage() {
+  const B = new GB(), R = new GB(), W = new GB();
+  const L = 9, D = 6.6, yF = 0.2, hW = 2.6, wood = 0x6e4a30, dk = 0x4a2f1e;
+  B.mt(MT.STONE).box(L + 0.2, 2 + yF, D + 0.2, 0, -2, 0, PAL.stone);
+  B.mt(MT.BOARD).box(L, hW, D, 0, yF, 0, wood);
+  snowRoof(B, R, 0, yF + hW, 0, L, D, 1.5, 0.6, false, wood);
+  B.mt(MT.BOARD).box(0.1, 2.3, 3.6, L / 2 + 0.03, yF, 0, dk);
+  B.mt(MT.PLAIN).box(0.12, 2.3, 0.06, L / 2 + 0.05, yF, 0, 0x2a1c12); B.box(0.14, 0.14, 3.9, L / 2 + 0.04, yF + 2.3, 0, 0x2a1c12);
+  for (const z of [-1.88, 1.88]) B.box(0.14, 2.3, 0.14, L / 2 + 0.04, yF, z, 0x2a1c12);
+  for (const z of [-0.9, 0.9]) for (const y of [0.5, 1.8]) B.box(0.06, 0.1, 1.5, L / 2 + 0.1, yF + y, z, 0x2b2b33);
+  winF(B, W, null, -1.6, yF + 1.2, D / 2, 1.0, 0.8, 0, { frame: 0xe9e4d8 });
+  doorF(B, W, 2.4, yF, D / 2, 0.9, 2.0, 0, dk);
+  { const H = new GB(), Rh = new GB(); holzstoss(H, Rh, 0, 0, 3.2); B.merge(H.build(), B.mat(-1.5, 0, -D / 2 - 0.6)); }
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
+  return { body: B.build(), roof: R.build(), win: W.build(), lights: [] };
+}
+function makeLandmark(id) { return id === 'antoniGarage' ? makeAntoniGarage() : makeAntoniHut(); }
+
 // Häuser echter Orte (OpenStreetMap): sehr schlanke Geometrie (Wände, Satteldach, Fensterbänder), direkt in Weltkoordinaten
 // items: [{x, z, w, d, rot, h(Zufall), big}], yAt(o) = Bodenhöhe; liefert {body, roof, win}
 // detail: statt der Häuser nur deren Zusätze für die Nahstufe (liegen über dem einfachen Haus, siehe S3.updateTownDetail)
@@ -2063,10 +2161,185 @@ function makeTerminal(type, top, color, style, through) {
   B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
   return { body: B.build(), roof: R.build(), win: W.build(), glass: Gl.empty ? null : Gl.build(), lights };
 }
+// Station der 3S-Bahn: Baukörper mit senkrechter Lärchenschalung auf Betonsockel, darüber eine getönte Glastonne mit
+// dunklen Rippen. Zur Strecke hin kragt die Tonne als Vordach aus und steigt dabei an, weil das Seil im Spiel an beiden
+// Stationen von oben hereinkommt (Fahrwerk und Kabinen bleiben so unter dem Glas). Am Berg trägt eine Stahlstütze
+// zwischen den Fahrspuren das Vordach, im Tal zwei Streben; dort steht seitlich der Anbau mit Kassa und Kabinenbahnhof.
+// Die Rückseite ist offen: am Berg der Ausgang, im Tal der Zugang vom Anstellbereich.
+// Koordinaten wie makeStation (Ursprung am Boden unter dem Umlenkrad); u = −N·x zeigt zur Strecke hin.
+// Seilhöhe, Spurweite und Umlenkradius bleiben, wie die Fahrzeuge sie fahren (carPos): Die Fahrspuren (Breite 2·lane um
+// z = ±tr, hinten der Halbkreis ums Rad) sind frei, quer über die Spuren läuft unterhalb von ys − 0,6 nichts.
+function makeStation3S(type, top, color, through) {
+  const B = new GB(), R = new GB(), W = new GB(), Gl = new GB();
+  const def = LIFTS[type], col = color ?? def.color, lights = [];
+  const N = top ? 1 : -1, X = (u) => -N * u;
+  const tr = liftTrack(type), SH = STATION_H[def.station];
+  const hb = tr + 4.5, hv = tr + 2.7, lane = 2.2;      // halbe Breite von Baukörper und Glastonne, halbe Fahrspur
+  const uR = -15, uF = top ? 5 : 7, uC = top ? 16 : 15; // Rückwand, Stirn des Baukörpers, Ende des Vordachs
+  const sl = 0.4, yP = 0.5, yS = 1.5, ys = SH + 2.0, yT = ys + 0.3, rise = 4.0; // Vordach-Steigung, Bahnsteig, Sockel, Kämpfer, Attika, Stich
+  const wood = 0xc4a888, dark = 0x25272c, steel = 0x2b2d32, frame = 0x34373d, conc = 0xd2cec7, deck = 0xb4b1ab, tint = 0x3a3230;
+  const bx = (G, lu, h, w, uc, y, z, c) => G.box(lu, h, w, X(uc), y, z, c);
+  const bu = (G, ua, ub, h, w, y, z, c) => G.box(Math.abs(ub - ua), h, w, X((ua + ub) / 2), y, z, c); // Quader von ua bis ub
+  // Glastonne: Querschnitt als Superellipse (flacher Rücken, enge Schultern); vor dem Baukörper steigt sie an
+  const vy = (u) => ys + Math.max(0, u - uF) * sl;
+  const NP = 12, E = 2 / 2.6;
+  const ring = (u, o = 0) => Array.from({ length: NP + 1 }, (_, k) => {
+    const t = Math.PI * k / NP, c = Math.cos(t);
+    return [X(u), vy(u) + Math.pow(Math.max(0, Math.sin(t)), E) * (rise + o), Math.sign(c) * Math.pow(Math.abs(c), E) * (hv + o)];
+  });
+  Gl.loft(ring(uR), ring(uF), tint, false, true); Gl.loft(ring(uF), ring(uC), tint, false, true);
+  if (!through) { // Glasgiebel hinten
+    const P = [], g = ring(uR + 0.1);
+    for (let i = 0; i < NP; i++) P.push(X(uR + 0.1), ys, 0, ...g[i], ...g[i + 1]);
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); Gl.add(geo, tint);
+  }
+  // Rippen: Band außen auf dem Glas und Steg nach innen; an den Enden breiter
+  B.mt(MT.LACK);
+  const rib = (u, w) => { B.loft(ring(u - w / 2, 0.05), ring(u + w / 2, 0.05), frame, false, true); B.loft(ring(u, 0.05), ring(u, -0.18), frame, false, true); };
+  for (const [ua, ub] of [[uR, uF], [uF, uC]]) {
+    const n = Math.round((ub - ua) / 2.2);
+    for (let i = ua === uR ? 0 : 1; i <= n; i++) { const end = (i === 0 && ua === uR) || (i === n && ub === uC); rib(end ? (i ? ub - 0.15 : ua + 0.15) : ua + (ub - ua) * i / n, end ? 0.3 : 0.1); }
+    // Pfetten unter dem Glas (First und Schultern), Randträger am Kämpfer
+    for (const k of [3, 6, 9]) limbBox(B, ring(ua, -0.08)[k], ring(ub, -0.08)[k], 0.12, 0.12, frame);
+    for (const s of [-1, 1]) limbBox(B, [X(ua), vy(ua) - 0.3, s * hv], [X(ub), vy(ub) - 0.3, s * hv], 0.6, 0.4, steel);
+  }
+  // Vordach: Band in Liftfarbe am Randträger, vorn die Einfahrtführungen
+  B.mt(MT.PLAIN);
+  for (const s of [-1, 1]) {
+    limbBox(B, [X(uF + 0.3), vy(uF + 0.3) - 0.3, s * (hv + 0.22)], [X(uC), vy(uC) - 0.3, s * (hv + 0.22)], 0.3, 0.06, col);
+    limbBox(B, [X(uC - 0.6), vy(uC - 0.6) - 0.35, s * hv], [X(uC + 2.3), vy(uC + 2.3) + 0.15, s * (hv + 0.6)], 0.14, 0.6, 0xaab2ba);
+  }
+  // Bodenplatte; Bahnsteige: Insel zwischen den Spuren, außen an den Wänden, hinten quer mit Rampe zur offenen Rückseite
+  B.mt(MT.CONCRETE);
+  bu(B, uR - 1, top ? uF + 1 : 16, 0.2, 2 * hb + 2, 0, 0, conc);
+  bu(B, 0, uF - 0.3, yP - 0.2, 2 * (tr - lane), 0.2, 0, deck); B.cyl(tr - lane, tr - lane, yP - 0.2, 20, 0, 0.2, 0, deck);
+  for (const s of [-1, 1]) bu(B, -tr - lane - 0.2, uF - 0.4, yP - 0.2, hb - 0.2 - tr - lane, 0.2, s * (hb - 0.2 + tr + lane) / 2, deck);
+  bu(B, -12.6, -tr - lane - 0.2, yP - 0.2, 2 * hb - 0.4, 0.2, 0, deck);
+  B.prism(2 * hb - 2.8, 2.4, yP - 0.2, X(-13.8), 0.2, 0, deck, Math.PI / 2, -N * 1.2);
+  // Sockel, Holzschalung, dunkle Innenseite; an Stirn und Rückseite nur die Eckpfeiler (Stirn und Ausgang offen)
+  for (const s of [-1, 1]) {
+    bu(B.mt(MT.CONCRETE), uR, uF, yS, 0.5, 0, s * (hb - 0.1), conc);
+    bu(B.mt(MT.BOARD), uR, uF, yT - yS, 0.4, yS, s * hb, wood);
+    bu(B.mt(MT.LACK), uR + 0.3, uF - 0.3, yT - yS - 0.5, 0.06, yS, s * (hb - 0.24), 0x34373d);
+    for (const u of [uR + 0.2, uF - 0.2]) { bx(B.mt(MT.CONCRETE), 0.5, yS, 1.6, u, 0, s * (hb - 0.65), conc); bx(B.mt(MT.BOARD), 0.4, yT - yS, 1.6, u, yS, s * (hb - 0.6), wood); }
+    // Dachstreifen zwischen Glastonne und Attika, darauf Schnee
+    bu(B.mt(MT.LACK), uR, uF, 0.25, hb - hv + 0.2, ys - 0.25, s * (hb + hv) / 2, dark);
+    bu(R.mt(MT.ROOF), uR + 0.2, uF - 0.2, 0.18, hb - hv - 0.45, ys, s * ((hb + hv) / 2 + 0.03), PAL.snow);
+  }
+  // Holzblende oben an der Stirn: zwischen und neben den Fahrspuren, an den Spuren offen (dort fahren die Fahrwerke durch)
+  const slot = (u) => {
+    B.mt(MT.BOARD);
+    bx(B, 0.4, yT - ys + 0.6, 2 * (tr - 1.5), u, ys - 0.6, 0, wood);
+    for (const z of [-2.6, 2.6]) bx(B, 0.16, rise - 0.5, 0.16, u, yT - 0.1, z, frame); // an der Glastonne aufgehängt
+    for (const s of [-1, 1]) bx(B, 0.4, yT - ys + 0.6, hb - 1.3 - tr - 1.5, u, ys - 0.6, s * (hb - 1.3 + tr + 1.5) / 2, wood);
+  };
+  slot(uF - 0.2);
+  // Rückseite: Holzblende über dem Ausgang mit Schriftzug; bei Durchfahrt nur die Blende mit Schlitzen (Seil des Folgeabschnitts)
+  const yD = 5.2;
+  if (through) slot(uR + 0.2);
+  else {
+    bx(B.mt(MT.BOARD), 0.4, yT - yD, 2 * hb - 2.6, uR + 0.2, yD, 0, wood);
+    bx(B.mt(MT.LACK), 0.06, yT - yD - 0.3, 2 * hb - 2.8, uR + 0.44, yD, 0, 0x34373d);
+    B.mt(MT.PLAIN);
+    for (const [z, w] of [[-3.1, 1.6], [-1.5, 0.9], [0.1, 1.5], [1.6, 0.7], [2.9, 1.1]]) bx(B, 0.05, 0.3, w, uR - 0.02, yD + 1.9, N * z, 0xf4f4f4);
+    bx(B, 0.05, 0.16, 7.4, uR - 0.02, yD + 1.45, 0, col);
+  }
+  // Längsseiten: dunkles Band mit Panoramafenster (Leitstand, Warteraum), Zeichen und Schriftzug; Tür an der Talfahrtseite
+  for (const s of [-1, 1]) {
+    const zf = s * (hb + 0.2), pa = uR + 2.5, pb = uF - 2, uc = pb - 2.4, o = (d) => zf + s * d;
+    B.mt(MT.PLAIN);
+    for (const [d, w] of [[0.6, 1.7], [2.6, 1.0], [3.9, 1.5], [5.7, 0.6]]) bu(B, uF - 1 - d - w, uF - 1 - d, 0.3, 0.05, yT - 1.5, o(0.03), 0xf4f4f4);
+    if (!top && s > 0) continue; // im Tal steht hier der Anbau
+    bu(B.mt(MT.LACK), pa, pb, 3.8, 0.1, 2.6, zf, dark);
+    bu(W.mt(MT.PLAIN), pa + 0.5, pa + 7, 3.0, 0.06, 3.0, o(0.06), PAL.win);
+    B.mt(MT.PLAIN);
+    for (const f of [0.25, 0.5, 0.75]) bx(B, 0.08, 3.0, 0.05, pa + 0.5 + 6.5 * f, 3.0, o(0.1), steel);
+    limbBox(B, [X(uc - 0.95), 5.5, o(0.08)], [X(uc), 4.0, o(0.08)], 0.3, 0.05, 0xf4f4f4);
+    limbBox(B, [X(uc), 4.0, o(0.08)], [X(uc + 0.95), 5.5, o(0.08)], 0.3, 0.05, 0xf4f4f4);
+    bu(B, uc - 1.3, uc + 1.3, 0.2, 0.05, 3.4, o(0.08), col);
+    lights.push([X((pa + pb) / 2), 3.4, o(1.6), 8]);
+  }
+  bu(B.mt(MT.LACK), uF - 1.7, uF - 0.5, 2.4, 0.1, 0.3, -hb - 0.2, dark);
+  B.mt(MT.PLAIN); bu(B, uF - 0.85, uF - 0.7, 0.12, 0.06, 1.4, -hb - 0.27, 0xaab2ba);
+  // Umlenkrad auf Sockel, Antrieb, Querträger über dem Rad und an der Rückseite, Laufschienen um den Halbkreis
+  B.mt(MT.PLAIN);
+  B.add(new THREE.CylinderGeometry(tr, tr, 0.3, 32, 1, true), PAL.metalD, B.mat(0, SH, 0));
+  B.add(new THREE.RingGeometry(tr - 0.5, tr, 32), PAL.metalD, B.mat(0, SH - 0.15, 0, 0, Math.PI / 2));
+  for (let k = 0; k < 4; k++) B.box(2 * tr - 0.4, 0.22, 0.3, 0, SH - 0.14, 0, 0x4f5864, k * Math.PI / 4);
+  B.cyl(1.1, 1.1, 0.5, 14, 0, SH - 0.3, 0, 0x4f5864);
+  B.round(new THREE.CylinderGeometry(0.55, 0.75, SH - yP, 10), 0x4f5864, B.mat(0, (SH + yP) / 2, 0));
+  bx(B, 2.6, 1.2, 2.0, -1, SH + 0.17, 0, 0x4f5864); bx(B, 0.4, ys - 0.6 - SH - 1.3, 0.4, -1, SH + 1.3, 0, steel);
+  B.mt(MT.LACK);
+  for (const u of [-1, -tr - lane - 0.4, uR + 1.2]) bu(B, u - 0.25, u + 0.25, 0.6, 2 * hv, ys - 0.6, 0, steel);
+  {
+    const SWP = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1), a0 = N > 0 ? -Math.PI / 2 : Math.PI / 2;
+    for (const r of [tr - 1.45, tr + 1.45]) {
+      B.arc(0, 0, r, a0, a0 + Math.PI, SH + 0.2, SH + 0.5, 14, steel, SWP);
+      for (const s of [-1, 1]) bu(B, 0, 3, 0.3, 0.12, SH + 0.2, s * r, steel);
+    }
+    const ro = tr + 1.45;
+    for (const [u, z] of [[0, ro], [0, -ro], [-ro, 0]]) bx(B, 0.14, ys - 0.6 - SH - 0.5, 0.14, u, SH + 0.5, z, steel);
+  }
+  // Lichtbänder unter den Schultern der Glastonne (leuchten nachts durch das Glas), Lichtschein über den Bahnsteigen
+  W.mt(MT.PLAIN); for (const k of [3, 9]) { const q = ring(uR, -0.3)[k]; bu(W, uR + 1, uF - 1, 0.22, 0.22, q[1] - 0.22, q[2], 0xfff2d0); }
+  for (const u of [-11, -4, uF - 2]) lights.push([X(u), 3.4, 0, 4]);
+  if (top) {
+    // Stahlstütze zwischen den Fahrspuren bis unter den First des Vordachs: Fundament, Mast, Kopf mit Streben, Bühne und Treppe
+    const up = 9, yH = vy(up) + rise - 0.5, yB = 5.2, rect = (y, a, b) => [[X(up - a), y, -b], [X(up + a), y, -b], [X(up + a), y, b], [X(up - a), y, b]];
+    bx(B.mt(MT.CONCRETE), 2.8, 2.9, 2.4, up, -2.5, 0, conc);
+    B.mt(MT.LACK).loft(rect(0.4, 0.8, 0.6), rect(yH, 0.42, 0.34), steel);
+    limbBox(B, [X(up - 1.6), vy(up - 1.6) + rise - 0.38, 0], [X(up + 1.6), vy(up + 1.6) + rise - 0.38, 0], 0.4, 0.9, steel);
+    for (const d of [-1, 1]) limbBox(B, [X(up + d * 0.3), yH - 5, 0], [X(up + d * 4.2), vy(up + d * 4.2) + rise - 0.3, 0], 0.26, 0.3, steel);
+    B.mt(MT.PLAIN);
+    bx(B, 2.6, 0.12, 2.8, up, yB, 0, 0x6f7a86);
+    { const a = 1.25, b = 1.35, yh = yB + 1.05, C = [[X(up - a), -b], [X(up + a), -b], [X(up + a), b], [X(up - a), b]];
+      B.tube([...C, C[0]].map(([x, z]) => [x, yh, z]), 0.035, 0x8f99a5, 4);
+      for (const [x, z] of C) B.tube([[x, yB, z], [x, yh, z]], 0.035, 0x8f99a5, 4); }
+    // Treppe von der Insel hinauf zur Bühne
+    const u0 = uF - 0.6, u1 = up - 1.25, n = 12;
+    for (const s of [-1, 1]) {
+      limbBox(B, [X(u0), yP, s * 0.5], [X(u1), yB, s * 0.5], 0.26, 0.07, 0x8f99a5);
+      B.tube([[X(u0), yP, s * 0.55], [X(u0), yP + 1.0, s * 0.55], [X(u1), yB + 1.05, s * 0.55]], 0.035, 0x8f99a5, 4);
+    }
+    for (let i = 1; i <= n; i++) { const f = (i - 0.5) / n; bx(B, 0.3, 0.05, 1.0, u0 + (u1 - u0) * f, yP + (yB - yP) * f, 0, 0x6f7a86); }
+    // Absperrnetze am Ausgang
+    for (const sg of [-1, 1]) B.box(8, 0.8, 0.05, N * (-uR + 5), 0.2, sg * (hb - 1), 0xd6453a);
+  } else {
+    // Streben unter dem Vordach (außerhalb der Fahrspuren)
+    B.mt(MT.LACK);
+    for (const s of [-1, 1]) limbBox(B, [X(uF - 0.2), 6.2, s * (hb - 0.6)], [X(uF + 5), vy(uF + 5) - 0.5, s * hv], 0.3, 0.3, steel);
+    // Anbau an der Bergfahrtseite: Kassa mit Glasfront, daneben der Kabinenbahnhof mit zwei Toren
+    const ua = -13, ub = 4, ad = 5.6, az = hb + 0.2 + ad / 2, zf = hb + 0.2 + ad, ah = 5.0;
+    bu(B.mt(MT.CONCRETE), ua, ub, 2.0, ad, -1.5, az, conc);
+    bu(B.mt(MT.BOARD), ua + 0.1, ub - 0.1, ah - 0.5, ad - 0.1, 0.5, az, wood);
+    bu(B.mt(MT.LACK), ua - 0.3, ub + 0.3, 0.3, ad + 0.5, ah, az + 0.1, dark);
+    bu(R.mt(MT.ROOF), ua - 0.2, ub + 0.2, 0.2, ad + 0.3, ah + 0.3, az + 0.1, PAL.snow);
+    bu(B.mt(MT.LACK), ua + 0.6, -5.4, 3.0, 0.1, 0.8, zf - 0.03, dark);
+    bu(W.mt(MT.PLAIN), ua + 0.9, -5.7, 2.3, 0.06, 1.1, zf + 0.03, PAL.win);
+    B.mt(MT.PLAIN);
+    bu(B, ua + 1.6, -6.4, 0.6, 0.08, 3.95, zf, col); bu(B, ua + 2.4, -7.2, 0.12, 0.05, 4.2, zf + 0.05, 0xffffff);
+    B.mt(MT.METAL);
+    for (const u of [-2.6, 1.4]) { bu(B, u - 1.7, u + 1.7, 3.5, 0.1, 0.5, zf - 0.03, 0x8f97a0); }
+    B.mt(MT.LACK);
+    for (const u of [-2.6, 1.4]) bu(B, u - 1.85, u + 1.85, 0.2, 0.14, 4.0, zf - 0.03, dark);
+    lights.push([X((ua - 5.4) / 2), 2.6, zf + 1.4, 8]);
+    // Anstellgitter, Mülleimer, Pistenplan, Bank und Schneestangen (Lage wie bei den anderen großen Stationen)
+    const L = 30, Wd = 2 * tr + 9;
+    queueMaze(B, -L / 2 - 13, -L / 2 - 1.2, Wd - 2, 5);
+    B.mt(MT.PLAIN).cyl(0.26, 0.24, 0.95, 8, -L / 2 - 2.2, 0, -Wd / 2 - 0.9, 0x2f4a3a); B.box(0.6, 0.08, 0.6, -L / 2 - 2.2, 0.95, -Wd / 2 - 0.9, 0x2b2b33);
+    B.box(1.8, 1.1, 0.1, -L / 2 - 2.2, 0.8, -Wd / 2 - 2.3, 0x3b4a5a); B.box(1.5, 0.8, 0.04, -L / 2 - 2.2, 0.95, -Wd / 2 - 2.23, 0xdde6ee);
+    for (const z of [-0.6, 0.6]) B.box(0.1, 0.8, 0.1, -L / 2 - 2.2 + z, 0, -Wd / 2 - 2.3, 0x3b4a5a);
+    bank(B, -L / 2 - 5.0, -Wd / 2 - 1.2, Math.PI / 2);
+    for (const [x, z] of [[-L / 2 - 2.4, Wd / 2 + 1.6], [L / 2 + 2.4, -Wd / 2 - 1.6]]) B.cyl(0.06, 0.06, 1.7, 4, x, 0, z, 0xf2c230);
+  }
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
+  return { body: B.build(), roof: R.build(), win: W.build(), glass: Gl.build(), lights };
+}
 function makeStation(type, top, color, style, through) {
   const B = new GB(), R = new GB(), W = new GB();
   const def = LIFTS[type];
   if (def.station === 'modern') return makeTerminal(type, top, color, style, through);
+  if (def.carrier === 'tri') return makeStation3S(type, top, color, through);
   const col = color ?? def.color;
   const lights = [];
   const st = def.station, SH = STATION_H[st] || 5;

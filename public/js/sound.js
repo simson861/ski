@@ -10,8 +10,17 @@ const Sound = {
     Music.init();
     // Browser erlauben Ton erst nach einer Berührung
     window.addEventListener('pointerdown', () => { if (this.on) this.ac(); }, { passive: true });
+    document.addEventListener('visibilitychange', () => this.rest());
   },
-  toggle() { this.on = !this.on; Store.set('gipfelglueck-sound', this.on ? '1' : '0'); if (!this.on) { this.silence(); Music.stopAll(); } else this.ac(); },
+  toggle() { this.on = !this.on; Store.set('gipfelglueck-sound', this.on ? '1' : '0'); if (!this.on) { this.silence(); Music.stopAll(); } else this.ac(); this.rest(); },
+  // Tonausgabe anhalten, solange sie niemand hört (Ton aus oder App im Hintergrund): Sonst rechnet der Browser die
+  // Klangerzeugung (Rauschen, Filter) lautlos weiter und hält das Gerät wach. ac() weckt sie wieder.
+  rest() {
+    const ac = this.ctx; if (!ac) return;
+    // (ohne Berührung darf der Browser das Wecken ablehnen – dann weckt die nächste Berührung über ac())
+    const p = !this.on || document.hidden ? (ac.state === 'running' ? ac.suspend() : null) : (ac.state === 'suspended' ? ac.resume() : null);
+    if (p && p.catch) p.catch(() => {});
+  },
   toggleAmb() { this.ambOn = !this.ambOn; Store.set('gipfelglueck-amb', this.ambOn ? '1' : '0'); if (!this.ambOn) this.silence(); },
   ac() {
     if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.on = false; } }

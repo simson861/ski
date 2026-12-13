@@ -39,7 +39,7 @@ const Tutorial = {
     const s = TUT_STEPS[G.tutorial];
     const box = $('#tut');
     if (!s) { box.hidden = true; G.tutorial = -1; return; }
-    box.innerHTML = '<div class="tut-step">' + (G.tutorial + 1) + '/' + TUT_STEPS.length + '</div><div>' + (typeof s.text === 'function' ? s.text(G) : s.text) + '</div>';
+    box.innerHTML = '<img class="tut-fig" src="img/schorsch.svg" alt="Schorsch"><div class="tut-step">' + (G.tutorial + 1) + '/' + TUT_STEPS.length + '</div><div>' + (typeof s.text === 'function' ? s.text(G) : s.text) + '</div>';
     const row = el('div', 'btnrow');
     if (s.btn) row.appendChild(btn(s.btn, () => { G.tutorial++; this.show(G); }, 'primary'));
     row.appendChild(btn('Überspringen', () => { Track.tut(G, true); G.tutorial = -1; box.hidden = true; document.querySelectorAll('.tut-hl').forEach((e) => e.classList.remove('tut-hl')); }));

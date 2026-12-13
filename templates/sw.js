@@ -1,12 +1,12 @@
 // Service Worker: Offline-Spielen. Bei neuer Version CACHE erhöhen.
-const CACHE = 'pistengaudi-3.0.0';
+const CACHE = 'pistengaudi-3.0.1';
 // Musik bleibt über Versionen hinweg im eigenen Cache (wird nur bei Bedarf geladen, nicht beim Installieren)
 const AUDIO = 'pistengaudi-audio';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css', './js/vendor/three.min.js',
   './js/util.js', './js/data.js', './js/maps.js', './js/terrain.js', './js/world.js', './js/nav.js', './js/sim.js', './js/models.js',
   './js/scene.js', './js/show.js', './js/sound.js', './js/input.js', './js/icons.js', './js/ui.js', './js/photo.js', './js/ride.js', './js/savefile.js', './js/tutorial.js', './js/news.js', './js/cloud.js', './js/track.js', './js/bench.js', './js/demo.js', './js/admin.js', './js/main.js',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './img/schorsch.svg',
 ];
 
 self.addEventListener('install', (e) => {

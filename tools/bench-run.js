@@ -104,6 +104,8 @@ async function measure() {
       const B = await page.evaluate(() => window.BENCH);
       if (flag('shots')) for (const r of B.results) fs.writeFileSync(out.replace(/\.json$/, '') + '-' + q + '-' + r.view + '.jpg', Buffer.from(r.shot.split(',')[1], 'base64'));
       for (const r of B.results) delete r.shot;
+      // Böschungen (S3.syncCuts) müssen nach den Ansichten fertig sein – sonst läuft ihre Zeitscheibe in jedem Bild mit (Fehler bis 3.0.0)
+      if (B.cutsDone === false) { failed = true; console.error('Fehler: Böschungen der Gebäude wurden nicht fertig (S3.cutPending bleibt gesetzt).'); }
       result.device = B.device; result.runs[q] = B;
       for (const r of B.results) console.log(q.padEnd(9) + (r.view + (r.variant ? ' ' + r.variant : '')).padEnd(16) + 'Dreiecke ' + String(r.totalTris).padEnd(9) + 'Calls ' + String(r.totalCalls).padEnd(6) + 'render ' + String(r.ms.render).padEnd(7) + 'GPU ' + String(r.ms.gpu === null ? '–' : r.ms.gpu).padEnd(7) + 'GPU sync ' + r.ms.gpuSync);
     }

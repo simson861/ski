@@ -1,7 +1,7 @@
 // Erzeugt die Kartendaten echter Gebiete für Pistengaudi (einmalig ausführen, Ergebnis liegt in public/data/maps/).
 // Quellen: Höhen – AWS Terrain Tiles (Terrarium; u. a. SRTM, Copernicus/EU-DEM, Landesmodelle),
 //          Wald, Gewässer, Straßen, Gebäude, Orte, Lifte – © OpenStreetMap-Mitwirkende (ODbL) über die Overpass-API.
-// Aufruf: node tools/maps/build.js [id ...]
+// Aufruf: node tools/maps/build.js [id ...]   ·   nur Felswände einer fertigen Karte neu: node tools/maps/build.js --felsen donautal
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), https = require('https'), { execFileSync } = require('child_process');
 const REGIONS = require('./regions');
@@ -118,7 +118,8 @@ async function osm(R, P) {
   const q = `[out:json][timeout:180];(
     way["landuse"="forest"](${bb}); way["natural"="wood"](${bb}); relation["landuse"="forest"](${bb}); relation["natural"="wood"](${bb});
     way["natural"="water"](${bb}); relation["natural"="water"](${bb}); way["waterway"~"^(river|stream|canal)$"](${bb});
-    way["natural"~"^(bare_rock|scree|glacier)$"](${bb}); relation["natural"~"^(bare_rock|scree|glacier)$"](${bb});
+    way["natural"~"^(bare_rock|scree|glacier)$"](${bb}); relation["natural"~"^(bare_rock|scree|glacier)$"](${bb});${R.cliffs ? `
+    way["natural"="cliff"](${bb});` : ''}
     way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$"](${bb});
     way["railway"="rail"](${bb});
     way["building"](${bb});
@@ -203,6 +204,52 @@ function clipLine(pts, lo, hi) {
   }
   return out.filter((l) => l.length >= 2);
 }
+// Felswände (natural=cliff) als Linienzüge [x0, z0, x1, z1, …], die Talseite liegt rechts der Laufrichtung (OSM-Regel,
+// hier am Gelände geprüft und notfalls umgedreht). Aneinanderstoßende Stücke werden zusammengefügt, kurze und flache
+// fallen weg. Das Spiel trägt davor das Raster ab und zeichnet eine senkrechte Wand (Maps.cliffPrep, S3.buildCliffs).
+function cliffLines(els, R, P, H) {
+  const cell = R.world / (HN - 1);
+  const h = (x, z) => {
+    const fx = Math.min(HN - 1.001, Math.max(0, x / cell)), fz = Math.min(HN - 1.001, Math.max(0, z / cell)), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    return (H[j * HN + i] * (1 - tx) + H[j * HN + i + 1] * tx) * (1 - tz) + (H[(j + 1) * HN + i] * (1 - tx) + H[(j + 1) * HN + i + 1] * tx) * tz;
+  };
+  const key = (g) => g.lat.toFixed(7) + ',' + g.lon.toFixed(7);
+  const left = els.filter((e) => e.type === 'way' && e.tags && e.tags.natural === 'cliff' && e.geometry && e.geometry.length >= 2).map((e) => e.geometry);
+  // Stücke gleicher Laufrichtung, deren Ende auf den Anfang des nächsten trifft, verbinden
+  const lines = [];
+  while (left.length) {
+    let l = left.pop(), more = true;
+    while (more) {
+      more = false;
+      const i = left.findIndex((o) => key(o[0]) === key(l[l.length - 1])); if (i >= 0) { l = l.concat(left.splice(i, 1)[0].slice(1)); more = true; continue; }
+      const k = left.findIndex((o) => key(o[o.length - 1]) === key(l[0])); if (k >= 0) { l = left.splice(k, 1)[0].slice(0, -1).concat(l); more = true; }
+    }
+    lines.push(l);
+  }
+  const out = [];
+  for (const g of lines) {
+    for (let pts of clipLine(g.map((p) => P.xz(p.lat, p.lon)), 0, R.world)) {
+      pts = simplifyLine(pts, 5); // Zacken unter 5 m zeigt das Spiel ohnehin nicht
+      let len = 0, side = 0, drop = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.5) continue;
+        const nx = -(z1 - z0) / L, nz = (x1 - x0) / L, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2; // nach rechts (x Osten, z Süden)
+        len += L; side += (h(mx + nx * 30, mz + nz * 30) - h(mx - nx * 30, mz - nz * 30)) * L;
+      }
+      if (len < 30) continue;
+      if (side > 0) pts.reverse(); // rechts liegt höher: umdrehen
+      // Höhenunterschied vor der Wand (bis 200 m talwärts)
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.5) continue;
+        const nx = -(z1 - z0) / L, nz = (x1 - x0) / L, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, top = h(mx, mz);
+        for (let d = 20; d <= 200; d += 20) drop = Math.max(drop, top - h(mx + nx * d, mz + nz * d));
+      }
+      if (drop < 20) continue;
+      out.push(pts.flatMap(([x, z]) => [Math.round(x), Math.round(z)]));
+    }
+  }
+  return out;
+}
 const LIFT_TYPE = (t) => {
   const a = t.aerialway, occ = +t['aerialway:occupancy'] || 0, det = t['aerialway:detachable'] === 'yes';
   if (a === 'cable_car') return 'pendel'; if (a === 'gondola') return t.name && /3S/i.test(t.name) ? 'dreis' : 'gondel';
@@ -281,6 +328,8 @@ async function build(R) {
     mask: { n: N, forest: bits(forest), water: bits(waterPoly), rock: bits(rock) },
     rivers, roads, rails, buildings, lifts, places, pano,
     climate: R.climate || undefined,
+    cliffs: R.cliffs ? cliffLines(els, R, P, Float32Array.from(Hq, (v) => v / 4)) : undefined,
+    rockTint: R.rockTint || undefined,
     attribution: 'Gelände: AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessung) · Karte: © OpenStreetMap-Mitwirkende (ODbL)',
     built: new Date().toISOString().slice(0, 10),
   };
@@ -290,9 +339,24 @@ async function build(R) {
   return out;
 }
 
+// nur die Felswände einer schon erzeugten Karte neu holen (--felsen id …): Höhen, Häuser, Straßen und Wald bleiben
+// unverändert, damit Spielstände auf dieser Karte genau dasselbe Gelände behalten
+async function refreshCliffs(R) {
+  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R);
+  const [s, w, n, e] = P.bbox(300), bb = [s, w, n, e].map((v) => v.toFixed(5)).join(',');
+  const buf = await cached('felsen_' + R.id + '_' + R.world + '_' + R.lat + '_' + R.lon + '.json', () => overpass(`[out:json][timeout:180];(way["natural"="cliff"](${bb}););out geom;`));
+  const b = Buffer.from(M.heights, 'base64'), H = new Float32Array(HN * HN); for (let i = 0; i < H.length; i++) H[i] = b.readUInt16LE(i * 2) / 4;
+  M.cliffs = cliffLines(JSON.parse(buf.toString()).elements || [], R, P, H);
+  M.rockTint = R.rockTint || undefined; delete M.rock;
+  fs.writeFileSync(f, JSON.stringify(M));
+  let len = 0; for (const c of M.cliffs) for (let i = 2; i < c.length; i += 2) len += Math.hypot(c[i] - c[i - 2], c[i + 1] - c[i - 1]);
+  console.log('▶', R.name, '· Felswände', M.cliffs.length, '·', Math.round(len), 'm');
+}
+
 if (require.main === module) {
   (async () => {
-    const ids = process.argv.slice(2);
+    const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
+    if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs) await refreshCliffs(R); return; }
     for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await build(R);
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {

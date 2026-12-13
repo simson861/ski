@@ -178,6 +178,7 @@ const S3 = {
     this.canvas = canvas;
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.autoUpdate = Bench.on; // wann die Schattenkarte neu gezeichnet wird, bestimmt shadowTick (Benchmark: immer)
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.08;
     this.renderer = r;
     this.scene = new THREE.Scene();
@@ -205,7 +206,7 @@ const S3 = {
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96) * (0.82 + 0.18 * vColor.g / max(0.001, max(vColor.r, max(vColor.g, vColor.b)))), vTSnow);');
     };
     this.matTreeV.customProgramCacheKey = () => 'treeV';
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
     this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
     this.makeSky();
@@ -283,6 +284,7 @@ const S3 = {
     this.sun.castShadow = Q.shadow > 0;
     const ms = Q.shadow || 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+    this.renderer.shadowMap.needsUpdate = true; // gleich im nächsten Bild neu zeichnen (siehe shadowTick)
     this.sun.shadow.radius = q === 'ultra' ? 3 : 1;
     this.resize();
     if (this.G && prev && prev !== q) {
@@ -345,7 +347,7 @@ const S3 = {
     freeCanvas(this.baseCanvas); this.baseCanvas = null;
     this.freeOsm();
     this.treeGroup = null; this.treeChunks = []; this.treeRegions = []; this.treeMake = null;
-    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null; this.cuts = null; this.cutCache = null; this.cutSig = null;
+    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null; this.cuts = null; this.cutCache = null; this.cutSig = null; this.cutPass = null;
     this.bankGrid = this.bankOf = this.bankP = null; this.bankN = 0;
   },
 
@@ -406,6 +408,9 @@ const S3 = {
       return cr(H[r + clamp(i - 1, 0, HN - 1)], H[r + i], H[r + Math.min(HN - 1, i + 1)], H[r + Math.min(HN - 1, i + 2)], tx);
     };
     let h = cr(row(j - 1), row(j), row(j + 1), row(j + 2), tz);
+    // vor Felswänden linear wie th(): bikubisch gäbe der Abtrag Wellen (Maps.cliffPrep, buildCliffs)
+    const Cl = CURMAP && CURMAP.cl;
+    if (Cl && Cl.near[j * Cl.nc + i]) { const k = j * HN + i; h = lerp(lerp(H[k], H[k + 1], tx), lerp(H[k + HN], H[k + HN + 1], tx), tz); }
     if (this.detailN) h += (this.detailN.fbm(x / 22, z / 22, 2) - 0.5) * 1.2;
     // eingeebnete Flächen (Gebäude, Stationen) exakt flach lassen: weder das bikubische Überschwingen noch das
     // Detailrauschen (±0,6 m) dürfen durch flache Anlagen wie Parkplätze drücken. Natürliches Gelände ist praktisch nie so eben, nur eingeebnete Felder (Ecken exakt gleich hoch).
@@ -472,6 +477,14 @@ const S3 = {
     this.terrain = grp;
     this.root.add(grp);
     this.levelsSeen = this.G.levels.length;
+    this.buildCliffs();
+  },
+  // Raster, wie es zu sehen ist: oberhalb von Felswänden das natürliche Gelände statt des Abtrags (Bergschatten, Relief)
+  visH() {
+    const G = this.G, C = CURMAP && CURMAP.cl;
+    if (!C) return G.H;
+    const H = Float32Array.from(G.H); for (const k of C.hi) H[k] += C.D[k];
+    return H;
   },
   // Normalen wie BufferGeometry.computeVertexNormals (Flächennormalen gewichtet, gleiche Reihenfolge), nur im Bereich
   gridNormals(i0, i1, j0, j1) {
@@ -515,6 +528,13 @@ const S3 = {
       }
       m.geometry.attributes.position.needsUpdate = true; m.geometry.attributes.normal.needsUpdate = true;
       m.geometry.computeBoundingSphere();
+    }
+    // Felsplateaus folgen dem Netz: neu, wenn der Bereich an eine Felswand reicht
+    const Cl = CURMAP && CURMAP.cl;
+    if (Cl) {
+      const f2 = this.Q.mesh, ci0 = Math.max(0, Math.floor(a0 / f2) - 1), ci1 = Math.min(Cl.nc - 1, Math.ceil(a1 / f2)), cj0 = Math.max(0, Math.floor(b0 / f2) - 1), cj1 = Math.min(Cl.nc - 1, Math.ceil(b1 / f2));
+      let hit = false; for (let j = cj0; j <= cj1 && !hit; j++) for (let i = ci0; i <= ci1; i++) if (Cl.near[j * Cl.nc + i]) { hit = true; break; }
+      if (hit) this.buildCliffs();
     }
   },
   // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
@@ -709,7 +729,7 @@ const S3 = {
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
   patchTerrain(mat, o = {}) {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
     const forest = !!o.forest;
     if (!this.contourU) {
       const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
@@ -726,7 +746,7 @@ const S3 = {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp; varying vec3 vWn;
         ${sunOn ? SUN_FRAG : 'float gSunL = 1.0;'}
-        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
+        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockTint; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         ${TERR_NOISE}
         ${sunOn ? 'uniform sampler2D uTnTex;' + WATER_GLSL + SNOW_GLSL : ''}
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
@@ -749,7 +769,7 @@ const S3 = {
         if (uRockOn > 0.5 && tSlope + 0.15 >= tLo) {
           tn2 = mix(tTri(vWp, vWn, 0.045), 0.35 + tn * 0.3, tFar);
           rockAmt = smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.22 + (tn2 - 0.5) * 0.1) * uRockOn;
-          vec3 rockCol = mix(vec3(0.085, 0.09, 0.1), vec3(0.25, 0.25, 0.26), clamp(tn2 * 1.15 - 0.16, 0.0, 1.0));
+          vec3 rockCol = mix(vec3(0.085, 0.09, 0.1), vec3(0.25, 0.25, 0.26), clamp(tn2 * 1.15 - 0.16, 0.0, 1.0)) * uRockTint; // uRockTint: heller Kalk (Karte)
           // Schnee in Rinnen und auf flacheren Absätzen
           ledge = uWinter * smoothstep(0.5, 0.64 + tFar * 0.1, mix(tTri(vWp + 50.0, vWn, 0.022), tn, tFar * 0.6) + (1.0 - tSlope) * 0.3 - 0.12);
           rockCol = mix(rockCol, vec3(0.88, 0.91, 0.97), ledge * 0.7);
@@ -760,7 +780,7 @@ const S3 = {
         float fDen = texture2D(uForest, vWp.xz / uWorld).r;
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
         float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), ${sunOn ? 'uWinter * smoothstep(4.0, 26.0, snowDepthAt(vWp.y))' : 'uWinter'}) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), ${sunOn ? 'uWinter * smoothstep(4.0, 26.0, snowDepthAt(vWp.y))' : 'uWinter'}) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn * (1.0 - smoothstep(0.75, 0.9, tSlope))); // senkrechte Felswände ohne Waldfarbe
         // aus der Nähe: Waldboden etwas dunkler (Schatten und Nadelstreu unter den Kronen), fleckig
         diffuseColor.rgb *= 1.0 - smoothstep(0.12, 0.6, fDen) * (1.0 - fFar) * uRockOn * (0.16 + 0.22 * tNoise(tp * 0.45));` : ''}
         ${sunOn ? `
@@ -924,7 +944,7 @@ const S3 = {
   // - Krümmung: Grate etwas heller, Gräben etwas dunkler (macht das Gelände auch von oben lesbar)
   // Direkt auf dem Raster (ganzzahlige Schritte, auch diagonal), daher schnell genug für Handys.
   reliefShade(G) {
-    const N = HN, H = G.H, out = new Float32Array(N * N);
+    const N = HN, H = this.visH(), out = new Float32Array(N * N);
     const D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], R = [1, 2, 3, 5, 8, 13, 21, 32];
     const at = (i, j) => H[(j < 0 ? 0 : j >= N ? N - 1 : j) * N + (i < 0 ? 0 : i >= N ? N - 1 : i)];
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -1833,6 +1853,8 @@ const S3 = {
         this.root.add(g);
         continue;
       }
+      if (d.kind === 'teil') continue; // Anbau eines besonderen Gebäudes: steckt in dessen Modell
+      if (d.kind === 'mark') { this.root.add(this.instModel(this.model('mark-' + d.mark, () => makeLandmark(d.mark)), d.x, yAt(d), d.z, d.rot)); continue; }
       const key = clamp(Math.floor(d.z / CS), 0, cn - 1) * cn + clamp(Math.floor(d.x / CS), 0, cn - 1);
       let b = buckets.get(key); if (!b) buckets.set(key, (b = [])); b.push(d);
     }
@@ -1845,7 +1867,7 @@ const S3 = {
     // Kacheln für die Nahstufe (Zusätze erst bauen, wenn die Kamera in der Nähe ist)
     const TC = TOWN_LOD.cell, cells = new Map();
     for (const d of G.decor) {
-      if (d.kind === 'kirche') continue;
+      if (d.kind !== 'haus') continue;
       const k = Math.floor(d.z / TC) * 4096 + Math.floor(d.x / TC);
       let cl = cells.get(k); if (!cl) cells.set(k, (cl = { items: [], cx: 0, cz: 0, meshes: null }));
       cl.items.push(d); cl.cx += d.x; cl.cz += d.z;
@@ -2336,6 +2358,86 @@ const S3 = {
     }
     return grp;
   },
+  // ---------- Felswände (echte Karten mit M.cliffs, Maps.cliffPrep) ----------
+  // Das Netz liegt an der Wand abgetragen. Je Wandlinie bergseitig ein Felsplateau (natürliches Gelände in Reihen parallel
+  // zur Kante, so weit der Abtrag reicht) und die Wand selbst von der Kante senkrecht bis zum abgetragenen Fuß, mit
+  // Kalkbänken und Rippen. Beides mit dem Geländematerial (Fels, Schnee auf Absätzen, Bergschatten aus dem Shader),
+  // nach Geländekacheln gebündelt (Sichtbarkeitsprüfung). Abstände der Plateaureihen hinter der Kante in m:
+  CLIFF_ROWS: [0, 1.5, 4, 8, 14, 22, 32, 45, 60, 78, 100, 125],
+  buildCliffs() {
+    if (this.cliffGrp) { this.drop(this.cliffGrp); this.cliffGrp = null; }
+    if (this.terrU && this.terrU.uRockTint) this.terrU.uRockTint.value = (CURMAP && CURMAP.rockTint) || 1;
+    const C = CURMAP && CURMAP.cl; if (!C || !this.terrainMat) return;
+    const t0 = performance.now(), RW = this.CLIFF_ROWS, NR = this.Q.mesh > 1 ? 16 : 8, T = TERRAIN_TILES, tile = WORLD / T, cs = this.Q.mesh > 1 ? 5 : 8, E = 40;
+    const nzz = this.cliffNoise || (this.cliffNoise = makeNoise(9091));
+    const yTop = (x, z) => this.surfH(x, z) + cliffAdd(x, z, true);
+    const bins = new Map(), bin = (key) => { let b = bins.get(key); if (!b) bins.set(key, b = { p: [], u: [], u1: [], n: [], i: [] }); return b; };
+    const put = (B, x, y, z, u1x, u1y) => { B.p.push(x, y, z); B.u.push(x / WORLD, z / WORLD); B.u1.push(u1x, u1y); return B.p.length / 3 - 1; };
+    // Dreieck mit Normale in Richtung (vx, vy, vz)
+    const tri = (B, a, b, c, vx, vy, vz) => {
+      const P = B.p, ax = P[b * 3] - P[a * 3], ay = P[b * 3 + 1] - P[a * 3 + 1], az = P[b * 3 + 2] - P[a * 3 + 2], bx = P[c * 3] - P[a * 3], by = P[c * 3 + 1] - P[a * 3 + 1], bz = P[c * 3 + 2] - P[a * 3 + 2];
+      const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+      if (cx * vx + cy * vy + cz * vz >= 0) B.i.push(a, b, c); else B.i.push(a, c, b);
+    };
+    for (const ln of C.lines) {
+      let wMax = 0; for (const w of ln.W) wMax = Math.max(wMax, w);
+      if (wMax < 2) continue;
+      const L = ln.L, ncol = Math.max(2, Math.ceil((L + 2 * E) / cs) + 1);
+      const key = clamp(Math.floor((ln.box[1] + ln.box[3]) / 2 / tile), 0, T - 1) * T + clamp(Math.floor((ln.box[0] + ln.box[2]) / 2 / tile), 0, T - 1);
+      const PB = bin('p' + key), WB = bin('w' + key), pRow = [], wRow = [];
+      for (let c = 0; c < ncol; c++) {
+        // Spalte: Punkt auf der Kante (über die Enden gerade verlängert), Normale talwärts
+        const s = -E + (L + 2 * E) * c / (ncol - 1), sc = clamp(s, 0, L), [px, pz] = ln.at(sc);
+        const [ax, az] = ln.at(Math.max(0, sc - 4)), [bx, bz] = ln.at(Math.min(L, sc + 4)), dl = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / dl, dz = (bz - az) / dl;
+        const x0 = px + dx * (s - sc), z0 = pz + dz * (s - sc), nx = -dz, nz = dx;
+        // Plateau: Reihen bergwärts, bis der Abtrag nicht mehr reicht oder die Reihe talseitig einer Wand liegt (Sporn,
+        // Gegenseite). Wo sich zwei Plateaus überdecken, liegen beide auf demselben natürlichen Gelände.
+        const col = []; let lx = x0, lz = z0, stop = false;
+        for (let r = 0; r < RW.length; r++) {
+          const d = RW[r], x = x0 - nx * d, z = z0 - nz * d;
+          if (!stop && r > 0) {
+            if (d > 6 && Maps.cliffSide(C, x, z) >= 0) stop = true;
+            else { lx = x; lz = z; if (cliffAdd(x, z, true) < 0.03) stop = true; }
+          }
+          const y = yTop(lx, lz) + 0.05, e = 2;
+          const gx = yTop(lx - e, lz) - yTop(lx + e, lz), gz = yTop(lx, lz - e) - yTop(lx, lz + e), gl = Math.hypot(gx, 2 * e, gz);
+          col.push(put(PB, lx, y, lz, lx / 9, lz / 9)); PB.n.push(gx / gl, 2 * e / gl, gz / gl);
+        }
+        pRow.push(col);
+        // Wand: von der Kante bis unter das abgetragene Gelände davor; Bänke (waagrecht) und Rippen (senkrecht) nach außen
+        const yt = yTop(x0, z0) + 0.05, yb = Math.min(this.surfH(x0 + nx * 1.5, z0 + nz * 1.5), this.surfH(x0 + nx * 5, z0 + nz * 5)) - 1.5;
+        const hgt = Math.max(0, yt - yb), A = Math.min(6, 0.4 + hgt * 0.1), wc = [];
+        // Rippen: senkrechte Pfeiler und Rinnen, längs der Wand wechselnd (einmal je Spalte)
+        const rib = 0.35 + 0.65 * Math.abs(Math.sin(s * 0.11 + nzz.n2(s / 40, 3.7) * 6));
+        for (let r = 0; r <= NR; r++) {
+          const y = yt - hgt * r / NR;
+          let o = 0;
+          // Kalkbänke: waagrechte Absätze (leicht schräg), dazu Rauschen; Oberkante bleibt an der Plateaukante
+          if (r > 0) o = A * (0.15 + 0.35 * rib + 0.35 * nzz.fbm(s / 6, y / 4, 2) + 0.3 * Math.max(0, Math.sin(y * 0.55 + s * 0.02 + nzz.n2(s / 30, y / 30) * 4))) + (r === NR ? 1.5 : 0);
+          wc.push(put(WB, x0 + nx * o, y, z0 + nz * o, s / 9, y / 9));
+        }
+        wRow.push({ wc, nx, nz });
+      }
+      for (let c = 0; c < ncol - 1; c++) {
+        for (let r = 0; r < RW.length - 1; r++) { const a = pRow[c][r], b = pRow[c + 1][r], d = pRow[c][r + 1], e = pRow[c + 1][r + 1]; tri(PB, a, b, d, 0, 1, 0); tri(PB, b, e, d, 0, 1, 0); }
+        const A0 = wRow[c], A1 = wRow[c + 1], vx = (A0.nx + A1.nx) / 2, vz = (A0.nz + A1.nz) / 2;
+        for (let r = 0; r < NR; r++) { const a = A0.wc[r], b = A1.wc[r], d = A0.wc[r + 1], e = A1.wc[r + 1]; tri(WB, a, b, d, vx, 0, vz); tri(WB, b, e, d, vx, 0, vz); }
+      }
+    }
+    const grp = new THREE.Group();
+    for (const [k, B] of bins) {
+      if (!B.i.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2)); g.setAttribute('uv1', new THREE.Float32BufferAttribute(B.u1, 2));
+      g.setIndex(B.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(B.i, 1) : new THREE.Uint16BufferAttribute(B.i, 1));
+      if (k[0] === 'p') g.setAttribute('normal', new THREE.Float32BufferAttribute(B.n, 3)); else g.computeVertexNormals();
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, this.terrainMat); m.receiveShadow = true; grp.add(m);
+    }
+    this.cliffGrp = grp; this.root.add(grp);
+    this.cliffMs = performance.now() - t0;
+  },
   // alle Böschungen neu, wenn sich Gebäude, Wege, Lifte, Gelände oder Grafikstufe geändert haben
   syncCuts() {
     const G = this.G;
@@ -2343,11 +2445,17 @@ const S3 = {
     if (sig === this.cutSig && this.cuts && !this.cutPending) return;
     // je Gebäude höchstens ein paar Millisekunden pro Bild (beim Laden viele Gebäude: über einige Bilder verteilt)
     const t0 = performance.now();
-    this.cutPending = false;
+    // Durchgang dort fortsetzen, wo die letzte Portion aufgehört hat. Früher begann jede Portion vorn: Ab etwa 80
+    // Gebäuden (am Handy viel früher) brauchte schon das Prüfen der fertigen die ganze Zeitscheibe, die hinteren
+    // kamen nie dran, und die Zeitscheibe lief in jedem Bild für immer mit.
+    let i = this.cutPending && this.cutPass === sig ? this.cutAt : 0;
+    this.cutPass = sig; this.cutPending = false;
     // je Gebäude nur neu rechnen, wenn sich in seiner Umgebung etwas geändert hat (Lage, Hindernisse, Einebnungen)
     if (!this.cuts) { this.cuts = new THREE.Group(); this.root.add(this.cuts); }
     const cache = this.cutCache || (this.cutCache = new Map());
-    for (const b of G.buildings) {
+    for (; i < G.buildings.length; i++) {
+      if (performance.now() - t0 > 6) { this.cutPending = true; this.cutAt = i; break; }
+      const b = G.buildings[i];
       const d = BUILDINGS[b.type], R = Math.hypot(d.w, d.d) / 2 + CELL * 3 + 12;
       const obs = this.cutObstacles(b, R);
       let lv = 0; for (const o of G.levels) if (Math.abs(o.x - b.x) < R + 80 && Math.abs(o.z - b.z) < R + 80) lv += o.x * 3 + o.z * 7 + (o.h || 0);
@@ -2355,7 +2463,6 @@ const S3 = {
       const key = [b.x, b.z, b.rot, b.y, b.type, this.Q.mesh, this.terrainMatId, os(obs.sector), os(obs.local), lv.toFixed(1)].join('|');
       const old = cache.get(b.id);
       if (old && old.key === key) continue;
-      if (performance.now() - t0 > 6) { this.cutPending = true; break; }
       if (old && old.mesh) { this.cuts.remove(old.mesh); this.drop(old.mesh); }
       const cut = this.cutFor(b, obs), mesh = cut ? this.cutMesh(b, cut) : null;
       if (mesh) this.cuts.add(mesh);
@@ -2640,9 +2747,10 @@ const S3 = {
     const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
     return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
   },
-  // wie surfH, auf einer Brücke aber die Höhe der Fahrbahn (Grundlage des Pistenbands)
+  // wie surfH, auf einer Brücke aber die Höhe der Fahrbahn (Grundlage des Pistenbands); oberhalb einer Felswand das
+  // natürliche Gelände (dort liegt das Netz abgetragen unter dem Felsplateau, buildCliffs)
   groundH(x, z) {
-    const h = this.surfH(x, z);
+    const h = this.surfH(x, z) + (CURMAP && CURMAP.cl ? cliffAdd(x, z) : 0);
     if (this.bridges) for (const b of this.bridges) {
       const px = x - b.x0, pz = z - b.z0, t = px * b.dx + pz * b.dz;
       if (t < 0 || t > b.L || Math.abs(pz * b.dx - px * b.dz) > b.hw) continue;
@@ -3546,7 +3654,7 @@ const S3 = {
   },
   // bis zu `lines` Rasterzeilen rechnen; true, wenn die Maske fertig ist
   sunJobRun(J, lines) {
-    const N = HN, H = this.G.H, S = this.sm.S, D = this.sm.data, { mx, dir, slope, drop, pen, ch } = J;
+    const N = HN, H = J.H || (J.H = this.visH()), S = this.sm.S, D = this.sm.data, { mx, dir, slope, drop, pen, ch } = J;
     const st = mx ? N : 1, sl = mx ? 1 : N; // Schritt entlang der Zeile (b) und zwischen den Zeilen (a) im Feld
     for (; lines > 0 && J.left > 0; lines--, J.left--, J.a -= dir) {
       const a = J.a, base = a * sl, up = (a + dir) * sl, firstLine = a === J.a0, side = J.side[a];
@@ -4331,6 +4439,25 @@ const S3 = {
     this.updateParticles(dt);
     this.updatePlaceLabels(dt);
     if (this.tracksDirty && this.lodTick % 60 === 0) { this.tracksDirty = false; this.renderSplat(); }
+    this.shadowTick();
     this.renderer.render(this.scene, this.camera);
+  },
+  // Schattenkarte nur neu zeichnen, wenn sich darin etwas geändert haben kann: bei bewegter Kamera (der Schattenbereich
+  // folgt ihr), aus der Nähe (Figuren und Fahrzeuge werfen Schatten), im Zeitraffer, im Fotomodus und beim Selbstfahren
+  // in jedem Bild – sonst nur jedes vierte (bei Tempo 2 oder feiner Schattenkarte jedes zweite). In der Totale ist ein
+  // Punkt der Schattenkarte dann mindestens einen Meter groß (jedes zweite Bild: ein Drittel Meter): Sonne, Gondeln
+  // und Gleitschirme rücken dazwischen nur um Bruchteile davon weiter, und ein neues Gebäude hat seinen Schatten nach
+  // spätestens vier Bildern. Spart am Handy (Stufe „Mittel“) den ganzen Schattenpass in drei von vier Bildern.
+  shadowTick() {
+    if (!this.sun.castShadow) return;
+    const c = this.cam, k = this._shK || (this._shK = { n: 0 }), sp = this.G.speed;
+    let need = !!this.photo || !!this.ride || c.dist < 700 || sp > 2;
+    for (const f of ['x', 'y', 'z', 'dist', 'pitch', 'yaw']) if (!(Math.abs(c[f] - k[f]) <= 1e-3)) { k[f] = c[f]; need = true; }
+    // Sonne gesprungen (Uhrzeit im Fotomodus, neuer Tag)? Gemessen am Stand der letzten Schattenkarte
+    const d = this.sunDir;
+    if (d && !(Math.abs(d.x - k.sx) + Math.abs(d.y - k.sy) + Math.abs(d.z - k.sz) <= 1e-3)) need = true;
+    const texel = 2 * (this.shadowR || 1400) / this.sun.shadow.mapSize.x; // Meter je Punkt der Schattenkarte
+    if (++k.n >= (sp > 1 || texel < 1 ? 2 : 4)) need = true;
+    if (need) { k.n = 0; if (d) { k.sx = d.x; k.sy = d.y; k.sz = d.z; } this.renderer.shadowMap.needsUpdate = true; }
   },
 };

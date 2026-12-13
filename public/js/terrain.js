@@ -53,9 +53,32 @@ function genTerrain(G) {
 
 function th(G, x, z) {
   const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = hIdx(i, j);
+  const H = G.H, a = H[k], b = H[k + 1], c = H[k + HN], d = H[k + HN + 1];
+  let h = (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  // Felswand im Feld (wie cliffAdd, hier eingebaut: th läuft sehr oft)
+  const C = CURMAP !== null ? CURMAP.cl : undefined;
+  if (C !== undefined) {
+    const o = C.cell[j * C.nc + i];
+    if (o !== -1 && (o === -3 || Maps.cliffSide(C, x, z) < 0)) { const D = C.D; h += (D[k] * (1 - tx) + D[k + 1] * tx) * (1 - tz) + (D[k + HN] * (1 - tx) + D[k + HN + 1] * tx) * tz; }
+  }
+  return h;
+}
+// Höhe im Raster ohne Felswände (bilinear)
+function thRaw(G, x, z) {
+  const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
   const H = G.H, a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];
   return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+// Felswände (Maps.cliffPrep): bergseitig der Linie die dort abgetragenen Meter wieder dazu, talseitig 0. So springt die
+// Höhe genau an der Wand vom natürlichen Gelände oben auf das abgetragene unten. all: ohne Seitentest (natürliches Gelände)
+function cliffAdd(x, z, all) {
+  const C = CURMAP && CURMAP.cl; if (!C) return 0;
+  const fx = clamp(x / C.cs, 0, HN - 1.0001), fz = clamp(z / C.cs, 0, HN - 1.0001), i = Math.floor(fx), j = Math.floor(fz), c = C.cell[j * C.nc + i];
+  if (all ? c === -1 && !C.D[j * HN + i] && !C.D[j * HN + i + 1] && !C.D[(j + 1) * HN + i] && !C.D[(j + 1) * HN + i + 1] : c === -1 || (c >= 0 && Maps.cliffSide(C, x, z) >= 0)) return 0;
+  const D = C.D, tx = fx - i, tz = fz - j, k = j * HN + i;
+  return (D[k] * (1 - tx) + D[k + 1] * tx) * (1 - tz) + (D[k + HN] * (1 - tx) + D[k + HN + 1] * tx) * tz;
 }
 // Bodenhöhe eines Gebäudes: Höhe seiner Einebnung (neue Gebäude tragen nur ab, dort liegt das Gelände talseitig tiefer)
 function buildingGround(G, b) {
@@ -68,7 +91,8 @@ function th0(G, x, z) {
   const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
   const a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];
-  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  const h = (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  return CURMAP && CURMAP.cl ? h + cliffAdd(x, z) : h;
 }
 function tgrad(G, x, z) {
   const e = CELL * 0.8;
@@ -93,7 +117,7 @@ function parcelBase(p) {
   const px = p % PARCELS, pz = Math.floor(p / PARCELS);
   if (CURMAP) {
     // echte Karte: Preis nach Fläche und Höhe über dem Ort (Berggelände ist begehrter)
-    const r = parcelRect(p), H = CURMAP.H, n = CURMAP.hn; let s = 0, c = 0;
+    const r = parcelRect(p), H = CURMAP.Hnat || CURMAP.H, n = CURMAP.hn; let s = 0, c = 0; // ohne Abtrag vor Felswänden
     for (let z = r.z0; z < r.z1; z += PARCEL / 6) for (let x = r.x0; x < r.x1; x += PARCEL / 6) { s += H[Math.round(z / CELL) * n + Math.round(x / CELL)]; c++; }
     const rel = Math.max(0, s / c - BASE_ALT);
     return Math.round((40000 + rel * 120 + (PARCEL / 1000) ** 2 * 30000) / 1000) * 1000;
@@ -178,17 +202,22 @@ function applyLevel(G, op, compute = true) {
 // echte Karte: Wald aus OpenStreetMap, einzelne Bäume daneben, Baumgrenze je nach Höhe
 function genTreesReal(G, r, nz2) {
   const M = CURMAP, S = WORLD > 10000 ? 25 : 22, n = Math.floor(WORLD / S), out = [];
+  // Höhe und Neigung ohne Felswände (wie vor ihnen): Die Baumliste bleibt gleich, gefällte Bäume in Spielständen (Index) stimmen
+  const C = M.cl, hN = (x, z) => thRaw(G, x, z) + cliffAdd(x, z, true), e = CELL * 0.8;
+  const slope = C ? (x, z) => Math.hypot(hN(x + e, z) - hN(x - e, z), hN(x, z + e) - hN(x, z - e)) / (2 * e) : (x, z) => tslope(G, x, z);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = (i + 0.15 + r() * 0.7) * S, z = (j + 0.15 + r() * 0.7) * S;
-    const h = th(G, x, z), line = 1950 + (nz2.n2(x / 900, z / 900) - 0.5) * 260;
+    const h = C ? hN(x, z) : th(G, x, z), line = 1950 + (nz2.n2(x / 900, z / 900) - 0.5) * 260;
     if (h > line) continue;
     if (Maps.maskAt(M, M.water, x, z) || Maps.maskAt(M, M.built, x, z) || Maps.onRoad(M, x, z, 3) || Maps.maskAt(M, M.rock, x, z)) continue;
     const near = clamp((line - h) / 140, 0, 1);
     const p = (Maps.maskAt(M, M.forest, x, z) ? 0.86 : 0.018) * near;
-    if (r() > p || tslope(G, x, z) > 1.1) continue;
+    if (r() > p || slope(x, z) > 1.1) continue;
     out.push(x, z, 0.7 + r() * 0.6 * (0.6 + near * 0.4), Math.floor(r() * 4));
   }
-  return finishTrees(G, out);
+  finishTrees(G, out);
+  // direkt vor einer Felswand stünden Bäume in der Wand
+  if (C) for (let k = 0; k < G.treeCount; k++) { const sd = Maps.cliffSide(C, G.trees[k * 4], G.trees[k * 4 + 1]); if (sd >= 0 && sd < 7 && cliffAdd(G.trees[k * 4], G.trees[k * 4 + 1], true) > 3) G.treeAlive[k] = 0; }
 }
 function genTrees(G) {
   const nz = makeNoise(G.seed + 300), nz2 = makeNoise(G.seed + 301);

@@ -117,6 +117,17 @@ function genVillage(G) {
       const church = kind === 2 && w * d > 150;
       G.decor.push({ kind: church ? 'kirche' : 'haus', real: true, x, z, rot: ang, v: kind === 1 ? 4 : Math.floor(r() * 4), big: kind === 1, w: Math.max(5, w), d: Math.max(5, d), h: Math.floor(r() * 1000) });
     }
+    // besondere Gebäude: 'mark' wird als eigenes Modell gezeichnet, 'teil' gehört dazu (bleibt als Hindernis, wird nicht gezeichnet)
+    for (const lm of LANDMARKS[CURMAP.id] || []) {
+      const near = G.decor.filter((d) => d.kind === 'haus' && Math.hypot(d.x - lm.at[0], d.z - lm.at[1]) < lm.r);
+      const main = near.filter((d) => Math.hypot(d.x - lm.at[0], d.z - lm.at[1]) < 8).sort((a, b) => Math.hypot(a.x - lm.at[0], a.z - lm.at[1]) - Math.hypot(b.x - lm.at[0], b.z - lm.at[1]))[0];
+      if (!main) continue;
+      for (const d of near) d.kind = 'teil';
+      main.kind = 'mark'; main.mark = lm.id;
+      const f = LANDMARK_FOOT[lm.id], ux = Math.cos(main.rot), uz = Math.sin(main.rot);
+      const op = { x: main.x + ux * f[0] - uz * f[1], z: main.z + uz * f[0] + ux * f[1], w: f[2], d: f[3], rot: main.rot, pad: 6 };
+      applyLevel(G, op, true); G.levels.push(op);
+    }
     G.decorGrid = null;
     for (const d of G.decor) for (const k of treesInRect(G, d.x, d.z, d.w, d.d, d.rot, 3)) G.treeAlive[k] = 0;
     return;

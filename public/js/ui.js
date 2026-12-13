@@ -115,22 +115,27 @@ const UI = {
     // 2D/3D-Knopf zeigt, wohin er umschaltet
     const tl = S3.cam.pitch > 1.2 ? '3D' : '2D';
     if (this._tiltLab !== tl) { this._tiltLab = tl; $('#b-tilt').textContent = tl; }
-    if (!this.moneyAnim) $('#h-money b').textContent = isSandbox(G) ? '∞' : fmtMoney(G.money);
-    $('#h-money').classList.toggle('neg', !isSandbox(G) && G.money < 0);
-    $('#h-date b').textContent = fmtDate(seasonDate(G), true) + ' · ' + fmtTime(G.time);
+    // Texte und Klassen nur schreiben, wenn sie sich geändert haben: Jedes Schreiben (auch desselben Texts) macht die
+    // Anordnung der Leiste ungültig, und die Abfrage der Höhe unten erzwänge sie dann fünfmal pro Sekunde neu
+    const set = (sel, txt) => { const e = $(sel); if (e.textContent !== txt) e.textContent = txt; };
+    const cls = (sel, c, on) => { const e = $(sel); if (e.classList.contains(c) !== on) e.classList.toggle(c, on); };
+    if (!this.moneyAnim) set('#h-money b', isSandbox(G) ? '∞' : fmtMoney(G.money));
+    cls('#h-money', 'neg', !isSandbox(G) && G.money < 0);
+    set('#h-date b', fmtDate(seasonDate(G), true) + ' · ' + fmtTime(G.time));
     const kmTypes = G.season === 'winter' ? ['piste'] : ['wander', 'trail'];
     const km = G.paths.reduce((s, p) => s + (kmTypes.includes(p.type) ? p.len : 0), 0) / 1000;
-    $('#h-km b').textContent = km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km';
-    $('#h-km').title = G.season === 'winter' ? 'Pistenkilometer' : 'Kilometer Wanderwege und Bike-Trails';
-    $('#h-weather span').textContent = WEATHER[G.weather].icon;
-    $('#h-weather b').textContent = G.temp + '°';
-    $('#h-guests b').textContent = fmtNum(G.skiers.reduce((s, k) => s + (k.st !== 'gone' ? k.k : 0), 0));
-    $('#h-rating b').textContent = (Math.round(G.reputation * 50) / 10).toLocaleString('de-DE', { minimumFractionDigits: 1 });
+    set('#h-km b', km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km');
+    const kmT = G.season === 'winter' ? 'Pistenkilometer' : 'Kilometer Wanderwege und Bike-Trails';
+    if ($('#h-km').title !== kmT) $('#h-km').title = kmT;
+    set('#h-weather span', WEATHER[G.weather].icon);
+    set('#h-weather b', G.temp + '°');
+    set('#h-guests b', fmtNum(G.skiers.reduce((s, k) => s + (k.st !== 'gone' ? k.k : 0), 0)));
+    set('#h-rating b', (Math.round(G.reputation * 50) / 10).toLocaleString('de-DE', { minimumFractionDigits: 1 }));
     if (force || now - (this.goalT || 0) > 700) { this.goalT = now; this.updateGoalPill(); }
     const ps = G.speed === 0 ? 'play' : 'pause';
     if ($('#b-play').dataset.s !== ps) { $('#b-play').dataset.s = ps; $('#b-play').innerHTML = ICON(ps); }
-    $('#b-play').classList.toggle('pulse', G.speed === 0);
-    $('#b-speed').textContent = (G.speed || this.prevSpeed || 1) + '×';
+    cls('#b-play', 'pulse', G.speed === 0);
+    set('#b-speed', (G.speed || this.prevSpeed || 1) + '×');
     this.updateSoundBtn();
     const hh = $('#hud').offsetHeight;
     if (hh && hh !== this.hudH) { this.hudH = hh; document.documentElement.style.setProperty('--hudh', (hh + 6) + 'px'); }
@@ -160,6 +165,10 @@ const UI = {
   // ---------- Schwebende Beschriftungen ----------
   updateLabels() {
     const G = this.G; if (!G) return;
+    // steht die Kamera, genügt es fünfmal pro Sekunde (die Texte ändern sich langsam, die Lage auf dem Bild gar nicht)
+    const c = S3.cam, now = performance.now(), key = c.x + '|' + c.y + '|' + c.z + '|' + c.dist + '|' + c.pitch + '|' + c.yaw + '|' + S3.W + '|' + S3.H;
+    if (key === this.lblKey && now - (this.lblAt || 0) < 200) return;
+    this.lblKey = key; this.lblAt = now;
     const want = new Map();
     for (const l of G.lifts) {
       const q = l.queue ? l.queue.reduce((s, k) => s + k.k, 0) : 0;
@@ -193,10 +202,11 @@ const UI = {
         e.onclick = () => { if (w.parcel !== undefined) this.showParcel(w.parcel); else if (w.obj) this.selectObj(w.obj); };
       }
       if (e.textContent !== w.txt) e.textContent = w.txt;
-      e.className = w.cls;
-      const s = S3.toScreen(w.x, w.y, w.z);
-      e.style.display = s.vis ? '' : 'none';
-      e.style.transform = 'translate(' + Math.round(s.x) + 'px,' + Math.round(s.y) + 'px) translate(-50%,-100%)';
+      if (e.className !== w.cls) e.className = w.cls;
+      const s = S3.toScreen(w.x, w.y, w.z), disp = s.vis ? '' : 'none';
+      const tf = 'translate(' + Math.round(s.x) + 'px,' + Math.round(s.y) + 'px) translate(-50%,-100%)';
+      if (e._disp !== disp) { e._disp = disp; e.style.display = disp; }
+      if (e._tf !== tf) { e._tf = tf; e.style.transform = tf; }
     }
   },
 
@@ -260,7 +270,7 @@ const UI = {
     } else if (type === 'wish') {
       if (Game.viewing) return;
       const c = COMPLAINTS[d.id];
-      if (d.state === 'new') this.boardToast('💬 Schorsch: Seit Tagen klagen die Gäste über ' + c.icon + ' <b>' + c.text + '</b>. Schaffen wir ' + WISH_OK + ' Tage ohne diese Beschwerde?<br><small>Tipp: ' + c.tip + '</small>', 9000, 'info');
+      if (d.state === 'new') this.boardToast('<b>Schorsch:</b> Seit Tagen klagen die Gäste über ' + c.icon + ' <b>' + c.text + '</b>. Schaffen wir ' + WISH_OK + ' Tage ohne diese Beschwerde?<br><small>Tipp: ' + c.tip + '</small>', 9000, 'info').classList.add('schorsch-t');
       else if (d.state === 'ok') { this.boardToast('💬 Gästewunsch erfüllt: keine Klagen mehr über <b>' + c.text + '</b> – Prämie abholen', 7000); Sound.play('fanfare'); }
       else this.boardToast('💬 Der Gästewunsch (' + c.text + ') hat diesmal nicht geklappt.', 6000, 'warn');
     } else if (type === 'seasonEnd') { if (Game.viewing) this.toast('🏁 Die Saison ist zu Ende.', 'info'); else this.seasonReport(d); }
@@ -482,7 +492,8 @@ const UI = {
       else if (!t.plan) s = '🏗️ <b>' + d.name + ':</b> Tippe auf einen Bauplatz. <small>' + escapeHtml(d.desc) + (d.repeat ? ' Du kannst mehrere nacheinander aufstellen.' : '') + '</small>';
       else {
         const p = t.plan;
-        s = p.ok ? '🏗️ <b>' + d.name + '</b> · ' + fmtMoney(p.cost) + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>') : '⚠️ ' + escapeHtml(p.err);
+        s = t.suggest ? '✅ <b>' + t.count + ' × ' + d.name + '</b> aufgestellt. <small>Vorschlag für die nächste: ✓ Bauen – oder tippe woanders hin.</small><br>' : '';
+        s += p.ok ? '🏗️ <b>' + d.name + '</b> · ' + fmtMoney(p.cost) + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>') : '⚠️ ' + escapeHtml(p.err);
         if (p.ok) s += '<br>' + this.buildTimeHtml(p);
         // Gastronomie: Gäste kehren nur ein, wenn sie nah vorbeikommen – schon beim Platzieren zeigen
         if (p.ok && d.cat === 'gastro') s += '<br>' + (spotOnRoute(G, t.type, p.x, p.z)
@@ -876,7 +887,7 @@ const UI = {
     }
     if (t.kind === 'building') {
       if (!g) return;
-      t.plan = planBuildingX(G, t.type, g.x, g.z, t.rot, t.moveOf, t.express);
+      t.plan = planBuildingX(G, t.type, g.x, g.z, t.rot, t.moveOf, t.express); t.suggest = false;
       S3.showGhost({ kind: 'building', plan: t.plan });
       this.hint();
       return;
@@ -920,7 +931,16 @@ const UI = {
       this.afterBuild(b.x, b.z, t.plan.cost, BUILDINGS[b.type].w > 6);
       if (BUILDINGS[b.type].repeat && !t.moveOf) {
         // Schneekanonen & Co.: Werkzeug bleibt aktiv, gleich die nächste aufstellen
-        t.count = (t.count || 0) + 1; t.plan = null; S3.clearGhost();
+        t.count = (t.count || 0) + 1; t.plan = null; t.suggest = false; S3.clearGhost();
+        // gleich den nächsten Platz zeigen: ein Tipp auf ✓ Bauen genügt, längere Pisten gehen so in Serie
+        const nx = this.nextSpot(t, b);
+        t.series = nx ? { pid: nx.pid, i: nx.i, dir: nx.dir } : null;
+        if (nx) {
+          t.plan = nx.plan; t.suggest = true;
+          S3.showGhost({ kind: 'building', plan: t.plan });
+          const s = S3.toScreen(t.plan.x, th(G, t.plan.x, t.plan.z), t.plan.z);
+          if (!s.vis || s.x < S3.W * 0.1 || s.x > S3.W * 0.9 || s.y < S3.H * 0.15 || s.y > S3.H * 0.7) S3.focus((b.x + t.plan.x) / 2, (b.z + t.plan.z) / 2);
+        }
       } else {
         if (b.build) this.toast('🏗️ Baustelle eröffnet: ' + escapeHtml(BUILDINGS[b.type].name) + ' ist in ' + b.build.days + ' ' + (b.build.days === 1 ? 'Tag' : 'Tagen') + ' fertig.', 'info');
         built = true;
@@ -949,6 +969,44 @@ const UI = {
     if (built) this.cancelTool(); else this.hint();
     this.updateHud(true);
     Tutorial.check(G);
+  },
+  // Serienbau (Schneekanonen, Flutlicht): Vorschlag für die nächste Anlage – im 1,5-fachen der Reichweite weiter entlang
+  // der nächsten Piste, auf derselben Seite und mit demselben Abstand zur Pistenmitte wie die eben gebaute b. Die Richtung
+  // folgt der Serie (sonst zuerst talwärts); Stellen, an denen schon eine gleiche Anlage steht, werden übersprungen.
+  // Liefert { plan, pid, i, dir } oder null.
+  nextSpot(t, b) {
+    const G = this.G, d = BUILDINGS[b.type]; if (!d.radius) return null;
+    let best = null;
+    for (const p of G.paths) {
+      if (p.type !== 'piste') continue;
+      for (let i = 0; i < p.pts.length; i++) { const q = p.pts[i], dd = Math.hypot(q.x - b.x, q.z - b.z); if (!best || dd < best.d) best = { p, i, d: dd }; }
+    }
+    if (!best || best.d > d.radius) return null;
+    const p = best.p, P = p.pts, n = P.length;
+    const dirAt = (i) => { const a = P[Math.max(0, i - 1)], c = P[Math.min(n - 1, i + 1)], L = Math.hypot(c.x - a.x, c.z - a.z) || 1; return [(c.x - a.x) / L, (c.z - a.z) / L]; };
+    const [ux, uz] = dirAt(best.i), q0 = P[best.i];
+    const off = (b.x - q0.x) * -uz + (b.z - q0.z) * ux; // Abstand zur Mittellinie, links positiv
+    const step = d.radius * 1.5;
+    const taken = (x, z) => G.buildings.some((o) => o.type === b.type && Math.hypot(o.x - x, o.z - z) < step * 0.6);
+    let dirs = [1, -1];
+    const s = t.series;
+    if (s && s.pid === p.id) { const dr = Math.abs(best.i - s.i) > 1 ? Math.sign(best.i - s.i) : s.dir; dirs = [dr, -dr]; }
+    for (const dir of dirs) {
+      let acc = 0, lim = step * 1.6;
+      for (let j = best.i + dir; j >= 0 && j < n; j += dir) {
+        acc += Math.hypot(P[j].x - P[j - dir].x, P[j].z - P[j - dir].z);
+        if (acc < step) continue;
+        if (acc > lim) break;
+        const [vx, vz] = dirAt(j);
+        for (const o of [off, -off, off * 0.6, off * 1.3]) {
+          const x = P[j].x - vz * o, z = P[j].z + vx * o;
+          if (taken(x, z)) { lim = acc + step * 1.6; break; } // schon versorgt: weiter die Piste entlang
+          const pl = planBuildingX(G, b.type, x, z, t.rot, null, t.express);
+          if (pl.ok) return { plan: pl, pid: p.id, i: j, dir };
+        }
+      }
+    }
+    return null;
   },
   afterBuild(x, z, cost, terrain) {
     const G = this.G;
@@ -1320,6 +1378,12 @@ const UI = {
       b.onclick = () => { Track.count('reiter_' + id); this.sheet.tab = id; this.sheet.live = this.menuLive(id); this.refreshSheet(); $('#sheet .sheet-body').scrollTop = 0; };
       tabs.appendChild(b);
     }
+    // direkt zum Hauptmenü (gibt es auch unter „Spiel“); im fremden Skigebiet hat die Ansicht ihren eigenen Ausgang
+    if (!Game.viewing) {
+      const h = el('button', 'menuhome', '<span class="mi">🏠</span><span class="mn">Hauptmenü</span>');
+      h.onclick = () => { Game.save(); this.closeSheet(); Game.showStart(); };
+      tabs.appendChild(h);
+    }
     w.appendChild(tabs);
     setTimeout(() => { const on = tabs.querySelector('.on'); if (on && tabs.scrollWidth > tabs.clientWidth) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2; });
     const c = el('div', 'tabbody'); w.appendChild(c);
@@ -1398,6 +1462,10 @@ const UI = {
       }
       const s2 = sec('🖥️ Grafikqualität' + (S3.autoQ ? ' <small class="muted">(aktuell: ' + QUAL[S3.quality].name + ')</small>' : '')); s2.appendChild(q);
       s2.appendChild(el('p', 'muted small', 'Ultra: weiche Schatten, glitzernder Schnee, weite Sicht – nur für starke Geräte. Auto senkt die Stufe, wenn das Spiel ruckelt.'));
+      const rs = el('div', 'btnrow');
+      rs.appendChild(btn(Game.saver ? '🔋 Akku sparen an' : '🔋 Akku sparen aus', () => { Game.setSaver(!Game.saver); this.refreshSheet(); }, Game.saver ? 'primary' : ''));
+      s2.appendChild(rs);
+      s2.appendChild(el('p', 'muted small', 'Akku sparen: Solange du die Ansicht nicht bewegst, wird das Bild nur halb so oft gezeichnet. Das Handy bleibt kühler und der Akku hält länger, Gäste und Lifte bewegen sich dafür etwas weniger flüssig. Die Grafik selbst bleibt gleich.'));
       const r3 = el('div', 'btnrow');
       r3.appendChild(btn(Sound.on ? '🔊 Ton an' : '🔇 Ton aus', () => { Sound.toggle(); this.updateSoundBtn(); this.refreshSheet(); }));
       r3.appendChild(btn(Sound.ambOn ? '🌲 Umgebung an' : '🌲 Umgebung aus', () => { Sound.toggleAmb(); this.refreshSheet(); }));
@@ -1898,13 +1966,15 @@ const UI = {
   // Pille oben: Stand des aktuellen Kapitels (nach Kapitel 7: Zahl der Medaillen), roter Punkt = abholbereit
   updateGoalPill() {
     const G = this.G, p = $('#h-goal'); if (!p) return;
-    p.hidden = isSandbox(G);
+    if (p.hidden !== isSandbox(G)) p.hidden = isSandbox(G);
     if (p.hidden) return;
     const C = chapterNow(G), n = Game.viewing ? 0 : claimable(G).length, f = goalFocus(G);
-    $('b', p).textContent = C ? chapterGoals(C.n).filter((g) => G.goalsDone.includes(g.id)).length + '/' + chapterGoals(C.n).length : '🏅 ' + medalCount(G);
+    // nur schreiben, was sich geändert hat (siehe updateHud)
+    const set = (e, k, v) => { if (e[k] !== v) e[k] = v; };
+    set($('b', p), 'textContent', C ? chapterGoals(C.n).filter((g) => G.goalsDone.includes(g.id)).length + '/' + chapterGoals(C.n).length : '🏅 ' + medalCount(G));
     const dot = $('.dot', p);
-    dot.hidden = !n; dot.textContent = n;
-    p.title = C ? 'Kapitel ' + C.n + ': ' + C.name + (f ? ' · Als Nächstes: ' + f.text : '') : 'Alle Kapitel geschafft';
+    set(dot, 'hidden', !n); set(dot, 'textContent', String(n));
+    set(p, 'title', C ? 'Kapitel ' + C.n + ': ' + C.name + (f ? ' · Als Nächstes: ' + f.text : '') : 'Alle Kapitel geschafft');
     // neue Belohnung: Pille leuchtet kurz auf
     if (n > (this.goalN || 0)) { p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
     this.goalN = n;
@@ -1913,6 +1983,7 @@ const UI = {
   boardToast(text, ms, kind = 'good') {
     const t = this.toast(text, kind, null, ms);
     t.classList.add('link'); t.onclick = () => { t.remove(); this.goalSub = 'jetzt'; this.openMenu('goals'); };
+    return t;
   },
   // Baumenü: gesperrter Eintrag mit Kapitel (vorzeitig) und Kalender (spätestens)
   lockShort(d) { return d.ch ? '🔒 Kapitel ' + d.ch : '🔒 ab ' + unlockLabel(d); },

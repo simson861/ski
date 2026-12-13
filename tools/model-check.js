@@ -26,6 +26,7 @@ const LIMITS = {
   pistenraupe: 1300,
   sesselNah: 2500, kabineNah: 2500, kabineNahGross: 3000, // makeCarrierNear (Funitel wie Kabine; 3S und Pendelbahn größer)
   stationTal: 6500, stationBerg: 5500, // makeTerminal (kuppelbare Bahnen), alle Stile
+  station3S: 5000, // makeStation3S (Tal mit Anbau und Anstellgitter, Berg mit Stütze)
 };
 const ctx = { console: { log: console.log, warn() {}, error: console.error }, Math, performance, setTimeout, LIMITS };
 ctx.self = ctx; ctx.window = ctx; ctx.globalThis = ctx;
@@ -196,6 +197,10 @@ const harness = `
         check('Station ' + type + (top ? ' Berg' : ' Tal') + (thr ? ' Durchfahrt' : '') + ' ' + st.name, [m.body, m.roof, m.win, m.glass], top ? 'stationBerg' : 'stationTal', false);
       }
     });
+  }
+  for (const [top, thr] of [[false, false], [true, false], [true, true]]) {
+    const m = makeStation('dreis', top, null, 0, thr);
+    check('Station dreis' + (top ? ' Berg' : ' Tal') + (thr ? ' Durchfahrt' : ''), [m.body, m.roof, m.win, m.glass], 'station3S', false);
   }
   return { out, bad };
 })()`;

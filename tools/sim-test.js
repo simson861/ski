@@ -28,6 +28,7 @@ const DIR = process.env.SIM_DIR || path.join(__dirname, '..', 'public', 'js');
 const FILES = ['util', 'data', 'maps', 'terrain', 'world', 'nav', 'sim', 'bench', 'demo'];
 const MAP = 'sonnenkopf'; // kleinstes echtes Gebiet, mit Zubringerlift
 const MAP_WATER = 'montafon'; // Talfluss (Ill), Bergbäche und Bergseen
+const MAP_CLIFF = 'donautal'; // Felswände aus OSM (Stiegelesfels)
 
 // Frischer Kontext mit fest gesätem Zufall (rnd ist beim Laden an Math.random gebunden)
 function load(seed, onlyBench) {
@@ -46,6 +47,7 @@ function load(seed, onlyBench) {
   ctx.__onlyBench = !!onlyBench; ctx.__reseed = reseed;
   ctx.__mapJson = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP + '.json'), 'utf8');
   ctx.__mapJsonW = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_WATER + '.json'), 'utf8');
+  ctx.__mapJsonC = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_CLIFF + '.json'), 'utf8');
   return ctx;
 }
 
@@ -639,6 +641,26 @@ const HARNESS = String.raw`(() => {
   };
   R.air = airDay();
   R.spa = { with: spaDay(true), without: spaDay(false) };
+  // Felswände: talseitig abgetragen, th springt an der Wand nach unten, bergseitig bleibt das natürliche Gelände. Die
+  // Baumliste ist dieselbe wie ohne Felswände (gefällte Bäume speichern Indizes); Speichern und Laden ergibt dasselbe
+  {
+    const raw = JSON.parse(__mapJsonC), MC = Maps.prepare(JSON.parse(__mapJsonC)); Maps.cache[MC.id] = MC;
+    const Gc = newGame('sandbox', 11, { map: MC }), nat = (x, z) => Maps.hAt({ ...MC, H: MC.Hnat }, x, z);
+    let jump = 0, upBad = 0, flip = 0, n = 0;
+    for (const ln of MC.cl.lines) for (let s = 0; s <= ln.L; s += 10) {
+      const [x, z, dx, dz] = ln.at(s), nx = -dz, nz = dx, up = th(Gc, x - nx * 1.5, z - nz * 1.5), dn = th(Gc, x + nx * 1.5, z + nz * 1.5);
+      // nur wo beide Messpunkte eindeutig auf ihrer Seite liegen (in verwinkelten Ecken liegt einer sonst hinter der Nachbarwand)
+      // und nur wo eine Wand steht (ohne Wand bleibt das natürliche Gelände, das auch talwärts leicht ansteigen kann)
+      if (ln.W[Math.round(s / ln.ST)] < 5 || Maps.cliffSide(MC.cl, x - nx * 1.5, z - nz * 1.5) >= 0 || Maps.cliffSide(MC.cl, x + nx * 1.5, z + nz * 1.5) < 0) continue;
+      n++; jump = Math.max(jump, up - dn);
+      if (!Number.isFinite(up) || !Number.isFinite(dn) || dn > up + 0.5) flip++;
+      if (Math.abs(th(Gc, x - nx * 20, z - nz * 20) - nat(x - nx * 20, z - nz * 20)) > 0.05 && Maps.cliffSide(MC.cl, x - nx * 20, z - nz * 20) < 0) upBad++;
+    }
+    const rt = roundtrip(Gc), trees = Array.from(Gc.trees);
+    delete raw.cliffs; const M0 = Maps.prepare(raw); Maps.cache[M0.id] = M0;
+    const G0 = newGame('sandbox', 11, { map: M0 }), t0 = Array.from(G0.trees);
+    R.cliff = { lines: MC.cl.lines.length, n, jump: Math.round(jump), flip, upBad, rt: rt.same, rtDiff: rt.diff, trees: trees.length / 4, sameTrees: trees.length === t0.length && trees.every((v, i) => v === t0[i]) };
+  }
   setWorld(null);
   return JSON.stringify(R);
 })()`;
@@ -690,6 +712,11 @@ check('Echtes Gebiet: Speichern und Laden', R.real.same, R.real.same ? 'gleich' 
 check('Echtes Gebiet: ein Tag läuft', R.real.run.days === 1 && R.real.run.badNumbers.length === 0, 'Zahlen: ' + list(R.real.run.badNumbers));
 check('Neues Spiel: nur Tage vergehen – gilt als unberührt (wird nicht gespeichert)', R.sig.days, R.sig.days ? '2 Tage ohne Bauen' : 'Fingerabdruck hat sich ohne Bauen geändert');
 check('Neues Spiel: Bauen und Grundstückskauf gelten als gebaut', R.sig.built && R.sig.bought, 'Hütte ' + R.sig.built + ', Grundstück ' + R.sig.bought);
+const FW = R.cliff;
+check('Felswände (' + MAP_CLIFF + '): Höhe springt an der Wand', FW.lines > 20 && FW.jump >= 40 && FW.flip === 0, FW.lines + ' Wände, größter Sprung ' + FW.jump + ' m, verkehrt ' + FW.flip + ' von ' + FW.n);
+check('Felswände: oberhalb natürliches Gelände', FW.upBad === 0, FW.upBad + ' Abweichungen');
+check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' Bäume');
+check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
 const W = R.water;
 check('Gewässer gefunden (' + MAP_WATER + ': Bergbäche, Talfluss, Seen)', W.counts.mtn > 0 && W.counts.valley > W.counts.mtn && W.counts.lake > 0 && W.illValley >= 5, JSON.stringify(W.counts) + ', Talfluss-Abschnitte ' + W.illValley);
 check('Bergbäche sperren keine Wege', W.mtnFree, W.mtnFree ? 'frei' : 'gesperrt');

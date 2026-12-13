@@ -242,7 +242,7 @@ const Bench = {
     }
     const dbg = this.gl.getExtension('WEBGL_debug_renderer_info');
     const device = { gpu: dbg ? this.gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '', ua: navigator.userAgent, dpr: window.devicePixelRatio || 1, gpuTimer: !!this.gpuExt };
-    window.BENCH = { done: true, version: GAME_VERSION, device, time: tArg || Math.round(G.time), setupMs: setup, seed: this.SEED, lifts: G.lifts.length, paths: G.paths.length, buildings: G.buildings.length, trees: G.treeAlive.reduce((a, b) => a + b, 0), results: res };
+    window.BENCH = { done: true, version: GAME_VERSION, device, cutsDone: !S3.cutPending, time: tArg || Math.round(G.time), setupMs: setup, seed: this.SEED, lifts: G.lifts.length, paths: G.paths.length, buildings: G.buildings.length, trees: G.treeAlive.reduce((a, b) => a + b, 0), results: res };
     this.show(window.BENCH);
   },
   show(B) {
