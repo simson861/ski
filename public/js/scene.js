@@ -115,6 +115,31 @@ const SNOW_GLSL = `
     g = mix(g, vec3(0.1, 0.13, 0.07), smoothstep(0.55, 0.8, n1) * 0.6); // grünere Flecken
     return mix(g, vec3(0.06, 0.07, 0.05), smoothstep(0.1, 0.6, fd) * 0.7);
   }`;
+// Relief der Bodendetail-Textur (detailTex, Kachel 9 m) als echte Steigung: Höhenunterschied geteilt durch den Abstand
+// in Metern. three.js nimmt den Höhenunterschied je Bildpunkt – so wird das Relief mit der Entfernung stärker statt
+// schwächer, und aus mittlerer Entfernung wirkt der Schnee wie ein Raster. Der Abstand ist mindestens 1,5 Texel: Aus der
+// Nähe zeigt die Ableitung der linearen Filterung sonst jedes Texel als Facette. TERR_BUMP_M: Meter je Texturwert 1.
+const TERR_BUMP_M = 0.12;
+const TERR_BUMP_PARS = `#ifdef USE_BUMPMAP
+  uniform sampler2D bumpMap; uniform float bumpScale;
+  vec2 dHdxy_fwd() {
+    vec2 dx = dFdx(vBumpMapUv), dy = dFdy(vBumpMapUv);
+    float lx = max(length(dx), 1e-7), ly = max(length(dy), 1e-7);
+    dx *= max(1.0, 1.5 / 256.0 / lx); dy *= max(1.0, 1.5 / 256.0 / ly);
+    float h0 = texture2D(bumpMap, vBumpMapUv).x;
+    vec2 d = vec2(texture2D(bumpMap, vBumpMapUv + dx).x - h0, texture2D(bumpMap, vBumpMapUv + dy).x - h0);
+    // Steigung je Meter, auf die Bildpunktrichtung umgerechnet (perturbNormalArb erwartet die Änderung über einen Bildpunkt
+    // bei normierten Richtungen, also genau die Steigung)
+    return bumpScale * ${TERR_BUMP_M.toFixed(3)} / 9.0 * vec2(d.x / max(length(dx), 1e-7), d.y / max(length(dy), 1e-7));
+  }
+  vec3 perturbNormalArb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
+    vec3 vSigmaX = normalize(dFdx(surf_pos.xyz)), vSigmaY = normalize(dFdy(surf_pos.xyz)), vN = surf_norm;
+    vec3 R1 = cross(vSigmaY, vN), R2 = cross(vN, vSigmaX);
+    float fDet = dot(vSigmaX, R1) * faceDirection;
+    vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+    return normalize(abs(fDet) * surf_norm - vGrad);
+  }
+#endif`;
 const SUN_LIGHT = (xz) => `#include <lights_fragment_begin>
   gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;`;
 
@@ -352,7 +377,7 @@ const S3 = {
     freeCanvas(this.baseCanvas); this.baseCanvas = null;
     this.freeOsm();
     this.treeGroup = null; this.treeChunks = []; this.treeRegions = []; this.treeMake = null;
-    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null; this.cuts = null; this.cutCache = null; this.cutSig = null; this.cutPass = null;
+    this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.crossSig = null; this.crossMeshes = null; this.crossList = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null; this.cuts = null; this.cutCache = null; this.cutSig = null; this.cutPass = null;
     this.bankGrid = this.bankOf = this.bankP = null; this.bankN = 0;
   },
 
@@ -624,7 +649,22 @@ const S3 = {
         ${SNOW_TAB_GLSL('uSnowTab', 'bSnowAt')}
         float bHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
         float bNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+          return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+        // Weichzeichnen nach Pixelgröße p (Meter je Bildpunkt; bei bNz in Rauschzellen):
+        // bFade: wie weit ein Muster der Periode per schon in seinen Mittelwert übergegangen ist (0 scharf, 1 nur Mittel)
+        float bFade(float p, float per) { return smoothstep(0.2, 0.55, p / per); }
+        // Rauschen bzw. Zufallswert je Feld, das unter einen Bildpunkt fällt, läuft auf seinen Mittelwert 0,5 aus
+        float bNz(vec2 q, float p) { return mix(bNoise(q), 0.5, smoothstep(0.3, 0.8, p)); }
+        float bHz(vec2 c, float p, float per) { return mix(bHash(c), 0.5, bFade(p, per)); }
+        // Übergang von a nach b, mindestens 1,5 Bildpunkte breit
+        float bSt(float a, float b, float x, float p) { float m = 0.5 * (a + b), h = 0.5 * max(max(abs(b - a), 1.5 * p), 1e-5); return smoothstep(-h, h, (x - m) * (b < a ? -1.0 : 1.0)); }
+        // Fuge/Linie im Abstand d (Meter) zur Mitte: halbe Breite hw, Kante e. Mindestens 1,5 Bildpunkte breit und dafür
+        // schwächer (gleicher Flächenanteil); bei Periode per geht sie in ihren Mittelwert (Flächenanteil) über.
+        float bLineP(float d, float hw, float e, float p, float per) {
+          float w = max(hw, 0.75 * p), ee = max(e, 1.5 * p);
+          return mix((1.0 - smoothstep(w - 0.5 * ee, w + 0.5 * ee, d)) * hw / w, 2.0 * hw / per, bFade(p, per)); }
+        // Sägezahn je Reihe (Schindeln): der Rücksprung am Reihenende mindestens 1,5 Bildpunkte (p in Reihen) breit
+        float bSaw(float f, float p) { float s = max(0.06, 1.5 * p); return mix(f * smoothstep(1.0, 1.0 - s, f), 0.5, bFade(p, 1.0)); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         float bH = 0.0, bGl = 1.0;
         int bm = int(vMat + 0.5);
@@ -632,71 +672,113 @@ const S3 = {
           vec3 an = abs(vLn);
           bool top = an.y > max(an.x, an.z);
           vec2 uv = top ? vLp.xz : (an.x > an.z ? vLp.zy : vLp.xy);
-          float k = 1.0;
+          // wa: Meter entlang der Wand, auch bei gedrehten Wänden in Weltkoordinaten (Ortshäuser)
+          float wa = top ? vLp.x : dot(vLp.xz, normalize(vec2(-vLn.z, vLn.x) + vec2(1e-5, 0.0)));
+          // Pixelgröße in Metern (fwidth): Kanten werden mindestens einen Bildpunkt breit gezeichnet, Muster und Rauschen,
+          // die kleiner als ein Bildpunkt werden, laufen auf ihren Mittelwert aus – wie ein Renderer mit Supersampling,
+          // sonst flimmern Fugen, Maserung und Schindeln beim Bewegen und bilden Moiré
+          vec2 bpu = fwidth(uv); float bpa = fwidth(wa), bp = max(bpu.x, bpu.y);
+          float k = 1.0, bA = 0.0; vec3 bT = vec3(1.0); // bA: Pixelgröße je Periode des Reliefs (blendet das Relief aus)
           if (bm == 1) { // Blockbohlen, waagrecht
-            float row = floor(uv.y / 0.24), f = fract(uv.y / 0.24);
-            float gap = smoothstep(0.0, 0.14, f) * smoothstep(1.0, 0.8, f);
-            float grain = bNoise(vec2(uv.x * 0.7 + row * 3.1, uv.y * 30.0));
-            k = (0.8 + 0.25 * bHash(vec2(row, 3.0))) * (0.5 + 0.5 * gap) * (0.88 + 0.22 * grain);
-            bH = gap * 0.9 + grain * 0.15;
+            float row = floor(uv.y / 0.24), f = fract(uv.y / 0.24), lo = step(f, 0.5);
+            float gap = 1.0 - bLineP(min(f, 1.0 - f) * 0.24, mix(0.024, 0.017, lo), mix(0.048, 0.034, lo), bpu.y, 0.24);
+            float grain = bNz(vec2(uv.x * 0.7 + row * 3.1, uv.y * 30.0), bpu.y * 30.0);
+            k = (0.8 + 0.25 * bHz(vec2(row, 3.0), bpu.y, 0.24)) * (0.5 + 0.5 * gap) * (0.88 + 0.22 * grain);
+            bH = gap * 0.9 + grain * 0.15; bA = bpu.y / 0.24;
           } else if (bm == 2 || bm == 9) { // Bretter senkrecht / Holzdielen
-            float a = bm == 2 ? uv.x : (top ? vLp.x : uv.x), w = bm == 2 ? 0.2 : 0.16;
-            float col = floor(a / w), f = fract(a / w);
-            float gap = smoothstep(0.0, 0.1, f) * smoothstep(1.0, 0.88, f);
-            float grain = bNoise(vec2(a * 25.0, (bm == 2 ? uv.y : vLp.z) * 0.8 + col * 4.0));
-            k = (0.82 + 0.22 * bHash(vec2(col, 1.0))) * (0.6 + 0.4 * gap) * (0.9 + 0.18 * grain);
-            bH = gap * 0.7;
+            float a = uv.x, pa = bpu.x, w = bm == 2 ? 0.2 : 0.16; // Dielen oben: uv.x ist vLp.x
+            float col = floor(a / w), f = fract(a / w), lo = step(f, 0.5);
+            float gap = 1.0 - bLineP(min(f, 1.0 - f) * w, w * mix(0.06, 0.05, lo), w * mix(0.12, 0.1, lo), pa, w);
+            float grain = bNz(vec2(a * 25.0, (bm == 2 ? uv.y : vLp.z) * 0.8 + col * 4.0), pa * 25.0);
+            k = (0.82 + 0.22 * bHz(vec2(col, 1.0), pa, w)) * (0.6 + 0.4 * gap) * (0.9 + 0.18 * grain);
+            bH = gap * 0.7; bA = pa / w;
           } else if (bm == 3) { // Bruchsteinmauer
             vec2 q = uv / vec2(0.8, 0.42); float r = floor(q.y);
             q.x += mod(r, 2.0) * 0.5 + bHash(vec2(r, 9.0)) * 0.4;
             vec2 c = floor(q), f = fract(q);
-            float e = min(min(f.x, 1.0 - f.x) * 0.8, min(f.y, 1.0 - f.y) * 0.42);
-            float mortar = smoothstep(0.015, 0.05, e);
-            float st = bNoise(uv * 5.0);
-            k = mix(1.12, (0.84 + 0.24 * bHash(c)) * (0.94 + 0.1 * st), mortar);
-            bH = mortar * (0.7 + 0.5 * st);
+            float mortar = 1.0 - max(bLineP(min(f.x, 1.0 - f.x) * 0.8, 0.0325, 0.035, bpu.x, 0.8), bLineP(min(f.y, 1.0 - f.y) * 0.42, 0.0325, 0.035, bpu.y, 0.42));
+            float st = bNz(uv * 5.0, bp * 5.0);
+            k = mix(1.12, (0.84 + 0.24 * bHz(c, bp, 0.42)) * (0.94 + 0.1 * st), mortar);
+            bH = mortar * (0.7 + 0.5 * st); bA = bp / 0.42;
           } else if (bm == 4) { // Putz
-            float n = bNoise(uv * 2.5) * 0.5 + bNoise(uv * 13.0) * 0.5;
-            k = 0.93 + 0.1 * n; bH = n * 0.12;
-          } else if (bm == 5) { // Dach: Schnee, wenn in dieser Höhe genug liegt; sonst Schindeln
+            float n = bNz(uv * 2.5, bp * 2.5) * 0.5 + bNz(uv * 13.0, bp * 13.0) * 0.5;
+            k = 0.93 + 0.1 * n; bH = n * 0.12; bA = bp / 0.4;
+          } else if (bm == 5 || bm == 20 || bm == 21) { // Dach: Schnee, wenn in dieser Höhe genug liegt; sonst Schindeln (20 Ziegelrot, 21 Schiefer)
             float roofSnow = uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy));
-            if (roofSnow > 0.5) { float n = bNoise(uv * 0.45) * 0.7 + bNoise(uv * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; }
+            if (roofSnow > 0.5) { float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
             else {
               if (uWinter > 0.5) diffuseColor.rgb *= vec3(0.33, 0.259, 0.17); // Dachfarbe (im Winter ist das Material weiß)
               vec2 q = uv / vec2(0.32, 0.2); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
-              vec2 f = fract(q); float e = min(min(f.x, 1.0 - f.x) * 0.32, f.y * 0.2);
-              k = (0.72 + 0.35 * bHash(floor(q))) * mix(0.55, 1.0, smoothstep(0.0, 0.025, e)); bH = f.y * 0.6;
+              vec2 f = fract(q);
+              float edge = max(bLineP(min(f.x, 1.0 - f.x) * 0.32, 0.0125, 0.025, bpu.x, 0.32), bLineP(min(f.y, 1.0 - f.y) * 0.2, 0.00625, 0.0125, bpu.y, 0.2));
+              k = (0.72 + 0.35 * bHz(floor(q), bp, 0.2)) * (1.0 - 0.45 * edge);
+              bH = bSaw(f.y, bpu.y / 0.2) * 0.6; bA = bp / 0.2;
               // Dachplatten zwischen Ocker und Schiefergrau, in weichen Flecken (verwittert)
-              float rt = bNoise(uv * 0.9 + 5.3) * 0.65 + bNoise(uv * 3.1 + 1.7) * 0.35;
-              diffuseColor.rgb *= mix(vec3(1.16, 0.98, 0.68), vec3(0.84, 0.88, 0.95), smoothstep(0.3, 0.7, rt));
+              float rt = bNoise(uv * 0.9 + 5.3) * 0.65 + bNz(uv * 3.1 + 1.7, bp * 3.1) * 0.35;
+              if (bm == 5) diffuseColor.rgb *= mix(vec3(1.16, 0.98, 0.68), vec3(0.84, 0.88, 0.95), smoothstep(0.3, 0.7, rt));
+              else if (bm == 20) diffuseColor.rgb *= mix(vec3(1.5, 0.62, 0.44), vec3(1.15, 0.52, 0.4), smoothstep(0.3, 0.7, rt));
+              else diffuseColor.rgb *= mix(vec3(0.4, 0.5, 0.82), vec3(0.3, 0.38, 0.6), smoothstep(0.3, 0.7, rt));
             }
-          } else if (bm == 6) { // Blech mit Stehfalz
-            float f = fract(uv.x / 0.55);
-            float rib = exp(-pow((f - 0.5) * 28.0, 2.0));
-            k = 0.94 + 0.06 * bNoise(uv * 1.5) - rib * 0.08; bH = rib;
+          } else if (bm == 6) { // Blech mit Stehfalz: Falz mindestens einen Bildpunkt breit, dafür schwächer
+            float f = fract(uv.x / 0.55), s = max(1.0 / 28.0, bpu.x / 0.55);
+            float rib = mix(exp(-pow((f - 0.5) / s, 2.0)) / (28.0 * s), 0.063, bFade(bpu.x, 0.55));
+            k = 0.94 + 0.06 * bNz(uv * 1.5, bp * 1.5) - rib * 0.08; bH = rib; bA = bpu.x / 0.55;
           } else if (bm == 7) { // Schnee
-            float n = bNoise(uv * 0.6) * 0.7 + bNoise(uv * 2.2) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.4;
-          } else if (bm == 8) { // Sichtbeton mit Schalungsfugen
-            float n = bNoise(uv * 2.2) * 0.7 + bNoise(uv * 9.0) * 0.3;
-            float j = smoothstep(0.012, 0.0, abs(fract(uv.y / 1.25) - 0.5) - 0.488) + smoothstep(0.012, 0.0, abs(fract(uv.x / 2.5) - 0.5) - 0.494);
-            k = (0.86 + 0.16 * n) * (1.0 - j * 0.25); bH = n * 0.2 - j * 0.6;
+            float n = bNoise(uv * 0.6) * 0.7 + bNz(uv * 2.2, bp * 2.2) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.4; bA = bp / 1.2;
+          } else if (bm == 8) { // Sichtbeton mit Schalungsfugen (dunkle Fugen alle 1,25 m waagrecht und 2,5 m senkrecht)
+            float n = bNz(uv * 2.2, bp * 2.2) * 0.7 + bNz(uv * 9.0, bp * 9.0) * 0.3;
+            float j = max(bLineP((0.5 - abs(fract(uv.y / 1.25) - 0.5)) * 1.25, 0.0075, 0.015, bpu.y, 1.25), bLineP((0.5 - abs(fract(uv.x / 2.5) - 0.5)) * 2.5, 0.0075, 0.015, bpu.x, 2.5) * 0.5);
+            k = (0.86 + 0.16 * n) * (1.0 - j * 0.25); bH = n * 0.2 - j * 0.6; bA = bp / 0.3;
           }
           else if (bm == 10) { // Asphalt: Körnung, hellere Splittkörner, großflächige Flecken
-            float n = bNoise(uv * 16.0) * 0.6 + bNoise(uv * 47.0) * 0.4, g = smoothstep(0.78, 0.95, bNoise(uv * 31.0 + 7.0));
-            k = (0.9 + 0.14 * n + g * 0.1) * (0.92 + 0.12 * bNoise(uv * 0.3)); bH = n * 0.3 + g * 0.25;
+            float n = bNz(uv * 16.0, bp * 16.0) * 0.6 + bNz(uv * 47.0, bp * 47.0) * 0.4, g = mix(smoothstep(0.78, 0.95, bNoise(uv * 31.0 + 7.0)), 0.03, smoothstep(0.3, 0.8, bp * 31.0));
+            k = (0.9 + 0.14 * n + g * 0.1) * (0.92 + 0.12 * bNoise(uv * 0.3)); bH = n * 0.3 + g * 0.25; bA = bp / 0.08;
           } else if (bm == 11) { // Sand: feine Körnung, flache Wellen
-            float n = bNoise(uv * 9.0) * 0.5 + bNoise(uv * 38.0) * 0.5, w = bNoise(uv * vec2(0.7, 2.6));
-            k = 0.9 + 0.1 * n + 0.08 * w; bH = n * 0.25 + w * 0.5;
+            float n = bNz(uv * 9.0, bp * 9.0) * 0.5 + bNz(uv * 38.0, bp * 38.0) * 0.5, w = bNz(uv * vec2(0.7, 2.6), bp * 2.6);
+            k = 0.9 + 0.1 * n + 0.08 * w; bH = n * 0.25 + w * 0.5; bA = bp / 0.3;
           } else if (bm == 12) { // Glas: senkrechte Sprossen alle 1,1 m (Spiegelung siehe unten)
-            k = mix(0.3, 1.0, smoothstep(0.487, 0.472, abs(fract(uv.x / 1.1) - 0.5)));
+            k = 1.0 - 0.7 * bLineP((0.5 - abs(fract(uv.x / 1.1) - 0.5)) * 1.1, 0.0225, 0.0165, bpu.x, 1.1);
           } else if (bm == 14) { // Polster: Steppnähte alle 12 cm, weiche Wölbung dazwischen, feines Gewebe
-            float f = fract(uv.x / 0.12), s = smoothstep(0.0, 0.18, f) * smoothstep(1.0, 0.82, f), n = bNoise(uv * 12.0);
-            k = (0.86 + 0.12 * s) * (0.98 + 0.04 * n); bH = s * 0.4;
+            float f = fract(uv.x / 0.12), s = 1.0 - bLineP(min(f, 1.0 - f) * 0.12, 0.0108, 0.0216, bpu.x, 0.12), n = bNz(uv * 12.0, bp * 12.0);
+            k = (0.86 + 0.12 * s) * (0.98 + 0.04 * n); bH = s * 0.4; bA = bpu.x / 0.12;
+          } else if (bm >= 15 && bm <= 17) { // Zierbretter (Balkonbrüstung, Traufe): Durchbrüche dunkel gemalt, alle 45 cm wiederholt
+            float w = bm == 17 ? 0.11 : 0.2, col = floor(wa / w), fx = fract(wa / w), fy = fract(uv.y / 0.45), px = bpa / w, py = bpu.y / 0.45, hole;
+            if (bm == 15) { // Brettbaluster: gesägte Kontur, zwischen zwei Brettern bleiben Ovale offen
+              float hb = 0.5 - 0.3 * pow(0.5 + 0.5 * cos(fy * 6.2832), 2.0); // halbe Brettbreite in dieser Höhe
+              hole = mix(bSt(hb, hb + 0.07, abs(fx - 0.5), max(px, py)), 0.16, bFade(max(bpa, bpu.y), w));
+            } else if (bm == 16) { // Bretter mit Rautenausschnitt und schmaler Fuge
+              hole = mix(max(bSt(0.3, 0.24, abs(fx - 0.5) * 1.6 + abs(fy - 0.5), max(px * 1.6, py)), bSt(0.44, 0.5, abs(fx - 0.5), px)), 0.15, bFade(max(bpa, bpu.y), w));
+            } else hole = mix(bSt(0.26, 0.34, abs(fx - 0.5), px), 0.4, bFade(bpa, w)); // schmale Stäbe
+            float grain = bNz(vec2(wa * 25.0, uv.y * 0.8 + col * 4.0), bpa * 25.0);
+            k = mix((0.84 + 0.2 * bHz(vec2(col, 1.0), bpa, w)) * (0.9 + 0.18 * grain), 0.2, hole); bH = (1.0 - hole) * 0.8; bA = max(bpa, bpu.y) / w;
+          } else if (bm == 18) { // Fachwerk: Putzfelder zwischen dunklen Balken (Riegel, Pfosten, in manchen Feldern Streben)
+            vec2 q = vec2(wa / 1.25, uv.y / 1.45), c = floor(q), f = fract(q);
+            float pf = max(bpa, bpu.y), pn = bNz(vec2(wa, uv.y) * 2.5, pf * 2.5) * 0.5 + bNz(vec2(wa, uv.y) * 13.0, pf * 13.0) * 0.5;
+            float e = min(min(f.x, 1.0 - f.x) * 1.25, min(f.y, 1.0 - f.y) * 1.45), h = bHash(c);
+            if (h < 0.36) e = min(e, abs((h < 0.18 ? f.x : 1.0 - f.x) - f.y) * 0.93);
+            float beam = mix(1.0 - bSt(0.075, 0.095, e, pf), 0.3, bFade(pf, 0.35));
+            k = mix(0.95 + 0.08 * pn, 0.3 + 0.1 * bNz(vec2(wa * 3.0, uv.y * 20.0), pf * 20.0), beam);
+            bH = beam * 0.5 + pn * 0.1 * (1.0 - beam); bA = pf / 0.35;
+            bT = mix(vec3(1.0), vec3(0.66, 0.44, 0.34), beam);
+          } else if (bm == 19) { // Schindelfassade: kleine Holzschuppen, reihenweise versetzt
+            vec2 q = vec2(wa / 0.14, uv.y / 0.18); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
+            vec2 f = fract(q);
+            float edge = max(bLineP(min(f.x, 1.0 - f.x) * 0.14, 0.01, 0.02, bpa, 0.14), bLineP(min(f.y, 1.0 - f.y) * 0.18, 0.005, 0.01, bpu.y, 0.18));
+            k = (0.74 + 0.3 * bHz(floor(q), max(bpa, bpu.y), 0.14)) * (1.0 - 0.45 * edge); bH = bSaw(f.y, bpu.y / 0.18) * 0.5; bA = max(bpa, bpu.y) / 0.14;
+          } else if (bm == 22) { // Blumenkasten: Blüten in der Eckpunktfarbe zwischen grünem Laub
+            vec2 q = (top ? vLp.xz : vec2(wa, uv.y)) / 0.15; float pf = top ? bp : max(bpa, bpu.y), h = bHz(floor(q), pf, 0.15);
+            float bl = mix(step(0.42, h) * (1.0 - bSt(0.3, 0.5, length(fract(q) - 0.5), pf / 0.15)), 0.29, bFade(pf, 0.15));
+            bT = mix(vec3(0.16, 0.42, 0.14) / max(diffuseColor.rgb, vec3(0.02)), vec3(1.0 + 0.3 * (h - 0.7)), bl);
+            bH = bl * 0.6; bA = pf / 0.15;
+          } else if (bm == 23) { // Markise: Streifen in der Eckpunktfarbe und Weiß (Kante je Bildpunkt geglättet)
+            float d = abs(fract(wa / 0.5 - 0.25) - 0.5) * 0.5;
+            float st = mix(1.0 - bSt(0.125, 0.125, d, bpa), 0.5, bFade(bpa, 0.5));
+            bT = mix(vec3(1.0), vec3(0.93) / max(diffuseColor.rgb, vec3(0.02)), st);
           }
-          // feine Muster mit der Pixelgröße ausblenden (kein Flimmern aus der Ferne)
-          float bAA = smoothstep(0.035, 0.12, length(fwidth(uv)));
-          k = mix(k, 0.92, bAA); bH *= 1.0 - bAA;
-          diffuseColor.rgb *= k;
+          // Relief nur, solange seine Periode viele Bildpunkte groß ist (voll ab 16, weg bei 5): Das Licht hängt an der
+          // Ableitung (dFdx) – Kanten von ein, zwei Bildpunkten treffen die Bildpunkte je nach Lage anders, das gibt Moiré
+          bH *= 1.0 - smoothstep(0.06, 0.2, bA);
+          diffuseColor.rgb *= k * bT;
           if (bm == 12) bGl = k;
         }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -722,7 +804,7 @@ const S3 = {
         }
         #endif`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM3' : 'bld3');
+    mat.customProgramCacheKey = () => (merged ? 'bldM4' : 'bld4');
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
@@ -826,6 +908,7 @@ const S3 = {
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
         float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
           return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
+        .replace('#include <bumpmap_pars_fragment>', TERR_BUMP_PARS)
         .replace('#include <map_fragment>', `${forest ? `#ifdef USE_MAP
           diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv)); // Geländetextur liegt ohne Farbraum vor (buildTerrain)
         #endif` : '#include <map_fragment>'}
@@ -971,13 +1054,14 @@ const S3 = {
     const G = this.G, n = this.meshN, f = this.Q.mesh, step = CELL / f;
     // nur die Bereiche der seit dem letzten Mal hinzugekommenen Einebnungen (applyLevel) neu berechnen
     const fresh = G.levels.slice(this.levelsSeen ?? 0);
-    if ((this.levelsSeen ?? 0) > G.levels.length || fresh.length > 40) { this.updateTerrainRegion(0, n - 1, 0, n - 1); this.levelsSeen = G.levels.length; return; }
+    if ((this.levelsSeen ?? 0) > G.levels.length || fresh.length > 40) { this.updateTerrainRegion(0, n - 1, 0, n - 1); this.levelsSeen = G.levels.length; this.seatMarks(); return; }
     for (const op of fresh) {
       // Wirkbereich von applyLevel: Rechteck plus Rand und Glättung; die bikubische Darstellung braucht zwei Zellen mehr
       const r = Math.hypot(op.w, op.d) / 2 + (op.pad ?? 10) + CELL * 3;
       this.updateTerrainRegion(Math.floor((op.x - r) / step), Math.ceil((op.x + r) / step), Math.floor((op.z - r) / step), Math.ceil((op.z + r) / step));
     }
     this.levelsSeen = G.levels.length;
+    if (fresh.length) this.seatMarks();
   },
 
 
@@ -2082,11 +2166,11 @@ const S3 = {
   },
   buildDecor() {
     const G = this.G;
-    this.townCells = null;
+    this.townCells = null; this.marks = null;
     if (CURMAP) return this.buildTown();
     const parts = [];
     for (const d of G.decor) {
-      const m = d.kind === 'kirche' ? this.model('kirche', makeChurch) : d.kind === 'bus' ? this.model('bus', makeBusStop) : this.model('haus' + d.v, () => makeHouse(d.v));
+      const m = d.kind === 'kirche' ? this.model('kirche', makeChurch) : d.kind === 'bus' ? this.model('bus', makeBusStop) : this.model('haus' + this.houseKey(d), () => makeHouse(this.houseKey(d)));
       const g = this.instModel(m, d.x, th(G, d.x, d.z), d.z, d.rot, { extraRot: d.kind === 'kirche' ? Math.PI : 0 });
       if (d.kind === 'haus') g.scale.setScalar(1.15);
       this.collectStatics(g, true, parts);
@@ -2095,9 +2179,35 @@ const S3 = {
     for (const me of this.mergeStatics(parts, BCELL)) this.root.add(me);
   },
 
+  // Gipfelkreuze (summitCrosses in world.js): je Material zu einer Geometrie zusammengeführt. Wo inzwischen eine
+  // Liftstation oder ein Gebäude auf dem Gipfel steht, entfällt das Kreuz (neu gebaut wird nur, wenn sich das ändert).
+  syncCrosses() {
+    const G = this.G, st = [];
+    for (const l of G.lifts) for (const q of liftStations(l)) st.push([q.x, q.z, Math.max(q.w, q.d) / 2 + 5]);
+    for (const b of G.buildings) st.push([b.x, b.z, Math.max(BUILDINGS[b.type].w, BUILDINGS[b.type].d) / 2 + 4]);
+    const list = summitCrosses(G).filter((c) => !st.some((q) => Math.hypot(q[0] - c.x, q[1] - c.z) < q[2]));
+    const sig = list.map((c) => Math.round(c.x) + ',' + Math.round(c.z)).join('|') + '#' + (this.levelsSeen || 0);
+    if (sig === this.crossSig) return;
+    this.crossSig = sig;
+    for (const me of this.crossMeshes || []) { this.root.remove(me); me.geometry.dispose(); }
+    const parts = [], m = this.model('gipfelkreuz', makeSummitCross);
+    this.crossList = list;
+    for (const c of list) {
+      // Blick ins Tal: das Kreuz zeigt in die Richtung des steilsten Gefälles
+      const e = 30, gx = th(G, c.x + e, c.z) - th(G, c.x - e, c.z), gz = th(G, c.x, c.z + e) - th(G, c.x, c.z - e);
+      let y = Infinity; for (const [dx, dz] of [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) y = Math.min(y, this.terrainGeo ? this.groundH(c.x + dx, c.z + dz) : th(G, c.x + dx, c.z + dz));
+      c.y = y;
+      const g = this.instModel(m, c.x, y - 0.3, c.z, Math.atan2(-gz, -gx) - Math.PI / 2); g.scale.setScalar(1.3); // etwas überhöht, damit man es von weitem sieht
+      this.collectStatics(g, false, parts);
+    }
+    this.crossMeshes = this.mergeStatics(parts, 3200);
+    for (const me of this.crossMeshes) this.root.add(me);
+    this.castersDirty = true;
+  },
   // echte Orte: Häuser in Kacheln zu je einer Geometrie zusammengefasst, große Kirchen als Modell
   buildTown() {
     const G = this.G, CS = 1600, cn = Math.ceil(WORLD / CS), buckets = new Map();
+    this.marks = [];
     const yAt = (o) => { let m = Infinity; for (const [cx, cz] of rectCorners(o)) m = Math.min(m, th(G, cx, cz)); return Math.min(m, th(G, o.x, o.z)); };
     for (const d of G.decor) {
       if (d.kind === 'kirche') {
@@ -2107,7 +2217,7 @@ const S3 = {
         continue;
       }
       if (d.kind === 'teil') continue; // Anbau eines besonderen Gebäudes: steckt in dessen Modell
-      if (d.kind === 'mark') { this.root.add(this.instModel(this.model('mark-' + d.mark, () => makeLandmark(d.mark)), d.x, yAt(d), d.z, d.rot)); continue; }
+      if (d.kind === 'mark') { const g = this.instModel(this.model('mark-' + d.mark, () => makeLandmark(d.mark)), d.x, yAt(d), d.z, d.rot); this.root.add(g); this.marks.push({ g, d }); continue; }
       const key = clamp(Math.floor(d.z / CS), 0, cn - 1) * cn + clamp(Math.floor(d.x / CS), 0, cn - 1);
       let b = buckets.get(key); if (!b) buckets.set(key, (b = [])); b.push(d);
     }
@@ -2127,7 +2237,26 @@ const S3 = {
     }
     for (const cl of cells.values()) { cl.cx /= cl.items.length; cl.cz /= cl.items.length; }
     this.townCells = { list: [...cells.values()], yAt };
+    this.seatMarks();
   },
+  // Besondere Gebäude (LANDMARKS) stehen auf dem höchsten Punkt des sichtbaren Geländes unter ihrer Grundfläche. Ihr Hof
+  // ist zwar eingeebnet, aber eine Liftstation oder ein Gebäude daneben ebnet später ihre eigene Fläche ein und hebt
+  // dabei Rasterpunkte unter dem Hof an (das Raster ist 40–100 m grob): ohne Nachführen steckte die Hütte dann bis zu
+  // den Fenstern im Boden. Die Sockel der Modelle reichen 2 m unter den Boden und decken die tiefere Seite ab.
+  seatMarks() {
+    if (!this.marks || !this.terrainGeo) return;
+    for (const { g, d } of this.marks) {
+      const f = LANDMARK_FOOT[d.mark], ux = Math.cos(d.rot), uz = Math.sin(d.rot);
+      let y = -Infinity;
+      for (let u = -f[2] / 2; u <= f[2] / 2 + 0.01; u += f[2] / 10) for (let v = -f[3] / 2; v <= f[3] / 2 + 0.01; v += f[3] / 5) {
+        const lu = f[0] + u, lv = f[1] + v;
+        y = Math.max(y, this.surfH(d.x + ux * lu - uz * lv, d.z + uz * lu + ux * lv));
+      }
+      if (y > -Infinity && Math.abs(g.position.y - y) > 0.01) { g.position.y = y; g.updateMatrixWorld(true); }
+    }
+  },
+  // Stilvariante eines Dorfhauses nach seiner Lage (HOUSE_STYLES in models.js): gespeichert bleibt nur v 0–5
+  houseKey(o) { return o.v + 6 * (Math.abs(Math.round(o.x * 0.37 + o.z * 0.91)) % HOUSE_STYLES.length); },
   // Nahstufe der Ortshäuser: Fenster, Läden, Türen, Balkone, Dachkanten … nur für Kacheln nahe am Blickpunkt, je Aufruf höchstens eine neue
   updateTownDetail(force) {
     const T = this.townCells;
@@ -2139,7 +2268,7 @@ const S3 = {
       if (cl.meshes && d > R + TOWN_LOD.keep) { for (const me of cl.meshes) { this.root.remove(me); me.geometry.dispose(); } cl.meshes = null; }
       else if (!cl.meshes && d < R && !built) {
         const m = makeTownBlocks(cl.items, T.yAt, true); built++;
-        cl.meshes = [new THREE.Mesh(m.body, this.matBody), new THREE.Mesh(m.roof, this.matRoof), new THREE.Mesh(m.win, this.matWin)];
+        cl.meshes = [new THREE.Mesh(m.body, this.matBodyM), new THREE.Mesh(m.roof, this.matRoofM), new THREE.Mesh(m.win, this.matWin)]; // aLp/aLn je Haus, siehe makeTownBlocks
         for (const me of cl.meshes) { me.receiveShadow = true; this.root.add(me); }
       }
     }
@@ -2155,7 +2284,7 @@ const S3 = {
     if (this.villageGrp) { this.root.remove(this.villageGrp); for (const me of this.villageGrp.userData.merged || []) me.geometry.dispose(); }
     const grp = new THREE.Group(); this.villageGrp = grp;
     for (const o of villageBuilt(G)) {
-      const g = this.instModel(this.model('haus' + o.v, () => makeHouse(o.v)), o.x, th(G, o.x, o.z), o.z, o.rot);
+      const g = this.instModel(this.model('haus' + this.houseKey(o), () => makeHouse(this.houseKey(o))), o.x, th(G, o.x, o.z), o.z, o.rot);
       g.scale.setScalar(o.v >= 4 ? 1.15 : 1.25);
       grp.add(g);
     }
@@ -2350,6 +2479,7 @@ const S3 = {
     const live = new Set();
     for (const b of G.buildings) { live.add(b.id); this.syncBuilding(b); }
     for (const l of G.lifts) { live.add(l.id); this.syncLift(l); }
+    this.syncCrosses();
     this.bridgeList(); // vor den Wegen: ihre Bänder liegen auf den Brücken
     this.bankPrep(); // Hindernisse für die Schneebank der Bänder
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
@@ -2954,6 +3084,49 @@ const S3 = {
     if (m.glass) { set.ngl = new THREE.InstancedMesh(m.glass, this.matGlass, set.n); set.ngl.frustumCulled = false; set.ngl.renderOrder = 4; set.ngl.count = 0; set.grp.add(set.ngl); }
     return (set.nearOk = true);
   },
+  // Sommerrodelbahn: Bahn (Mittellinie des Wegs) und Aufzugsgleis daneben als Rohrschienen auf Schwellen und Stützen,
+  // dazu Tal- und Bergstation (makeRodelStation). Gerade Stücke zwischen den Wegpunkten, damit die Wagen der Simulation
+  // (rodelAt) genau auf den Schienen fahren.
+  rodelTrack(p, grp) {
+    const G = this.G, P = p.pts, n = P.length, B = new GB(), sd = RODEL.side, ry = RODEL.rail, steel = 0xb8c0c8, frame = 0x7d8794;
+    const gy = (x, z) => this.terrainGeo ? this.groundH(x, z) : th(G, x, z);
+    for (const side of [0, sd]) {
+      // Punkte des Gleises mit Richtung (gemittelt an den Knicken)
+      const T = [];
+      for (let k = 0; k < n; k++) {
+        const a = P[Math.max(0, k - 1)], b = P[Math.min(n - 1, k + 1)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / L, dz = (b.z - a.z) / L;
+        // am Knick liegt der versetzte Punkt wie in rodelAt auf dem Schnitt der beiden versetzten Geraden: Mittel der Normalen
+        const q = (u, v) => { const l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; };
+        const n0 = q(P[Math.max(0, k - 1)], P[Math.max(1, k)]), n1 = q(P[Math.min(n - 2, k)], P[Math.min(n - 1, k + 1)]);
+        let nx = n0[0] + n1[0], nz = n0[1] + n1[1]; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+        const c = Math.max(0.5, n0[0] * nx + n0[1] * nz); // Gehrung: Abstand bleibt an beiden Stücken gleich
+        T.push({ x: P[k].x + nx * side / c, y: P[k].y + ry, z: P[k].z + nz * side / c, dx, dz, nx, nz });
+      }
+      B.mt(MT.METAL);
+      for (let k = 0; k < n - 1; k++) {
+        const a = T[k], b = T[k + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        for (const g of [-0.28, 0.28]) limbBox(B, [a.x + a.nx * g, a.y - 0.05, a.z + a.nz * g], [b.x + b.nx * g, b.y - 0.05, b.z + b.nz * g], 0.1, 0.1, steel);
+        // Mittelrohr: an der Bahn das Bremsrohr, am Aufzug das dunkle Zugseil
+        limbBox(B, [a.x, a.y - 0.2, a.z], [b.x, b.y - 0.2, b.z], side ? 0.06 : 0.12, side ? 0.06 : 0.12, side ? 0x2b2f36 : frame);
+        // Schwellen alle rund 3,3 m, Stützen an jedem Wegpunkt
+        const m = Math.max(1, Math.round(L / 3.3));
+        for (let i = 0; i < m; i++) {
+          const f = i / m, x = lerp(a.x, b.x, f), y = lerp(a.y, b.y, f), z = lerp(a.z, b.z, f), nx = lerp(a.nx, b.nx, f), nz = lerp(a.nz, b.nz, f);
+          limbBox(B, [x - nx * 0.42, y - 0.17, z - nz * 0.42], [x + nx * 0.42, y - 0.17, z + nz * 0.42], 0.1, 0.1, frame);
+          if (i) continue;
+          for (const g of [-1, 1]) { const fx = x + nx * g * 0.55, fz = z + nz * g * 0.55; limbBox(B, [x + nx * g * 0.3, y - 0.2, z + nz * g * 0.3], [fx, Math.min(y - 0.5, gy(fx, fz) - 0.3), fz], 0.08, 0.08, frame); }
+        }
+      }
+    }
+    B.mt(MT.PLAIN);
+    const me = new THREE.Mesh(B.build(), this.matBody); me.castShadow = true; me.receiveShadow = true; grp.add(me);
+    // Stationen: Berg am Anfang, Tal am Ende des Wegs
+    for (const top of [true, false]) {
+      const a = top ? P[0] : P[n - 2], b = top ? P[1] : P[n - 1], e = top ? P[0] : P[n - 1];
+      const st = this.instModel(this.model(top ? 'rodelBerg' : 'rodelTal', () => makeRodelStation(top)), e.x, e.y, e.z, Math.atan2(b.z - a.z, b.x - a.x));
+      grp.add(st);
+    }
+  },
   syncPath(p) {
     const o = this.objs.get(p.id);
     let sig = p.pts.length + ',' + p.width + ',' + p.pts[0].x + ',' + p.pts[p.pts.length - 1].z + ',' + this.G.season + ',' + p.pts[0].y;
@@ -2963,15 +3136,7 @@ const S3 = {
     this.bankSet(p.id, null);
     const grp = new THREE.Group(); grp.userData.ref = p;
     if (p.type === 'rodel') {
-      const curve = new THREE.CatmullRomCurve3(p.pts.map((q) => new THREE.Vector3(q.x, q.y + 1.3, q.z)));
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, p.pts.length * 2, 0.7, 6, false), this.patchSun(new THREE.MeshLambertMaterial({ color: 0xb8c0c8 })));
-      tube.castShadow = true; grp.add(tube);
-      const B = new GB();
-      for (let k = 0; k < p.pts.length; k += 2) B.box(0.25, 1.2, 0.25, p.pts[k].x, p.pts[k].y, p.pts[k].z, 0x6b4229);
-      const s0 = p.pts[0], s1 = p.pts[p.pts.length - 1];
-      B.box(5, 3, 4, s0.x, s0.y, s0.z, 0xd6453a); B.box(5.6, 0.4, 4.6, s0.x, s0.y + 3, s0.z, 0xf3f6fb);
-      B.box(6, 3, 5, s1.x, s1.y, s1.z, 0xd6453a); B.box(6.6, 0.4, 5.6, s1.x, s1.y + 3, s1.z, 0xf3f6fb);
-      grp.add(new THREE.Mesh(B.build(), this.matBody));
+      this.rodelTrack(p, grp);
     } else {
       // Wanderwege: gelbe Wegweiser an Start und Ziel (die farbigen Startschilder der übrigen Wege gibt es nicht mehr)
       if (p.type === 'wander') {
@@ -3513,16 +3678,20 @@ const S3 = {
     return { im, n: 0, cap };
   },
   buildFigures() {
-    const poses = ['ski', 'stand', 'walk', 'sit', 'bike', 'fallen', 'tour'];
+    // seat/bar: Gäste auf Terrassen, an der Theke und auf der Sommerrodelbahn (ohne Ski), deutlich weniger Stück
+    const poses = ['ski', 'stand', 'walk', 'sit', 'bike', 'fallen', 'tour', 'seat', 'bar'];
     this.fig = {};
     for (const p of poses) {
       const mid = this.model('fig-' + p, () => ({ body: figMerge(makeFigure(p)) }));
       const far = this.model('figfern-' + p, () => ({ body: figMerge(makeFigureLow(p)) }));
-      this.fig[p] = { t: [null, this.figTier(mid.body, 1600, true), this.figTier(far.body, 1600, false)], nearOk: undefined };
+      const cap = p === 'seat' || p === 'bar' ? 500 : 1600;
+      this.fig[p] = { t: [null, this.figTier(mid.body, cap, true), this.figTier(far.body, cap, false)], nearOk: undefined };
     }
     const cat = makeCat();
     this.catMesh = new THREE.InstancedMesh(cat, this.matBody, 12); this.catMesh.frustumCulled = false; this.catMesh.castShadow = true; this.root.add(this.catMesh);
     this.sledMesh = new THREE.InstancedMesh(makeSled(), this.matBody, 80); this.sledMesh.frustumCulled = false; this.root.add(this.sledMesh);
+    this.coasterMesh = new THREE.InstancedMesh(makeCoaster(), this.matBody, 64); this.coasterMesh.frustumCulled = false; this.coasterMesh.castShadow = true; this.root.add(this.coasterMesh);
+    this._e2 = new THREE.Euler(0, 0, 0, 'YXZ');
     // Pistenrettung: Akja, Motorschlitten, Geländewagen, Hubschrauber mit eigenem Rotor
     const inst = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.matBody, n); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; };
     this.resc = { akja: inst(makeAkja(), 24), sled: inst(makeSnowmobile(), 12), car: inst(makeRescueCar(), 12), heli: inst(makeHeli(), 6), rotor: inst(makeRotor(), 6), spin: 0 };
@@ -3645,9 +3814,23 @@ const S3 = {
       }
     }
     // Gäste
-    let nSled = 0; // Schlitten: zuerst die der Rodler im Winter, danach die Wagen der Sommerrodelbahn
+    let nSled = 0, nCoast = 0; // Schlitten der Rodler im Winter, Wagen der Sommerrodelbahn
     for (const s of G.skiers) {
-      if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'rodel' || s.st === 'down' || s.st === 'air') continue;
+      if (s.st === 'inside' || s.st === 'gone' || s.st === 'ride' || s.st === 'down' || s.st === 'air') continue;
+      if (s.st === 'rodel') {
+        // Sommerrodelbahn: in der Schlange stehend; unterwegs im Wagen auf den Schienen (ein Großer, davor ein Kind)
+        const r = s.rod; if (!r) continue;
+        if (r.ph === 'wait') { this.putFig('stand', s.x, (this.terrainGeo ? this.groundH(s.x, s.z) : th(G, s.x, s.z)) + 0.27, s.z, Math.PI / 2 - s.head, 0, 0, s.ci); continue; }
+        const fx = Math.cos(s.head), fz = Math.sin(s.head), y = (s.ry ?? th(G, s.x, s.z)) + RODEL.rail, yaw = Math.PI / 2 - s.head;
+        if (nCoast < 64) {
+          this._e2.set(Math.atan(r.sl) * (r.ph === 'up' ? 1 : -1), yaw, 0); this._q.setFromEuler(this._e2);
+          this._m.compose(this._v.set(s.x, y, s.z), this._q, this._s.set(1.25, 1.25, 1.25));
+          this.coasterMesh.setMatrixAt(nCoast++, this._m);
+        }
+        this.putFig('seat', s.x - fx * 0.3, y + 0.42, s.z - fz * 0.3, yaw, 0, 0, s.ci, MAN * 0.85);
+        this.putFig('seat', s.x + fx * 0.32, y + 0.4, s.z + fz * 0.32, yaw, 0, 0, (s.ci + 5) % SKIER_COLORS.length, MAN * 0.6);
+        continue;
+      }
       let pose = 'stand', pitch = 0, roll = 0;
       // Höhe auf den Dreiecken des gezeichneten Netzes: th() glättet anders, aus der Nähe versinken Figuren sonst im Schnee
       const y = this.terrainGeo ? this.walkH(s.x, s.z) + 0.12 : th(G, s.x, s.z);
@@ -3707,21 +3890,41 @@ const S3 = {
     for (let i = n; i < 12; i++) { this.headlights[i].material.opacity = 0; this.headlights[i].visible = false; }
     this.drawRescue(G, winter);
     this.drawAir(G);
-    // Rodel
-    n = nSled;
-    for (const s of G.sleds) {
-      if (n >= 80 || s.x === undefined) continue;
-      this._e.set(0, Math.PI / 2 - s.head, 0); this._q.setFromEuler(this._e);
-      this._m.compose(this._v.set(s.x, s.y, s.z), this._q, this._s.set(1.6, 1.6, 1.6));
-      this.sledMesh.setMatrixAt(n, this._m);
-      this.putFig('sit', s.x, s.y + 0.2, s.z, Math.PI / 2 - s.head, 0, 0, s.col, MAN * 0.7);
-      n++;
-    }
-    this.flushInst(this.sledMesh, n);
+    this.drawTerrace(G);
+    this.flushInst(this.sledMesh, nSled); this.flushInst(this.coasterMesh, nCoast);
     Show.figs(); // Publikum, Rennläufer und Musiker eines laufenden Events (show.js)
     for (const k in this.fig) for (const T of this.fig[k].t) if (T) this.flushInst(T.im, T.n);
   },
 
+  // Gäste an der Gastronomie: je voller die Hütte (b.inside von cap), desto mehr sitzen sichtbar auf der Terrasse oder
+  // stehen an Theke und Stehtischen (Plätze `spots` aus makeBuilding, feste Reihenfolge je Gebäude, damit niemand
+  // springt). Bei Schnee, Regen, Sturm oder Nebel bleiben die meisten drin (Après-Bars unter dem Schirm nicht). Nur nahe
+  // der Kamera, rein optisch: die Simulation kennt nur b.inside.
+  drawTerrace(G) {
+    const cp = this.camera.position, R2 = this.photo ? 1e12 : 650 * 650;
+    const fair = G.weather === 'sonne' || G.weather === 'wolken' || G.weather === 'foehn';
+    const NC = SKIER_COLORS.length;
+    for (const b of G.buildings) {
+      if (b.build || !b.inside) continue;
+      const def = BUILDINGS[b.type];
+      if (def.cat !== 'gastro' || (b.x - cp.x) ** 2 + (b.z - cp.z) ** 2 > R2) continue;
+      const o = this.objs.get(b.id), lv = b.level || 1, m = this.modelCache['b-' + b.type + lv];
+      if (!o || !m || !m.spots || !m.spots.length) continue;
+      const S = m.spots, ms = def.ms || 1, cap = bDef(b).cap || 1;
+      if (!m.spotOrder) { // feste, gemischte Reihenfolge: erst füllen sich überall ein paar Plätze, nicht ein Tisch nach dem anderen
+        m.spotOrder = S.map((q, i) => i).sort((a, c) => ((a * 7919 + 13) % 101) - ((c * 7919 + 13) % 101) || a - c);
+      }
+      const n = Math.min(S.length, Math.max(1, Math.round(S.length * Math.min(1, b.inside / cap) * (fair || def.apres ? 1 : 0.25))));
+      const c = Math.cos(b.rot), s = Math.sin(b.rot), y0 = o.group.position.y;
+      for (let i = 0; i < n; i++) {
+        const q = S[m.spotOrder[i]], lx = q[0] * ms, lz = q[2] * ms;
+        const x = b.x + lx * c - lz * s, z = b.z + lx * s + lz * c, yaw = Math.PI / 2 - (q[3] + b.rot), ci = (b.id * 7 + m.spotOrder[i] * 5) % NC;
+        // Sitzhöhe der vergrößerten Bank (0,5 × ms), die Figur behält ihre Größe: Oberschenkel auf die Bank
+        if (q[4]) this.putFig('bar', x, y0 + q[1] * ms, z, yaw, 0, 0, ci, MAN, true);
+        else this.putFig('seat', x, y0 + q[1] * ms + 0.5 * ms - 0.45 * MAN, z, yaw, 0, 0, ci, MAN, true);
+      }
+    }
+  },
   // In der Luft: Gäste an der Zip-Line (sitzend unter der Laufkatze) und im Gleitschirm (sim.js 'air'), dazu bei
   // Flugwetter die Schau-Flieger jedes Startplatzes (def.pilots, immer im Kreis: Start, Thermik, Landung, Pause).
   drawAir(G) {

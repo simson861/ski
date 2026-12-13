@@ -3,6 +3,19 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.2.0', items: [
+    '🏘️ Abwechslung im Tal: Die Häuser der Orte tragen rote Ziegel, ockerbraune Schindeln oder grauen Schiefer, haben Fachwerk, Schindelfassaden oder Holz-Obergeschosse – im Donautal viel Fachwerk und rote Dächer, im Montafon und am Feldberg Schindeln',
+    '🌺 Aus der Nähe: gesägte Balkonbretter in vier Arten, Geranien an Balkonen und Fenstern, bunte Haustüren, Hausbänke, Lebensbäume am Eck, Erker, gemalte Fensterumrahmungen und gestreifte Markisen an den großen Häusern, Solarfelder auf manchen Dächern',
+    '🛷 Sommerrodelbahn zum Zuschauen: Die Gäste stehen an der Talstation an, lassen sich im Schlitten hinaufziehen und sausen die Bahn hinunter. Dazu neue Schienen auf Stützen, eine Talstation mit Halle, Kasse und Wartegang und eine Bergstation mit Antrieb',
+    '🍻 Leben an den Hütten: Je voller Hütte, Restaurant, Kiosk, Schirmbar und Gaudi-Alm sind, desto mehr Gäste sitzen auf der Terrasse und stehen an Theke und Stehtischen. Bei Schnee und Regen bleiben die meisten drin',
+    '✝️ Gipfelkreuze: Auf den Gipfeln, die in echt ein Kreuz tragen, steht jetzt eins – mit Namen und Höhe, wenn du nah dran bist. Wo nichts bekannt ist, bekommen die vier höchsten Gipfel ein Kreuz',
+    '🚡 Niedrigere Stützen vor den Stationen: Bahnen mit hohen Masten (3S, Pendelbahn, Kabinenbahn) steigen flacher aus der Station, der erste Mast ist nicht mehr unnötig hoch',
+    '📋 Lifte und Pisten sind im Menü nach Namen sortiert. Hat ein Lift oder eine Piste ein Problem, steht das Symbol gleich rechts neben dem Namen: 🔧 Störung, ⏳ lange Wartezeit, 🔥 voll ausgelastet, 🛠️ abgenutzt, 💨 Sturm, 🚨 Lawine, 🪨 zu wenig Schnee, 🚜 kaum präpariert',
+    '🏠 Der Knopf „Hauptmenü“ sitzt jetzt oben im Menü und ist in jedem Reiter erreichbar',
+    '🛖 Fridingen: Die Skihütte am Antoni-Lift versinkt nicht mehr im Boden, wenn daneben eine Station oder ein Gebäude gebaut wird',
+    '🪵 Ruhigere Oberflächen: Holzböden, Blockwände, Bretter, Schindeldächer, Balkone und Beton flimmern beim Bewegen nicht mehr und zeigen keine Ringe oder Punktmuster. Feine Fugen werden aus der Entfernung weich, wie bei einem echten Foto',
+    '❄️ Der Schnee wirkt aus mittlerer Entfernung nicht mehr wie ein Raster, besonders bei tiefer Sonne. Aus der Nähe sieht man dafür feine Windrippel',
+  ] },
   { v: '3.1.0', items: [
     '⚡ Flüssiger beim Blick übers Gebiet: In flachen Ansichten und in der Übersicht zeichnet das Spiel auf „Hoch“ ein Fünftel bis über die Hälfte schneller, im Sommer am meisten. Weit entfernte Hänge werden gröber gezeichnet, wo man den Unterschied nicht sieht',
     '🌳 Mischwald: In tieferen Lagen wachsen jetzt Laubbäume – im Donautal Buchenwald, in den Alpentälern Mischwald. Im Winter stehen sie kahl',

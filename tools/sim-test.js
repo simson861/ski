@@ -413,6 +413,17 @@ const HARNESS = String.raw`(() => {
     }
   }
   R.pylon.real = liftGaps(Gs, made);
+  // Masten vor den Stationen (bis 3.1 oft unnötig hoch: jede Stütze bekam mindestens die volle Regelhöhe, über Dächern
+  // die volle Bodenfreiheit): mittlere Höhe der Stützen nahe den Stationen im Verhältnis zur Regelhöhe, große Bahnen
+  {
+    let sum = 0, n = 0;
+    for (const l of made) {
+      const d = LIFTS[l.type]; if (d.pylonH < 30) continue;
+      const half = liftStations(l)[0].w / 2;
+      for (const sp of l.supports) { if (sp.station) continue; const ds = Math.min(sp.f, 1 - sp.f) * l.g.len - half; if (ds < Math.max(120, d.pylonH * 4)) { sum += (sp.top - sp.ground) / d.pylonH; n++; } }
+    }
+    R.pylon.near = { n, rel: n ? +(sum / n).toFixed(2) : 0 };
+  }
   for (const o of Gs.decor) {
     if (R.pylon.dragHouse || o.kind !== 'haus' || !inPlay(o.x, o.z)) continue;
     for (let k = 0; k < 8 && !R.pylon.dragHouse; k++) {
@@ -640,6 +651,43 @@ const HARNESS = String.raw`(() => {
     return o;
   };
   R.air = airDay();
+  // Sommerrodelbahn: Gäste stehen sichtbar an, fahren im Aufzug hinauf und auf der Bahn hinunter (bis 3.1 verschwanden
+  // sie für 18–28 Minuten). Niemand steht neben der Bahn, die Schlange bleibt begrenzt, abends ist sie leer.
+  R.rodel = (() => {
+    if (typeof rodelFare !== 'function') return { built: false }; // Spielstand vor 3.2 (SIM_DIR)
+    setWorld(null); __reseed(4711);
+    const V = newGame('sandbox', 20261207); buildDemo(V);
+    V.season = 'summer'; buildNav(V); updatePathStatus(V);
+    let best = null;
+    for (let i = 0; i < 48; i++) for (const r0 of [120, 200, 300]) {
+      const a = i / 48 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a), x0 = SPAWN.x + dx * r0, z0 = SPAWN.z + dz * r0;
+      const pl = planPath(V, 'rodel', [[x0 + dx * 520, z0 + dz * 520], [x0 + dx * 340 - dz * 60, z0 + dz * 340 + dx * 60], [x0 + dx * 170 + dz * 50, z0 + dz * 170 - dx * 50], [x0, z0]], 4);
+      if (pl.ok && (!best || pl.drop > best.drop)) best = pl;
+    }
+    if (!best) return { built: false };
+    V.money += 1e6; const p = buildPath(V, best); buildNav(V); updatePathStatus(V);
+    V.reputation = 0.8; startDay(V, false, false); V.weather = 'sonne'; V.wind = 10; computePlan(V);
+    const o = { built: true, len: Math.round(p.len), fare: rodelFare(p), mins: Math.round(rodelTime(p)), maxQ: 0, maxUp: 0, maxDown: 0, off: 0, bad: 0, late: 0 };
+    const d0 = V.history.length; V.speed = 1; V.tutorial = -1;
+    for (let n = 0; V.history.length === d0 && n < 2e6; n++) {
+      step(V, 0.25);
+      let q = 0, up = 0, dn = 0;
+      for (const g of V.skiers) if (g.st === 'rodel') {
+        if (!g.rod) { o.bad++; continue; }
+        if (g.rod.ph === 'wait') { q++; continue; }
+        if (g.rod.ph === 'up') up++; else dn++;
+        if (![g.x, g.z, g.ry, g.head].every(finite)) o.bad++;
+        // auf dem Gleis: höchstens RODEL.side + 1 m neben der Wegmitte
+        let dm = Infinity; for (const c of p.pts) dm = Math.min(dm, Math.hypot(c.x - g.x, c.z - g.z));
+        if (dm > RODEL.side + 12) o.off++;
+      }
+      o.maxQ = Math.max(o.maxQ, q); o.maxUp = Math.max(o.maxUp, up); o.maxDown = Math.max(o.maxDown, dn);
+      if (V.time >= LIFT_CLOSE + 150 && V.time < DAY_END - 1) o.late = Math.max(o.late, q + up + dn);
+    }
+    const T = V.history[V.history.length - 1].T;
+    o.rev = Math.round(T.rodel || 0); o.queueLeft = (p.rodQ || []).length;
+    return o;
+  })();
   R.spa = { with: spaDay(true), without: spaDay(false) };
   // Felswände: talseitig abgetragen, th springt an der Wand nach unten, bergseitig bleibt das natürliche Gelände. Die
   // Baumliste ist dieselbe wie ohne Felswände (gefällte Bäume speichern Indizes); Speichern und Laden ergibt dasselbe
@@ -691,6 +739,7 @@ check('Vorführgebiet aufgebaut', R.demo.lifts >= 8 && R.demo.paths >= 10, R.dem
   const P = R.pylon, gapTxt = (g) => g.nBad ? g.nBad + ' von ' + g.n + ' im Boden oder Dach: ' + JSON.stringify(g.bad) : g.n + ' Lifte frei, ' + g.pylons + ' Stützen';
   check('Liftstützen: im Vorführgebiet hängt nichts im Gelände', P.demo.nBad === 0, gapTxt(P.demo));
   check('Liftstützen: zufällige Lifte auf ' + MAP_WATER + ' frei über Gelände und Dächern', P.real.n >= 100 && P.real.nBad === 0, gapTxt(P.real));
+  check('Liftstützen: Masten vor den Stationen großer Bahnen bleiben unter der Regelhöhe', P.near.n >= 10 && P.near.rel <= 0.95, P.near.n + ' Stützen nahe den Stationen, im Mittel ' + Math.round(P.near.rel * 100) + ' % der Regelhöhe');
   check('Liftstützen: Restaurant unter der Seilbahn – Stützen passen sich an', !!P.under && P.under.changed && P.under.roof && P.under.gap >= 0, P.under ? JSON.stringify(P.under) : 'kein Bauplatz unter einem Lift gefunden');
   check('Liftstützen: Schlepplift nicht über Häuser, Sessellift schon', !!P.dragHouse && P.dragHouse.chair, P.dragHouse ? P.dragHouse.err + ' / Sessellift ' + (P.dragHouse.chair ? 'baubar' : 'nicht baubar') : 'kein Haus gefunden');
 }
@@ -783,6 +832,10 @@ check('Gästewunsch: auslösen, zählen, abholen, Pause', WI.seq === '- - - hung
   WI.seq + ' | Pause: ' + WI.pause + ' | +' + WI.money + ' € | Saisonende: ' + JSON.stringify(WI.season));
 check('Gästewunsch: ohne Hütten wünschen sich die Gäste etwas zu essen', !!R.wishReal.wish && R.wishReal.wish.id === 'hunger' && R.wishReal.badNumbers === 0, JSON.stringify(R.wishReal.wish) + ' – Beschwerden ' + R.wishReal.cmp);
 check('Gütesiegel: Checkliste vergibt wie vorher', R.seals.diff.length === 0 && R.seals.parts && R.seals.yes.split(',').length >= 3, R.seals.diff.length ? R.seals.diff.join('; ') : 'gleich, erfüllt: ' + R.seals.yes);
+const RO = R.rodel;
+check('Sommerrodelbahn: Gäste stehen an, fahren hinauf und hinunter', RO.built && RO.maxUp > 0 && RO.maxDown > 0 && RO.rev > 0 && RO.bad === 0 && RO.off === 0,
+  RO.built ? RO.len + ' m, Fahrt ' + RO.mins + ' min zu ' + RO.fare + ' €, Einnahmen ' + RO.rev + ' €, gleichzeitig ' + RO.maxUp + ' im Aufzug / ' + RO.maxDown + ' auf der Bahn, daneben ' + RO.off + ', kaputt ' + RO.bad : 'keine Strecke gefunden');
+check('Sommerrodelbahn: Schlange begrenzt, abends niemand mehr an der Bahn', RO.built && RO.maxQ <= 12 && RO.late === 0 && RO.queueLeft === 0, 'längste Schlange ' + RO.maxQ + ', spät noch ' + RO.late + ', Rest in der Schlange ' + RO.queueLeft);
 const AIR = R.air, SP = R.spa;
 check('Zip-Line: von einer Bergstation ins Tal baubar', !!AIR.zip, AIR.zip ? AIR.zip.len + ' m, Gefälle ' + Math.round(AIR.zip.grade * 100) + ' %, ' + AIR.zip.cost + ' €' : 'keine Strecke gefunden');
 check('Zip-Line: Landung am Berg abseits der Wege wird abgelehnt', !!AIR.offLand && !AIR.offLand.ok && /Landung muss/.test(AIR.offLand.err), AIR.offLand ? (AIR.offLand.ok ? 'gebaut!' : AIR.offLand.err) : 'kein Prüfpunkt gefunden: ' + JSON.stringify(AIR.errs));

@@ -2,6 +2,7 @@
 // Quellen: Höhen – AWS Terrain Tiles (Terrarium; u. a. SRTM, Copernicus/EU-DEM, Landesmodelle),
 //          Wald, Gewässer, Straßen, Gebäude, Orte, Lifte – © OpenStreetMap-Mitwirkende (ODbL) über die Overpass-API.
 // Aufruf: node tools/maps/build.js [id ...]   ·   nur Felswände einer fertigen Karte neu: node tools/maps/build.js --felsen donautal
+//         nur Gipfel und Gipfelkreuze fertiger Karten neu: node tools/maps/build.js --gipfel [id ...]
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), https = require('https'), { execFileSync } = require('child_process');
 const REGIONS = require('./regions');
@@ -356,11 +357,40 @@ async function refreshCliffs(R) {
   console.log('▶', R.name, '· Felswände', M.cliffs.length, '·', Math.round(len), 'm');
 }
 
+// Gipfel einer schon erzeugten Karte holen (--gipfel id …): natural=peak mit Name und Höhe, dazu ob dort ein Gipfelkreuz
+// steht (summit:cross=yes am Gipfel oder ein eigener Punkt man_made=cross in der Nähe). Alles andere bleibt unverändert.
+// Ergebnis M.peaks = [[x, z, Höhe laut OSM oder 0, Kreuz 0/1, Name], …], höchste zuerst; das Spiel stellt die Kreuze auf
+// (ohne bekannte Kreuze auf die vier höchsten Gipfel, siehe summitCrosses in world.js).
+async function refreshPeaks(R) {
+  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R);
+  const [s, w, n, e] = P.bbox(0), bb = [s, w, n, e].map((v) => v.toFixed(5)).join(',');
+  const buf = await cached('gipfel_' + R.id + '_' + R.world + '_' + R.lat + '_' + R.lon + '.json', () => overpass(`[out:json][timeout:120];(node["natural"="peak"](${bb});node["summit:cross"="yes"](${bb});node["man_made"="cross"](${bb});node["man_made"="summit_cross"](${bb}););out;`));
+  const els = (JSON.parse(buf.toString()).elements || []).filter((el) => el.type === 'node' && el.tags);
+  const xz = (el) => P.xz(el.lat, el.lon).map(Math.round);
+  const peaks = els.filter((el) => el.tags.natural === 'peak').map((el) => { const [x, z] = xz(el); return { x, z, e: Math.round(parseFloat(el.tags.ele) || 0), c: el.tags['summit:cross'] === 'yes' ? 1 : 0, n: nameOf(el.tags, R) }; })
+    .filter((p) => p.x > 30 && p.z > 30 && p.x < R.world - 30 && p.z < R.world - 30);
+  // eigene Kreuz-Punkte: nur ausdrückliche Gipfelkreuze (ein man_made=cross ohne summit:cross ist meist ein Wegkreuz)
+  for (const el of els) {
+    if (el.tags.natural === 'peak' || !(el.tags['summit:cross'] === 'yes' || el.tags.man_made === 'summit_cross')) continue;
+    const [x, z] = xz(el); if (x < 30 || z < 30 || x > R.world - 30 || z > R.world - 30) continue;
+    let best = null, bd = 200; for (const p of peaks) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+    if (best) best.c = 1; else peaks.push({ x, z, e: Math.round(parseFloat(el.tags.ele) || 0), c: 1, n: nameOf(el.tags, R) });
+  }
+  // Höhe aus dem Raster, wo OSM keine nennt (nur zum Sortieren)
+  const b = Buffer.from(M.heights, 'base64'), cell = R.world / (HN - 1);
+  const hAt = (x, z) => b.readUInt16LE((Math.min(HN - 1, Math.max(0, Math.round(z / cell))) * HN + Math.min(HN - 1, Math.max(0, Math.round(x / cell)))) * 2) / 4;
+  peaks.sort((p, q) => (q.e || hAt(q.x, q.z)) - (p.e || hAt(p.x, p.z)));
+  M.peaks = peaks.map((p) => [p.x, p.z, p.e, p.c, p.n]);
+  fs.writeFileSync(f, JSON.stringify(M));
+  console.log('▶', R.name, '· Gipfel', peaks.length, '· mit Kreuz', peaks.filter((p) => p.c).length, peaks.filter((p) => p.c).slice(0, 8).map((p) => p.n + ' ' + p.e).join(', '));
+}
+
 if (require.main === module) {
   (async () => {
     const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
+    if (args.includes('--gipfel')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshPeaks(R); return; }
     if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs !== false) await refreshCliffs(R); return; }
-    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await build(R);
+    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); } // Gipfel gleich mit (eigene kleine Abfrage)
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
       const M = JSON.parse(fs.readFileSync(path.join(OUT, R.id + '.json')));

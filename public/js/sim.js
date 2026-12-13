@@ -90,11 +90,12 @@ function rollWeather(G) {
 
 // ---------- Tagesbeginn ----------
 function startDay(G, first, loaded) {
-  G.skiers = []; G.cats = []; G.sleds = []; G.aval = null; G.resc = []; G.rescMsg = -1e9;
+  G.skiers = []; G.cats = []; G.aval = null; G.resc = []; G.rescMsg = -1e9;
   G.time = first && !loaded ? 495 : DAY_START;
   if (first && !loaded) { G.snowBase = Math.round((22 + rnd() * 20) * climate().snow); G.weather = 'sonne'; G.temp = -5; G.wind = 8; G.newSnow = 0; snowTabReset(G); }
   G.today = newToday();
   G.events = [];
+  for (const p of G.paths) if (p.type === 'rodel') { p.rodQ = []; p.rodNext = 0; }
   for (const l of G.lifts) { l.ridesToday = 0; l.broken = 0; l.waitSum = 0; l.waitN = 0; if (l.cars) { l.queue = []; for (const c of l.cars) c.riders = []; } }
   // Gastronomie: Werte von gestern merken (Auslastungsanzeige), dann neu zählen
   for (const b of G.buildings) { b.peakY = b.peakT || 0; b.fullY = b.fullT || 0; b.peakT = 0; b.fullT = 0; b.inside = 0; b.visitsToday = 0; b.revenueToday = 0; b.nextStart = 0; }
@@ -1124,10 +1125,10 @@ function goToValleyLift(G, s, lift) {
   if (!ch) { s.wantsHome = true; goExit(G, s); return; }
   walkTo(s, ch.a.x - ch.g.dx * 14, ch.a.z - ch.g.dz * 14, { type: 'queue', lift: ch.id });
 }
-function goFamily(G, s) {
-  // Familien: Rodelbahn, Spielplatz, Hütte im Tal
+function goFamily(G, s, skip) {
+  // Familien: Rodelbahn, Spielplatz, Hütte im Tal (skip: Rodelbahn mit voller Schlange)
   const opts = [];
-  for (const p of G.paths) if (p.type === 'rodel' && p.open) opts.push({ kind: 'rodel', p, x: p.pts[p.pts.length - 1].x, z: p.pts[p.pts.length - 1].z });
+  for (const p of G.paths) if (p.type === 'rodel' && p.open && !p.closed && p !== skip) opts.push({ kind: 'rodel', p, x: p.pts[p.pts.length - 1].x, z: p.pts[p.pts.length - 1].z });
   for (const b of G.buildings) if (b.type === 'spielplatz' || (BUILDINGS[b.type].cat === 'gastro' && inValley(G, b.x, b.z))) opts.push({ kind: 'b', b, ...bDoor(b) });
   if (!opts.length || s.runs > 4 || G.time > s.leaveAt) { if (G.nav.valleyLifts.length && rnd() < 0.3 && G.time < s.leaveAt) { s.type = 'hike'; s.mode = 'hike'; goToValleyLift(G, s); return; } goExit(G, s); return; }
   // nahe Ziele bevorzugen
@@ -1691,10 +1692,7 @@ function updateSkier(G, s, dt, dm) {
         else decide(G, s);
       }
       break;
-    case 'rodel': {
-      s.timer -= dm; if (s.timer <= 0) { s.mood += 10; think(s, 'Nochmal Rodeln! Das war so lustig! 🛷'); goFamily(G, s); }
-      break;
-    }
+    case 'rodel': rodelStep(G, s, dt); break;
     case 'fade': s.timer -= dt; s.alpha = Math.max(0, s.timer); if (s.timer <= 0) finishSkier(G, s); break;
     case 'down': {
       s.timer -= dt;
@@ -1767,14 +1765,7 @@ function arrive(G, s, th2) {
     case 'resume': s.node = th2.node; decide(G, s); break;
     case 'xc': startXc(G, s, G.byId.get(th2.path)); break;
     case 'sled': startSled(G, s, G.byId.get(th2.path)); break;
-    case 'rodel': {
-      const p = G.byId.get(th2.path);
-      if (!p) { goFamily(G, s); break; }
-      earn(G, 9 * s.k, 'rodel');
-      s.st = 'rodel'; s.timer = 18 + rnd() * 10;
-      G.sleds.push({ p, k: 0, f: 0, col: s.ci, sp: 12 + rnd() * 4 });
-      break;
-    }
+    case 'rodel': startRodel(G, s, G.byId.get(th2.path)); break;
     default: decide(G, s);
   }
 }
@@ -2004,19 +1995,72 @@ function updateCats(G, dt) {
   }
   G.cats = G.cats.filter((c) => !c.dead);
 }
-function updateSleds(G, dt) {
-  for (const s of G.sleds) {
-    const P = s.p.pts;
-    if (s.k >= P.length - 1 || s.p.removed) { s.dead = true; continue; }
-    const a = P[s.k], b = P[s.k + 1];
-    const len = Math.hypot(a.x - b.x, a.z - b.z) || 1;
-    s.f += s.sp * dt / len;
-    while (s.f >= 1 && s.k < P.length - 1) { s.f -= 1; s.k++; }
-    const A = P[Math.min(s.k, P.length - 1)], B = P[Math.min(s.k + 1, P.length - 1)];
-    s.x = lerp(A.x, B.x, s.f); s.z = lerp(A.z, B.z, s.f); s.y = lerp(A.y, B.y, s.f) + 1.2;
-    s.head = Math.atan2(B.z - A.z, B.x - A.x);
+// ---------- Sommerrodelbahn (Zustand 'rodel') ----------
+// Die Gruppe steigt an der Talstation (Ende des Wegs) ein, wird auf dem Aufzugsgleis neben der Bahn hinaufgezogen und
+// fährt auf der Bahn hinunter: s.rod = { pid, ph: 'wait' | 'up' | 'down', d (m ab Bergstation), k (Wegstück), v, sl }.
+// Alle RODEL.gap Spielminuten startet ein Schlitten; wer ansteht, steht sichtbar in der Reihe (rodQ, je Tag neu).
+// Fahrpreis: bis 3.1 dauerte jede Fahrt unsichtbar 18–28 Minuten zu 9 €. Jetzt dauert sie so lange, wie der Schlitten
+// wirklich unterwegs ist: Familien schaffen weniger Fahrten und kehren seltener ein. Tempo und Preis (RODEL.fare, über
+// RODEL.per Meter Länge entsprechend mehr) sind so gewählt, dass eine Bahn von 400 m, 600 m oder 1000 m am Tag netto
+// etwa so viel bringt wie vorher (Vorführgebiet im Sommer: vorher +32/+32/+29 Tsd. €, jetzt +34/+29/+32).
+function rodelTime(p) { pathCum(p); const L = p.cum[p.cum.length - 1]; return (L / RODEL.up + L / ((RODEL.down[0] + RODEL.down[1]) / 2)) * MIN_PER_SEC; }
+function rodelFare(p) { pathCum(p); return Math.round(RODEL.fare * Math.max(1, p.cum[p.cum.length - 1] / RODEL.per)); }
+function pathCum(p) {
+  if (!p.cum) { p.cum = [0]; for (let k = 1; k < p.pts.length; k++) p.cum.push(p.cum[k - 1] + Math.hypot(p.pts[k].x - p.pts[k - 1].x, p.pts[k].z - p.pts[k - 1].z)); }
+  return p.cum;
+}
+// Lage auf der Bahn: d Meter ab dem Start oben, side Meter seitlich (Aufzugsgleis); liefert auch Gefälle und Wegstück
+function rodelAt(p, d, side, k0 = 0) {
+  const P = p.pts, C = pathCum(p), n = P.length;
+  let k = clamp(k0, 0, n - 2);
+  while (k < n - 2 && C[k + 1] < d) k++;
+  while (k > 0 && C[k] > d) k--;
+  const a = P[k], b = P[k + 1], L = C[k + 1] - C[k] || 1, f = clamp((d - C[k]) / L, 0, 1), dx = (b.x - a.x) / L, dz = (b.z - a.z) / L;
+  return { k, x: lerp(a.x, b.x, f) - dz * side, z: lerp(a.z, b.z, f) + dx * side, y: lerp(a.y, b.y, f), head: Math.atan2(dz, dx), sl: (b.y - a.y) / L };
+}
+// Platz i in der Warteschlange: neben der Talstation, talwärts gesehen links der Bahn
+function rodelQueuePos(p, i) {
+  const n = p.pts.length, a = p.pts[n - 2], b = p.pts[n - 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / L, dz = (b.z - a.z) / L;
+  const u = -1.5 - i * 1.15, v = RODEL.side + 2.6;
+  return { x: b.x + dx * u - dz * v, z: b.z + dz * u + dx * v, head: Math.atan2(dz, dx) };
+}
+function startRodel(G, s, p) {
+  if (!p || p.removed || !p.open || p.closed) { goFamily(G, s); return; }
+  const Q = p.rodQ || (p.rodQ = []);
+  if (Q.length >= RODEL.queue) { think(s, 'So eine lange Schlange an der Rodelbahn 😕'); goFamily(G, s, p); return; }
+  Q.push(s);
+  s.st = 'rodel'; s.rod = { pid: p.id, ph: 'wait', d: 0, k: 0, v: 0, sl: 0 };
+}
+function rodelLeave(p, s) { const i = p && p.rodQ ? p.rodQ.indexOf(s) : -1; if (i >= 0) p.rodQ.splice(i, 1); s.rod = null; }
+function rodelStep(G, s, dt) {
+  const r = s.rod, p = r && G.byId.get(r.pid);
+  if (!p || p.removed || p.type !== 'rodel') { rodelLeave(p, s); goFamily(G, s); return; }
+  const L = pathCum(p)[p.cum.length - 1];
+  if (r.ph === 'wait') {
+    const Q = p.rodQ || (p.rodQ = []); if (Q.indexOf(s) < 0) Q.push(s);
+    const i = Q.indexOf(s), q = rodelQueuePos(p, i);
+    s.x = q.x; s.z = q.z; s.head = q.head;
+    if (!p.open || p.closed || G.time > s.leaveAt + 45) { rodelLeave(p, s); goFamily(G, s, p); return; }
+    if (i > 0 || G.time < (p.rodNext || 0)) return;
+    Q.shift(); p.rodNext = G.time + RODEL.gap;
+    earn(G, rodelFare(p) * s.k, 'rodel'); p.runsToday = (p.runsToday || 0) + s.k;
+    r.ph = 'up'; r.d = L; r.k = p.pts.length - 2;
+    think(s, pick(['Hinauf geht es von ganz allein 😄', 'Anschnallen – gleich geht es los! 🛷']));
   }
-  G.sleds = G.sleds.filter((s) => !s.dead);
+  if (r.ph === 'up') {
+    r.d -= RODEL.up * dt;
+    if (r.d <= 0) { r.d = 0; r.ph = 'down'; r.v = RODEL.down[0] + rnd() * (RODEL.down[1] - RODEL.down[0]); }
+  } else if (r.ph === 'down') {
+    r.d += r.v * dt;
+    if (r.d >= L) {
+      const e = p.pts[p.pts.length - 1];
+      s.x = e.x; s.z = e.z; s.rod = null; s.mood += 10;
+      think(s, pick(['Nochmal Rodeln! Das war so lustig! 🛷', 'Juhu, war das schnell! 🛷', 'Die Kurven sind der Wahnsinn 😄']));
+      goFamily(G, s); return;
+    }
+  }
+  const q = rodelAt(p, r.d, r.ph === 'up' ? RODEL.side : 0, r.k);
+  r.k = q.k; r.sl = q.sl; s.x = q.x; s.z = q.z; s.ry = q.y; s.head = r.ph === 'up' ? q.head + Math.PI : q.head;
 }
 
 // ---------- Hauptschritt ----------
@@ -2062,6 +2106,5 @@ function step(G, dt) {
   updateAvalanche(G, dt);
   updateRescue(G, dm);
   updateCats(G, dt);
-  updateSleds(G, dt);
   if (G.time >= DAY_END) endDay(G);
 }

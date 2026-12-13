@@ -24,6 +24,7 @@ const LIMITS = {
   figurNah: 1200,       // makeFigureNear je Pose
   akja: 300, motorschlitten: 700, gelaendewagen: 900, heli: 1200, rodel: 200, // Pistenrettung (höchstens 6 bis 24 Stück)
   pistenraupe: 1300,
+  sommerrodel: 480,     // makeCoaster (Schlitten der Sommerrodelbahn, höchstens 64 Stück)
   sesselNah: 2500, kabineNah: 2500, kabineNahGross: 3000, // makeCarrierNear (Funitel wie Kabine; 3S und Pendelbahn größer)
   stationTal: 6500, stationBerg: 5500, // makeTerminal (kuppelbare Bahnen), alle Stile
   station3S: 5000, // makeStation3S (Tal mit Anbau und Anstellgitter, Berg mit Stütze)
@@ -180,13 +181,13 @@ const harness = `
       if (nm) check(type + (hood ? ' mit Haube und Heizung' : '') + ' nah', [nm.body, nm.glass], grp === 'sessel' ? 'sesselNah' : d.carrier === 'tri' || d.carrier === 'tram' ? 'kabineNahGross' : 'kabineNah');
     }
   }
-  for (const p of ['ski', 'stand', 'walk', 'tour', 'sit', 'bike', 'fallen']) {
+  for (const p of ['ski', 'stand', 'walk', 'tour', 'sit', 'seat', 'bar', 'bike', 'fallen']) {
     const m = makeFigure(p); check('Figur ' + p, [m.jacket, m.other], 'figur');
     const l = makeFigureLow(p); check('Figur ' + p + ' fern', [l.jacket, l.other], 'figurFern', false);
     const n = makeFigureNear(p); check('Figur ' + p + ' nah', [n.jacket, n.other], 'figurNah');
   }
   check('Akja', [makeAkja()], 'akja'); check('Motorschlitten', [makeSnowmobile()], 'motorschlitten'); check('Geländewagen', [makeRescueCar()], 'gelaendewagen');
-  check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
+  check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
   // Stationen: nur Dreiecksgrenze (Schilder, Säulen und Laternen stehen absichtlich frei)
   for (const type of Object.keys(LIFTS)) {
     if (LIFTS[type].station !== 'modern') continue;

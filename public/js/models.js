@@ -3,7 +3,10 @@
 
 const _col = new THREE.Color();
 // Oberflächen (vom Gebäude-Shader als Muster gezeichnet): 0 glatt
-const MT = { PLAIN: 0, LOG: 1, BOARD: 2, STONE: 3, PLASTER: 4, ROOF: 5, METAL: 6, SNOW: 7, CONCRETE: 8, DECK: 9, ASPHALT: 10, SAND: 11, GLAS: 12, LACK: 13, POLSTER: 14 };
+// 15–23 (ab 3.2): Zierbretter in drei Arten, Fachwerk, Schindelfassade, rotes Ziegel- und graues Schieferdach, Blumenkasten,
+// gestreifte Markise – alles Muster im Gebäude-Shader (S3.patchBuildings), kostet keine zusätzlichen Flächen
+const MT = { PLAIN: 0, LOG: 1, BOARD: 2, STONE: 3, PLASTER: 4, ROOF: 5, METAL: 6, SNOW: 7, CONCRETE: 8, DECK: 9, ASPHALT: 10, SAND: 11, GLAS: 12, LACK: 13, POLSTER: 14,
+  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23 };
 class GB {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.mats = []; this.m = 0; }
   mt(id) { this.m = id; return this; }
@@ -143,9 +146,13 @@ function hcyl(G, r, len, x, y, z, color, axis, seg = 8) {
 }
 // Satteldach mit Schneeauflage, Holzuntersicht und runden Schneekanten.
 // First entlang z (Giebel zeigt nach vorne) wenn alongZ, sonst entlang x. w = Breite (x), d = Tiefe (z)
+// Erscheinungsbild der Wohnhaus-Modelle: Dachdeckung, Balkonbrüstung, Blumenkästen am Balkon. makeHouse setzt es je
+// Stilvariante und stellt es danach zurück; alle anderen Modelle bauen mit dem Standard.
+const THEME0 = { roof: MT.ROOF, rail: MT.BOARD, flowers: 0 };
+let THEME = THEME0;
 function snowRoof(B, R, cx, y, cz, w, d, rise, over, alongZ, gableCol, gableMt = MT.BOARD) {
   const ry = alongZ ? Math.PI / 2 : 0, L = alongZ ? d : w, S = alongZ ? w : d;
-  R.mt(MT.ROOF).roof(L, S, rise, cx, y + 0.12, cz, PAL.snow, ry, over, 0.5);
+  R.mt(THEME.roof).roof(L, S, rise, cx, y + 0.12, cz, PAL.snow, ry, over, 0.5);
   B.mt(MT.BOARD).roof(L, S, rise, cx, y - 0.14, cz, PAL.woodD, ry, over - 0.08, 0.14);
   B.mt(gableMt).prism(L - 0.04, S - 0.04, rise * 0.97, cx, y, cz, gableCol, ry);
   const D = S / 2 + over, eave = y + 0.12 - over * rise / (S / 2);
@@ -181,7 +188,8 @@ function winF(B, W, lights, x, y, z, ww, wh, face, o = {}) {
   if (o.shutter) { B.mt(MT.BOARD); bx(B, ww * 0.52, wh + 0.1, 0.06, -(ww * 0.76 + f + 0.06), -0.05, 0.08, o.shutter); bx(B, ww * 0.52, wh + 0.1, 0.06, ww * 0.76 + f + 0.06, -0.05, 0.08, o.shutter); B.mt(MT.PLAIN); }
   if (o.flowers) {
     B.mt(MT.BOARD); bx(B, ww + 0.2, 0.28, 0.3, 0, -0.48, 0.26, 0x6b4229); B.mt(MT.PLAIN);
-    for (let i = 0; i < 4; i++) { const da = -ww / 2 + (i + 0.5) * ww / 4; if (ax) B.sphere(0.16, x + da, y - 0.14, z + n[1] * 0.3, i % 2 ? 0xd6453a : 0xe85a8a, 0.8, 6); else B.sphere(0.16, x + n[0] * 0.3, y - 0.14, z + da, i % 2 ? 0xd6453a : 0xe85a8a, 0.8, 6); }
+    // Blüten als Muster (MT.BLUMEN) auf einem flachen Polster: 12 statt knapp 200 Dreiecke je Fenster
+    B.mt(MT.BLUMEN); bx(B, ww + 0.14, 0.2, 0.3, 0, -0.21, 0.27, o.flowers === true ? 0xd6453a : o.flowers); B.mt(MT.PLAIN);
   }
   if (o.glow && lights) lights.push([x + n[0] * 0.5, y + wh * 0.5, z + n[1] * 0.5, o.glow]);
 }
@@ -198,14 +206,23 @@ function balconyF(B, x, y, z, len, depth, face) {
   const ax = face < 2, s = face === 1 || face === 3 ? -1 : 1;
   const bx = (a, h, t, da, dy, dn, c) => { if (ax) B.box(a, h, t, x + da, y + dy, z + s * dn, c); else B.box(t, h, a, x + s * dn, y + dy, z + da, c); };
   B.mt(MT.DECK); bx(len, 0.16, depth, 0, -0.16, depth / 2, PAL.woodL);
-  B.mt(MT.BOARD); bx(len, 1.0, 0.06, 0, 0, depth - 0.03, PAL.wood);
+  B.mt(THEME.rail); bx(len, 1.0, 0.06, 0, 0, depth - 0.03, PAL.wood);
   bx(0.06, 1.0, depth, -len / 2 + 0.03, 0, depth / 2, PAL.wood); bx(0.06, 1.0, depth, len / 2 - 0.03, 0, depth / 2, PAL.wood);
   B.mt(MT.PLAIN); bx(len + 0.1, 0.08, 0.16, 0, 1.0, depth - 0.03, PAL.woodD);
+  if (THEME.flowers) { B.mt(MT.BLUMEN); bx(len - 0.5, 0.22, 0.26, 0, 0.98, depth + 0.1, THEME.flowers); B.mt(MT.PLAIN); }
   for (let i = 0; i <= Math.floor(len / 2.2); i++) bx(0.14, 0.5, 0.14, -len / 2 + 0.2 + i * (len - 0.4) / Math.max(1, Math.floor(len / 2.2)), -0.66, depth * 0.6, PAL.woodD);
 }
+// Plätze für sichtbare Gäste an der Gastronomie: [x, y, z, Blickwinkel, Art] in Modellkoordinaten (vor BSCALE), Art
+// 0 = sitzt auf einer Bank (y = Boden, Sitzhöhe 0,5), 1 = steht. makeBuilding sammelt sie und gibt sie als `spots`
+// zurück; die Szene setzt je nach Belegung Figuren darauf (S3.drawTerrace). Rein optisch, die Simulation weiß nichts davon.
+let SPOTS = null;
+function spot(x, y, z, a, kind = 0) { if (SPOTS) SPOTS.push([x, y, z, a, kind]); }
+// n Stehplätze im Kreis um einen Stehtisch oder eine Theke (Blick zur Mitte); a0 = Winkel des ersten, arc = Bogen
+function spotRing(x, y, z, r, n, a0 = 0, arc = Math.PI * 2) { for (let k = 0; k < n; k++) { const a = a0 + (arc >= 6.28 ? k / n : n > 1 ? k / (n - 1) : 0.5) * arc; spot(x + Math.cos(a) * r, y, z + Math.sin(a) * r, a + Math.PI, 1); } }
 // Terrassentisch mit zwei Bänken und Sonnenschirm (y0 = Bodenhöhe)
 function tableSet(B, x, z, rot, umb, y0 = 0) {
   const c = Math.cos(rot), s = Math.sin(rot), p = (lx, lz) => [x + lx * c - lz * s, z + lx * s + lz * c];
+  for (const sg of [-1, 1]) for (const lx of [-0.5, 0.5]) { const [a, b] = p(lx, sg * 0.75); spot(a, y0, b, rot - sg * Math.PI / 2, 0); }
   { const [a, b] = p(0, 0); B.mt(MT.DECK); B.box(1.8, 0.08, 0.8, a, y0 + 0.72, b, PAL.woodL, -rot); B.mt(MT.PLAIN); B.box(0.12, 0.72, 0.6, a, y0, b, PAL.woodD, -rot); }
   for (const sg of [-1, 1]) { const [a, b] = p(0, sg * 0.75); B.mt(MT.DECK); B.box(1.8, 0.06, 0.32, a, y0 + 0.44, b, PAL.woodL, -rot); B.mt(MT.PLAIN); B.box(0.1, 0.44, 0.3, a, y0, b, PAL.woodD, -rot); }
   if (umb) { const [a, b] = p(0, 0); B.cyl(0.04, 0.04, 2.6, 4, a, y0 + 0.8, b, 0xeeeeee); B.add(new THREE.ConeGeometry(1.7, 0.7, 10, 1, true), umb, B.mat(a, y0 + 3.1, b)); }
@@ -213,7 +230,7 @@ function tableSet(B, x, z, rot, umb, y0 = 0) {
 
 function makeBuilding(type, level = 1) {
   const B = new GB(), R = new GB(), W = new GB();
-  const lights = [];
+  const lights = [], spots0 = SPOTS, spots = SPOTS = [];
   const house = (w, d, h, wall, roofH, opt = {}) => {
     if (opt.base) B.box(w + 0.4, opt.base, d + 0.4, 0, 0, 0, PAL.stone);
     const y0 = opt.base || 0;
@@ -302,7 +319,8 @@ function makeBuilding(type, level = 1) {
       W.mt(MT.PLAIN).box(2.4, 1.0, 0.08, 0, 1.15, 1.22, PAL.win); lights.push([0, 1.7, 2.4, 5]);
       B.mt(MT.DECK).box(2.8, 0.1, 0.5, 0, 1.05, 1.45, PAL.woodL);
       for (let i = 0; i < 6; i++) B.mt(MT.PLAIN).box(0.62, 0.06, 1.1, -1.55 + i * 0.62, 2.35, 1.65, i % 2 ? 0xffffff : PAL.red, 0, 0.42);
-      for (const x of [-1.2, 1.2]) { B.cyl(0.05, 0.05, 1.05, 6, x, 0, 2.9, PAL.metalD); B.cyl(0.35, 0.35, 0.05, 12, x, 1.05, 2.9, PAL.woodL); }
+      for (const x of [-1.2, 1.2]) { B.cyl(0.05, 0.05, 1.05, 6, x, 0, 2.9, PAL.metalD); B.cyl(0.35, 0.35, 0.05, 12, x, 1.05, 2.9, PAL.woodL); spotRing(x, 0, 2.9, 0.75, 2, x < 0 ? 1.9 : 0.3, 1.6); }
+      spot(0, 0, 2.15, -Math.PI / 2, 1);
       B.mt(MT.BOARD).box(1.6, 0.4, 0.08, 0, 2.15, 1.25, 0x5a3620);
       // Sitzbank, Mülleimer, Laterne und Karte
       bank(B, 2.9, 0.9, -0.5); laterne(B, -2.4, 1.9, 2.6);
@@ -358,7 +376,7 @@ function makeBuilding(type, level = 1) {
       for (let k = 0; k < 10; k++) B.cyl(0.05, 0.07, 0.3, 5, bx - 3 + k * 0.66, yd + 1.6, bz - 2.0, [0x2f7d4a, 0xb8742a, 0xe8e8e8, 0x7a1f24][k % 4]);
       for (const [x, z] of [[bx - 3.6, bz - 2.6], [bx + 3.6, bz - 2.6], [bx - 3.6, bz + 1.4], [bx + 3.6, bz + 1.4]]) B.box(0.22, 3.2, 0.22, x, yd, z, PAL.woodD);
       snowRoof(B, R, bx, yd + 3.2, bz - 0.6, 7.6, 4.4, 1.1, 0.4, false, PAL.wood);
-      for (let k = 0; k < 7; k++) { const x = bx - 3 + k; B.cyl(0.05, 0.05, 0.9, 5, x, yd, bz + 1.4, PAL.metalD); B.cyl(0.24, 0.24, 0.1, 8, x, yd + 0.9, bz + 1.4, 0x7a1f24); }
+      for (let k = 0; k < 7; k++) { const x = bx - 3 + k; B.cyl(0.05, 0.05, 0.9, 5, x, yd, bz + 1.4, PAL.metalD); B.cyl(0.24, 0.24, 0.1, 8, x, yd + 0.9, bz + 1.4, 0x7a1f24); if (k < 6) spot(x + 0.5, yd, bz + 1.75, -Math.PI / 2, 1); }
       for (let k = 0; k < 14; k++) W.sphere(0.11, bx - 3.4 + k * 0.52, yd + 3.0, bz + 1.6, [0xffd84a, 0xff7aa8, 0x7ad0ff][k % 3], 1, 5);
       lights.push([bx, yd + 2.4, bz + 1.6, 10]);
       // Bühne mit Lichttraverse, Boxen und Rückwand
@@ -377,7 +395,10 @@ function makeBuilding(type, level = 1) {
       for (const [x, z] of [[-4.5, 6.2], [-2, 9.5], [-5.2, 10.6], [1.8, 6.5], [2.4, 10.8], [-1.0, 12.0]]) {
         B.mt(MT.BOARD).cyl(0.42, 0.42, 1.0, 8, x, yd, z, PAL.woodD); B.mt(MT.PLAIN); for (const y of [0.25, 0.75]) B.cyl(0.44, 0.44, 0.05, 8, x, yd + y, z, PAL.metalD);
         B.mt(MT.DECK).cyl(0.64, 0.64, 0.07, 10, x, yd + 1.0, z, PAL.woodL); B.mt(MT.PLAIN); B.cyl(0.07, 0.07, 0.18, 5, x + 0.2, yd + 1.07, z, 0xf2c230);
+        spotRing(x, yd, z, 1.0, 4, x * 0.7 + z);
       }
+      // Publikum vor der Bühne (Blick zur Bühne)
+      for (const [x, z] of [[-9.6, 11.2], [-11.8, 11.5], [-8.0, 12.0], [-13.2, 12.1], [-10.6, 12.3]]) spot(x, yd, z, Math.atan2(sz - z, sx - x), 1);
       for (const [x, z] of [[-6, 4], [4.5, 4.2], [-15.6, 12], [15.6, 12]]) { B.cyl(0.07, 0.09, 2.2, 6, x, yd, z, PAL.metal); B.cone(0.45, 0.35, 8, x, yd + 2.2, z, PAL.metalD); lights.push([x, yd + 2.1, z, 5]); }
       for (const [x, z] of [[-15.5, 2.5], [15.5, 2.5]]) laterne(B, x, z, 2.6, yd);
       B.box(0.1, 1.1, 0.1, 4.2, 0, 13.6, PAL.woodD); B.box(0.1, 1.1, 0.1, 6.6, 0, 13.6, PAL.woodD); B.box(2.6, 0.08, 0.08, 5.4, 1.1, 13.6, PAL.woodD);
@@ -417,7 +438,10 @@ function makeBuilding(type, level = 1) {
         B.mt(MT.BOARD).cyl(0.4, 0.4, 0.95, 8, x, 0.3, z, PAL.woodD); B.mt(MT.PLAIN); for (const y of [0.5, 1.0]) B.cyl(0.42, 0.42, 0.05, 8, x, y, z, PAL.metalD);
         B.mt(MT.DECK).cyl(0.62, 0.62, 0.07, 10, x, 1.25, z, PAL.woodL); B.mt(MT.PLAIN);
         B.cyl(0.07, 0.07, 0.18, 5, x + 0.2, 1.32, z + 0.1, 0xf2c230); if (k % 2) B.cyl(0.07, 0.07, 0.18, 5, x - 0.22, 1.32, z - 0.05, 0xf2c230);
+        spotRing(x, 0.3, z, 0.95, 3, a + 1.9, 2.5);
       }, 0.9);
+      // Gäste an der Theke: zwischen den Barhockern
+      spotRing(0, 0.3, 0, 4.35, 6 + L * 2, 0.3 + Math.PI / (6 + L * 2));
       ring(6, rD - 0.35, (x, z) => laterne(B, x, z, 2.4, 0.3), 0.26); ring(4, rD - 0.6, (x, z) => kuebel(B, R, x, z, 0.34, 0.3), 2.0);
       // Skiständer und Tafel neben dem Eingang
       B.box(0.1, 1.1, 0.1, 4.2, 0.3, 5.0, PAL.woodD); B.box(0.1, 1.1, 0.1, 5.8, 0.3, 3.4, PAL.woodD); B.box(2.3, 0.08, 0.08, 5.0, 1.3, 4.2, PAL.woodD, Math.PI / 4);
@@ -978,7 +1002,8 @@ function makeBuilding(type, level = 1) {
     }
   }
   if (level > 1) h = Math.max(h, levelExtras(type, level, B, R, W, lights));
-  return { body: B.build(), roof: R.empty ? null : R.build(), win: W.empty ? null : W.build(), lights, h };
+  SPOTS = spots0;
+  return { body: B.build(), roof: R.empty ? null : R.build(), win: W.empty ? null : W.build(), lights, h, spots };
 }
 
 // Sichtbare Erweiterungen der Ausbaustufen (innerhalb der Grundfläche)
@@ -1322,7 +1347,7 @@ function gaubeZ(B, R, W, sz, gz, gy, len = 1.9, wid = 1.7, x0 = 0) {
   B.mt(MT.BOARD).box(wid, 1.3, len, x0, gy, z0, PAL.woodL);
   B.mt(MT.BOARD).prism(len, wid, 0.5, x0, gy + 1.3, z0, PAL.woodD, Math.PI / 2);
   winF(B, W, null, x0, gy + 0.26, z0 + sz * len / 2, 0.95, 0.85, sz > 0 ? 0 : 1, { frame: 0x5a3620, cross: false });
-  R.mt(MT.ROOF).roof(len, wid, 0.5, x0, gy + 1.3, z0, PAL.snow, Math.PI / 2, 0.18, 0.16);
+  R.mt(THEME.roof).roof(len, wid, 0.5, x0, gy + 1.3, z0, PAL.snow, Math.PI / 2, 0.18, 0.16);
   B.mt(MT.PLAIN); R.mt(MT.PLAIN);
 }
 // Laterne: Pfosten mit kastenförmiger Leuchte, y0 = Standfläche
@@ -1399,21 +1424,35 @@ function gaube(B, R, W, sx, gx, gy, len = 1.9, wid = 1.7) {
   B.mt(MT.BOARD).box(len, 1.3, wid, x0, gy, 0, PAL.woodL);
   B.mt(MT.BOARD).prism(len, wid, 0.5, x0, gy + 1.3, 0, PAL.woodD);
   winF(B, W, null, fx, gy + 0.26, 0, 0.95, 0.85, sx > 0 ? 2 : 3, { frame: 0x5a3620, cross: false });
-  R.mt(MT.ROOF).roof(len, wid, 0.5, x0, gy + 1.3, 0, PAL.snow, 0, 0.18, 0.16);
+  R.mt(THEME.roof).roof(len, wid, 0.5, x0, gy + 1.3, 0, PAL.snow, 0, 0.18, 0.16);
   B.mt(MT.PLAIN); R.mt(MT.PLAIN);
 }
 
 // Dorf
+// Wohnhäuser des Dorfs: v 0–3 Wohnhaus, 4–5 Pension; je weitere 6 eine Stilvariante (S3.houseKey wählt sie nach der Lage,
+// gespeichert wird nur v 0–5): 0 Blockbau mit Schindeldach, 1 Fachwerk-Obergeschoss, rotes Ziegeldach, gesägte
+// Balkonbretter, 2 Schindelfassade, Schieferdach, Rautenbretter – beide mit Geranien am Balkon
+const HOUSE_STYLES = [
+  THEME0,
+  { roof: MT.ROOF_R, rail: MT.ZIER, flowers: 0xd6453a, up: MT.FACH, upCol: 0xf4efe4, up2: 0xf1e9d8 },
+  { roof: MT.ROOF_G, rail: MT.ZIER2, flowers: 0xe85a8a, up: MT.SCHINDEL, upCol: 0x93765a, up2: 0x7d6650 },
+];
 function makeHouse(v) {
-  if (v >= 4) return makeChalet(v);
+  const st = HOUSE_STYLES[Math.floor(v / 6) % HOUSE_STYLES.length]; v %= 6;
+  THEME = st;
+  const m = v >= 4 ? makeChalet(v, st) : makeHouseV(v, st);
+  THEME = THEME0;
+  return m;
+}
+function makeHouseV(v, st) {
   // Wohnhaus: Steinsockel, verputztes Erdgeschoss, Holz-Obergeschoss, Balkon, Giebel nach vorne
   const B = new GB(), R = new GB(), W = new GB(), lights = [];
   const w = 9, d = 8, fz = d / 2;
   const walls = [0xf3ede2, 0xf3e2cf, 0xeef0e4, 0xf4e6c4][v % 4], shut = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620][v % 4];
   B.mt(MT.STONE).box(w + 0.2, 0.7, d + 0.2, 0, 0, 0, PAL.stone);
   B.mt(MT.PLASTER).box(w, 2.6, d, 0, 0.7, 0, walls);
-  B.mt(MT.LOG).box(w + 0.1, 2.5, d + 0.1, 0, 3.3, 0, PAL.wood);
-  snowRoof(B, R, 0, 5.8, 0, w, d, 2.5, 1.2, true, PAL.wood);
+  B.mt(st.up || MT.LOG).box(w + 0.1, 2.5, d + 0.1, 0, 3.3, 0, st.upCol || PAL.wood);
+  snowRoof(B, R, 0, 5.8, 0, w, d, 2.5, 1.2, true, st.upCol || PAL.wood, st.up || MT.BOARD);
   for (const x of [-2.5, 2.5]) winF(B, W, lights, x, 1.5, fz, 1.1, 1.15, 0, { shutter: shut, flowers: v % 2 === 1, light: x < 0 });
   doorF(B, W, 0, 0.7, fz, 1.1, 2.1, 0);
   balconyF(B, 0, 3.35, fz + 0.05, w + 0.3, 1.2, 0);
@@ -1448,14 +1487,14 @@ function makeHouse(v) {
   }
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
-function makeChalet(v) {
+function makeChalet(v, st = THEME0) {
   // Pension / großes Ferienhaus mit zwei Holzgeschossen und Balkonen
   const B = new GB(), R = new GB(), W = new GB(), lights = [];
   const w = 14, d = 10, fz = d / 2;
   B.mt(MT.STONE).box(w + 0.3, 3.0, d + 0.3, 0, 0, 0, PAL.stone);
   B.mt(v === 4 ? MT.PLASTER : MT.LOG).box(w, 3.0, d, 0, 3.0, 0, v === 4 ? 0xf3ede2 : PAL.wood);
-  B.mt(MT.LOG).box(w + 0.1, 2.8, d + 0.1, 0, 6.0, 0, PAL.woodD);
-  snowRoof(B, R, 0, 8.8, 0, w, d, 3.2, 1.5, true, PAL.woodD);
+  B.mt(st.up || MT.LOG).box(w + 0.1, 2.8, d + 0.1, 0, 6.0, 0, st.up2 || PAL.woodD);
+  snowRoof(B, R, 0, 8.8, 0, w, d, 3.2, 1.5, true, st.up2 || PAL.woodD, st.up || MT.BOARD);
   for (let i = 0; i < 4; i++) winF(B, W, lights, -5.1 + i * 3.4, 0.9, fz + 0.15, 1.4, 1.5, 0, { light: i % 2 === 0 });
   for (const y of [3.0, 6.0]) { balconyF(B, 0, y + 0.1, fz + 0.06, w + 0.4, 1.4, 0); for (let i = 0; i < 4; i++) winF(B, W, lights, -5.1 + i * 3.4, y + 0.4, fz + 0.06, 1.1, 1.8, 0, { frame: 0x5a3620, cross: false, light: (i + y) % 3 === 0, flowers: y === 3.0 }); }
   for (const sd of [2, 3]) for (const z of [-2.5, 2.5]) for (const y of [0.9, 3.6]) winF(B, W, null, sd === 2 ? w / 2 + 0.15 : -w / 2 - 0.15, y, z, 1.1, 1.3, sd, { shutter: 0x2f5d3a });
@@ -1577,6 +1616,36 @@ function makeAntoniGarage() {
   B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
   return { body: B.build(), roof: R.build(), win: W.build(), lights: [] };
 }
+// Gipfelkreuz: Lärchenholz mit Kupferkappen auf einem Steinmann, vier Abspannseile, Gipfelbuch-Kasten am Stamm.
+// Etwas größer als in echt (7,5 m), damit man es auch aus der Ferne am Grat stehen sieht.
+function makeSummitCross() {
+  const B = new GB(), R = new GB();
+  const wood = 0x94683f, cu = 0x5f8f7c, H = 7.5, yb = 5.2, arm = 3.9, t = 0.42;
+  // Steinmann: unregelmäßige Blöcke um den Fuß
+  B.mt(MT.STONE);
+  for (const [x, z, r, h] of [[0, 0, 1.25, 0.9], [0.9, 0.35, 0.7, 0.6], [-0.85, 0.5, 0.65, 0.55], [-0.5, -0.85, 0.75, 0.6], [0.7, -0.75, 0.6, 0.5], [0.1, 1.0, 0.55, 0.45]])
+    B.add(new THREE.DodecahedronGeometry(r, 0), PAL.stone, B.mat(x, h * 0.45, z, x * 1.7 + z, 0.3 * x, 0.2 * z, 1, h / r, 1));
+  B.mt(MT.STONE).box(1.1, 0.5, 1.1, 0, 0.75, 0, PAL.stoneD);
+  // Stamm und Querbalken mit abgeschrägten Enden (Kupferkappen), Knaggen im Kreuzpunkt
+  B.mt(MT.BOARD).box(t, H - 0.9, t, 0, 0.9, 0, wood);
+  B.mt(MT.LOG).box(arm, t, t * 0.9, 0, yb, 0, wood);
+  B.mt(MT.PLAIN);
+  B.box(t + 0.08, 0.14, t + 0.08, 0, H, 0, cu);
+  for (const sx of [-1, 1]) { B.box(0.14, t + 0.08, t * 0.9 + 0.08, sx * (arm / 2 + 0.02), yb - 0.04, 0, cu); limbBox(B, [sx * 0.2, yb - 0.75, 0], [sx * 0.95, yb + 0.05, 0], 0.16, 0.2, 0x5a3a22); }
+  // Strahlenkranz im Kreuzpunkt (schmiedeeisern) und Tafel mit Gipfelbuch
+  hcyl(B, 0.62, 0.05, 0, yb + t / 2, t / 2 + 0.03, 0xc8a24a, 'z', 12); hcyl(B, 0.46, 0.07, 0, yb + t / 2, t / 2 + 0.03, wood, 'z', 12);
+  B.box(0.7, 0.5, 0.06, 0, 2.3, t / 2 + 0.03, 0xe9e1cf); B.box(0.5, 0.04, 0.02, 0, 2.62, t / 2 + 0.07, 0x4a3a2a); B.box(0.4, 0.04, 0.02, 0, 2.5, t / 2 + 0.07, 0x4a3a2a);
+  B.mt(MT.METAL).box(0.5, 0.42, 0.3, 0, 1.55, -t / 2 - 0.15, 0x8a939e); B.mt(MT.PLAIN).box(0.56, 0.06, 0.36, 0, 1.97, -t / 2 - 0.15, 0x5f6772);
+  // Abspannseile zu vier Ankern
+  for (const [ax, az] of [[3.2, 2.4], [-3.2, 2.4], [3.2, -2.4], [-3.2, -2.4]]) {
+    B.tube([[ax * 0.03, yb - 0.5, az * 0.03], [ax, 0.15, az]], 0.035, 0x6f7780, 4);
+    B.mt(MT.STONE).add(new THREE.DodecahedronGeometry(0.4, 0), PAL.stoneD, B.mat(ax, 0.12, az, ax, 0, 0, 1, 0.6, 1)); B.mt(MT.PLAIN);
+  }
+  // Schneehauben (im Sommer dunkel wie die Dächer: kaum zu sehen)
+  R.mt(MT.SNOW).box(arm - 0.3, 0.14, t * 0.9 + 0.06, 0, yb + t, 0, PAL.snow); R.box(t + 0.12, 0.12, t + 0.12, 0, H + 0.14, 0, PAL.snow);
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN);
+  return { body: B.build(), roof: R.build(), win: null, lights: [] };
+}
 function makeLandmark(id) { return id === 'antoniGarage' ? makeAntoniGarage() : makeAntoniHut(); }
 
 // Häuser echter Orte (OpenStreetMap): sehr schlanke Geometrie (Wände, Satteldach, Fensterbänder), direkt in Weltkoordinaten
@@ -1584,33 +1653,68 @@ function makeLandmark(id) { return id === 'antoniGarage' ? makeAntoniGarage() : 
 // detail: statt der Häuser nur deren Zusätze für die Nahstufe (liegen über dem einfachen Haus, siehe S3.updateTownDetail)
 function makeTownBlocks(items, yAt, detail = false) {
   const B = new GB(), R = new GB(), W = new GB(), col = new THREE.Color();
+  // Nahstufe: Modellkoordinaten je Haus für die Muster (aLp/aLn wie bei zusammengeführten Teilen, Material matBodyM):
+  // Bretter, Zierbalkone und Blumenkästen liegen damit gerade an der Wand, auch wenn das Haus schräg steht. world =
+  // Weltkoordinaten wie beim einfachen Haus darunter (Wandstreifen: Bohlen und Fachwerk laufen nahtlos weiter)
+  let cur = null, world = false;
+  if (detail) { B.lp = []; R.lp = []; }
   const tri = (G, p0, p1, p2, n, c, m) => {
     col.set(c);
-    for (const p of [p0, p1, p2]) { G.pos.push(p[0], p[1], p[2]); G.nor.push(n[0], n[1], n[2]); G.col.push(col.r, col.g, col.b); G.mats.push(m); }
+    for (const p of [p0, p1, p2]) {
+      G.pos.push(p[0], p[1], p[2]); G.nor.push(n[0], n[1], n[2]); G.col.push(col.r, col.g, col.b); G.mats.push(m);
+      if (G.lp) {
+        if (world) G.lp.push(p[0], p[1], p[2], n[0], n[1], n[2]);
+        else { const dx = p[0] - cur.x, dz = p[2] - cur.z; G.lp.push(dx * cur.ux + dz * cur.uz, p[1] - cur.y0, dz * cur.ux - dx * cur.uz, n[0] * cur.ux + n[2] * cur.uz, n[1], n[2] * cur.ux - n[0] * cur.uz); }
+      }
+    }
   };
   const quad = (G, a, b, c, d, n, cl, m) => { tri(G, a, b, c, n, cl, m); tri(G, a, c, d, n, cl, m); };
-  const walls = [0xf3ede2, 0xf3e2cf, 0xeef0e4, 0xf4e6c4, 0xe9dcc6, 0xf6f1e8];
+  const walls = [0xf3ede2, 0xf3e2cf, 0xeef0e4, 0xf4e6c4, 0xe9dcc6, 0xf6f1e8, 0xf2e3b0, 0xeed9cf, 0xdfe6d2, 0xdde3e8];
+  const ST = TOWN_STYLE[CURMAP ? CURMAP.id : ''] || TOWN_STYLE.def;
   for (const o of items) {
     const mk = detail ? [B.pos.length, R.pos.length, W.pos.length] : null;
     const ux = Math.cos(o.rot), uz = Math.sin(o.rot), vx = -uz, vz = ux;
     const P = (lu, y, lv) => [o.x + ux * lu + vx * lv, y, o.z + uz * lu + vz * lv];
     const hw = o.w / 2, hd = o.d / 2, y0 = yAt(o) - 0.6;
+    cur = { x: o.x, z: o.z, ux, uz, y0 }; world = false;
     const H = o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25;
     const y1 = y0 + H + 0.6, rise = Math.min(hd * 0.75, o.big ? 4.5 : 3.8), ov = 0.6;
-    const wood = !o.big && o.h % 4 === 0, wc = wood ? PAL.wood : walls[o.h % walls.length], wm = wood ? MT.LOG : MT.PLASTER;
+    // Abwechslung: weitere Zufallsbits aus dem gespeicherten Hauswert (o.h), Anteile je Gegend aus TOWN_STYLE.
+    // Dach: ockerbraune Schindeln, rote Ziegel oder Schiefer. Wände: wc/wm Erdgeschoss, uc/um Obergeschoss (Fachwerk,
+    // Schindeln, Holz), gc/gm Giebel. Kostet im einfachen Haus höchstens 8 Dreiecke mehr (geteilte Wand).
+    const hh = Math.imul(o.h + 1, 2654435761) >>> 0, rp = (hh % 1000) / 1000, sp = ((hh >>> 10) % 1000) / 1000;
+    const rm = rp < ST.rot ? MT.ROOF_R : rp < ST.rot + ST.grau ? MT.ROOF_G : MT.ROOF;
+    const wood = !o.big && o.h % 4 === 0;
+    let wc = wood ? PAL.wood : walls[o.h % walls.length], wm = wood ? MT.LOG : MT.PLASTER, uc = wc, um = wm, gc = PAL.wood, gm = MT.BOARD;
+    if (o.big) {
+      if ((hh >>> 10) % 3 === 0) wc = 0xd8d0c2; // abgesetztes Sockelgeschoss
+      if ((hh >>> 12) & 1) { gc = uc; gm = MT.PLASTER; }
+    } else if (wood) {
+      if (sp < 0.35) { wc = 0xf1ebe0; wm = MT.PLASTER; } // Blockbau auf gemauertem Erdgeschoss
+      else if (sp > 0.8) { uc = PAL.woodD; um = MT.BOARD; }
+    } else if (sp < ST.fach) { uc = 0xf4efe4; um = gm = MT.FACH; gc = uc; }
+    else if (sp < ST.fach + ST.schindel) { uc = gc = (hh >>> 20) & 1 ? 0x93765a : 0x7d6650; um = gm = MT.SCHINDEL; }
+    else if (sp < ST.fach + ST.schindel + 0.28) { uc = gc = [PAL.wood, PAL.woodD, 0x8a5a36][(hh >>> 20) % 3]; um = (hh >>> 22) & 1 ? MT.BOARD : MT.LOG; }
+    else if (sp > 0.9) { gc = wc; gm = wm; } // verputzter Giebel
+    const split = (uc !== wc || um !== wm) && H > 4.6, ys = split ? y0 + 3.75 : y1;
     const nU = [ux, 0, uz], nV = [vx, 0, vz], mU = [-ux, 0, -uz], mV = [-vx, 0, -vz];
     // Wände
-    quad(B, P(-hw, y0, hd), P(hw, y0, hd), P(hw, y1, hd), P(-hw, y1, hd), nV, wc, wm);
-    quad(B, P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, y1, -hd), P(hw, y1, -hd), mV, wc, wm);
-    quad(B, P(hw, y0, hd), P(hw, y0, -hd), P(hw, y1, -hd), P(hw, y1, hd), nU, wc, wm);
-    quad(B, P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, y1, hd), P(-hw, y1, -hd), mU, wc, wm);
+    const ring = (a, b, c, m) => {
+      quad(B, P(-hw, a, hd), P(hw, a, hd), P(hw, b, hd), P(-hw, b, hd), nV, c, m);
+      quad(B, P(hw, a, -hd), P(-hw, a, -hd), P(-hw, b, -hd), P(hw, b, -hd), mV, c, m);
+      quad(B, P(hw, a, hd), P(hw, a, -hd), P(hw, b, -hd), P(hw, b, hd), nU, c, m);
+      quad(B, P(-hw, a, -hd), P(-hw, a, hd), P(-hw, b, hd), P(-hw, b, -hd), mU, c, m);
+    };
+    world = true;
+    ring(y0, ys, wc, wm); if (split) ring(ys, y1, uc, um);
     // Giebel
-    tri(B, P(hw, y1, hd), P(hw, y1, -hd), P(hw, y1 + rise, 0), nU, PAL.wood, MT.BOARD);
-    tri(B, P(-hw, y1, -hd), P(-hw, y1, hd), P(-hw, y1 + rise, 0), mU, PAL.wood, MT.BOARD);
+    tri(B, P(hw, y1, hd), P(hw, y1, -hd), P(hw, y1 + rise, 0), nU, gc, gm);
+    tri(B, P(-hw, y1, -hd), P(-hw, y1, hd), P(-hw, y1 + rise, 0), mU, gc, gm);
+    world = false;
     // Dachflächen (Schnee/Ziegel macht der Dach-Shader je nach Jahreszeit)
     const ey = y1 - ov * rise / hd, L = Math.hypot(hd, rise), n1 = [vx * rise / L, hd / L, vz * rise / L], n2 = [-vx * rise / L, hd / L, -vz * rise / L];
-    quad(R, P(-hw - ov, ey, hd + ov), P(hw + ov, ey, hd + ov), P(hw + ov, y1 + rise, 0), P(-hw - ov, y1 + rise, 0), n1, PAL.snow, MT.ROOF);
-    quad(R, P(hw + ov, ey, -hd - ov), P(-hw - ov, ey, -hd - ov), P(-hw - ov, y1 + rise, 0), P(hw + ov, y1 + rise, 0), n2, PAL.snow, MT.ROOF);
+    quad(R, P(-hw - ov, ey, hd + ov), P(hw + ov, ey, hd + ov), P(hw + ov, y1 + rise, 0), P(-hw - ov, y1 + rise, 0), n1, PAL.snow, rm);
+    quad(R, P(hw + ov, ey, -hd - ov), P(-hw - ov, ey, -hd - ov), P(-hw - ov, y1 + rise, 0), P(hw + ov, y1 + rise, 0), n2, PAL.snow, rm);
     // Fensterbänder je Geschoss auf den Längsseiten
     const floors = Math.max(1, Math.floor(H / 2.9)), fw = Math.max(1, hw - 1.2);
     for (let f = 0; f < floors; f++) {
@@ -1630,6 +1734,11 @@ function makeTownBlocks(items, yAt, detail = false) {
       const sa = sk(0.32), sb = sk(0.5), za = vz0(0.32) + 0.06, zb = vz0(0.5) + 0.06, su = hw * 0.35, sw = Math.min(1.5, hw * 0.55);
       const off = (x, y, z) => [x + n1[0] * 0.05, y + n1[1] * 0.05, z + n1[2] * 0.05];
       quad(W, off(...P(su - sw, sa, za)), off(...P(su + sw, sa, za)), off(...P(su + sw, sb, zb)), off(...P(su - sw, sb, zb)), n1, PAL.glassD, 0);
+      // jedes siebte Haus: Solarfeld auf derselben Dachseite (Glas-Muster mit Sprossen)
+      if ((hh >>> 14) % 7 === 0 && hw > 3.2) {
+        const pa = sk(0.58), pb = sk(0.88), qa = vz0(0.58) + 0.06, qb = vz0(0.88) + 0.06, pu = -hw * 0.38, pw = Math.min(1.9, hw * 0.45);
+        quad(B, off(...P(pu - pw, pa, qa)), off(...P(pu + pw, pa, qa)), off(...P(pu + pw, pb, qb)), off(...P(pu - pw, pb, qb)), n1, 0x1d2c52, MT.GLAS);
+      }
       if (o.h % 4 === 0) {
         const [kx, ky, kz] = P(hw * 0.42, y1 + rise * 0.6 - 0.5, 0);
         B.mt(MT.STONE).box(0.75, 1.5, 0.75, kx, ky, kz, PAL.stoneD, -o.rot);
@@ -1641,7 +1750,7 @@ function makeTownBlocks(items, yAt, detail = false) {
       // Nahstufe: nur Zusätze über dem einfachen Haus (das bleibt stehen): Sockel, einzelne Fenster mit Rahmen und Läden statt der
       // Fensterbänder, Tür mit Stufen und Vordach, Balkone, Trauf- und Ortgangbretter, Kamine, Gauben. Alles direkt als Flächen,
       // weil eine Kachel viele Häuser hat. Abstände zur Wand in Schritten von 4 cm, damit nichts flimmert.
-      [B, R, W].forEach((G, i) => { G.pos.length = G.nor.length = G.col.length = mk[i]; G.mats.length = mk[i] / 3; });
+      [B, R, W].forEach((G, i) => { G.pos.length = G.nor.length = G.col.length = mk[i]; G.mats.length = mk[i] / 3; if (G.lp) G.lp.length = mk[i] * 2; });
       const up = (p, h) => [p[0], p[1] + h, p[2]], N = [nV, mV, nU, mU], UP = [0, 1, 0];
       // Rechteck auf einer Wand: sd 0 = +v (Türseite), 1 = -v, 2 = +u, 3 = -u (Giebel); c = Lage entlang der Wand, off = Abstand davor
       const rect = (G, sd, c, y, half, h, off, cl, m) => {
@@ -1658,42 +1767,71 @@ function makeTownBlocks(items, yAt, detail = false) {
         quad(G, P(cu - a, y, cv - b), P(cu - a, y, cv + b), P(cu - a, t, cv + b), P(cu - a, t, cv - b), mU, cl, m);
         quad(G, P(cu - a, t, cv + b), P(cu + a, t, cv + b), P(cu + a, t, cv - b), P(cu - a, t, cv - b), UP, cl, m);
       };
-      const shut = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620][o.h % 4], fc = wood ? 0x5a3620 : 0xf1ede4, wh = 1.15;
+      const shut = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620, 0x6b7a3a, 0x3a5a5a][(hh >>> 6) % 6], fc = wood || um === MT.LOG || um === MT.BOARD ? 0x5a3620 : 0xf1ede4, wh = 1.15;
+      // große Häuser: gemalte Fensterumrahmung (Faschen) in Ocker, Blaugrau oder Ziegelrot statt Läden
+      const sur = o.big ? [0, 0xd9b36a, 0xc3ccd6, 0xd3a08a][(hh >>> 16) & 3] : 0;
       const win = (sd, c, y, half, h, sh) => {
+        if (sur) rect(B, sd, c, y - 0.26, half + 0.28, h + 0.56, 0.13, sur, MT.PLASTER);
         rect(B, sd, c, y - 0.1, half + 0.1, h + 0.2, 0.15, fc, 0);
         rect(W, sd, c, y, half, h, 0.19, PAL.glassD, 0);
         if (!o.big) { rect(B, sd, c, y, 0.03, h, 0.23, fc, 0); rect(B, sd, c, y + h * 0.58, half, 0.05, 0.23, fc, 0); }
         if (sh) for (const s of [-1, 1]) rect(B, sd, c + s * (half + 0.4), y - 0.05, 0.27, h + 0.1, 0.15, shut, MT.BOARD);
       };
       bx(B, 0, y0, 0, o.w + 0.3, 0.95, o.d + 0.3, PAL.stone, MT.STONE);
+      const up3 = up;
+      const fl = (hh >>> 4) % 3, flc = [0xd6453a, 0xe85a8a, 0xf0f0e8, 0xe8a030][(hh >>> 8) & 3];
+      const rl = [MT.BOARD, MT.ZIER, MT.ZIER2, MT.ZIER3][(hh >>> 16) & 3], rc = [PAL.wood, PAL.woodL, 0x8a5a36, PAL.woodD][(hh >>> 27) & 3];
+      const mark = o.big && (hh >>> 18) % 3 === 0 ? [0xb8322a, 0x2f6a4a, 0x2f4f7a, 0xd98a2a][(hh >>> 20) & 3] : 0;
       const nW = Math.max(1, Math.floor(2 * fw / (o.big ? 2.3 : 2.7))), hf = o.big ? 0.6 : 0.5, nG = Math.max(1, Math.floor((o.d - 2.2) / 3));
       for (let f = 0; f < floors; f++) {
         const a = y0 + 1.6 + f * 2.9;
         for (const sd of [0, 1]) {
-          rect(B, sd, 0, a - 0.06, fw + 0.06, wh + 0.12, 0.11, wc, wm);
+          const up = split && a > ys;
+          world = true; rect(B, sd, 0, a - 0.06, fw + 0.06, wh + 0.12, 0.11, up ? uc : wc, up ? um : wm); world = false;
           for (let i = 0; i < nW; i++) {
             const c = -fw + (i + 0.5) * 2 * fw / nW;
             if (sd === 0 && f === 0 && Math.abs(c - du) < hf + 1.5) continue;
             win(sd, c, a, hf, wh, !o.big);
-            if (sd === 0 && f === 0 && !o.big && o.h % 3 === 0) { bx(B, c, a - 0.44, hd + 0.32, hf * 2 + 0.2, 0.26, 0.3, 0x6b4229, MT.BOARD); bx(B, c, a - 0.18, hd + 0.32, hf * 2, 0.14, 0.22, i % 2 ? 0xd6453a : 0xe85a8a, 0); }
+            // Blumenkästen: je nach Haus am Erdgeschoss, an allen Fenstern der Türseite oder gar nicht
+            if (sd === 0 && !o.big && (fl === 2 || (fl === 1 && f === 0))) { bx(B, c, a - 0.44, hd + 0.32, hf * 2 + 0.2, 0.26, 0.3, 0x6b4229, MT.BOARD); bx(B, c, a - 0.2, hd + 0.32, hf * 2 + 0.1, 0.2, 0.26, flc, MT.BLUMEN); }
+            // Markise über den Erdgeschossfenstern großer Häuser (Läden, Gasthäuser)
+            if (mark && sd === 0 && f === 0) {
+              const w2 = hf + 0.55, A = P(c - w2, a + wh + 0.5, hd + 0.12), E = P(c + w2, a + wh + 0.5, hd + 0.12), A2 = P(c - w2, a + wh + 0.08, hd + 1.15), E2 = P(c + w2, a + wh + 0.08, hd + 1.15);
+              quad(B, A2, E2, E, A, [vx * 0.37, 0.93, vz * 0.37], mark, MT.MARKISE); quad(B, up3(A2, -0.2), up3(E2, -0.2), E2, A2, nV, mark, MT.MARKISE);
+            }
           }
         }
-        for (const sd of [2, 3]) for (let i = 0; i < nG; i++) win(sd, (i + 0.5) * 2 * (hd - 1) / nG - (hd - 1), a, 0.5, wh, !o.big);
-        // Balkon: große Häuser an jedem Obergeschoss, kleine am obersten (jedes zweite Haus)
-        if (f > 0 && (o.big || (f === floors - 1 && o.h % 2 === 0))) {
+        for (const sd of [2, 3]) {
+          const up = split && a > ys;
+          world = true; rect(B, sd, 0, a - 0.06, hd - 0.4, wh + 0.12, 0.11, up ? uc : wc, up ? um : wm); world = false; // Putzfeld hinter den Giebelfenstern (Fachwerk liefe sonst durch die Rahmen)
+          for (let i = 0; i < nG; i++) win(sd, (i + 0.5) * 2 * (hd - 1) / nG - (hd - 1), a, 0.5, wh, !o.big);
+        }
+        // Balkon: große Häuser an jedem Obergeschoss, kleine am obersten (jedes zweite Haus, mit Holz-Obergeschoss immer).
+        // Brüstung je Haus als glatte Bretter, gesägte Baluster, Rautenbretter oder Stäbe; oft mit Geranien
+        if (f > 0 && (o.big || (f === floors - 1 && (o.h % 2 === 0 || um === MT.LOG || um === MT.BOARD)))) {
           const bl = Math.min(2 * fw + 0.8, o.w - 0.4);
           bx(B, 0, a - 0.95, hd + 0.62, bl, 0.14, 1.24, PAL.woodL, MT.DECK);
-          bx(B, 0, a - 0.81, hd + 1.2, bl, 0.9, 0.08, PAL.wood, MT.BOARD);
-          for (const s of [-1, 1]) bx(B, s * (bl / 2 - 0.04), a - 0.81, hd + 0.62, 0.08, 0.9, 1.24, PAL.wood, MT.BOARD);
+          bx(B, 0, a - 0.81, hd + 1.2, bl, 0.9, 0.08, rc, rl);
+          for (const s of [-1, 1]) bx(B, s * (bl / 2 - 0.04), a - 0.81, hd + 0.62, 0.08, 0.9, 1.24, rc, rl);
           bx(B, 0, a + 0.09, hd + 1.2, bl + 0.1, 0.08, 0.16, PAL.woodD, 0);
+          for (let i = 0; i <= Math.floor(bl / 2.4); i++) bx(B, -bl / 2 + 0.15 + i * (bl - 0.3) / Math.max(1, Math.floor(bl / 2.4)), a - 1.45, hd + 0.8, 0.14, 0.5, 0.14, PAL.woodD, 0); // Konsolen
+          if ((hh >>> 19) & 1) bx(B, 0, a + 0.12, hd + 1.33, bl - 0.5, 0.22, 0.26, flc, MT.BLUMEN);
         }
+      }
+      // Erker an der Rückseite großer Häuser (jedes dritte): Kasten über die Obergeschosse mit eigenen Fenstern und Dach
+      if (o.big && floors >= 3 && (hh >>> 22) % 3 === 0) {
+        const cu = (du > 0 ? 1 : -1) * fw * 0.5, yb = y0 + 3.95, ht = (floors - 1) * 2.9 + 0.2;
+        bx(B, cu, yb, -hd - 0.45, 2.5, ht, 0.9, uc, MT.PLASTER);
+        bx(B, cu, yb - 0.3, -hd - 0.4, 1.9, 0.3, 0.8, PAL.stoneD, MT.STONE);
+        for (let f = 1; f < floors; f++) { const a = y0 + 1.6 + f * 2.9; rect(B, 1, cu, a - 0.1, 0.95, wh + 0.2, 0.94, fc, 0); rect(W, 1, cu, a, 0.85, wh, 0.98, PAL.glassD, 0); rect(B, 1, cu, a, 0.03, wh, 1.02, fc, 0); }
+        bx(R, cu, yb + ht, -hd - 0.45, 2.8, 0.16, 1.1, PAL.snow, rm);
       }
       // Tür mit Rahmen und Griff, Podest und Stufe, Vordach auf zwei Stützen
       bx(B, du, y0 + 0.95, hd + 0.13, 1.7, 2.2, 0.1, fc, 0);
-      bx(B, du, y0 + 0.95, hd + 0.16, 1.3, 2.0, 0.12, o.big ? 0x4a2f1e : PAL.woodD, MT.BOARD);
+      bx(B, du, y0 + 0.95, hd + 0.16, 1.3, 2.0, 0.12, o.big ? 0x4a2f1e : [PAL.woodD, 0x2f5d3a, 0x34506b, 0x7a2f24][(hh >>> 25) & 3], MT.BOARD);
       bx(B, du + 0.42, y0 + 1.9, hd + 0.24, 0.1, 0.1, 0.06, 0xc8a24a, 0);
       bx(B, du, y0, hd + 0.75, 2.2, 0.95, 1.1, PAL.stoneD, MT.STONE); bx(B, du, y0, hd + 1.6, 2.2, 0.65, 0.6, PAL.stoneD, MT.STONE);
-      bx(R, du, y0 + 3.22, hd + 0.75, 2.5, 0.14, 1.4, PAL.snow, MT.ROOF);
+      bx(R, du, y0 + 3.22, hd + 0.75, 2.5, 0.14, 1.4, PAL.snow, rm);
       for (const s of [-1, 1]) bx(B, du + s * 1.05, y0 + 0.95, hd + 1.28, 0.12, 2.27, 0.12, PAL.woodD, MT.BOARD);
       // Dachkanten: Traufbretter, Schneewulst an der Traufe und am First, Ortgangbretter an den Giebeln
       for (const s of [-1, 1]) {
@@ -1710,7 +1848,7 @@ function makeTownBlocks(items, yAt, detail = false) {
       const dorm = (cu, s) => {
         const cv = s * hd * 0.5, yb = y1 + rise * (1 - (Math.abs(cv) + 0.8) / hd), zf = cv + s * 0.84;
         bx(B, cu, yb, cv, 1.7, 1.3, 1.6, wood ? PAL.woodL : wc, wood ? MT.BOARD : wm);
-        bx(R, cu, yb + 1.3, cv, 2.0, 0.16, 1.9, PAL.snow, MT.ROOF);
+        bx(R, cu, yb + 1.3, cv, 2.0, 0.16, 1.9, PAL.snow, rm);
         const A = P(cu - s * 0.5, yb + 0.3, zf), E = P(cu + s * 0.5, yb + 0.3, zf);
         quad(W, A, E, up(E, 0.8), up(A, 0.8), s > 0 ? nV : mV, PAL.glassD, 0);
       };
@@ -1722,10 +1860,27 @@ function makeTownBlocks(items, yAt, detail = false) {
         if (o.h % 5 < 2 && hd > 2.6) dorm(-hw * 0.3, -1);
         win(3, 0, y1 + rise * 0.2, 0.4, Math.min(0.8, rise * 0.35), false);
         if (o.h % 3 === 1) { const cu = (du > 0 ? -1 : 1) * hw * 0.6; bx(B, cu, y0, hd + 0.5, 1.8, 1.5, 0.7, PAL.wood, MT.LOG); bx(R, cu, y0 + 1.5, hd + 0.5, 2.0, 0.14, 0.9, PAL.snow, MT.SNOW); }
+        // Hausbank neben der Tür, Lebensbaum oder Buchskugel an der Hausecke (je nach Haus)
+        const side = du > 0 ? -1 : 1;
+        if (o.h % 3 !== 1 && (hh >>> 23) & 1 && hw > 3.4) { const cu = side * Math.min(hw - 1.1, Math.abs(du) + 2.6); bx(B, cu, y0, hd + 0.42, 1.5, 1.05, 0.42, PAL.woodL, MT.DECK); bx(B, cu, y0 + 1.05, hd + 0.2, 1.5, 0.5, 0.08, PAL.wood, MT.BOARD); }
+        const bush = (cu, cv, r, h, cl) => {
+          const T = P(cu, y0 + 0.3 + h, cv), q = [P(cu - r, y0 + 0.3, cv - r), P(cu + r, y0 + 0.3, cv - r), P(cu + r, y0 + 0.3, cv + r), P(cu - r, y0 + 0.3, cv + r)], hy = Math.hypot(r, h), nh = h / hy, ny = r / hy;
+          for (let i = 0; i < 4; i++) { const n = [mV, nU, nV, mU][i]; tri(B, q[(i + 1) % 4], q[i], T, [n[0] * nh, ny, n[2] * nh], cl, 0); }
+        };
+        const gb = (hh >>> 28) & 7;
+        if (gb < 3) bush(-side * (hw + 0.75), hd * 0.55, 0.55, 2.6 + gb * 0.5, 0x2c5a34);
+        if (gb === 2 || gb === 5) bush(-side * (hw + 0.7), -hd * 0.5, 0.75, 1.1, 0x3d7a3a);
+        if (gb === 6) { bush(side * (hw + 0.7), hd + 0.2, 0.5, 2.9, 0x2c5a34); bush(side * (hw + 0.7), hd - 1.2, 0.5, 2.5, 0x31633a); }
       }
     }
   }
-  return { body: B.build(), roof: R.build(), win: W.build() };
+  const out = { body: B.build(), roof: R.build(), win: W.build() };
+  if (detail) for (const [G, g] of [[B, out.body], [R, out.roof]]) {
+    const n = G.lp.length / 6, lp = new Float32Array(n * 3), ln = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { lp[i * 3] = G.lp[i * 6]; lp[i * 3 + 1] = G.lp[i * 6 + 1]; lp[i * 3 + 2] = G.lp[i * 6 + 2]; ln[i * 3] = G.lp[i * 6 + 3]; ln[i * 3 + 1] = G.lp[i * 6 + 4]; ln[i * 3 + 2] = G.lp[i * 6 + 5]; }
+    g.setAttribute('aLp', new THREE.BufferAttribute(lp, 3)); g.setAttribute('aLn', new THREE.BufferAttribute(ln, 3));
+  }
+  return out;
 }
 // Bahnhof (Gleis entlang x): Empfangsgebäude mit Holzobergeschoss und Uhrtürmchen, Güterschuppen, Bahnsteigdach auf Stützen
 function makeTrainStation() {
@@ -3131,6 +3286,28 @@ function makeFigure(pose, near) {
     for (const x of [-0.26, 0.26]) O.box(0.11, 0.13, 0.12, x, 0.62, 0.02, 0x2f3a46);
     O.box(0.28, 0.16, 0.28, 0, 1.28, -0.06, 0x3b4a5a);
     for (const x of [-0.31, 0.31]) J.box(0.14, 0.58, 0.16, x, 0.7, -0.02, 0xffffff, 0, -0.15);
+  } else if (pose === 'seat') {
+    // sitzt ohne Ski auf einer Bank (Terrasse, Sommerrodel): Unterarme nach vorn auf dem Tisch, Krug in der Hand
+    O.box(0.18, 0.2, 0.6, 0.12, 0.45, 0.2, pants); O.box(0.18, 0.2, 0.6, -0.12, 0.45, 0.2, pants);
+    O.box(0.16, 0.5, 0.18, 0.12, 0, 0.45, pants); O.box(0.16, 0.5, 0.18, -0.12, 0, 0.45, pants);
+    J.box(0.55, 0.7, 0.32, 0, 0.6, -0.1, 0xffffff, 0, 0.08);
+    O.sphere(0.17, 0, 1.5, -0.04, skin); J.sphere(0.18, 0, 1.58, -0.06, 0xffffff, 0.7);
+    for (const x of [-0.12, 0.12]) O.box(0.2, 0.2, 0.32, x, 0, 0.5, 0x2f3a46);
+    for (const x of [-1, 1]) { limbBox(J, [x * 0.31, 1.2, -0.04], [x * 0.33, 0.86, 0.08], 0.14, 0.14, 0xffffff); limbBox(J, [x * 0.33, 0.86, 0.06], [x * 0.24, 0.84, 0.42], 0.13, 0.13, 0xffffff); O.box(0.11, 0.11, 0.12, x * 0.23, 0.79, 0.42, skin); }
+    O.box(0.28, 0.16, 0.28, 0, 1.28, -0.04, 0x3b4a5a);
+    O.box(0.1, 0.17, 0.1, 0.23, 0.86, 0.45, 0xf2c230); O.box(0.11, 0.04, 0.11, 0.23, 1.03, 0.45, 0xfaf6ea);
+  } else if (pose === 'bar') {
+    // steht ohne Ski an Theke oder Stehtisch: ein Arm angewinkelt mit Krug, der andere locker
+    O.box(0.18, 0.8, 0.2, 0.12, 0, 0, pants); O.box(0.18, 0.8, 0.2, -0.12, 0, 0, pants, 0, 0.06);
+    J.box(0.55, 0.72, 0.32, 0, 0.8, 0, 0xffffff);
+    J.box(0.14, 0.62, 0.16, -0.34, 0.84, 0, 0xffffff, 0, 0.1, -0.1);
+    limbBox(J, [0.33, 1.42, 0], [0.36, 1.06, 0.06], 0.14, 0.14, 0xffffff); limbBox(J, [0.36, 1.08, 0.04], [0.28, 1.22, 0.36], 0.13, 0.13, 0xffffff);
+    O.box(0.11, 0.11, 0.12, 0.27, 1.2, 0.38, skin);
+    O.box(0.1, 0.17, 0.1, 0.27, 1.27, 0.46, 0xf2c230); O.box(0.11, 0.04, 0.11, 0.27, 1.44, 0.46, 0xfaf6ea);
+    J.box(0.66, 0.12, 0.3, 0, 1.42, 0, 0xffffff);
+    O.sphere(0.17, 0, 1.72, 0, skin); J.sphere(0.18, 0, 1.8, -0.02, 0xffffff, 0.7);
+    for (const x of [-0.12, 0.12]) O.box(0.22, 0.2, 0.34, x, 0, 0.05, 0x2f3a46);
+    O.box(0.3, 0.13, 0.3, 0, 1.56, 0, 0x3b4a5a);
   } else if (pose === 'bike') {
     for (const z of [-0.55, 0.55]) O.add(new THREE.TorusGeometry(0.36, 0.05, 4, 10), ski, O.mat(0, 0.38, z, Math.PI / 2));
     O.box(0.06, 0.06, 1.1, 0, 0.62, 0, 0x2f9d6a); O.box(0.06, 0.5, 0.06, 0, 0.4, -0.15, 0x2f9d6a);
@@ -3175,6 +3352,8 @@ function makeFigureLow(pose) {
   const skin = 0xf3c9a8, pants = 0x34343e, ski = 0x2a2a33;
   if (pose === 'fallen') { J.box(0.55, 0.35, 0.75, 0, 0, 0, 0xffffff); O.box(0.3, 0.3, 0.3, 0, 0.05, 0.55, skin); O.box(0.9, 0.05, 1.7, 0, 0.2, -0.4, ski, 0.3); }
   else if (pose === 'sit') { O.box(0.42, 0.2, 0.6, 0, 0.45, 0.2, pants); O.box(0.4, 0.5, 0.18, 0, 0, 0.45, pants); J.box(0.55, 0.7, 0.32, 0, 0.6, -0.1, 0xffffff); O.box(0.3, 0.3, 0.3, 0, 1.33, -0.08, skin); J.box(0.34, 0.14, 0.34, 0, 1.58, -0.08, 0xffffff); }
+  else if (pose === 'seat') { O.box(0.42, 0.2, 0.6, 0, 0.45, 0.2, pants); O.box(0.4, 0.5, 0.18, 0, 0, 0.45, pants); J.box(0.55, 0.7, 0.32, 0, 0.6, -0.1, 0xffffff); O.box(0.3, 0.3, 0.3, 0, 1.33, -0.06, skin); J.box(0.34, 0.14, 0.34, 0, 1.58, -0.06, 0xffffff); }
+  else if (pose === 'bar') { O.box(0.42, 0.8, 0.2, 0, 0, 0, pants); J.box(0.55, 0.72, 0.32, 0, 0.8, 0, 0xffffff); O.box(0.3, 0.3, 0.3, 0, 1.55, 0, skin); J.box(0.34, 0.14, 0.34, 0, 1.82, 0, 0xffffff); }
   else if (pose === 'bike') { O.box(0.08, 0.7, 1.8, 0, 0.02, 0, ski); O.box(0.18, 0.5, 0.2, 0, 0.75, -0.15, pants); J.box(0.5, 0.6, 0.3, 0, 1, -0.05, 0xffffff, 0, 0.6); O.box(0.28, 0.28, 0.28, 0, 1.3, 0.25, skin); J.box(0.34, 0.14, 0.34, 0, 1.55, 0.25, 0xffffff); }
   else {
     const lean = pose === 'ski' ? 0.35 : 0, hy = pose === 'ski' ? 1.28 : 1.55, hz = pose === 'ski' ? 0.15 : 0;
@@ -3314,6 +3493,113 @@ function makeTrolley() {
   B.cyl(0.14, 0.14, 0.12, 8, 0, -0.05, -0.2, PAL.metalD, 0, Math.PI / 2);
   B.box(0.04, 1.3, 0.04, 0, -1.6, 0, 0x2c2c34);
   return B.build();
+}
+// Wagen der Sommerrodelbahn (fährt nach +z): gelbe Wanne auf zwei Drehgestellen, Polstersitz mit Lehne, zwei Bremshebel
+function makeCoaster() {
+  const B = new GB(), sh = 0xf2b632, dk = 0x2b2f36;
+  B.mt(MT.LACK).rbox(0.66, 0.2, 1.55, 0, 0.16, 0, sh, 0.06);
+  B.rbox(0.6, 0.24, 0.34, 0, 0.3, 0.6, sh, 0.06, 0, 0.5);       // Bugnase
+  B.rbox(0.62, 0.5, 0.12, 0, 0.3, -0.66, sh, 0.05, 0, -0.22);  // Lehne
+  for (const x of [-0.31, 0.31]) B.rbox(0.07, 0.2, 1.3, x, 0.3, -0.05, sh, 0.03);
+  B.mt(MT.POLSTER).box(0.46, 0.08, 0.7, 0, 0.34, -0.22, 0x8a2a24); B.box(0.46, 0.36, 0.07, 0, 0.4, -0.57, 0x8a2a24, 0, -0.22);
+  B.mt(MT.PLAIN);
+  B.box(0.5, 0.1, 0.1, 0, 0.2, 0.8, dk); B.box(0.5, 0.1, 0.08, 0, 0.2, -0.78, dk);   // Puffer vorn und hinten
+  for (const z of [-0.48, 0.5]) { B.box(0.74, 0.12, 0.3, 0, 0.05, z, dk); for (const x of [-0.3, 0.3]) hcyl(B, 0.09, 0.08, x, 0.05, z, 0x6f7780, 'x', 8); }
+  for (const x of [-0.38, 0.38]) { limbBox(B, [x, 0.3, 0.05], [x, 0.74, 0.3], 0.05, 0.05, dk); B.sphere(0.065, x, 0.76, 0.31, 0xc8443a, 1, 6); }
+  B.box(0.24, 0.14, 0.02, 0, 0.44, 0.775, 0xf4f4f4);
+  return B.build();
+}
+// Stationen der Sommerrodelbahn. Ursprung am Wegende auf Wegniveau, +x = Fahrtrichtung bergab, das Aufzugsgleis liegt
+// RODEL.side neben der Bahn bei +z; die Schienen bis zum Ursprung zeichnet die Szene, hier nur die Wendeschleife.
+// Talstation (top = false, „Start und Ziel“): offene Halle über beiden Gleisen, Bahnsteig, Kassenhäuschen, Wartegang
+// mit Geländer, Schlittenlager, Fahnen. Bergstation: Wendeschleife mit Antrieb unter einem Schutzdach, Wärterhäuschen.
+function makeRodelStation(top) {
+  const B = new GB(), R = new GB(), W = new GB(), lights = [];
+  const sd = RODEL.side, ry = RODEL.rail, steel = 0xb8c0c8, post = 0x6b4229, red = 0xc8443a, dk = 0x2b2f36, s = top ? -1 : 1;
+  // Wendeschleife: zwei Schienen im Halbkreis hinter dem Wegende (Tal: +x, Berg: −x), auf Böcken
+  const loop = (rr) => { const pts = []; for (let i = 0; i <= 10; i++) { const t = -Math.PI / 2 + i / 10 * Math.PI; pts.push([s * (0.2 + rr * Math.cos(t)), ry - 0.05, sd / 2 + rr * Math.sin(t)]); } return pts; };
+  B.mt(MT.METAL); B.tube(loop(sd / 2 - 0.28), 0.05, steel, 5); B.tube(loop(sd / 2 + 0.28), 0.05, steel, 5);
+  B.mt(MT.PLAIN);
+  for (const t of [-1.2, -0.4, 0.4, 1.2]) { const x = s * (0.2 + sd / 2 * Math.cos(t)), z = sd / 2 + sd / 2 * Math.sin(t); B.box(0.12, ry - 0.3, 0.12, x, 0.2, z, 0x8a939e); B.box(0.8, 0.07, 0.14, x, ry - 0.16, z, 0x8a939e, -s * t + Math.PI / 2); }
+  if (!top) {
+    const x0 = -13, x1 = 3.4, z0 = -2.3, z1 = sd + 4.3, zc = (z0 + z1) / 2, yP = 0.25, hx0 = -4.6, hx1 = 3.2, hE = 3.5;
+    // Bahnsteig (Holzdielen auf Steinsockel) mit Stufe, Prellbock-Kante um die Schleife
+    B.mt(MT.STONE).box(x1 - x0, 2, z1 - z0, (x0 + x1) / 2, -2, zc, PAL.stone);
+    B.mt(MT.DECK).box(x1 - x0 + 0.2, yP, z1 - z0 + 0.2, (x0 + x1) / 2, 0, zc, PAL.woodL);
+    B.mt(MT.STONE).box(2.4, 0.14, 0.7, x0 - 0.35, 0, sd + 3.1, PAL.stoneD, Math.PI / 2);
+    // Halle: sechs Pfosten mit Kopfbändern, Pfetten, Satteldach quer über beide Gleise
+    B.mt(MT.BOARD);
+    for (const x of [hx0, (hx0 + hx1) / 2, hx1]) for (const z of [z0 + 0.3, z1 - 0.3]) {
+      B.box(0.26, hE - yP, 0.26, x, yP, z, post);
+      limbBox(B, [x, hE - 1.0, z], [x, hE - 0.1, z + (z < zc ? 0.9 : -0.9)], 0.14, 0.16, post);
+    }
+    for (const z of [z0 + 0.3, z1 - 0.3]) B.box(hx1 - hx0 + 0.6, 0.24, 0.22, (hx0 + hx1) / 2, hE - 0.24, z, post);
+    for (const x of [hx0, (hx0 + hx1) / 2, hx1]) B.box(0.2, 0.22, z1 - z0 - 0.4, x, hE - 0.24, zc, post);
+    snowRoof(B, R, (hx0 + hx1) / 2, hE, zc, hx1 - hx0 + 0.6, z1 - z0, 1.7, 0.7, false, PAL.wood);
+    // Zierbrett an der Traufe (Zackenkante) und Namensschild über der Einfahrt
+    B.mt(MT.ZIER).box(0.08, 0.45, z1 - z0 + 0.6, hx0 - 0.42, hE - 0.42, zc, PAL.woodL);
+    B.mt(MT.PLAIN).box(0.12, 0.8, 4.6, hx0 - 0.5, hE + 0.25, zc, red); B.box(0.05, 0.14, 4.0, hx0 - 0.58, hE + 0.86, zc, 0xf2c230); B.box(0.05, 0.3, 3.6, hx0 - 0.58, hE + 0.45, zc, 0xf4f1ea);
+    // Kassenhäuschen am Ende des Wartegangs: Bretterwände, Schalterfenster zur Schlange, kleines Pultdach
+    const kx = 1.7, kz = sd + 2.75, kw = 2.6, kd = 2.5, kh = 2.45;
+    B.mt(MT.BOARD).box(kw, kh, kd, kx, yP, kz, PAL.wood);
+    winF(B, W, lights, kx - kw / 2, yP + 1.05, kz, 1.3, 0.95, 3, { frame: 0xf1ede4, cross: false, glow: 4 });
+    B.mt(MT.DECK).box(0.45, 0.07, 1.6, kx - kw / 2 - 0.2, yP + 0.98, kz, PAL.woodL);
+    B.mt(MT.PLAIN).box(0.06, 0.5, 1.5, kx - kw / 2 - 0.05, yP + 2.1, kz, red); B.box(0.03, 0.1, 1.2, kx - kw / 2 - 0.09, yP + 2.3, kz, 0xf2c230);
+    doorF(B, W, kx, yP, kz - kd / 2, 0.8, 1.95, 1, 0x5a3620);
+    // Wartegang: Geländer beidseits, Drehkreuz am Einstieg
+    B.mt(MT.PLAIN);
+    for (const z of [sd + 1.55, sd + 3.75]) {
+      for (let x = x0 + 0.3; x <= -0.4; x += 2.1) B.cyl(0.05, 0.05, 1.05, 5, x, yP, z, 0x2f6a4a);
+      for (const y of [0.55, 1.05]) hcyl(B, 0.04, -0.4 - (x0 + 0.3) + 0.2, (x0 + 0.3 - 0.4) / 2, yP + y, z, 0x2f6a4a, 'x', 5);
+    }
+    B.cyl(0.07, 0.07, 1.0, 6, -0.6, yP, sd + 1.55, dk); for (const a of [0, 2.1, 4.2]) limbBox(B, [-0.6, yP + 0.95, sd + 1.55], [-0.6 + Math.cos(a) * 0.5, yP + 0.8, sd + 1.55 + Math.sin(a) * 0.5], 0.05, 0.05, steel);
+    // Einstiegskante zwischen den Gleisen, gelbe Sicherheitslinie
+    B.box(x1 - x0 - 4.5, 0.02, 0.12, (x0 + x1) / 2 - 2, yP, sd + 1.0, 0xf2c230); B.box(x1 - x0 - 4.5, 0.02, 0.12, (x0 + x1) / 2 - 2, yP, -0.95, 0xf2c230);
+    // Schlittenlager: drei gestapelte Wagen auf einem Gestell an der Talseite, Werkzeugkiste
+    { const C = makeCoaster(); for (let i = 0; i < 3; i++) B.merge(C, B.mat(x0 + 1.4 + i * 0.25, yP + 0.12 + i * 0.36, z0 + 0.75, Math.PI / 2 + 0.05 * i)); }
+    B.mt(MT.BOARD).box(1.1, 0.6, 0.6, x0 + 3.6, yP, z0 + 0.6, 0x4a6a8a); B.mt(MT.PLAIN).box(1.16, 0.06, 0.66, x0 + 3.6, yP + 0.6, z0 + 0.6, dk);
+    // Bank, Blumenkübel, Abfalleimer, Laterne, Fahnenmasten mit Wimpeln
+    bank(B, x0 + 1.4, sd + 3.6, Math.PI, yP);
+    for (const [x, z] of [[x0 + 0.5, z1 - 0.5], [x1 - 0.5, z0 + 0.5]]) { B.mt(MT.BOARD).cyl(0.32, 0.26, 0.42, 8, x, yP, z, 0x7a5a3e); B.mt(MT.PLAIN).sphere(0.3, x, yP + 0.5, z, 0x2f8a4a, 0.7, 6); for (const [dx, dz, c] of [[0.14, 0.05, 0xd6453a], [-0.1, 0.12, 0xe85a8a], [-0.05, -0.14, 0xf2c230]]) B.sphere(0.1, x + dx, yP + 0.66, z + dz, c, 1, 5); }
+    B.cyl(0.2, 0.16, 0.6, 8, -2.6, yP, sd + 4.0, 0x2f6a4a);
+    laterne(B, x0 + 0.6, sd + 1.2, 2.9, yP); lights.push([x0 + 0.6, yP + 3.1, sd + 1.2, 7]);
+    lights.push([(hx0 + hx1) / 2, hE - 0.5, zc, 8]);
+    W.mt(MT.PLAIN).box(1.6, 0.1, 0.3, (hx0 + hx1) / 2, hE - 0.42, zc, 0xfff2d0);
+    for (const [i, z] of [[0, z0 - 0.9], [1, z1 + 0.9]]) {
+      B.cyl(0.05, 0.07, 6.2, 6, x0 + 0.4, 0, z, 0xdfe3e8); B.sphere(0.09, x0 + 0.4, 6.25, z, 0xc8a24a, 1, 6);
+      B.add(new THREE.BoxGeometry(1.5, 0.9, 0.03), i ? red : 0xf4f1ea, B.mat(x0 + 1.2, 5.6, z)); B.add(new THREE.BoxGeometry(1.5, 0.3, 0.035), i ? 0xf4f1ea : red, B.mat(x0 + 1.2, 5.6, z));
+    }
+  } else {
+    const x0 = -5.2, x1 = 2.4, z0 = -4.4, z1 = sd + 2.2, zc = (z0 + z1) / 2, yP = 0.2, hE = 3.0;
+    B.mt(MT.STONE).box(x1 - x0, 2, z1 - z0, (x0 + x1) / 2, -2, zc, PAL.stone);
+    B.mt(MT.CONCRETE).box(x1 - x0 + 0.2, yP, z1 - z0 + 0.2, (x0 + x1) / 2, 0, zc, 0xa9a9a4);
+    // Schutzdach über Schleife und Antrieb: vier Stahlstützen, Pultdach aus Blech
+    B.mt(MT.PLAIN);
+    for (const x of [x0 + 0.4, 0.9]) for (const z of [-1.5, z1 - 0.4]) B.box(0.18, hE - yP + (z < 0 ? 0.5 : 0), 0.18, x, yP, z, 0x4f5864);
+    B.mt(MT.METAL).box(0.9 - x0 + 0.9, 0.12, z1 + 1.9, (x0 + 0.4 + 0.9) / 2, hE + 0.22, (z1 - 1.9) / 2, 0x7a8590, 0, -0.105);
+    R.mt(MT.SNOW).box(0.9 - x0 + 0.9, 0.16, z1 + 1.9, (x0 + 0.4 + 0.9) / 2, hE + 0.36, (z1 - 1.9) / 2, PAL.snow, 0, -0.105);
+    // Antrieb: grüner Maschinenkasten, liegende Umlenkscheibe mit gelber Nabe, Seilführung zum Aufzugsgleis
+    B.mt(MT.LACK).rbox(1.5, 1.0, 1.1, x0 + 1.5, yP, sd / 2, 0x2f6a4a, 0.06);
+    B.mt(MT.PLAIN).cyl(1.15, 1.15, 0.14, 16, x0 + 1.5, yP + 1.05, sd / 2, dk); B.cyl(1.0, 1.0, 0.16, 16, x0 + 1.5, yP + 1.05, sd / 2, 0x8a939e); B.cyl(0.32, 0.32, 0.26, 10, x0 + 1.5, yP + 1.05, sd / 2, 0xf2c230);
+    limbBox(B, [x0 + 1.5, yP + 1.1, sd / 2 + 1.05], [1.5, ry - 0.2, sd], 0.05, 0.05, dk);
+    for (const a of [0.4, 2.0, 3.6, 5.2]) limbBox(B, [x0 + 1.5, yP + 1.22, sd / 2], [x0 + 1.5 + Math.cos(a) * 0.95, yP + 1.22, sd / 2 + Math.sin(a) * 0.95], 0.1, 0.03, 0x4f5864);
+    // Wärterhäuschen mit Fenster zur Bahn, Tür, Satteldach, Kamin
+    const cx = -1.2, cz = -3.1, cw = 2.6, cd = 2.2, ch = 2.3;
+    B.mt(MT.STONE).box(cw + 0.1, 0.3, cd + 0.1, cx, yP, cz, PAL.stoneD);
+    B.mt(MT.BOARD).box(cw, ch, cd, cx, yP + 0.3, cz, PAL.wood);
+    snowRoof(B, R, cx, yP + 0.3 + ch, cz, cw, cd, 0.9, 0.4, false, PAL.woodD);
+    winF(B, W, lights, cx, yP + 1.35, cz + cd / 2, 1.3, 0.9, 0, { shutter: 0x2f5d3a, glow: 4 });
+    doorF(B, W, cx + cw / 2, yP + 0.3, cz, 0.8, 1.9, 2, 0x5a3620);
+    // Ausstiegsgeländer, Hinweistafel, Signalleuchte
+    B.mt(MT.PLAIN);
+    for (let x = x0 + 0.3; x <= x1 - 0.2; x += 1.8) B.cyl(0.05, 0.05, 1.05, 5, x, yP, z1 - 0.15, 0x2f6a4a);
+    for (const y of [0.55, 1.05]) hcyl(B, 0.04, x1 - x0 - 0.5, (x0 + x1) / 2, yP + y, z1 - 0.15, 0x2f6a4a, 'x', 5);
+    tafel(B, x1 - 0.5, yP, -2.2, 1.4, 1.1, Math.PI / 2);
+    B.cyl(0.05, 0.05, 2.6, 5, 1.9, yP, sd + 1.3, dk); B.box(0.26, 0.6, 0.2, 1.9, yP + 2.6, sd + 1.3, dk); B.sphere(0.09, 1.9 - 0.11, yP + 3.05, sd + 1.3, 0x3ac06a, 1, 6); B.sphere(0.09, 1.9 - 0.11, yP + 2.78, sd + 1.3, 0x7a2a24, 1, 6);
+    lights.push([cx + cw / 2 + 0.4, yP + 2.3, cz, 5]);
+  }
+  B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
+  return { body: B.build(), roof: R.build(), win: W.build(), lights };
 }
 function makeSled() {
   const B = new GB();

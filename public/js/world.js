@@ -127,6 +127,9 @@ function genVillage(G) {
       const f = LANDMARK_FOOT[lm.id], ux = Math.cos(main.rot), uz = Math.sin(main.rot);
       const op = { x: main.x + ux * f[0] - uz * f[1], z: main.z + uz * f[0] + ux * f[1], w: f[2], d: f[3], rot: main.rot, pad: 6 };
       applyLevel(G, op, true); G.levels.push(op);
+      // der ganze Hof (Anbau, Terrasse) als Hindernis: sonst zählt nur das kleine OSM-Haus, und die Schneebank einer Piste
+      // oder die Böschung eines Gebäudes daneben läuft über die Terrasse – die Hütte steckt dann im Schnee
+      G.decor.push({ kind: 'teil', yard: true, real: true, x: op.x, z: op.z, rot: main.rot, v: 0, big: false, w: f[2], d: f[3], h: 0 });
     }
     G.decorGrid = null;
     for (const d of G.decor) for (const k of treesInRect(G, d.x, d.z, d.w, d.d, d.rot, 3)) G.treeAlive[k] = 0;
@@ -150,6 +153,49 @@ function genVillage(G) {
   }
   for (const op of G.levels) applyLevel(G, op, true);
   for (const d of G.decor) for (const k of treesInRect(G, d.x, d.z, d.w, d.d, d.rot, 6)) G.treeAlive[k] = 0;
+}
+
+// Gipfelkreuze: auf echten Karten dort, wo laut OpenStreetMap eines steht (M.peaks, tools/maps/build.js --gipfel). Kennt
+// die Karte weniger als vier Kreuze (oder gibt es gar keine Gipfeldaten, wie auf dem Fantasieberg), kommen die höchsten
+// Gipfel dazu, bis es vier sind. Jedes Kreuz rückt auf den höchsten Punkt des Spielgeländes in seiner Nähe (das Raster ist gröber als die
+// Wirklichkeit). Nur Zierde: kein Hindernis, nichts wird gespeichert. Ergebnis [{ x, z, name, ele }], je Spiel einmal berechnet.
+const CROSS_FALLBACK = 4;
+function summitCrosses(G) {
+  if (G._crosses) return G._crosses;
+  const out = [], M = CURMAP, in2 = (x, z) => x > PLAY_MIN + 40 && z > PLAY_MIN + 40 && x < PLAY_MAX - 40 && z < PLAY_MAX - 40;
+  // zum höchsten Punkt im Umkreis r steigen
+  const climb = (x, z, r) => {
+    let bx = x, bz = z, bh = th(G, x, z);
+    const st = Math.max(5, r / 6);
+    for (let dx = -r; dx <= r; dx += st) for (let dz = -r; dz <= r; dz += st) {
+      if (dx * dx + dz * dz > r * r) continue;
+      const h = th(G, x + dx, z + dz); if (h > bh + 0.01) { bh = h; bx = x + dx; bz = z + dz; }
+    }
+    return [bx, bz, bh];
+  };
+  const add = (x, z, name, ele, r) => {
+    const [cx, cz, h] = climb(x, z, r);
+    if (!in2(cx, cz) || inLake(cx, cz) || out.some((o) => Math.hypot(o.x - cx, o.z - cz) < 150)) return false;
+    out.push({ x: cx, z: cz, name: name || '', ele: ele || Math.round(h) }); return true;
+  };
+  const peaks = (M && M.peaks) || [];
+  for (const [x, z, e, c, n] of peaks) if (c && in2(x, z)) add(x, z, n, e, CELL * 1.5);
+  if (out.length < CROSS_FALLBACK) {
+    // zu wenige bekannte Kreuze: mit den höchsten benannten Gipfeln der Karte auffüllen (schon nach Höhe sortiert) …
+    for (const [x, z, e, c, n] of peaks) { if (out.length >= CROSS_FALLBACK) break; if (!c && n && in2(x, z)) add(x, z, n, e, CELL * 1.5); }
+    // … sonst die höchsten Kuppen des Rasters: Punkte, die alle Nachbarn im Umkreis von 6 Zellen überragen
+    if (out.length < CROSS_FALLBACK) {
+      const tops = [], R = 6;
+      for (let j = R; j < HN - R; j += 1) for (let i = R; i < HN - R; i += 1) {
+        const h = G.H[j * HN + i]; let top = true;
+        for (let b = -R; b <= R && top; b += 2) for (let a = -R; a <= R; a += 2) if ((a || b) && G.H[(j + b) * HN + i + a] > h) { top = false; break; }
+        if (top && in2(i * CELL, j * CELL)) tops.push([h, i * CELL, j * CELL]);
+      }
+      tops.sort((p, q) => q[0] - p[0]);
+      for (const [, x, z] of tops) { if (out.length >= CROSS_FALLBACK) break; add(x, z, '', 0, CELL); }
+    }
+  }
+  return (G._crosses = out);
 }
 
 // Wachsendes Dorf: neue Ferienhäuser entstehen unterhalb des Skigebiets (außerhalb der Grundstücke)
@@ -538,6 +584,14 @@ function planPath(G, type, ctrl, width, editOf) {
   // Bäume
   const treeSet = new Set();
   for (let k = 0; k < pts.length; k++) for (const t of treesNear(G, pts[k].x, pts[k].z, width / 2 + 3)) treeSet.add(t);
+  if (type === 'rodel') {
+    // Sommerrodelbahn: auch das Aufzugsgleis (RODEL.side daneben) und die beiden Stationen brauchen Platz
+    for (let k = 0; k < pts.length; k++) {
+      const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const end = k === 0 || k === pts.length - 1;
+      for (const t of treesNear(G, pts[k].x - (b.z - a.z) / L * RODEL.side * 0.6, pts[k].z + (b.x - a.x) / L * RODEL.side * 0.6, end ? 13 : width / 2 + 3 + RODEL.side * 0.6)) treeSet.add(t);
+    }
+  }
   res.trees = [...treeSet];
   let cost = (def.attraction ? def.base + def.perM * len : len * width * def.perM2) + res.gal.length * GALLERY_COST + bridgeCost(res.bridges, width);
   if (editOf) cost = Math.max(0, cost - (editOf.cost || 0) * 0.85) + 1500;
@@ -625,6 +679,7 @@ function buildPath(G, plan, editOf) {
   delete p.cum; // Streckenmaß der Langläufer und Rodler: nach einer Änderung neu aufbauen
   p.cost = (editOf ? editOf.cost : 0) + plan.cost;
   const n = p.pts.length;
+  p.cum = null; // Längentabelle (Loipe, Rodelbahnen) nach einem Umbau neu rechnen
   const oldG = p.groom, oldC = p.cannon;
   p.groom = new Float32Array(n).fill(1);
   p.cannon = new Float32Array(n);
@@ -829,6 +884,7 @@ function liftRoofs(G, l, hw) {
     decor = set;
   }
   for (const o of decor) {
+    if (o.yard) continue; // Hof eines besonderen Gebäudes: nur Fläche, kein Dach (das Haus selbst steht als eigener Eintrag da)
     if (!CURMAP) add(o, th(G, o.x, o.z), o.kind === 'kirche' ? CHURCH_H : o.kind === 'bus' ? 4 : (HOUSE_H[o.v] || 10) * 1.15);
     // echte Orte (makeTownBlocks): Wandhöhe plus Dach und Kamin; Kirchen nach Größe skaliert
     else if (o.kind === 'kirche') add(o, low(o), CHURCH_H * clamp(Math.sqrt(o.w * o.d) / 20, 0.6, 1.3));
@@ -843,6 +899,7 @@ function liftRoofs(G, l, hw) {
 // schlimmsten Stelle wird eine Nachbarstütze erhöht oder, wenn sie dafür zu hoch würde, eine neue Stütze gesetzt
 // (nicht auf Dächer, nicht ins Wasser). Beides hebt das Seil nirgends ab, deshalb wird es mit jedem Schritt besser.
 // Stützen werden nicht gespeichert: Beim Laden und nach Bauten in der Nähe (refreshLiftsNear) neu berechnet.
+const PYLON_RAMPX = 10; // Gittermasten: Anstieg des Bodenabstands vor den Stationen (× Abstand statt × 4)
 function liftSupports(G, l) {
   const d = LIFTS[l.type], g = l.g, len = g.len, stH = STATION_H[d.station];
   const S = [{ f: 0, x: g.ax, z: g.az, ground: g.ay, top: g.ay + stH, station: true }];
@@ -851,7 +908,9 @@ function liftSupports(G, l) {
   const clear = liftClear(d), tr = liftTrack(l.type), hw = tr + 3;
   // Mindesthöhe des Seils je Messpunkt (alle 4 m); in den Stationen keine, davor ansteigend bis zum vollen Abstand
   const N = Math.max(8, Math.ceil(len / 4)), R = new Float64Array(N + 1);
-  const half = liftStations(l)[0].w / 2, ramp = Math.max(40, clear * 4), cs = Math.min(clear, stH * 0.7);
+  // Gittermasten (3S, Pendelbahn) halten weit mehr Abstand zum Gelände als nötig, damit sie hoch über dem Tal schweben;
+  // vor den Stationen wächst dieser Abstand langsamer (RAMPX), sonst stünde gleich neben der Station ein 50-m-Mast
+  const half = liftStations(l)[0].w / 2, ramp = Math.max(40, clear * (d.pylon === 'lattice' ? PYLON_RAMPX : 4)), cs = Math.min(clear, stH * 0.7);
   for (let k = 0; k <= N; k++) {
     const s = k / N * len, ds = Math.min(s, len - s);
     if (ds <= half) { R[k] = -Infinity; continue; }
@@ -860,8 +919,19 @@ function liftSupports(G, l) {
     R[k] = ground + (ds - half >= ramp ? clear : cs + (clear - cs) * (ds - half) / ramp);
   }
   const roofs = liftRoofs(G, l, hw);
-  for (const r of roofs) for (let k = Math.max(0, Math.floor(r.f0 * N)); k <= Math.min(N, Math.ceil(r.f1 * N)); k++) if (R[k] > -Infinity) R[k] = Math.max(R[k], r.top + clear);
+  // über Dächern genügt Luft unter Sessel oder Kabine (bei den großen Bahnen weit weniger als der Abstand zum Gelände),
+  // vor den Stationen wie beim Gelände ansteigend: sonst verlangte ein Haus neben der Station einen Riesenmast davor
+  const hang = CARRIER_HANG[d.carrier] || 4, roofClear = Math.min(clear, hang + 4);
+  for (const r of roofs) for (let k = Math.max(0, Math.floor(r.f0 * N)); k <= Math.min(N, Math.ceil(r.f1 * N)); k++) {
+    if (R[k] === -Infinity) continue;
+    const ds = Math.min(k, N - k) / N * len - half, c0 = Math.min(roofClear, hang + 1.5);
+    R[k] = Math.max(R[k], r.top + (ds >= ramp ? roofClear : c0 + (roofClear - c0) * Math.max(0, ds) / ramp));
+  }
   const Rat = (f) => R[clamp(Math.round(f * N), 0, N)];
+  // übliche Stützenhöhe: nahe den Stationen niedriger (ab 40 % der vollen Höhe), das Seil steigt von der Station weg an.
+  // Wo Gelände oder Dächer mehr verlangen, erhöht die Schleife unten ohnehin.
+  const rampH = Math.max(60, d.pylonH * 5);
+  const stdH = (f) => d.ground ? d.pylonH : d.pylonH * Math.min(1, 0.4 + 0.6 * Math.max(0, Math.min(f, 1 - f) * len - half) / rampH);
   // Stützenplatz: nicht auf Dächern, nicht im Wasser; sonst ein Stück entlang der Trasse ausweichen (zwischen lo und hi)
   const spot = (f, lo, hi) => {
     for (const off of [0, 5, -5, 10, -10, 15, -15, 20, -20, 30, -30, 40, -40]) {
@@ -875,7 +945,7 @@ function liftSupports(G, l) {
   const sp = d.pylonSp || 120, n = Math.max(0, Math.round(len / sp) - 1);
   for (let k = 1; k <= n; k++) {
     const p = spot(k / (n + 1), (k - 0.5) / (n + 1), (k + 0.5) / (n + 1));
-    if (p) { p.top = p.ground + d.pylonH; S.push(p); }
+    if (p) { p.top = Math.max(p.ground + stdH(p.f), Rat(p.f) + 0.3); S.push(p); }
   }
   S.push(end);
   const maxH = d.pylonH * (d.ground ? 1.3 : 2.2), minGap = (d.ground ? 10 : Math.min(sp * 0.25, 40)) / len;
@@ -893,7 +963,7 @@ function liftSupports(G, l) {
     }
     return w;
   };
-  const W = [];
+  const W = [], tried = new Set(); // tried: Plätze, an denen schon eine Stütze dicht an eine Engstelle gesetzt wurde
   for (let i = 0; i < S.length - 1; i++) W.push(spanLack(i));
   for (let it = 0; it < 150; it++) {
     let wi = -1;
@@ -913,11 +983,20 @@ function liftSupports(G, l) {
     raise([[a, worst], [b, worst]]);
     // neue Stütze, wenn Erhöhen nicht reicht oder die Stütze deutlich höher als üblich würde (Schlepplifte: fast immer)
     const p = (!best || best.over > d.pylonH * (d.ground ? 0.1 : 0.4)) && spot(f, a.f + minGap, b.f - minGap);
-    if (p) { p.top = Math.max(p.ground + d.pylonH, Rat(p.f) + 0.3, cableAt(S, d, len, p.f)); S.splice(wi + 1, 0, p); W.splice(wi, 0, null); redo(wi, wi + 1); continue; }
+    const put = (q) => { q.top = Math.max(q.ground + stdH(q.f), Rat(q.f) + 0.3, cableAt(S, d, len, q.f)); S.splice(wi + 1, 0, q); W.splice(wi, 0, null); redo(wi, wi + 1); };
+    if (p) { put(p); continue; }
     if (best) { for (const [s, dl] of best.list) s.top += dl; redo(wi - 1, wi + 1); continue; }
-    // weder noch (zu eng für eine neue Stütze): die Nachbarstütze trotzdem erhöhen; zwischen zwei Stationen geht nichts
-    if (!b.station && wu > 0.05) b.top += worst / wu;
-    else if (!a.station && wu < 0.95) a.top += worst / (1 - wu);
+    // weder noch (zu eng für eine neue Stütze im üblichen Abstand): lieber eine Stütze dicht an die Engstelle – auch
+    // kurz vor die Station – als die Nachbarstütze ins Uferlose zu erhöhen (bis 2.x standen so 50 bis 190 m hohe Masten
+    // vor Stationen, wenn gleich dahinter ein Haus oder eine Geländekante lag)
+    const lo2 = a.f + (a.station ? half + 5 : 8) / len, hi2 = b.f - (b.station ? half + 5 : 8) / len, p2 = hi2 > lo2 && spot(clamp(f, lo2, hi2), lo2, hi2);
+    if (p2 && !tried.has(Math.round(p2.f * len))) { tried.add(Math.round(p2.f * len)); put(p2); continue; }
+    // letzter Ausweg (Haus oder Felsstufe unmittelbar an der Station, kein Platz für eine Stütze): die Nachbarstütze
+    // erhöhen, so hoch es eben sein muss; zwischen zwei Stationen geht nichts
+    // (die Seite, die weniger steigen muss: liegt die Engstelle dicht an einer Stütze, wüchse die andere ins Uferlose)
+    const ra = !a.station && isFinite(needA), rb = !b.station && isFinite(needB);
+    if (ra && (!rb || needA <= needB)) a.top += needA;
+    else if (rb) b.top += needB;
     else { W[wi].k = -1; continue; }
     redo(wi - 1, wi + 1);
   }

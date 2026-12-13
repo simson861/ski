@@ -153,6 +153,22 @@ function liftComfort(l) {
   return Math.min(1, c);
 }
 
+// Baustil der Orte echter Karten (Anteile 0–1 der kleinen Häuser): fach = Fachwerk-Obergeschoss, schindel =
+// Schindelfassade, rot = rote Ziegeldächer, grau = Schiefer oder Blech; der Rest trägt ockerbraune Dachschindeln.
+// Welches Haus was bekommt, folgt aus seinem gespeicherten Zufallswert (makeTownBlocks), nichts davon wird gespeichert.
+const TOWN_STYLE = {
+  def: { fach: 0, schindel: 0.18, rot: 0.12, grau: 0.3 },        // Tirol, Vorarlberg
+  donautal: { fach: 0.3, schindel: 0.04, rot: 0.62, grau: 0.08 }, // Schwäbische Alb
+  fridingen: { fach: 0.3, schindel: 0.04, rot: 0.62, grau: 0.08 },
+  feldberg: { fach: 0.08, schindel: 0.4, rot: 0.3, grau: 0.25 },  // Schwarzwald
+  montafon: { fach: 0, schindel: 0.3, rot: 0.1, grau: 0.3 },
+  sellaronda: { fach: 0, schindel: 0.1, rot: 0.1, grau: 0.45 },
+};
+
+// Sommerrodelbahn: Aufzug und Abfahrt in m je Sekunde, Abstand der Schlitten in Spielminuten, Aufzugsgleis side m neben
+// der Bahn, Schienenhöhe rail über dem Weg; Fahrpreis fare € (Bahnen über per Meter Länge entsprechend mehr), höchstens
+// queue Gruppen stehen an
+const RODEL = { up: 26, down: [30, 38], gap: 2.5, side: 3.2, rail: 0.9, fare: 12, per: 700, queue: 12 };
 // Wege: Pisten (Winter), Wanderwege, Bike-Trails und Rodelbahn (Sommer)
 const PATHS = {
   piste: { name: 'Piste', icon: '⛷️', perM2: 0.28, width: [16, 70], defW: 32, season: 'winter',
