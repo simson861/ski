@@ -13,6 +13,31 @@ Deploys happen automatically via GitHub Actions on every push to `main` (`.githu
 
 Everything is written in German: UI text, code comments, commit messages and the changelog. Keep it that way.
 
+## Change X → also change Y
+
+Check this table before finishing a change. The details are in the sections below. "Caught by" says which check fails when the second half is forgotten; "–" means nothing catches it.
+
+| When you … | … also | Caught by |
+|---|---|---|
+| change anything the player can see | bump the version in all four places and add a `CHANGELOG` entry (see "Releasing a version") | – |
+| add a JS file | `<script>` in `templates/app.html` (order matters) and `FILES` in `templates/sw.js` | `js-check` |
+| add a persistent field to `G` | both `serialize` and `deserialize` (`world.js`), with a default for old saves; add it to `dropped` in `tools/sim-test.js` | `sim-test`, partly: old saves only via `dropped`; a field missing on both sides passes the round trip unnoticed |
+| add a daily counter to `G.today` | `newToday()` (`world.js`); old `G.history` entries lack it, so readers need a default | – |
+| change lifts, paths or buildings | `buildNav(G)`, usually `updatePathStatus` | – |
+| change buildings or the village | `refreshLiftsNear()` (lift supports are recomputed, never saved) | – (`sim-test` checks the clearance itself, not that this was called) |
+| add a building type | `BUILDINGS`, `BLEVELS`, `BDAYS` and `BUILD_H` (measured height per level; a missing entry silently counts as 12 m) in `data.js`; a case in `makeBuilding` and `levelExtras` (`models.js`); if needed `BSCALE`, `HUT_MUSIC` | – |
+| add a lit material (Lambert/Standard) | `S3.patchSun(mat)`, after other `onBeforeCompile` patches | – (look at `tools/shots.js` images) |
+| change the snow table (`G.snowTab`, `SNOW_N`, `SNOW_STEP`) | the shader copy `SNOW_TAB_GLSL` (terrain, trees, roofs) | – |
+| add an event | `show` window in `EVENTS`, a case in `eventSpot`, visuals in `Show.venue`/`Show.course`, a text in `EVENT_TEASER` | – |
+| emit a new `Bus` event from the simulation | a branch in `UI.onEvent` (the simulation never touches the DOM) | – |
+| add a button to a sheet that only navigates | class `view-ok`, otherwise it is disabled in `viewing` mode | – |
+| add a mode that takes over the screen (like `Photo`, `Ride`) | the `Photo.active`/`Ride.active` checks in `input.js`, `main.js` and `ui.js` | – |
+| add a database table | a new migration (append-only) and the required-table list in `App::health()` | CI (migrations only) |
+| add an external resource or inline code | a deliberate change to `Http::CSP` | `csp-test` |
+| fix a simulation bug | a `sim-test` scenario that reproduces it | – |
+| change balancing or anything that moves money | `tools/economy-sim.js` before and after, averaged over several seeds | – |
+| change graphics | `tools/bench-run.js` old/new alternating, `tools/shots.js` before/after | – |
+
 ## Commands
 
 ```bash
@@ -101,7 +126,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
 
 - **Script order:** Classic `<script>` files, not modules. Every top-level `const`/`function` is a global shared across files, so the order in `templates/app.html` matters:
 
-  util → data → maps → terrain → world → nav → sim → models → scene → show → sound → input → icons → ui → photo → savefile → tutorial → news → cloud → bench → demo → admin → main
+  util → data → maps → terrain → world → nav → sim → models → scene → show → sound → input → icons → ui → photo → ride → savefile → tutorial → news → cloud → bench → demo → admin → main
 
 - **Game state `G`:** one plain object created by `newGame()` or `deserialize()` in `world.js`.
   - `world.js` also holds building without a grid (`plan*`/`build*`/`place*` functions; the build functions pay themselves), land purchase and `serialize`/`deserialize`.
@@ -154,6 +179,11 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
   - `viewing`: read-only view of another player's resort (Hall of Fame) or of any save (admin). In this mode nothing is saved, and `UI.lockView()` disables all buttons and inputs in sheets except those with class `view-ok` and those inside `.tabs`. New purely navigational buttons need `view-ok`.
   - `Bench.on`: the benchmark from `?bench=1`.
   - `ctxLost`: the WebGL context is gone (`setupContextLoss`). The frame loop draws nothing and the clock stops. If the browser restores the context, three.js re-uploads everything by itself. If not within `CTX_WAIT` ms while visible, the game saves and reloads; `sessionStorage` `pg-resume` reopens the same slot and camera (`resume()`). A second loss within 60 s shows a „Neu laden“ button instead of reloading again.
+- **Self-ride (`ride.js`, „Selbst fahren“):** the player skis a piste (in summer: bikes a trail) in a chase view, started from the path sheet (`Ride.can(p)` → `Ride.start(p)`, also allowed in `viewing` mode). It is its own state next to the simulation, like photo mode: nothing is saved, and guests keep moving at speed 1 (`G.speed` is restored in `Ride.stop()`).
+  - The ride runs in real seconds, not game minutes: `Ride.tick(dt)` is called from the frame loop in `main.js`. All tuning constants are in `RIDE` (`RIDE.time` is a 2× time lapse; the shown speed is scaled by `RIDE.show`).
+  - While `Ride.active`, `Input` forwards keys and pointers to `Ride.key`/`pdown`/`pmove`/`pup` and does nothing else. Steering by tilting the device is optional (`Ride.tilt`, remembered in `Store`).
+  - Camera: `Ride.reset` sets `S3.ride`, and `updateCamera` then leaves the camera to `Ride.camera()`. `S3.photo` is switched on for the near detail level of all models. `Ride.stop()` restores camera, field of view and speed.
+  - At a lift's lower station the player can ride up (`liftAt` → `board` → `liftStep` → `unboard`).
 - **Persistence:**
   - `Slots` (`savefile.js`) stores up to 5 saves in localStorage via the guarded `Store`.
   - `Cloud` (`cloud.js`) syncs each slot with the server (revisions, conflicts, deletions), handles the nickname prompt and redirects to `/login` (`?gesperrt=1` when blocked).

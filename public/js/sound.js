@@ -180,14 +180,15 @@ const Music = {
   // welche Stücke an einer Hütte laufen: tagsüber gemütlich, ab 14 Uhr Après-Ski bzw. im Sommer Blasmusik
   hutList(G, b) {
     const pm = G.time >= 840;
-    if (G.season !== 'winter') return pm ? ['almfest', 'stubenlicht'] : ['stubenlicht', 'almfest'];
-    if (b.type === 'schirmbar' || b.type === 'gaudialm') return pm ? ['huettengaudi', 'pistengaudi'] : ['pistengaudi'];
-    return pm ? ['huettengaudi', 'stubenlicht'] : ['stubenlicht'];
+    if (G.season !== 'winter') return pm ? ['almfest', 'zirbenstube', 'stubenlicht'] : ['stubenlicht', 'zirbenstube', 'almfest'];
+    if (b.type === 'schirmbar' || b.type === 'gaudialm') return pm ? ['huettengaudi', 'schneegestoeber', 'pistengaudi'] : ['pistengaudi', 'schneegestoeber'];
+    return pm ? ['huettengaudi', 'schneegestoeber', 'stubenlicht'] : ['stubenlicht', 'zirbenstube'];
   },
+  // Hintergrund: morgens (bis 10 Uhr) Sonnenaufgang, abends (ab 17:30) ruhige Nachtstücke
   bgList(G) {
-    const eve = G.time >= 1050 || G.time < DAY_START;
-    if (G.season !== 'winter') return eve ? ['winterabend', 'gipfelblick'] : ['gipfelblick'];
-    return eve ? ['winterabend', 'gipfelblick'] : ['neuschnee', 'gipfelblick'];
+    const eve = G.time >= 1050 || G.time < DAY_START, morn = !eve && G.time < 600;
+    if (G.season !== 'winter') return eve ? ['sternennacht', 'winterabend'] : morn ? ['morgenrot', 'sommerwiese', 'gipfelblick'] : ['sommerwiese', 'gipfelblick'];
+    return eve ? ['winterabend', 'sternennacht'] : morn ? ['morgenrot', 'neuschnee', 'gipfelblick'] : ['neuschnee', 'sonnenhang', 'gipfelblick'];
   },
   // alle ~0,25 s aus der Spielschleife (G = null auf dem Startbildschirm)
   update(G, S) {
@@ -195,7 +196,7 @@ const Music = {
     if (!this.on || !Sound.on || !ac || ac.state !== 'running' || document.hidden) { this.stopAll(); return; }
     const cam = S.cam;
     // --- Hütten (bzw. Titellied auf dem Startbildschirm) ---
-    let list = null, vol = 0, cutoff = 16000;
+    let list = null, vol = 0, cutoff = 16000, ev = null;
     if (!G) { list = ['pistengaudi']; vol = MUSIC_VOL.title; }
     else {
       let best = null, bd = 1e9;
@@ -209,14 +210,16 @@ const Music = {
       const c = clamp(1 - bd / 380, 0, 1);
       if (best && c > 0) { list = this.hutList(G, best); vol = MUSIC_VOL.hut * Math.pow(c, 1.5); cutoff = 450 * Math.pow(2, c * 5.2); }
       // läuft gerade ein Event mit Musik (Konzert, Party, Bergfest), übertönt es in seiner Nähe die Hütten
-      const ev = Show.cur && Show.cur.music && Show.cur.G === G ? Show.cur : null;
+      ev = Show.cur && Show.cur.music && Show.cur.G === G ? Show.cur : null;
       const ce = ev ? clamp(1 - Math.hypot(ev.x - cam.x, ev.z - cam.z, cam.dist * 0.25) / 650, 0, 1) : 0;
-      if (ce > 0 && ce >= c * 0.6) { list = ev.music; vol = MUSIC_VOL.hut * 1.2 * Math.pow(ce, 1.3); cutoff = 450 * Math.pow(2, ce * 5.2); }
+      if (!(ce > 0 && ce >= c * 0.6)) ev = null;
+      else { list = ev.music; vol = MUSIC_VOL.hut * 1.2 * Math.pow(ce, 1.3); cutoff = 450 * Math.pow(2, ce * 5.2); }
     }
     const H = this.hut, key = list ? list.join() : H.key;
     if (key !== H.key) { // andere Stücke gefragt: das laufende ausblenden, das neue beginnt von vorn
       if (H.cur) this.drive(H.cur, 0);
-      H.key = key; H.i = 0; H.cur = null;
+      // Hütten beginnen mit einem zufälligen Stück der Reihe (Abwechslung), Events mit ihrem ersten (Lied des Stars)
+      H.key = key; H.i = list && G && !ev ? Math.floor(Math.random() * list.length) : 0; H.cur = null;
     }
     if (list && !H.cur && vol > 0.002) { H.cur = this.track(list[H.i % list.length]); if (H.cur.el) { H.cur.el.currentTime = 0; H.cur.ended = false; } }
     if (H.cur && H.cur.ended && list) { // Stück zu Ende: das nächste der Reihe

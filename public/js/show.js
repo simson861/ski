@@ -232,6 +232,7 @@ const Show = {
     };
     const end = c.spot;
     if (c.id === 'rennen') {
+      c.music = ['skirennen', 'pistengaudi'];
       // Tore abwechselnd rot und blau; die Läufer starten einzeln und fahren um die Tore
       const GAP = 30, D0 = 60, amp = W * 0.2, gates = [];
       for (let d = D0, i = 0; d < L - 45 && i < 120; d += GAP, i++) { const q = at(d, (i % 2 ? -1 : 1) * (amp + 1.2)); gates.push({ x: q.x, z: q.z, ry: Math.atan2(q.dx, q.dz), col: i % 2 ? 0x2f74e0 : 0xe2392f }); }

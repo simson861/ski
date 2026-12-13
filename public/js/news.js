@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '2.57.1', items: [
+    '🎤 Die Stars singen jetzt selbst: Hansi Hüttenkracher, DJ Lawine und Resi Alpenglühn haben beim Berg-Konzert ihr eigenes Lied, die Après-Ski-Party hat ihre eigene Hymne',
+    '🏁 Beim Skirennen läuft am Zielhang jetzt Rennmusik mit Kuhglocken und Stadionsprecher',
+    '🎶 Mehr Abwechslung in den Hütten: neue gemütliche Stubenmusik am Vormittag, ein Gaudi-Duett am Nachmittag, und jede Hütte fängt mit einem anderen Lied an',
+    '🌄 Neue Hintergrundmusik: ein Sonnenaufgang am Morgen, ein sonniger Skitag, ein Sommertag auf der Alm und eine ruhige Sternennacht am Abend',
+  ] },
   { v: '2.57.0', items: [
     '🏔️ Neues Skigebiet: der Feldberg im Schwarzwald – mit 1.493 m der höchste Berg Deutschlands außerhalb der Alpen. Du startest in Feldberg-Ort mit Feldbergbahn und Zeigerbahn; Seebuck, Grafenmatt, Fahl, Herzogenhorn und Todtnauberg warten darauf, dass du sie verbindest',
     '🚑 Die Pistenrettung rückt jetzt wirklich aus: Manche Stürze gehen nicht glimpflich aus, dann liegt der Gast auf der Piste und wartet auf Hilfe. Die nächste Station mit einem freien Team schickt Retter los – du siehst sie unterwegs',
