@@ -14,6 +14,10 @@ const SPAWN = { x: 3200, z: 5380 };
 let VALLEY_Z = 4780;           // fiktive Karte: ab hier Talboden
 const LAKE = { x: 2080, z: 5470, r: 165 };     // Bergsee im Tal (nur fiktive Karte)
 let CURMAP = null;             // geladene echte Karte (oder null für die fiktive)
+// Laubbäume (Buche, Ahorn) als Mischwald unterhalb dieser Höhe in Metern; nur Grafik, die Baumliste bleibt gleich.
+// Ohne Eintrag: Alpentäler bis 1000 m, Fantasieberg bis 1150 m. Donautal und Fridingen: Buchenwald der Alb.
+const LEAF_ALT = { donautal: 99999, fridingen: 99999, feldberg: 1350, sonnenkopf: 1100, montafon: 1050 };
+const leafAlt = () => (CURMAP ? LEAF_ALT[CURMAP.id] ?? 1000 : 1150);
 // Besondere echte Gebäude je Karte: Das OSM-Haus bei `at` bekommt ein eigenes Modell (makeLandmark in models.js); weitere
 // OSM-Häuser im Umkreis r gehören dazu (Anbauten) und werden nicht gezeichnet. Die Lage kommt aus den Kartendaten.
 // Neues Modell: Eintrag hier, Grundfläche in LANDMARK_FOOT, Fall in makeLandmark.

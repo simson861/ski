@@ -71,6 +71,16 @@ function thRaw(G, x, z) {
   const H = G.H, a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];
   return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
 }
+// Höhe ohne Felswände, bitgenau wie th() vor ihnen: abgetragene Rasterpunkte nehmen ihren Wert vor dem Abtrag (plus
+// Einebnungen seither), sonst das Raster – gleiche Rechnung, gleiche Rundung (Baumliste, siehe genTreesReal)
+function thNat(G, x, z) {
+  const C = CURMAP && CURMAP.cl; if (!C) return thRaw(G, x, z);
+  const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, H = G.H, D = C.D, Hn = CURMAP.Hnat, Hc = CURMAP.H;
+  const v = (k) => (D[k] ? Hn[k] + (H[k] - Hc[k]) : H[k]);
+  const a = v(hIdx(i, j)), b = v(hIdx(i + 1, j)), c = v(hIdx(i, j + 1)), d = v(hIdx(i + 1, j + 1));
+  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
 // Felswände (Maps.cliffPrep): bergseitig der Linie die dort abgetragenen Meter wieder dazu, talseitig 0. So springt die
 // Höhe genau an der Wand vom natürlichen Gelände oben auf das abgetragene unten. all: ohne Seitentest (natürliches Gelände)
 function cliffAdd(x, z, all) {
@@ -203,8 +213,8 @@ function applyLevel(G, op, compute = true) {
 function genTreesReal(G, r, nz2) {
   const M = CURMAP, S = WORLD > 10000 ? 25 : 22, n = Math.floor(WORLD / S), out = [];
   // Höhe und Neigung ohne Felswände (wie vor ihnen): Die Baumliste bleibt gleich, gefällte Bäume in Spielständen (Index) stimmen
-  const C = M.cl, hN = (x, z) => thRaw(G, x, z) + cliffAdd(x, z, true), e = CELL * 0.8;
-  const slope = C ? (x, z) => Math.hypot(hN(x + e, z) - hN(x - e, z), hN(x, z + e) - hN(x, z - e)) / (2 * e) : (x, z) => tslope(G, x, z);
+  const C = M.cl, hN = (x, z) => thNat(G, x, z), e = CELL * 0.8;
+  const slope = C ? (x, z) => Math.hypot((hN(x + e, z) - hN(x - e, z)) / (2 * e), (hN(x, z + e) - hN(x, z - e)) / (2 * e)) : (x, z) => tslope(G, x, z);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = (i + 0.15 + r() * 0.7) * S, z = (j + 0.15 + r() * 0.7) * S;
     const h = C ? hN(x, z) : th(G, x, z), line = 1950 + (nz2.n2(x / 900, z / 900) - 0.5) * 260;

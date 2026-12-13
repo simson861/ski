@@ -2903,8 +2903,8 @@ function lowHull(m) {
 // ---------- Bäume ----------
 // Eigene Geometrie je Art mit Farbe je Eckpunkt (Schattierung in der Krone: innen und unten dunkler, Spitzen heller)
 // und aSnow: wie viel Schnee dort liegen kann (0…1). Wie weiß ein Baum ist, steuert der Shader (uTreeSnow).
-// Arten: 0 Fichte, 1 Zirbe, 2 Lärche (im Winter kahl). Höhe rund 12–15 m bei Maßstab 1.
-const TREE_KINDS = 3;
+// Arten: 0 Fichte, 1 Zirbe, 2 Lärche (im Winter kahl), 3 Laubbaum (Buche, Ahorn; im Winter kahl). Höhe rund 12–15 m bei Maßstab 1.
+const TREE_KINDS = 4;
 class TB {
   constructor(seed) { this.p = []; this.n = []; this.c = []; this.s = []; this.r = mulberry32(seed); }
   // Eckpunkt: Position, Normale (wird normiert), Farbe (Zahl), Helligkeit, Schnee
@@ -2979,6 +2979,28 @@ function makeTree(kind, winter) {
       T.blob(Math.cos(a) * rr, y, Math.sin(a) * rr, 1.1 + T.r() * 0.5, 0.8 + T.r() * 0.4, 1.1 + T.r() * 0.5, col, 0.9, 6.4);
     }
     T.blob(0.3, 8.9, -0.2, 1.1, 1.0, 1.1, col, 1.05, 6.4); T.blob(-0.6, 8.2, 0.7, 0.9, 0.8, 0.9, col, 1.0, 6.4);
+  } else if (kind === 3 && !winter) { // Laubbaum im Sommer: runde, hellere Krone aus Büscheln
+    T.trunk(0.27, 0.17, 6.4, 5, 0x5b5048);
+    const col = 0x4c7a2f;
+    T.blob(0, 8.4, 0, 2.7, 2.5, 2.7, col, 0.72, 8.4); // dunkler Kern
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2 + T.r() * 0.8, rr = 1.7 + T.r() * 0.5, y = 7.3 + T.r() * 2.4;
+      T.blob(Math.cos(a) * rr, y, Math.sin(a) * rr, 1.7 + T.r() * 0.4, 1.4 + T.r() * 0.3, 1.7 + T.r() * 0.4, col, 0.95, 8.4);
+    }
+    T.blob(0.2, 10.7, -0.1, 1.7, 1.3, 1.7, col, 1.1, 8.4);
+  } else if (kind === 3) { // Laubbaum im Winter: kahl, Äste schräg nach oben, an den Enden gegabelt
+    T.trunk(0.27, 0.08, 12.5, 5, 0x6a6058);
+    for (let i = 0; i < 7; i++) {
+      const f = i / 6, R = 3.4 * Math.sin(Math.PI * (0.22 + 0.7 * f)) + 0.4, y = 4.6 + i * 1.15, rot = T.r() * 6.28;
+      for (let k = 0; k < 5; k++) {
+        const a = rot + k / 5 * Math.PI * 2 + (T.r() - 0.5) * 0.5, cx = Math.cos(a), cz = Math.sin(a), px = -cz * 0.09, pz = cx * 0.09;
+        const mx = cx * R * 0.55, mz = cz * R * 0.55, my = y + R * 0.4, ex = cx * R, ez = cz * R, ey = y + R * 0.75;
+        T.v(px, y + 0.06, pz, 0, 1, 0, 0x6a6058, 0.85, 0.3); T.v(ex, ey, ez, cx, 0.5, cz, 0x7a6f66, 1.0, 0.2); T.v(-px, y - 0.06, -pz, 0, 1, 0, 0x6a6058, 0.85, 0.3);
+        // Gabel: vom halben Ast seitlich nach oben
+        const s2 = (k % 2 ? 1 : -1) * 0.8, fx = mx + (cx - cz * s2) * R * 0.45, fz = mz + (cz + cx * s2) * R * 0.45;
+        T.v(mx + px * 0.6, my + 0.04, mz + pz * 0.6, 0, 1, 0, 0x6a6058, 0.9, 0.25); T.v(fx, my + R * 0.5, fz, cx, 0.5, cz, 0x7a6f66, 1.0, 0.2); T.v(mx - px * 0.6, my - 0.04, mz - pz * 0.6, 0, 1, 0, 0x6a6058, 0.9, 0.25);
+      }
+    }
   } else if (!winter) { // Lärche im Sommer: hell und licht
     T.trunk(0.18, 0.1, 4, 5, 0x5a4434);
     const N = 7;
@@ -2998,6 +3020,13 @@ function makeTree(kind, winter) {
       }
     }
   }
+  return T.build();
+}
+// Latsche (Legföhre) an der Baumgrenze: flacher, breiter Busch aus zwei Büscheln, rund 1,5 m hoch (nur aus der Nähe)
+function makeBush(winter) {
+  const T = new TB(331 + (winter ? 5 : 0)), col = winter ? 0x1f3d2c : 0x2a4a30;
+  T.blob(0, 0.7, 0, 1.6, 0.75, 1.3, col, 0.8, 0.6);
+  T.blob(1.0, 0.55, 0.5, 1.0, 0.6, 0.9, col, 0.95, 0.6);
   return T.build();
 }
 function makeRock() {

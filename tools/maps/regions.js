@@ -8,16 +8,16 @@ module.exports = [
   // Sellaronda: Runde um den Sellastock über vier Pässe (Grödner Joch, Campolongo, Pordoi, Sellajoch), im Süden die
   // Marmolata mit Gletscherbahn ab Malga Ciapela, dazu das Fassatal (Col Rodella, Ciampac, Buffaure, Catinaccio), Gröden
   // mit Seceda und Col Raiser und im Westen die Seiser Alm – deshalb 26 km (Raster rund 100 m)
-  { id: 'sellaronda', name: 'Sellaronda & Dolomiten', sub: 'Gröden · Seiser Alm · Alta Badia · Arabba · Fassatal · Marmolata', lat: 46.5025, lon: 11.7575, world: 26000, town: { name: 'Wolkenstein in Gröden', lat: 46.5556, lon: 11.7580 },
+  { id: 'sellaronda', name: 'Sellaronda & Dolomiten', sub: 'Gröden · Seiser Alm · Alta Badia · Arabba · Fassatal · Marmolata', lat: 46.5025, lon: 11.7575, world: 26000, cliffMax: 220, rockTint: 1.7, town: { name: 'Wolkenstein in Gröden', lat: 46.5556, lon: 11.7580 },
     names: { 'Kanzenei': 'Canazei', 'Campitello di Fassa - Ciampedel': 'Campitello' } },
   { id: 'soelden', name: 'Sölden', sub: 'Ötztal · Gaislachkogl · Giggijoch · Gletscher', lat: 46.953, lon: 10.982, world: 12800, town: { name: 'Sölden', lat: 46.9655, lon: 11.0076 } },
   { id: 'sonnenkopf', name: 'Sonnenkopf', sub: 'Klösterle · Klostertal', lat: 47.118, lon: 10.068, world: 9600, town: { name: 'Klösterle', lat: 47.1305, lon: 10.0597 } },
   { id: 'montafon', name: 'Silvretta Montafon', sub: 'Schruns · St. Gallenkirch · Gaschurn', lat: 47.037, lon: 9.975, world: 12800, town: { name: 'Schruns', lat: 47.0797, lon: 9.9192 } },
   // Feldberg im Schwarzwald: höchster Berg Deutschlands außerhalb der Alpen (1.493 m), Liftverbund mit Seebuck,
   // Grafenmatt, Fahl und Todtnauberg; Hauptort Feldberg-Ort auf rund 1.230 m an der Passhöhe
-  { id: 'feldberg', name: 'Feldberg', sub: 'Schwarzwald · Seebuck · Fahl · Todtnauberg', lat: 47.852, lon: 8.000, world: 9600, town: { name: 'Feldberg-Ort', lat: 47.8586, lon: 8.0357 } },
+  { id: 'feldberg', name: 'Feldberg', sub: 'Schwarzwald · Seebuck · Fahl · Todtnauberg', lat: 47.852, lon: 8.000, world: 9600, cliffMax: 40, town: { name: 'Feldberg-Ort', lat: 47.8586, lon: 8.0357 } },
   // alte Karte: nur noch für bestehende Spielstände (nicht in der Gebietsauswahl)
-  { id: 'fridingen', hidden: true, name: 'Fridingen an der Donau', sub: 'Oberes Donautal bis Beuron', lat: 48.035, lon: 8.950, world: 9600, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 } },
+  { id: 'fridingen', hidden: true, name: 'Fridingen an der Donau', sub: 'Oberes Donautal bis Beuron', lat: 48.035, lon: 8.950, world: 9600, rockTint: 2.1, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 } },
   // Skiarena Donautal: Fridingen, Mühlheim an der Donau und Neuhausen ob Eck. Im Jahr 2040 bringt eine kleine Eiszeit
   // wieder Schnee auf die Schwäbische Alb – kälter als heute, aber weniger Schnee als in den Alpen (siehe climate()).
   { id: 'donautal', name: 'Skiarena Donautal', sub: 'Fridingen · Mühlheim · Neuhausen ob Eck · Winter 2040', lat: 48.015, lon: 8.930, world: 12800, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 },

@@ -3,14 +3,16 @@
 
 let TEX = 2048;               // Kantenlänge der Geländetextur (S3.splatRes: 4096 ab „Hoch“, sonst 2048)
 const QUAL = {
-  niedrig: { name: 'Niedrig', close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
-  mittel:  { name: 'Mittel', close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 2048 },
-  hoch:    { name: 'Hoch', close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 4096 },
-  ultra:   { name: 'Ultra', close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true, tex: 4096 },
+  niedrig: { name: 'Niedrig', coarse: 0, close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
+  mittel:  { name: 'Mittel', coarse: 0, close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 2048 },
+  hoch:    { name: 'Hoch', coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 4096 },
+  ultra:   { name: 'Ultra', coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
 const PLACE_FAR = [Infinity, 12000, 9000, 3000];
+// coarse: ab dieser Entfernung (m) zeichnen Geländekacheln des feinen Netzes (mesh 2) nur jeden zweiten Punkt – in der
+// Ferne wären die Dreiecke nur wenige Bildpunkte groß, und der Gelände-Shader liefe an ihren Kanten vielfach doppelt
 // close: Reichweite der Nahstufe (Nahmodelle von Fahrzeugen und Figuren) in Metern zur Kamera; 0 = keine Nahstufe
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
 // Nahstufe der Ortshäuser echter Karten: Kachelgröße, größte Kameraentfernung, Abstand über dem Radius (QUAL.town) bis zum Wegräumen
@@ -22,6 +24,7 @@ const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je K
 const TREE_CHUNK = 320;  // Wald-Chunks in Metern
 const IMP_W = 9, IMP_H = 16; // Rahmen der Baum-Fernbilder in Metern (alle Arten)
 const BCELL = 320;       // Zellgröße für zusammengeführte Gebäude in Metern
+const ROCK_REGION = 1280; // Felsblöcke: Regionen in Metern (je ein Netz, Sichtbarkeitsprüfung je Region)
 const CLOUDY = ['wolken', 'schnee', 'nebel', 'sturm', 'regen', 'gewitter'];
 
 // Bergschatten: Schattenmasken im Abstand von SUN_STEP Spielminuten, dazwischen wird überblendet.
@@ -58,15 +61,17 @@ const WATER_GLSL = `
     vec2 q2 = mat2(0.8, -0.6, 0.6, 0.8) * q, q3 = mat2(0.28, 0.96, -0.96, 0.28) * q;
     return smoothstep(0.38, 0.66, tNoise(q * 0.028) * 0.55 + tNoise(q2 * 0.071 + 3.1) * 0.3 + tNoise(q3 * 0.19 + 7.7) * 0.15);
   }
-  // vier Wellenzüge aus verschiedenen Richtungen (3–17 m), Phase leicht verzerrt; Steigung analytisch, daher glatt
+  // zwei Wellenzüge (11 und 17 m, Phase verzerrt) und ein ziehendes Rauschmuster (Steigung aus Differenzen). Früher vier
+  // gerade Wellenzüge: Aus mittlerer Entfernung überlagerten sie sich zu einem regelmäßigen Gitter.
   vec3 waterNormal(vec2 p, float far) {
     float w = tNoise(p * 0.045) * 6.0 + tNoise(p * 0.011 + 7.0) * 9.0;
     vec2 g = vec2(0.0);
-    vec2 d1 = vec2(0.80, 0.60), d2 = vec2(-0.45, 0.89), d3 = vec2(0.97, -0.24), d4 = vec2(-0.71, -0.70);
-    g += d1 * 0.30 * cos(dot(d1, p) * 0.37 + uTime * 1.2 + w);
-    g += d2 * 0.22 * cos(dot(d2, p) * 0.57 + uTime * 1.5 + w * 1.3);
-    g += d3 * 0.16 * cos(dot(d3, p) * 0.90 + uTime * 1.9 - w);
-    g += d4 * 0.10 * cos(dot(d4, p) * 1.40 + uTime * 2.4 + w * 0.7);
+    vec2 d1 = vec2(0.80, 0.60), d2 = vec2(-0.45, 0.89);
+    g += d1 * 0.24 * cos(dot(d1, p) * 0.37 + uTime * 1.2 + w);
+    g += d2 * 0.18 * cos(dot(d2, p) * 0.57 + uTime * 1.5 + w * 1.3);
+    vec2 q = mod(p, 4096.0) * 0.16 + uTime * vec2(0.21, 0.13);
+    float n0 = tNoise(q);
+    g += vec2(tNoise(q + vec2(0.25, 0.0)) - n0, tNoise(q + vec2(0.0, 0.25)) - n0) * 1.3;
     g *= 0.18 * (1.0 - far);
     return normalize(vec3(-g.x, 1.0, -g.y));
   }
@@ -206,7 +211,7 @@ const S3 = {
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96) * (0.82 + 0.18 * vColor.g / max(0.001, max(vColor.r, max(vColor.g, vColor.b)))), vTSnow);');
     };
     this.matTreeV.customProgramCacheKey = () => 'treeV';
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null } };
     this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
     this.makeSky();
@@ -379,23 +384,50 @@ const S3 = {
     this.splatTex = new THREE.CanvasTexture(this.splat);
     this.splatTex.flipY = false;
     this.splatTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    // Detail-Rauschen (Schneestruktur)
-    if (!this.bumpTex) {
-      const nc = document.createElement('canvas'); nc.width = nc.height = 256;
-      const nx = nc.getContext('2d'), id = nx.createImageData(256, 256);
-      const nz = makeNoise(7), nz2 = makeNoise(8);
-      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-        // Windrippel + feines Korn, kachelbar über Torus-Koordinaten
-        const a = x / 256 * Math.PI * 2, b = y / 256 * Math.PI * 2;
-        const u = Math.cos(a) * 3 + 10, w = Math.sin(a) * 3 + 10, p = Math.cos(b) * 3 + 20, q = Math.sin(b) * 3 + 20;
-        const v = 128 + (nz.fbm(u + p, w + q, 4) - 0.5) * 150 + Math.sin((x + y * 0.35) / 256 * Math.PI * 2 * 9 + nz2.n2(u, p) * 4) * 18;
-        const o = (y * 256 + x) * 4; id.data[o] = id.data[o + 1] = id.data[o + 2] = v; id.data[o + 3] = 255;
-      }
-      nx.putImageData(id, 0, 0);
-      const bump = new THREE.CanvasTexture(nc); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.channel = 1;
-      this.bumpTex = bump;
-    }
+    // Bodendetail (Kachel 9 m): Relief für das Bump, dazu Helligkeit, Blumen und Steinchen für die Farbe aus der Nähe
+    this.bumpTex = this.detailTex(this.G.season === 'winter');
     this.buildTerrainMesh();
+  },
+  // kachelbare Detailtextur je Jahreszeit, 256 × 256:
+  // r Relief (Winter Windrippel und Korn, Sommer Grasbüschel), g Helligkeit, b Blumen (nur Sommer), a Steinchen (Geröll)
+  detailTex(winter) {
+    const key = winter ? 'w' : 's';
+    this._det = this._det || {};
+    if (this._det[key]) return this._det[key];
+    // als Datentextur: Eine Leinwand würde die Farbe mit dem Alpha-Kanal verrechnen (dort stehen hier die Steinchen)
+    const N = 256, D = new Uint8Array(N * N * 4);
+    // Wertrauschen mit P Gitterzellen je Kachel (P teilt 256): an den Rändern nahtlos
+    const tab = new Float32Array(65536), rr = mulberry32(77);
+    for (let i = 0; i < 65536; i++) tab[i] = rr();
+    const vn = (x, y, P, o) => {
+      const fx = x / N * P, fy = y / N * P, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+      const ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
+      const h = (i, j) => tab[((j % P) * P + (i % P) + o * 4099) & 65535];
+      return lerp(lerp(h(ix, iy), h(ix + 1, iy), ux), lerp(h(ix, iy + 1), h(ix + 1, iy + 1), ux), uy);
+    };
+    const fbm = (x, y, P, oct, o) => { let s = 0, a = 0.5, n = 0; for (let k = 0; k < oct; k++, a *= 0.5, P *= 2) { s += a * vn(x, y, P, o + k); n += a; } return s / n; };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const o = (y * N + x) * 4;
+      let r, g, b = 0;
+      if (winter) {
+        // Windrippel (9 Wellen je Kachel, schräg; y / 3 hält sie kachelbar) und Korn
+        r = 128 + (fbm(x, y, 4, 4, 0) - 0.5) * 150 + Math.sin((x + y / 3) / N * Math.PI * 2 * 9 + vn(x, y, 8, 9) * 4) * 18;
+        g = 128 + (fbm(x, y, 8, 3, 20) - 0.5) * 110;
+      } else {
+        // Grasbüschel, hellere und dunklere Flecken, Blumen in lockeren Gruppen
+        r = 128 + (vn(x, y, 64, 30) - 0.5) * 130 + (vn(x, y, 32, 31) - 0.5) * 70;
+        g = 128 + (fbm(x, y, 4, 3, 40) - 0.5) * 210;
+        const fl = vn(x, y, 128, 50), grp = vn(x, y, 8, 51);
+        b = smoothstep(0.8, 0.9, fl) * smoothstep(0.45, 0.65, grp) * 255;
+      }
+      const st = vn(x, y, 64, 60) * 0.7 + vn(x, y, 128, 61) * 0.3;
+      D[o] = clamp(r, 0, 255); D[o + 1] = clamp(g, 0, 255); D[o + 2] = b; D[o + 3] = smoothstep(0.62, 0.78, st) * 255;
+    }
+    const t = new THREE.DataTexture(D, N, N, THREE.RGBAFormat);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.channel = 1; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+    t.needsUpdate = true;
+    this._det[key] = t;
+    return t;
   },
   // Höhe für das Darstellungsnetz: bikubisch geglättet + feine Details
   meshHeight(x, z, H = this.G.H) {
@@ -451,6 +483,8 @@ const S3 = {
       idx.push(a, c, b, b, c, d);
     }
     const index = new THREE.BufferAttribute(tv * tv > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1);
+    const coarse = f > 1 && this.Q.coarse && tq % 2 === 0 ? this.coarseIndex(tq, tv) : null;
+    const Cl = CURMAP && CURMAP.cl;
     const grp = new THREE.Group();
     this.terrainTiles = [];
     for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
@@ -471,13 +505,51 @@ const S3 = {
       tg.computeBoundingSphere();
       const m = new THREE.Mesh(tg, this.terrainMat);
       m.receiveShadow = true;
-      m.userData.tile = { tx, ty, i0: tx * tq, j0: ty * tq, tv };
+      // Kacheln mit Felswänden bleiben fein (die Wände setzen auf dem feinen Netz auf)
+      let cliff = false;
+      if (Cl) for (let j = Math.floor(ty * tq / f); j <= Math.min(Cl.nc - 1, (ty + 1) * tq / f) && !cliff; j++) for (let i = Math.floor(tx * tq / f); i <= Math.min(Cl.nc - 1, (tx + 1) * tq / f); i++) if (Cl.near[j * Cl.nc + i]) { cliff = true; break; }
+      m.userData.tile = { tx, ty, i0: tx * tq, j0: ty * tq, tv, fine: index, coarse: cliff ? null : coarse, isCoarse: false };
       grp.add(m); this.terrainTiles.push(m);
     }
     this.terrain = grp;
     this.root.add(grp);
     this.levelsSeen = this.G.levels.length;
     this.buildCliffs();
+    this.updateTerrainLod(true);
+  },
+  // Index einer groben Kachel: innen 2 × 2 Zellen als ein Viereck, am Kachelrand bleiben alle Punkte (Fächer um die Zellmitte),
+  // damit grobe und feine Nachbarkacheln ohne Spalt aneinanderstoßen. Gleiche Drehrichtung wie das feine Netz.
+  coarseIndex(tq, tv) {
+    const V = (i, j) => j * tv + i, out = [];
+    for (let j = 0; j < tq; j += 2) for (let i = 0; i < tq; i += 2) {
+      const a = V(i, j), b = V(i + 2, j), c = V(i, j + 2), d = V(i + 2, j + 2);
+      if (i > 0 && j > 0 && i + 2 < tq && j + 2 < tq) { out.push(a, c, b, b, c, d); continue; }
+      // Umlauf a → c → d → b, Randseiten mit ihrem Mittelpunkt
+      const ring = [a];
+      if (i === 0) ring.push(V(i, j + 1));
+      ring.push(c);
+      if (j + 2 === tq) ring.push(V(i + 1, j + 2));
+      ring.push(d);
+      if (i + 2 === tq) ring.push(V(i + 2, j + 1));
+      ring.push(b);
+      if (j === 0) ring.push(V(i + 1, j));
+      const m = V(i + 1, j + 1);
+      for (let k = 0; k < ring.length; k++) out.push(m, ring[k], ring[(k + 1) % ring.length]);
+    }
+    return new THREE.BufferAttribute(tv * tv > 65535 ? new Uint32Array(out) : new Uint16Array(out), 1);
+  },
+  // ferne Kacheln grob, nahe fein (mit Abstand zwischen Ein- und Ausschalten gegen Flackern)
+  updateTerrainLod(force) {
+    if (!this.terrainTiles) return;
+    const D = this.photo || this.ride ? Infinity : this.Q.coarse || Infinity, p = this.camera.position;
+    for (const m of this.terrainTiles) {
+      const t = m.userData.tile;
+      if (!t.coarse) continue;
+      const s = m.geometry.boundingSphere, d = s.center.distanceTo(p) - s.radius;
+      const want = t.isCoarse ? d > D * 0.9 : d > D * 1.1;
+      if (want === t.isCoarse && !force) continue;
+      t.isCoarse = want; m.geometry.setIndex(want ? t.coarse : t.fine);
+    }
   },
   // Raster, wie es zu sehen ist: oberhalb von Felswänden das natürliche Gelände statt des Abtrags (Bergschatten, Relief)
   visH() {
@@ -729,26 +801,28 @@ const S3 = {
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
   patchTerrain(mat, o = {}) {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: this.forestTex || null }, uWorld: { value: WORLD }, uTnTex: { value: null } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: this.forestTex || null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null } };
     const forest = !!o.forest;
     if (!this.contourU) {
       const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
       this.contourU = { uContour: { value: 0 }, uCMask: { value: t }, uCSet: { value: new THREE.Vector3(1, 0, 0) } };
     }
-    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU, ...this.snowU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
+    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU, ...this.snowU } : o.snow ? { ...this.snowU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
-    const sparkle = !!o.sparkle;
+    const sparkle = !!o.sparkle, snow = !!o.snow;
     mat.onBeforeCompile = (sh) => {
       const sunOn = forest && !this.legacy; // legacy: Shader wie vor den Bergschatten (nur für den A/B-Vergleich im Benchmark)
+      const snowOn = (forest || snow) && !this.legacy; // Schneedecke nach der Simulation (Gelände und Panorama)
       Object.assign(sh.uniforms, U);
+      this.hazeShader(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp; varying vec3 vWn;
         ${sunOn ? SUN_FRAG : 'float gSunL = 1.0;'}
-        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockTint; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
+        uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockTint; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform vec3 uForestCol; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         ${TERR_NOISE}
-        ${sunOn ? 'uniform sampler2D uTnTex;' + WATER_GLSL + SNOW_GLSL : ''}
+        ${sunOn ? 'uniform sampler2D uTnTex;' + WATER_GLSL : ''}${snowOn ? SNOW_GLSL : ''}
         // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
         float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
           return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }`)
@@ -760,30 +834,60 @@ const S3 = {
         ${sunOn ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = zwei gedrehte Oktaven (32 und 12 m)
         vec4 tnv = texture2D(uTnTex, tp / uWorld);
         float tn = tnv.r, tn5 = tnv.g, wat = tnv.b, riv = tnv.a;` : `float tn = tFbm(tp * 0.009), tn5 = tNoise(tp * 0.05), wat = 0.0, riv = 0.0;`}
-        float tFar = smoothstep(500.0, 2200.0, length(uCam - vWp));
+        float tDist = length(uCam - vWp);
+        float tFar = smoothstep(500.0, 2200.0, tDist);
+        // ab hier Fels aus der Rauschtextur statt aus dem dreiseitigen Rauschen (das kostet je Bildpunkt bis zu 96 Hash-Aufrufe)
+        float tFarR = smoothstep(350.0, 1300.0, tDist);
         float tLo = uRockLo - (1.0 - uWinter) * 0.1 - smoothstep(2400.0, 3200.0, vWp.y) * 0.05;
         // Früh aussteigen: die Rauschanteile heben die Steilheit um höchstens 0,141 (tFbm ≤ 0,9375) – liegt
         // tSlope + 0,15 unter tLo (oder ist Fels abgeschaltet), ist rockAmt exakt 0. Dann entfallen das teure
         // dreiseitige Rauschen, die Schneeabsätze und die Felsfarbe; das Ergebnis bleibt pixelgleich.
+        ${forest ? `
+        // Bodendetail aus der Nähe (detailTex): zwei Maßstäbe (9 m und rund 40 m) gegen sichtbares Raster, Blumen im Sommer
+        vec4 gd = vec4(0.5, 0.5, 0.0, 0.0); float gNear = 1.0 - smoothstep(60.0, 320.0, tDist);
+        #ifdef USE_BUMPMAP
+        if (gNear > 0.0) {
+          gd = texture2D(bumpMap, vBumpMapUv);
+          float gB = mix(texture2D(bumpMap, vBumpMapUv * 0.22 + 0.31).g, gd.g, 0.55) - 0.5;
+          diffuseColor.rgb *= 1.0 + gB * (0.14 + 0.14 * (1.0 - uWinter)) * gNear;
+          if (uWinter < 0.5 && gd.b > 0.02) {
+            float meadow = smoothstep(0.02, 0.08, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * (1.0 - smoothstep(2300.0, 2500.0, vWp.y)) * (1.0 - smoothstep(0.2, 0.45, tSlope));
+            float hue = fract(gd.r * 7.0 + gd.g * 3.0);
+            vec3 flc = hue < 0.45 ? vec3(0.85, 0.7, 0.08) : hue < 0.8 ? vec3(0.85, 0.85, 0.8) : vec3(0.45, 0.25, 0.65);
+            diffuseColor.rgb = mix(diffuseColor.rgb, flc, gd.b * meadow * (1.0 - smoothstep(110.0, 240.0, tDist)) * 0.8);
+          }
+        }
+        #endif` : 'vec4 gd = vec4(0.5, 0.5, 0.0, 0.0); float gNear = 0.0;'}
         float tn2 = 0.0, rockAmt = 0.0, ledge = 0.0;
         if (uRockOn > 0.5 && tSlope + 0.15 >= tLo) {
-          tn2 = mix(tTri(vWp, vWn, 0.045), 0.35 + tn * 0.3, tFar);
+          // Fels in der Ferne: grobes und feines Rauschen der Textur, leicht nach Höhe geschichtet (Bänke)
+          float rFar = 0.35 + tn * 0.3 + (tn5 - 0.5) * 0.3 + sin(vWp.y * 0.21 + tn * 9.0) * 0.05;
+          tn2 = tFarR < 1.0 ? mix(tTri(vWp, vWn, 0.045), rFar, tFarR) : rFar;
           rockAmt = smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.22 + (tn2 - 0.5) * 0.1) * uRockOn;
           vec3 rockCol = mix(vec3(0.085, 0.09, 0.1), vec3(0.25, 0.25, 0.26), clamp(tn2 * 1.15 - 0.16, 0.0, 1.0)) * uRockTint; // uRockTint: heller Kalk (Karte)
           // Schnee in Rinnen und auf flacheren Absätzen
-          ledge = uWinter * smoothstep(0.5, 0.64 + tFar * 0.1, mix(tTri(vWp + 50.0, vWn, 0.022), tn, tFar * 0.6) + (1.0 - tSlope) * 0.3 - 0.12);
+          if (uWinter > 0.0) {
+            float lFar = tn * 0.6 + tn5 * 0.4;
+            ledge = uWinter * smoothstep(0.5, 0.64 + tFar * 0.1, mix(tFarR < 1.0 ? mix(tTri(vWp + 50.0, vWn, 0.022), lFar, tFarR) : lFar, tn, tFar * 0.6) + (1.0 - tSlope) * 0.3 - 0.12); // im Sommer 0
+          }
           rockCol = mix(rockCol, vec3(0.88, 0.91, 0.97), ledge * 0.7);
           diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockAmt);
+        }
+        // Geröllband am Fuß des Felses: aufgerissen vom Rauschen, im Winter unter Schnee
+        if (uRockOn > 0.5 && uWinter < 0.5 && tSlope + 0.15 >= tLo) {
+          float scr = smoothstep(tLo - 0.07, tLo - 0.015, tSlope + (tn5 - 0.5) * 0.12 + (tn - 0.5) * 0.08) * (1.0 - rockAmt) * smoothstep(0.45, 0.65, tn5 + (tn - 0.5) * 0.3);
+          vec3 scc = mix(vec3(0.16, 0.15, 0.13), vec3(0.32, 0.31, 0.28), tn5) * uRockTint * (0.85 + 0.4 * gd.a * gNear); // aus der Nähe einzelne Steine
+          diffuseColor.rgb = mix(diffuseColor.rgb, scc, scr * 0.6);
         }
         diffuseColor.rgb *= 1.0 + (tn5 - 0.5) * 0.06 * (1.0 - rockAmt);
         ${forest ? `
         float fDen = texture2D(uForest, vWp.xz / uWorld).r;
         float fFar = smoothstep(600.0, 2000.0, length(uCam - vWp));
-        float crown = 0.6 + 0.8 * tNoise(tp * 0.16);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.13, 0.1), vec3(0.09, 0.14, 0.14), ${sunOn ? 'uWinter * smoothstep(4.0, 26.0, snowDepthAt(vWp.y))' : 'uWinter'}) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn * (1.0 - smoothstep(0.75, 0.9, tSlope))); // senkrechte Felswände ohne Waldfarbe
+        float crown = fDen > 0.1 ? 0.6 + 0.8 * tNoise(tp * 0.16) : 1.0; // außerhalb des Waldes ohne Gewicht
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(uForestCol, vec3(0.09, 0.14, 0.14), ${sunOn ? 'uWinter * smoothstep(4.0, 26.0, snowDepthAt(vWp.y))' : 'uWinter'}) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn * (1.0 - smoothstep(0.75, 0.9, tSlope))); // senkrechte Felswände ohne Waldfarbe
         // aus der Nähe: Waldboden etwas dunkler (Schatten und Nadelstreu unter den Kronen), fleckig
-        diffuseColor.rgb *= 1.0 - smoothstep(0.12, 0.6, fDen) * (1.0 - fFar) * uRockOn * (0.16 + 0.22 * tNoise(tp * 0.45));` : ''}
-        ${sunOn ? `
+        if (fDen > 0.12) diffuseColor.rgb *= 1.0 - smoothstep(0.12, 0.6, fDen) * (1.0 - fFar) * uRockOn * (0.16 + 0.22 * tNoise(tp * 0.45));` : ''}
+        ${snowOn ? `${forest ? '' : 'float fDen = 0.0;'}
         // Schneedecke: Winter – wo die Simulation wenig Schnee hat, schaut der Boden durch (Südhänge, Kuppen, tiefe Lagen
         // zuerst); Sommer – Restschnee oberhalb der Schneegrenze, an Nordhängen länger
         float sAsp = dot(normalize(vWn.xz + vec2(1e-4)), uSunXZ) * clamp(tSlope * 3.5, 0.0, 1.0); // > 0: der Sonne zugewandt
@@ -835,7 +939,8 @@ const S3 = {
             wSnow = iceSnow(mod(tp, 4096.0)); // mod: kleine Zahlen für das Rauschen (Seen über 4 km Breite gibt es nicht)
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.33, 0.47, 0.58), vec3(0.86, 0.9, 0.95), wSnow), wIce);
           }
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025, 0.07, 0.09), wOpen);
+          // am Rand der Maske Flachwasser: heller und grünlicher (Kies scheint durch), spiegelt weniger
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.025, 0.07, 0.09), vec3(0.08, 0.15, 0.13), 1.0 - smoothstep(0.35, 0.95, wat)), wOpen);
         }` : ''}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef USE_BUMPMAP
@@ -846,7 +951,7 @@ const S3 = {
             float wFar = smoothstep(500.0, 2000.0, length(uCam - vWp));
             bool iced = wIce > wOpen;
             vec3 wn = iced ? vec3(0.0, 1.0, 0.0) : waterNormal(vWp.xz, wFar);
-            outgoingLight = mix(outgoingLight, waterLight(outgoingLight, vWp, wn, uCam, uSun, gSunL, iced ? 0.35 * (1.0 - wSnow) : 1.0), wat);
+            outgoingLight = mix(outgoingLight, waterLight(outgoingLight, vWp, wn, uCam, uSun, gSunL, iced ? 0.35 * (1.0 - wSnow) : 0.55 + 0.45 * smoothstep(0.35, 0.95, wat)), wat);
           }
           #include <opaque_fragment>`);
       if (sparkle) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
@@ -859,7 +964,7 @@ const S3 = {
           gl_FragColor.rgb += vec3(sp * (0.6 + glint * 2.5));
           #include <dithering_fragment>`);
     };
-    mat.customProgramCacheKey = () => 'terr' + (sparkle ? 's' : '') + (forest ? 'f' : '') + (this.legacy ? 'L' : '');
+    mat.customProgramCacheKey = () => 'terr' + (sparkle ? 's' : '') + (forest ? 'f' : '') + (snow ? 'n' : '') + (this.legacy ? 'L' : '');
     mat.needsUpdate = true;
   },
   updateTerrain() {
@@ -883,17 +988,26 @@ const S3 = {
     const x = c.getContext('2d'), img = x.createImageData(R, R), D = img.data;
     const nz = makeNoise(G.seed + 9), nz2 = makeNoise(G.seed + 10);
     const winter = G.season === 'winter';
-    // Walddichte grob
-    const fd = new Float32Array(128 * 128);
+    // Walddichte (0…1) in einem feinen Raster: jeder Baum zählt in seiner Zelle, dann über rund 60 m gemittelt. Früher
+    // 128 × 128 über die ganze Karte (50–200 m je Punkt): Der dunkle Waldteppich lief weich über die Waldränder hinaus.
+    const FN = WORLD > 10000 ? 1024 : 512, fcs = WORLD / FN, fr = Math.max(1, Math.round(30 / fcs));
+    const fc = new Float32Array(FN * FN), fb = new Float32Array(FN * FN);
     for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k]) {
-      const i = Math.min(127, Math.floor(G.trees[k * 4] / WORLD * 128)), j = Math.min(127, Math.floor(G.trees[k * 4 + 1] / WORLD * 128));
-      fd[j * 128 + i] += 1;
+      const i = Math.min(FN - 1, Math.floor(G.trees[k * 4] / fcs)), j = Math.min(FN - 1, Math.floor(G.trees[k * 4 + 1] / fcs));
+      fc[j * FN + i] += 1;
     }
+    // Kastenmittel in zwei Durchgängen (waagrecht, senkrecht)
+    for (let j = 0; j < FN; j++) { let s = 0; for (let i = -fr; i <= fr; i++) s += i >= 0 && i < FN ? fc[j * FN + i] : 0; for (let i = 0; i < FN; i++) { fb[j * FN + i] = s; const a = i - fr, b = i + fr + 1; if (a >= 0) s -= fc[j * FN + a]; if (b < FN) s += fc[j * FN + b]; } }
+    for (let i = 0; i < FN; i++) { let s = 0; for (let j = -fr; j <= fr; j++) s += j >= 0 && j < FN ? fb[j * FN + i] : 0; for (let j = 0; j < FN; j++) { fc[j * FN + i] = s; const a = j - fr, b = j + fr + 1; if (a >= 0) s -= fb[a * FN + i]; if (b < FN) s += fb[b * FN + i]; } }
+    // dichter Wald = 1: so viele Bäume je Fläche wie früher 5 (ab Geländeversion 2: 5,5) Bäume auf einer 50-m-Zelle
+    const fdiv = (G.tgen || 1) >= 2 ? 5.5 : 5, fnorm = 2500 / fdiv / ((2 * fr + 1) * fcs) ** 2, fd = fc;
+    for (let q = 0; q < FN * FN; q++) fd[q] = Math.min(1, fd[q] * fnorm);
     const step = WORLD / R;
-    // Walddichte als kleine Textur für den Gelände-Shader (dunkler Bergwald aus der Ferne)
-    const fdt = new Uint8Array(128 * 128 * 4), fdiv = (G.tgen || 1) >= 2 ? 5.5 : 5;
-    for (let q = 0; q < 128 * 128; q++) { const v = Math.min(255, fd[q] / fdiv * 255); fdt[q * 4] = fdt[q * 4 + 1] = fdt[q * 4 + 2] = v; fdt[q * 4 + 3] = 255; }
-    if (!this.forestTex) { this.forestTex = new THREE.DataTexture(fdt, 128, 128, THREE.RGBAFormat); this.forestTex.magFilter = this.forestTex.minFilter = THREE.LinearFilter; }
+    // als Textur für den Gelände-Shader (Waldteppich aus der Ferne, Waldboden aus der Nähe), ein Kanal mit Mipmaps
+    const fdt = new Uint8Array(FN * FN);
+    for (let q = 0; q < FN * FN; q++) fdt[q] = Math.round(fd[q] * 255);
+    if (this.forestTex && this.forestTex.image.width !== FN) { this.forestTex.dispose(); this.forestTex = null; }
+    if (!this.forestTex) { this.forestTex = new THREE.DataTexture(fdt, FN, FN, THREE.RedFormat); this.forestTex.magFilter = THREE.LinearFilter; this.forestTex.minFilter = THREE.LinearMipmapLinearFilter; this.forestTex.generateMipmaps = true; }
     else this.forestTex.image.data.set(fdt);
     this.forestTex.needsUpdate = true;
     if (this.terrU) this.terrU.uForest.value = this.forestTex;
@@ -903,15 +1017,18 @@ const S3 = {
       const fx = clamp(x / AS, 0, AN - 1.001), fz = clamp(z / AS, 0, AN - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
       return lerp(lerp(ao[j * AN + i], ao[j * AN + i + 1], tx), lerp(ao[(j + 1) * AN + i], ao[(j + 1) * AN + i + 1], tx), tz);
     };
+    const scr = winter ? null : this.screeField(), scrAt = (x, z) => {
+      const fx = clamp(x / AS, 0, AN - 1.001), fz = clamp(z / AS, 0, AN - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+      return lerp(lerp(scr[j * AN + i], scr[j * AN + i + 1], tx), lerp(scr[(j + 1) * AN + i], scr[(j + 1) * AN + i + 1], tx), tz);
+    };
     for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
       const wx = (i + 0.5) * step, wz = (j + 0.5) * step;
       const h = th(G, wx, wz), sl = tslope(G, wx, wz);
       const occl = aoAt(wx, wz);
       const n1 = nz.fbm(wx / 300, wz / 300, 3), n2 = nz2.n2(wx / 40, wz / 40);
       // Walddichte weich interpoliert (Kronendach beschattet den Boden)
-      const fx = clamp(wx / WORLD * 128 - 0.5, 0, 126.999), fz = clamp(wz / WORLD * 128 - 0.5, 0, 126.999), fi = Math.floor(fx), fj = Math.floor(fz), ftx = fx - fi, ftz = fz - fj;
-      const fdv = lerp(lerp(fd[fj * 128 + fi], fd[fj * 128 + fi + 1], ftx), lerp(fd[(fj + 1) * 128 + fi], fd[(fj + 1) * 128 + fi + 1], ftx), ftz);
-      const forest = Math.min(1, fdv / ((G.tgen || 1) >= 2 ? 5.5 : 5));
+      const fx = clamp(wx / fcs - 0.5, 0, FN - 1.001), fz = clamp(wz / fcs - 0.5, 0, FN - 1.001), fi = Math.floor(fx), fj = Math.floor(fz), ftx = fx - fi, ftz = fz - fj;
+      const forest = lerp(lerp(fd[fj * FN + fi], fd[fj * FN + fi + 1], ftx), lerp(fd[(fj + 1) * FN + fi], fd[(fj + 1) * FN + fi + 1], ftx), ftz);
       let r, g, b;
       if (winter) {
         const v = 247 + (n1 - 0.5) * 14 + (n2 - 0.5) * 6;
@@ -924,6 +1041,18 @@ const S3 = {
         const alp = smoothstep(1700, 2200, h);
         r = lerp(104, 150, alp) + (n1 - 0.5) * 40; g = lerp(150, 152, alp) + (n1 - 0.5) * 30; b = lerp(66, 96, alp) + (n2 - 0.5) * 16;
         if (z2valley(G, wx, wz)) { const f = nz2.n2(wx / 90, wz / 90) > 0.5; r += f ? 18 : 0; g += f ? 10 : -4; }
+        // Hangrichtung: der Mittagssonne zugewandt trockener und gelber, abgewandt satter und dunkler
+        const [ga, gb] = tgrad(G, wx, wz), asp = -(ga * 0.562 + gb * 0.827) / (Math.hypot(ga, gb) || 1) * clamp(sl * 3.5, 0, 1);
+        if (asp > 0) { r += asp * 16; g += asp * 5; b -= asp * 8; } else { const d = 1 + asp * 0.1; r *= d; g *= d; b *= d; }
+        // feuchte Mulden (wenig Himmelslicht, flach): dunkleres, kräftigeres Grün
+        const wet = smoothstep(0.96, 0.84, occl) * (1 - smoothstep(0.25, 0.5, sl)) * (1 - alp);
+        r -= wet * 20; g -= wet * 6; b -= wet * 8;
+        // Almstufe: dicht unter dem Fels braun und kurz
+        const brn = smoothstep(0.5, 0.8, sl) * smoothstep(1300, 1800, h) * (0.7 + 0.6 * (n2 - 0.5));
+        r = lerp(r, 128, brn * 0.5); g = lerp(g, 118, brn * 0.5); b = lerp(b, 84, brn * 0.5);
+        // Schuttkegel unter steilen Wänden
+        const sc = scrAt(wx, wz) * (0.75 + 0.5 * (n2 - 0.5));
+        r = lerp(r, 146 + (n2 - 0.5) * 30, sc); g = lerp(g, 142 + (n2 - 0.5) * 30, sc); b = lerp(b, 128 + (n2 - 0.5) * 26, sc);
         r -= forest * 30; g -= forest * 25; b -= forest * 15;
         // Restschnee im Sommer zeichnet der Gelände-Shader (Schneegrenze steigt über den Sommer)
       }
@@ -938,6 +1067,25 @@ const S3 = {
     function z2valley(G2, a, b2) { return CURMAP ? !!Maps.valleyAt(CURMAP, a, b2) : b2 > VALLEY_Z && th(G2, a, b2) < BASE_ALT + 30; }
   },
 
+  // Schutt je Höhenpunkt (0…1): flacher als Fels, aber bis drei Zellen hangaufwärts liegt eine steile Wand
+  screeField() {
+    const N = HN, H = this.visH(), sl = new Float32Array(N * N), out = new Float32Array(N * N);
+    const at = (i, j) => H[(j < 0 ? 0 : j >= N ? N - 1 : j) * N + (i < 0 ? 0 : i >= N ? N - 1 : i)];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) sl[j * N + i] = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * CELL);
+    const D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+      const h0 = H[j * N + i], own = sl[j * N + i];
+      if (own > 0.9) continue; // selbst Fels
+      let up = 0;
+      for (const [dx, dz] of D) for (let r = 1; r <= 3; r++) {
+        const a = i + dx * r, b = j + dz * r;
+        if (a < 0 || b < 0 || a >= N || b >= N || H[b * N + a] < h0 + CELL * 0.3 * r) continue;
+        up = Math.max(up, sl[b * N + a] * (1 - (r - 1) * 0.2));
+      }
+      out[j * N + i] = smoothstep(0.85, 1.25, up) * (1 - smoothstep(0.55, 0.9, own)) * 0.65;
+    }
+    return out;
+  },
   // Helligkeit je Höhenpunkt (HN × HN) aus zwei Anteilen:
   // - Horizont-Verdeckung: In 8 Richtungen den höchsten Horizontwinkel bis 32 Zellen (Fantasieberg 800 m,
   //   echte Karten bis 1,6 km) – Mulden, Rinnen und enge Talböden bekommen weniger Himmelslicht
@@ -995,8 +1143,10 @@ const S3 = {
         if (winter) {
           line(Math.max(4, p.width - 8), '#f6f8fb'); // Unterlage (schmaler als das scharfe Pistenband)
         } else {
-          line(p.width, 'rgba(150,190,95,0.55)');
-          line(3, 'rgba(140,115,80,0.7)');
+          // Sommerpiste: gemähter Streifen mit weichem Rand, Fahrspuren nur abschnittsweise
+          line(p.width + 8, 'rgba(150,190,95,0.18)');
+          line(p.width, 'rgba(150,190,95,0.42)');
+          x.save(); x.setLineDash([16 * k, 24 * k]); line(2.5, 'rgba(140,115,80,0.45)'); x.restore();
         }
       } else if (p.type === 'trail') {
         line(p.width + 1, winter ? 'rgba(210,215,225,0.6)' : 'rgba(110,80,50,0.9)');
@@ -1086,7 +1236,7 @@ const S3 = {
       for (const [pts, w] of parts.valley) line(pts, w, '#5f7f94');
       for (const [pts, w] of parts.mountain) line(pts, w + 2, 'rgba(196,208,224,0.45)');
     } else {
-      for (const r of M.rivers) line(r.p, r.w + 3, 'rgba(120,150,110,0.6)');
+      for (const r of M.rivers) line(r.p, r.w + (r.w >= 6 ? 9 : 4), 'rgba(150,142,124,0.75)'); // Kiesbank (breite Flüsse breiter)
       for (const r of M.rivers) line(r.p, r.w, '#3f7aa3');
     }
     // Gleise
@@ -1267,6 +1417,13 @@ const S3 = {
     rt.dispose(); mat.dispose();
     // Schnee-Anteil nur, wo der Baum deckt (Alpha aus dem Farbbild)
     for (let i = 3; i < out[1].length; i += 4) out[1][i] = out[0][i];
+    // mittlere Kronenfarbe je Art, linear: daraus mischt buildTrees die Farbe des Waldteppichs aus der Ferne (uForestCol)
+    const means = [];
+    for (let kk = 0; kk < TREE_KINDS; kk++) {
+      const mean = [0, 0, 0]; let mn = 0;
+      for (let y = 0; y < SH; y++) for (let x = kk * SW; x < (kk + 1) * SW; x++) { const o = (y * W + x) * 4; if (out[0][o + 3] < 128) continue; for (let c = 0; c < 3; c++) mean[c] += (out[0][o + c] / 255) ** 2.2; mn++; }
+      means.push(new THREE.Color(mean[0] / (mn || 1), mean[1] / (mn || 1), mean[2] / (mn || 1)));
+    }
     const tex = this.impostorTexture(out[0], W, SH), snow = this.impostorTexture(out[1], W, SH, true);
     const g1 = new THREE.PlaneGeometry(IMP_W, IMP_H); g1.translate(0, IMP_H / 2, 0);
     const g2 = g1.clone(); g2.rotateY(Math.PI / 2);
@@ -1276,7 +1433,7 @@ const S3 = {
     // Normalen nach oben: alle Fernbäume gleich hell wie ein Baum von oben (sonst sind die zwei Flächen verschieden hell)
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill(0).flatMap(() => [0, 1, 0]), 3));
     g.shared = true;
-    const m = { geo: g, mat: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }), snow };
+    const m = { geo: g, mat: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }), snow, means };
     this.modelCache[key] = m;
     return m;
   },
@@ -1327,6 +1484,8 @@ const S3 = {
     if (!this.treeGeo) {
       this.treeGeo = {};
       for (let k = 0; k < TREE_KINDS; k++) for (const w of [true, false]) { const g = (this.treeGeo[k + (w ? 'w' : 's')] = makeTree(k, w)); g.shared = true; }
+      for (const w of [true, false]) { const g = (this.treeGeo['bush' + (w ? 'w' : 's')] = makeBush(w)); g.shared = true; }
+      this.treeGeo.boulder = makeRock(); this.treeGeo.boulder.shared = true;
     }
     if (this.treeGroup) { this.root.remove(this.treeGroup); for (const r of this.treeRegions || []) r.geometry.dispose(); this.treeGroup.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
     this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan;
@@ -1359,7 +1518,14 @@ const S3 = {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler(), c = new THREE.Color();
     // Baumarten: Fichte; Zirbe hoch oben; Lärche in mittleren Lagen (Farbe und Form stecken in der Geometrie)
     const regions = Array.from({ length: rn * rn }, () => []);
-    const kindOf = (k) => { const y = th(G, G.trees[k * 4], G.trees[k * 4 + 1]), vr = G.trees[k * 4 + 3]; return y > 1750 ? (vr < 2 ? 1 : 0) : y > 1250 && vr === 3 ? 2 : 0; };
+    // Laubbäume unterhalb leafAlt() in Gruppen (Rauschen über rund 140 m), nach oben seltener: Mischwald. Die Art wird nur
+    // zum Zeichnen bestimmt, gefällte Bäume in Spielständen bleiben dieselben.
+    const LA = leafAlt(), lnz = makeNoise(G.seed + 707);
+    const kindOf = (k) => {
+      const x = G.trees[k * 4], z = G.trees[k * 4 + 1], y = th(G, x, z), vr = G.trees[k * 4 + 3];
+      if (y < LA && lnz.n2(x / 140, z / 140) * 0.8 + hash01(k, 3, 5) * 0.2 < clamp((LA - y) / 250, 0, 1) * 0.75) return 3;
+      return y > 1750 ? (vr < 2 ? 1 : 0) : y > 1250 && vr === 3 ? 2 : 0;
+    };
     const place = (k) => {
       const x = G.trees[k * 4], z = G.trees[k * 4 + 1], sc = G.trees[k * 4 + 2], vr = G.trees[k * 4 + 3];
       const y = th(G, x, z);
@@ -1393,6 +1559,49 @@ const S3 = {
       m.compose(v, q, s); c.setRGB(jit, jit * 1.03, jit * 0.97);
       return true;
     };
+    // Kleinbewuchs nur aus der Nähe (mit den Begleitbäumen): Latschen im Gürtel um die Baumgrenze außerhalb des Waldes,
+    // Felsblöcke auf Schutt unter Wänden. Auf einem 12-m-Raster je Chunk, Lage aus dem Rauschen, dieselben Sperren wie oben.
+    let TL = -1e9;
+    if (Q.comp) {
+      const hs = [];
+      for (let k = 0; k < G.treeCount; k += Math.max(1, Math.floor(G.treeCount / 4000))) if (G.treeAlive[k]) hs.push(th(G, G.trees[k * 4], G.trees[k * 4 + 1]));
+      hs.sort((a, b) => a - b);
+      // Baumgrenze = die höchsten 3 % der Bäume; nur im Hochgebirge (deutlich über dem Tal)
+      if (hs.length > 50) { const t = hs[Math.floor(hs.length * 0.97)]; if (t > (CURMAP ? CURMAP.town.y : BASE_ALT) + 450) TL = t; }
+      if (!this.scrF || this.scrF.G !== G) this.scrF = { G, f: this.screeField() };
+    }
+    const snz = makeNoise(G.seed + 808), SG = 12;
+    const smallAt = (ch, push) => {
+      const x0 = ch.x - TREE_CHUNK / 2, z0 = ch.z - TREE_CHUNK / 2, F = this.scrF && this.scrF.f;
+      for (let gj = 0; gj < TREE_CHUNK / SG; gj++) for (let gi = 0; gi < TREE_CHUNK / SG; gi++) {
+        const x = x0 + (gi + hash01(ch.bi, gi * 97 + gj, 21)) * SG, z = z0 + (gj + hash01(ch.bi, gi * 97 + gj, 22)) * SG;
+        if (x < PLAY_MIN - 600 || z < 0 || x >= WORLD || z >= WORLD) continue;
+        const y = th(G, x, z), n = snz.n2(x / 60, z / 60), hh = hash01(ch.bi, gi * 97 + gj, 23);
+        let kind = -1;
+        if (F) { // Schutt aus dem Raster der Grundfarben
+          const fx = clamp(x / CELL, 0, HN - 1.001), fz = clamp(z / CELL, 0, HN - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+          const sc = lerp(lerp(F[j * HN + i], F[j * HN + i + 1], tx), lerp(F[(j + 1) * HN + i], F[(j + 1) * HN + i + 1], tx), tz);
+          if (sc > 0.2 && hh < sc * 0.55) kind = TREE_KINDS + 1;
+        }
+        if (kind < 0 && Math.abs(y - TL) < 150 && n > 0.58 && hh < 0.7 && tslope(G, x, z) < 0.75) kind = TREE_KINDS;
+        if (kind < 0) continue;
+        if (blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK)) || inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) continue;
+        if (G.buildings.some((b) => Math.hypot(b.x - x, b.z - z) < 30) || G.lifts.some((l) => l.a && (distSeg(x, z, l.a.x, l.a.z, l.b.x, l.b.z)[0] < 12 || Math.hypot(l.a.x - x, l.a.z - z) < 30 || Math.hypot(l.b.x - x, l.b.z - z) < 30))) continue;
+        e.set(hh * 3, hash01(ch.bi, gi, 24) * 6.283, 0); q.setFromEuler(e);
+        if (kind === TREE_KINDS) { // Latschen: dichte Gruppe aus drei Büschen (einzelne wirken aus der Ferne wie Punkte)
+          for (let b = 0; b < 3; b++) {
+            const a = hash01(ch.bi, gi * 97 + gj, 30 + b) * 6.283, d = b ? 2 + hh * 2.5 : 0, bx = x + Math.cos(a) * d, bz = z + Math.sin(a) * d;
+            const sz = 1 + hash01(ch.bi, gj, 33 + b) * 0.8; e.set(0, a * 1.7, 0); q.setFromEuler(e);
+            v.set(bx, th(G, bx, bz) - 0.2, bz); s.set(sz, sz * (0.8 + n * 0.4), sz); c.setRGB(1 + hh * 0.2, 1.05 + hh * 0.15, 0.95);
+            m.compose(v, q, s); push(kind);
+          }
+          continue;
+        } else {
+          const sz = 0.5 + hh * 1.6; v.set(x, y - sz * 0.3, z); s.set(sz, sz * 0.7, sz); c.setRGB(1, 1, 1);
+        }
+        m.compose(v, q, s); push(kind);
+      }
+    };
     // 3D-Bäume und Begleitbäume entstehen erst, wenn die Kamera in die Nähe kommt (updateTreeLod), und verschwinden
     // weit weg wieder. Auf großen Karten sind das über 600.000 Bäume in mehr als 10.000 Netzen – alle auf einmal
     // kosteten gut 50 MB und in jedem Bild Rechenzeit, gebraucht wird immer nur ein kleiner Teil.
@@ -1411,11 +1620,14 @@ const S3 = {
       },
       comp: (ch) => {
         ch.comps = [];
-        const mats = [[], [], []], cols = [[], [], []];
-        ch.byKind.forEach((lk, kc) => { for (const k of lk) for (let i = 0; i < Q.comp; i++) if (compAt(k, i)) { for (let t = 0; t < 16; t++) mats[kc].push(m.elements[t]); cols[kc].push(c.r, c.g, c.b); } });
-        for (const kc of [0, 1, 2]) {
+        // Arten 0…TREE_KINDS-1, dazu Latschen und Felsblöcke (smallAt)
+        const NK = TREE_KINDS + 2, mats = Array.from({ length: NK }, () => []), cols = Array.from({ length: NK }, () => []);
+        const push = (kc) => { for (let t = 0; t < 16; t++) mats[kc].push(m.elements[t]); cols[kc].push(c.r, c.g, c.b); };
+        ch.byKind.forEach((lk, kc) => { for (const k of lk) for (let i = 0; i < Q.comp; i++) if (compAt(k, i)) push(kc); });
+        smallAt(ch, push);
+        for (let kc = 0; kc < NK; kc++) {
           const n = cols[kc].length / 3; if (!n) continue;
-          const cm = meshOf(kc, n);
+          const cm = kc < TREE_KINDS ? meshOf(kc, n) : kc === TREE_KINDS ? new THREE.InstancedMesh(this.treeGeo['bush' + (winter ? 'w' : 's')], this.matTreeV, n) : new THREE.InstancedMesh(this.treeGeo.boulder, this.matTree, n);
           cm.instanceMatrix.array.set(mats[kc]); cm.setColorAt(0, c); cm.instanceColor.array.set(cols[kc]);
           cm.castShadow = false; cm.computeBoundingSphere();
           this.treeGroup.add(cm); ch.comps.push(cm);
@@ -1423,14 +1635,19 @@ const S3 = {
       },
       free: (ch) => { for (const o of [...(ch.nears || []), ...(ch.comps || [])]) { this.treeGroup.remove(o); o.dispose(); } ch.nears = ch.comps = null; },
     };
+    const kindN = new Array(TREE_KINDS).fill(0);
     buckets.forEach((list, bi) => {
       if (!list.length) return;
-      const ci = bi % cn, cj = Math.floor(bi / cn), byKind = [[], [], []];
-      for (const k of list) byKind[kindOf(k)].push(k);
+      const ci = bi % cn, cj = Math.floor(bi / cn), byKind = Array.from({ length: TREE_KINDS }, () => []);
+      for (const k of list) { const kd = kindOf(k); byKind[kd].push(k); kindN[kd]++; }
       const reg = regions[Math.floor(cj / RS) * rn + Math.floor(ci / RS)];
       byKind.forEach((lk, kind) => { for (const k of lk) reg.push([k, bi, kind]); });
       this.treeChunks.push({ byKind, nears: null, comps: null, bi, x: (ci + 0.5) * CS, z: (cj + 0.5) * CS, isNear: false, isComp: false });
     });
+    // Waldteppich in der mittleren Farbe der Fernbäume nach Anteil der Arten (die zeichnen ihr Bild mal 0,85): Bäume und
+    // Boden darunter passen zusammen, auch im Laubwald
+    const fc = this.terrU.uForestCol.value.setRGB(0, 0, 0), kSum = kindN.reduce((a, b) => a + b, 0);
+    if (kSum) kindN.forEach((nk, kd) => fc.add(new THREE.Color().copy(imp.means[kd]).multiplyScalar(nk / kSum * 0.85))); else fc.copy(imp.means[0]).multiplyScalar(0.85);
     for (const list of regions) {
       if (!list.length) continue;
       const g = imp.geo.clone();
@@ -1472,6 +1689,7 @@ const S3 = {
     if (!this.treeChunks) return;
     this.lodTick = (this.lodTick || 0) + 1;
     if (!force && this.lodTick % (this.lodMore ? 2 : 15)) return;
+    this.updateRockLod(); this.updatePoleLod(); this.updateTerrainLod();
     let budget = force ? Infinity : 12; // neue Chunks je Durchgang, der Rest bleibt so lange Fernbild (kein Ruckler)
     this.lodMore = false;
     const p = this.camera.position, k = 15 * this.H / (2 * Math.tan(this.camera.fov * Math.PI / 360)), px = this.Q.treePx;
@@ -1495,10 +1713,12 @@ const S3 = {
   buildPanorama() {
     const G = this.G, nz = makeNoise(G.seed + 600), nz2 = makeNoise(G.seed + 601);
     let NA = 420, radii = [3000, 3350, 3750, 4200, 4700, 5300, 6000, 6800, 7700, 8800, 10000, 11500, 13500, 16500];
+    // Fantasieberg auf „Hoch“/„Ultra“: doppelt so viele Punkte je Ring und Zwischenringe bis 7,7 km (rund 20 000 Dreiecke mehr)
+    if (!CURMAP && this.Q.mesh > 1) { NA = 840; radii = radii.flatMap((r, i) => (i < 8 ? [r, (r + radii[i + 1]) / 2] : [r])); }
     const nz3 = makeNoise(G.seed + 602), rid = (a, b) => { const q = 1 - Math.abs(nz3.n2(a, b) * 2 - 1); return q * q; };
     const cx = WORLD / 2, cz = WORLD / 2;
     const pos = [], col = [], idx = [];
-    const c = new THREE.Color();
+    const c = new THREE.Color(), fCol = this.terrU.uForestCol.value.clone(), fWin = new THREE.Color(0.09, 0.14, 0.14), scree = new THREE.Color().setRGB(140 / 255, 138 / 255, 128 / 255, THREE.SRGBColorSpace), rockC = new THREE.Color().setRGB(120 / 255, 120 / 255, 124 / 255, THREE.SRGBColorSpace);
     const hAt = (a, r) => {
       const ca = Math.cos(a), sa = Math.sin(a);
       const south = clamp(sa, 0, 1); // Richtung Tal (z+)
@@ -1539,16 +1759,20 @@ const S3 = {
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       const h = ring ? ring(ri, ai) : hAt(a, r) - (ri === 0 ? 40 : 0);
       pos.push(x, h, z);
-      const snowLine = 1950 + (nz2.n2(a * 9, r / 1000) - 0.5) * 300;
       const steep = ring ? Math.max(Math.abs(ring(ri, ai + 1) - h) / (r * 2 * Math.PI / NA), ri + 1 < radii.length ? Math.abs(ring(ri + 1, ai) - h) / Math.max(1, radAt(ri + 1, ai) - r) : 0) : Math.abs(hAt(a, r + 400) - h) / 400;
       const forest = clamp((nz2.n2(a * 30, r / 700) - 0.35) * 2.2, 0, 1);
+      // Farben wie im Gelände (buildBaseColors, Bildschirmwerte), Wald in der Farbe des Waldteppichs. Schnee malt der
+      // Shader aus der Schneelage der Simulation (Winter: apere Hänge nach Tauwetter; Sommer: steigende Schneegrenze)
+      const fo = forest * (1 - smoothstep(1500, 1950, h)) * (h < 1150 ? 0.6 : 0.85), n1 = nz.fbm(a * 40, r / 300, 2) - 0.5;
       if (G.season === 'winter') {
-        // verschneit, Wald unterhalb der Baumgrenze (Fels kommt aus dem Shader)
-        const fo = forest * (1 - smoothstep(1500, 1950, h)) * (h < 1150 ? 0.6 : 0.85);
-        c.setRGB(0.92, 0.94, 0.97).lerp(new THREE.Color(0.13, 0.22, 0.18), fo);
+        c.setRGB(0.92, 0.94, 0.97).lerp(fWin, fo); // verschneiter Wald wie der Waldteppich im Gelände
       } else {
-        if (h > snowLine + 400) c.setRGB(0.93, 0.95, 0.99); else if (h > 1900) c.setRGB(0.45, 0.47, 0.42); else c.setRGB(0.3, 0.45, 0.22).lerp(new THREE.Color(0.14, 0.26, 0.17), forest * 0.6);
-        if (steep > 0.7 && h > 1700) c.lerp(new THREE.Color(0.45, 0.45, 0.48), 0.6);
+        const alp = smoothstep(1700, 2200, h);
+        c.setRGB((lerp(104, 150, alp) + n1 * 40) / 255, (lerp(150, 152, alp) + n1 * 30) / 255, lerp(66, 96, alp) / 255, THREE.SRGBColorSpace);
+        if (h > 2200) c.lerp(scree, smoothstep(2200, 2700, h)); // Schutt über der Almstufe, darüber Fels
+        if (h > 2900) c.lerp(rockC, smoothstep(2900, 3400, h) * 0.6);
+        if (steep > 0.7 && h > 1700) c.lerp(rockC, 0.6);
+        c.lerp(fCol, fo);
       }
       col.push(c.r, c.g, c.b);
     }
@@ -1564,10 +1788,13 @@ const S3 = {
     if (!this.panoMat || this.panoMat.userData.q !== this.quality) {
       this.panoMat = this.Q.std ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
       this.panoMat.userData.q = this.quality;
-      this.patchTerrain(this.panoMat, { rockLo: 0.2, relief: 0 });
+      this.patchTerrain(this.panoMat, { rockLo: 0.2, relief: 0, snow: true });
     }
     this.pano = new THREE.Mesh(g, this.panoMat);
     this.pano.receiveShadow = false;
+    // nach dem Gelände zeichnen: Sonst kommt es je nach Material-Nummer zuerst (das Panorama-Material bleibt über Spiele
+    // hinweg, das Geländematerial entsteht neu) und wird mit vollem Shader auch dort berechnet, wo der Berg davor liegt
+    this.pano.renderOrder = 1;
     this.root.add(this.pano);
   },
   buildLake() {
@@ -1578,18 +1805,22 @@ const S3 = {
     // Sommer: offenes Wasser mit Wellen, Spiegelung und Glitzern; Winter: Eis mit Schneeflecken
     const mat = new THREE.MeshLambertMaterial({ color: winter ? 0xffffff : 0x0b2a38 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.waterU, { uCam: this.sparkleU.uCam, uSun: this.sparkleU.uSun, uLk: { value: new THREE.Vector2(LAKE.x, LAKE.z) } });
+      Object.assign(sh.uniforms, this.waterU, { uCam: this.sparkleU.uCam, uSun: this.sparkleU.uSun, uLk: { value: new THREE.Vector2(LAKE.x, LAKE.z) }, uLkR: { value: LAKE.r + 12 } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvLkP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP; uniform vec3 uCam; uniform vec3 uSun; uniform vec2 uLk; float gLkSnow = 0.0;' + TERR_NOISE + WATER_GLSL)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (winter
-          ? 'gLkSnow = iceSnow(vLkP.xz - uLk); diffuseColor.rgb = mix(vec3(0.33, 0.47, 0.58), vec3(0.86, 0.9, 0.95), gLkSnow);'
-          : ''))
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP; uniform vec3 uCam; uniform vec3 uSun; uniform vec2 uLk; uniform float uLkR; float gLkSnow = 0.0;' + TERR_NOISE + WATER_GLSL)
+        // Uferlinie unregelmäßig (Rand mit Rauschen ausgefranst), Flachwasser am Ufer heller, zur Mitte tiefer
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec2 lq = (vLkP.xz - uLk) * vec2(1.0, 1.25) / uLkR; float lr = length(lq);
+          if (lr + (tNoise(vLkP.xz * 0.035) - 0.5) * 0.09 + (tNoise(vLkP.xz * 0.11 + 3.0) - 0.5) * 0.03 > 0.975) discard;
+          ` + (winter
+          ? 'gLkSnow = iceSnow(vLkP.xz - uLk); diffuseColor.rgb = mix(vec3(0.33, 0.47, 0.58), vec3(0.86, 0.9, 0.95), max(gLkSnow, smoothstep(0.86, 0.97, lr) * 0.6));'
+          : 'diffuseColor.rgb = mix(vec3(0.07, 0.15, 0.14), diffuseColor.rgb, smoothstep(0.95, 0.6, lr));'))
         .replace('#include <opaque_fragment>', (winter
           ? 'outgoingLight = waterLight(outgoingLight, vLkP, vec3(0.0, 1.0, 0.0), uCam, uSun, gSunL, 0.35 * (1.0 - gLkSnow));'
-          : 'outgoingLight = waterLight(outgoingLight, vLkP, waterNormal(vLkP.xz - uLk, smoothstep(500.0, 2000.0, length(uCam - vLkP))), uCam, uSun, gSunL, 1.0);') + '\n#include <opaque_fragment>');
+          : 'outgoingLight = waterLight(outgoingLight, vLkP, waterNormal(vLkP.xz - uLk, smoothstep(500.0, 2000.0, length(uCam - vLkP))), uCam, uSun, gSunL, 0.6 + 0.4 * smoothstep(0.97, 0.75, lr));') + '\n#include <opaque_fragment>');
     };
-    mat.customProgramCacheKey = () => 'lake' + (winter ? 'w' : 's');
+    mat.customProgramCacheKey = () => 'lake2' + (winter ? 'w' : 's');
     this.waterMat = this.patchSun(mat, true);
     this.lake = new THREE.Mesh(g, mat);
     this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
@@ -1604,13 +1835,35 @@ const S3 = {
       if (sl < 0.7 || r() > (sl - 0.6)) continue;
       pts.push([x, z, 2 + r() * 6, r() * 6]);
     }
-    const geo = makeRock();
-    const im = new THREE.InstancedMesh(geo, this.matTree, pts.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-    pts.forEach(([x, z, s, a], i) => { e.set(a * 0.3, a, a * 0.2); q.setFromEuler(e); m.compose(new THREE.Vector3(x, th(G, x, z) - s * 0.3, z), q, new THREE.Vector3(s, s * 0.7, s)); im.setMatrixAt(i, m); });
-    im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
-    im.visible = !this.plan; this.rocksMesh = im;
-    this.root.add(im);
+    // in Regionen wie die Fernbäume: Die Grafikkarte bekommt nur die Blöcke im Bild (ein Netz für alle hatte eine Hülle
+    // um die ganze Karte und wurde immer ganz gezeichnet); sehr weit weg fallen sie weg (updateRockLod)
+    const geo = makeRock(), RS = ROCK_REGION, rn = Math.ceil(WORLD / RS), regs = new Map();
+    for (const p of pts) { const key = Math.min(rn - 1, Math.floor(p[1] / RS)) * rn + Math.min(rn - 1, Math.floor(p[0] / RS)); if (!regs.has(key)) regs.set(key, []); regs.get(key).push(p); }
+    const grp = new THREE.Group(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    this.rockRegions = [];
+    for (const list of regs.values()) {
+      const im = new THREE.InstancedMesh(geo, this.matTree, list.length);
+      list.forEach(([x, z, s, a], i) => { e.set(a * 0.3, a, a * 0.2); q.setFromEuler(e); m.compose(v.set(x, th(G, x, z) - s * 0.3, z), q, sc.set(s, s * 0.7, s)); im.setMatrixAt(i, m); });
+      im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
+      grp.add(im); this.rockRegions.push(im);
+    }
+    grp.visible = !this.plan; this.rocksMesh = grp;
+    this.root.add(grp);
+    this.updateRockLod();
+  },
+  // Felsblöcke einer Region ausblenden, wenn ein großer Block (8 m) dort kleiner als ein Bildpunkt wäre
+  updateRockLod() {
+    if (!this.rockRegions) return;
+    const p = this.camera.position, far = 8 * this.H * (this.dprCur || 1) / (2 * Math.tan(this.camera.fov * Math.PI / 360)) / 1.2;
+    // Schatten nur von Regionen innerhalb der Schattenkamera (wie bei den Bäumen): sonst je Region ein Aufruf mehr im Schattendurchgang
+    const c = this.cam, R = (this.shadowR || 1400) * 1.42;
+    for (const im of this.rockRegions) { const s = im.boundingSphere; im.visible = s.center.distanceTo(p) - s.radius < far; im.castShadow = Math.hypot(s.center.x - c.x, s.center.z - c.z) - s.radius < R; }
+  },
+  // Pistenmarkierungen (Scheibe rund 75 cm) nur, solange sie größer als etwa ein halber Bildpunkt sind
+  updatePoleLod() {
+    if (!this.poles) return;
+    const k = this.H * (this.dprCur || 1) / (2 * Math.tan(this.camera.fov * Math.PI / 360)), on = !!this.photo || !!this.ride || this.cam.dist < 0.77 * k / 0.55;
+    if (this.poles.visible !== on) this.poles.visible = this.discs.visible = on;
   },
 
   // ---------- Modelle ----------
@@ -2368,72 +2621,91 @@ const S3 = {
     if (this.cliffGrp) { this.drop(this.cliffGrp); this.cliffGrp = null; }
     if (this.terrU && this.terrU.uRockTint) this.terrU.uRockTint.value = (CURMAP && CURMAP.rockTint) || 1;
     const C = CURMAP && CURMAP.cl; if (!C || !this.terrainMat) return;
-    const t0 = performance.now(), RW = this.CLIFF_ROWS, NR = this.Q.mesh > 1 ? 16 : 8, T = TERRAIN_TILES, tile = WORLD / T, cs = this.Q.mesh > 1 ? 5 : 8, E = 40;
+    // kc: Längen wachsen mit gröberem Raster (Sellaronda rund 100 m statt 50 m). Gezeichnet wird je Bündel (16 × 16 über
+    // die Karte) ein feines Netz und ab FAR m ein grobes (jede dritte Spalte, jede zweite Wandreihe) aus denselben Punkten.
+    const t0 = performance.now(), kc = C.kc || 1, hq = this.Q.mesh > 1, RW = this.CLIFF_ROWS.map((d) => d * kc), NRmax = hq ? 12 : 6, BN = 16, bs = WORLD / BN;
+    const cs = (hq ? 6 : 10) * kc, E = 40 * kc, FAR = 1200 * kc, u1s = 1 / (20 * kc);
     const nzz = this.cliffNoise || (this.cliffNoise = makeNoise(9091));
     const yTop = (x, z) => this.surfH(x, z) + cliffAdd(x, z, true);
-    const bins = new Map(), bin = (key) => { let b = bins.get(key); if (!b) bins.set(key, b = { p: [], u: [], u1: [], n: [], i: [] }); return b; };
-    const put = (B, x, y, z, u1x, u1y) => { B.p.push(x, y, z); B.u.push(x / WORLD, z / WORLD); B.u1.push(u1x, u1y); return B.p.length / 3 - 1; };
-    // Dreieck mit Normale in Richtung (vx, vy, vz)
-    const tri = (B, a, b, c, vx, vy, vz) => {
-      const P = B.p, ax = P[b * 3] - P[a * 3], ay = P[b * 3 + 1] - P[a * 3 + 1], az = P[b * 3 + 2] - P[a * 3 + 2], bx = P[c * 3] - P[a * 3], by = P[c * 3 + 1] - P[a * 3 + 1], bz = P[c * 3 + 2] - P[a * 3 + 2];
-      const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
-      if (cx * vx + cy * vy + cz * vz >= 0) B.i.push(a, b, c); else B.i.push(a, c, b);
-    };
+    const bins = new Map();
     for (const ln of C.lines) {
       let wMax = 0; for (const w of ln.W) wMax = Math.max(wMax, w);
       if (wMax < 2) continue;
-      const L = ln.L, ncol = Math.max(2, Math.ceil((L + 2 * E) / cs) + 1);
-      const key = clamp(Math.floor((ln.box[1] + ln.box[3]) / 2 / tile), 0, T - 1) * T + clamp(Math.floor((ln.box[0] + ln.box[2]) / 2 / tile), 0, T - 1);
-      const PB = bin('p' + key), WB = bin('w' + key), pRow = [], wRow = [];
+      const L = ln.L, ncol = Math.max(2, Math.ceil((L + 2 * E) / cs) + 1), NR = 2 * Math.ceil(clamp(Math.ceil(wMax / (5 * kc)), 4, NRmax) / 2), cols = [];
       for (let c = 0; c < ncol; c++) {
         // Spalte: Punkt auf der Kante (über die Enden gerade verlängert), Normale talwärts
         const s = -E + (L + 2 * E) * c / (ncol - 1), sc = clamp(s, 0, L), [px, pz] = ln.at(sc);
-        const [ax, az] = ln.at(Math.max(0, sc - 4)), [bx, bz] = ln.at(Math.min(L, sc + 4)), dl = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / dl, dz = (bz - az) / dl;
+        const [ax, az] = ln.at(Math.max(0, sc - 4 * kc)), [bx, bz] = ln.at(Math.min(L, sc + 4 * kc)), dl = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / dl, dz = (bz - az) / dl;
         const x0 = px + dx * (s - sc), z0 = pz + dz * (s - sc), nx = -dz, nz = dx;
         // Plateau: Reihen bergwärts, bis der Abtrag nicht mehr reicht oder die Reihe talseitig einer Wand liegt (Sporn,
         // Gegenseite). Wo sich zwei Plateaus überdecken, liegen beide auf demselben natürlichen Gelände.
-        const col = []; let lx = x0, lz = z0, stop = false;
+        const pl = [];
         for (let r = 0; r < RW.length; r++) {
           const d = RW[r], x = x0 - nx * d, z = z0 - nz * d;
-          if (!stop && r > 0) {
-            if (d > 6 && Maps.cliffSide(C, x, z) >= 0) stop = true;
-            else { lx = x; lz = z; if (cliffAdd(x, z, true) < 0.03) stop = true; }
-          }
-          const y = yTop(lx, lz) + 0.05, e = 2;
-          const gx = yTop(lx - e, lz) - yTop(lx + e, lz), gz = yTop(lx, lz - e) - yTop(lx, lz + e), gl = Math.hypot(gx, 2 * e, gz);
-          col.push(put(PB, lx, y, lz, lx / 9, lz / 9)); PB.n.push(gx / gl, 2 * e / gl, gz / gl);
+          if (r > 0 && d > 6 * kc && Maps.cliffSide(C, x, z) >= 0) break;
+          pl.push(x, yTop(x, z) + 0.05, z);
+          if (r > 0 && cliffAdd(x, z, true) < 0.03) break;
         }
-        pRow.push(col);
+        // Normale der letzten Reihe wie das Gelände dort (sonst zeichnet sich der Rand ab)
+        const lx = pl[pl.length - 3], lz = pl[pl.length - 1], e = 2 * kc;
+        const gx = yTop(lx - e, lz) - yTop(lx + e, lz), gz = yTop(lx, lz - e) - yTop(lx, lz + e), gl = Math.hypot(gx, 2 * e, gz);
         // Wand: von der Kante bis unter das abgetragene Gelände davor; Bänke (waagrecht) und Rippen (senkrecht) nach außen
-        const yt = yTop(x0, z0) + 0.05, yb = Math.min(this.surfH(x0 + nx * 1.5, z0 + nz * 1.5), this.surfH(x0 + nx * 5, z0 + nz * 5)) - 1.5;
-        const hgt = Math.max(0, yt - yb), A = Math.min(6, 0.4 + hgt * 0.1), wc = [];
-        // Rippen: senkrechte Pfeiler und Rinnen, längs der Wand wechselnd (einmal je Spalte)
-        const rib = 0.35 + 0.65 * Math.abs(Math.sin(s * 0.11 + nzz.n2(s / 40, 3.7) * 6));
-        for (let r = 0; r <= NR; r++) {
+        const yt = pl[1], yb = Math.min(this.surfH(x0 + nx * 1.5, z0 + nz * 1.5), this.surfH(x0 + nx * 5 * kc, z0 + nz * 5 * kc)) - 1.5;
+        const hgt = Math.max(0, yt - yb), A = Math.min(6 * kc, 0.4 + hgt * 0.1), off = new Float32Array(NR + 1);
+        const rib = 0.35 + 0.65 * Math.abs(Math.sin(s * 0.11 / kc + nzz.n2(s / 40 / kc, 3.7) * 6));
+        for (let r = 1; r <= NR; r++) {
           const y = yt - hgt * r / NR;
-          let o = 0;
-          // Kalkbänke: waagrechte Absätze (leicht schräg), dazu Rauschen; Oberkante bleibt an der Plateaukante
-          if (r > 0) o = A * (0.15 + 0.35 * rib + 0.35 * nzz.fbm(s / 6, y / 4, 2) + 0.3 * Math.max(0, Math.sin(y * 0.55 + s * 0.02 + nzz.n2(s / 30, y / 30) * 4))) + (r === NR ? 1.5 : 0);
-          wc.push(put(WB, x0 + nx * o, y, z0 + nz * o, s / 9, y / 9));
+          off[r] = A * (0.15 + 0.35 * rib + 0.35 * nzz.fbm(s / 6 / kc, y / 4 / kc, 2) + 0.3 * Math.max(0, Math.sin(y * 0.55 / kc + s * 0.02 + nzz.n2(s / 30, y / 30) * 4))) + (r === NR ? 1.5 * kc : 0);
         }
-        wRow.push({ wc, nx, nz });
+        cols.push({ s, x0, z0, nx, nz, pl, ln: [gx / gl, 2 * e / gl, gz / gl], yt, hgt, off });
       }
-      for (let c = 0; c < ncol - 1; c++) {
-        for (let r = 0; r < RW.length - 1; r++) { const a = pRow[c][r], b = pRow[c + 1][r], d = pRow[c][r + 1], e = pRow[c + 1][r + 1]; tri(PB, a, b, d, 0, 1, 0); tri(PB, b, e, d, 0, 1, 0); }
-        const A0 = wRow[c], A1 = wRow[c + 1], vx = (A0.nx + A1.nx) / 2, vz = (A0.nz + A1.nz) / 2;
-        for (let r = 0; r < NR; r++) { const a = A0.wc[r], b = A1.wc[r], d = A0.wc[r + 1], e = A1.wc[r + 1]; tri(WB, a, b, d, vx, 0, vz); tri(WB, b, e, d, vx, 0, vz); }
-      }
+      const mx = (ln.box[0] + ln.box[2]) / 2, mz = (ln.box[1] + ln.box[3]) / 2, key = clamp(Math.floor(mz / bs), 0, BN - 1) * BN + clamp(Math.floor(mx / bs), 0, BN - 1);
+      let b = bins.get(key); if (!b) bins.set(key, b = { cx: (key % BN + 0.5) * bs, cz: (Math.floor(key / BN) + 0.5) * bs, lines: [] });
+      b.lines.push({ cols, NR });
     }
     const grp = new THREE.Group();
-    for (const [k, B] of bins) {
-      if (!B.i.length) continue;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2)); g.setAttribute('uv1', new THREE.Float32BufferAttribute(B.u1, 2));
-      g.setIndex(B.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(B.i, 1) : new THREE.Uint16BufferAttribute(B.i, 1));
-      if (k[0] === 'p') g.setAttribute('normal', new THREE.Float32BufferAttribute(B.n, 3)); else g.computeVertexNormals();
-      g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, this.terrainMat); m.receiveShadow = true; grp.add(m);
+    for (const b of bins.values()) {
+      const lod = new THREE.LOD(); lod.position.set(b.cx, 0, b.cz);
+      for (const [step, wstep, dist] of [[1, 1, 0], [3, 2, FAR]]) {
+        const P = { p: [], u: [], u1: [], i: [], fix: [] }, W = { p: [], u: [], u1: [], i: [] };
+        const put = (B, x, y, z, a, c) => { B.p.push(x - b.cx, y, z - b.cz); B.u.push(x / WORLD, z / WORLD); B.u1.push(a, c); return B.p.length / 3 - 1; };
+        const tri = (B, a, b1, c, vx, vy, vz) => {
+          if (a === b1 || b1 === c || a === c) return;
+          const Q = B.p, ax = Q[b1 * 3] - Q[a * 3], ay = Q[b1 * 3 + 1] - Q[a * 3 + 1], az = Q[b1 * 3 + 2] - Q[a * 3 + 2], bx = Q[c * 3] - Q[a * 3], by = Q[c * 3 + 1] - Q[a * 3 + 1], bz = Q[c * 3 + 2] - Q[a * 3 + 2];
+          if ((ay * bz - az * by) * vx + (az * bx - ax * bz) * vy + (ax * by - ay * bx) * vz >= 0) B.i.push(a, b1, c); else B.i.push(a, c, b1);
+        };
+        for (const { cols, NR } of b.lines) {
+          const sel = cols.filter((_, c) => c % step === 0 || c === cols.length - 1), nRow = RW.length;
+          const pIdx = [], wIdx = [];
+          for (const c of sel) {
+            const n = c.pl.length / 3, ids = [];
+            for (let r = 0; r < nRow; r++) { const q = Math.min(r, n - 1); ids.push(r < n ? put(P, c.pl[q * 3], c.pl[q * 3 + 1], c.pl[q * 3 + 2], c.pl[q * 3] * u1s, c.pl[q * 3 + 2] * u1s) : ids[n - 1]); }
+            P.fix.push(ids[n - 1], ...c.ln); pIdx.push(ids);
+            const wi = []; for (let r = 0; r <= NR; r += wstep) { const y = c.yt - c.hgt * r / NR; wi.push(put(W, c.x0 + c.nx * c.off[r], y, c.z0 + c.nz * c.off[r], c.s * u1s, y * u1s)); }
+            wIdx.push(wi);
+          }
+          for (let k = 0; k < sel.length - 1; k++) {
+            const A0 = pIdx[k], A1 = pIdx[k + 1];
+            for (let r = 0; r < nRow - 1; r++) { tri(P, A0[r], A1[r], A0[r + 1], 0, 1, 0); tri(P, A1[r], A1[r + 1], A0[r + 1], 0, 1, 0); }
+            const B0 = wIdx[k], B1 = wIdx[k + 1], vx = (sel[k].nx + sel[k + 1].nx) / 2, vz = (sel[k].nz + sel[k + 1].nz) / 2;
+            for (let r = 0; r < B0.length - 1; r++) { tri(W, B0[r], B1[r], B0[r + 1], vx, 0, vz); tri(W, B1[r], B1[r + 1], B0[r + 1], vx, 0, vz); }
+          }
+        }
+        const lv = new THREE.Group();
+        for (const B of [P, W]) {
+          if (!B.i.length) continue;
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2)); g.setAttribute('uv1', new THREE.Float32BufferAttribute(B.u1, 2));
+          g.setIndex(B.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(B.i, 1) : new THREE.Uint16BufferAttribute(B.i, 1));
+          g.computeVertexNormals();
+          if (B.fix) { const N = g.attributes.normal.array, F = B.fix; for (let q = 0; q < F.length; q += 4) { const v = F[q] * 3; N[v] = F[q + 1]; N[v + 1] = F[q + 2]; N[v + 2] = F[q + 3]; } }
+          g.computeBoundingSphere();
+          const m = new THREE.Mesh(g, this.terrainMat); m.receiveShadow = true; lv.add(m);
+        }
+        lod.addLevel(lv, dist);
+      }
+      grp.add(lod);
     }
     this.cliffGrp = grp; this.root.add(grp);
     this.cliffMs = performance.now() - t0;
@@ -3202,6 +3474,7 @@ const S3 = {
     poles.castShadow = discs.castShadow = true;
     poles.computeBoundingSphere(); discs.computeBoundingSphere();
     this.poles = poles; this.discs = discs; this.root.add(poles, discs);
+    this.updatePoleLod();
   },
   // Kennzahl der Wege: ändert sie sich, werden die Bäume neu gebaut (Begleitbäume räumen neue Pisten)
   pathSig() { let n = 0; for (const p of this.G.paths) n += p.pts.length * 31 + (p.width || 0); return this.G.paths.length + ':' + n; },
@@ -3225,6 +3498,8 @@ const S3 = {
     const winter = this.G.season === 'winter';
     this.matRoof.color.set(winter ? 0xffffff : 0x9a8a72); this.matRoofM.color.copy(this.matRoof.color);
     if (this.terrU) this.terrU.uWinter.value = winter ? 1 : 0;
+    // Bodendetail der Jahreszeit (dieselbe Textur-Art, der Shader bleibt)
+    if (this.terrainMat) this.terrainMat.bumpMap = this.bumpTex = this.detailTex(winter);
   },
 
   // ---------- Figuren ----------
@@ -3576,6 +3851,28 @@ const S3 = {
     this.sm = { data, tex, slot: [null, null, null, null], job: null, S: new Float32Array(N * N), cloudT: 0 };
   },
   resetSunMask() { const M = this.sm; M.slot.fill(null); M.job = null; M.out = null; this.sunU.uSunUV.value.set((HN - 1) / (HN * WORLD), 0.5 / HN); },
+  // Taldunst und Luftperspektive: Der Nebel wird je Eckpunkt gewichtet – im Tal dichter, hoch oben dünner, und gegen
+  // die Sonne hin heller und wärmer wie der Himmel dort. Nur in beleuchteten Materialien (patchSun, patchTerrain).
+  // uHaze: x Talhöhe, y Zuschlag im Tal, z Abschlag in der Höhe, w Stärke des Sonnenschimmers
+  hazeShader(sh) {
+    if (sh.vertexShader.includes('uHazeSun') || !sh.vertexShader.includes('#include <fog_vertex>')) return;
+    this.hazeU = this.hazeU || { uHaze: { value: new THREE.Vector4(BASE_ALT, 0.5, 0.3, 0.6) }, uHazeSun: { value: new THREE.Vector3(0, 1, 0) }, uHazeCol: { value: new THREE.Color(1, 1, 1) } };
+    Object.assign(sh.uniforms, this.hazeU);
+    sh.vertexShader = sh.vertexShader.replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nuniform vec4 uHaze; uniform vec3 uHazeSun; varying float vHazeS;')
+      .replace('#include <fog_vertex>', `#include <fog_vertex>
+        #ifdef USE_FOG
+        { vec3 hD = transpose(mat3(viewMatrix)) * mvPosition.xyz; float hY = hD.y + cameraPosition.y;
+          // Zuschlag höchstens 1,2 km: Ferne Berge liegen ohnehin im Nebel, sie sollen nicht ganz darin verschwinden
+          vFogDepth += min(vFogDepth * (uHaze.y * (1.0 - smoothstep(uHaze.x, uHaze.x + 700.0, hY)) - uHaze.z * smoothstep(uHaze.x + 1100.0, uHaze.x + 2300.0, hY)), 1200.0);
+          vHazeS = pow(max(dot(normalize(hD), uHazeSun), 0.0), 6.0) * uHaze.w; }
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nuniform vec3 uHazeCol; varying float vHazeS;')
+      .replace('#include <fog_fragment>', `#ifdef USE_FOG
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uHazeCol, vHazeS), smoothstep(fogNear, fogFar, vFogDepth));
+        #else
+          #include <fog_fragment>
+        #endif`);
+  },
   // Material um Berg- und Wolkenschatten ergänzen (nach anderen Shader-Anpassungen aufrufen)
   // perPixel: Schatten je Bildpunkt lesen (große Flächen mit wenigen Eckpunkten, z. B. der See)
   patchSun(mat, perPixel) {
@@ -3583,6 +3880,7 @@ const S3 = {
     const mode = () => (this.legacy ? 'alt' : perPixel ? 'frag' : this.sunObj);
     mat.onBeforeCompile = (sh, r) => {
       prev.call(mat, sh, r);
+      this.hazeShader(sh);
       const m = mode();
       if (m === 'alt' || m === 'off') return;
       Object.assign(sh.uniforms, this.sunU);
@@ -3760,13 +4058,16 @@ const S3 = {
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
     this.stars.scale.setScalar(19000); this.stars.frustumCulled = false; this.scene.add(this.stars);
-    // Wolken
-    const blobs = [];
-    for (let i = 0; i < 14; i++) blobs.push({ x: 30 + Math.random() * 68, y: 45 + Math.random() * 38, r: 18 + Math.random() * 22, a: 0.8 });
-    const ct = cloudTexture(128, 128, blobs);
+    // Wolken: drei Formen (eine einzige wiederholte sich sichtbar am Himmel)
+    const cts = [0, 1, 2].map((v) => {
+      // wie bisher verteilt (die Blasen reichen über den unteren Rand: flacher Wolkenboden), nur drei verschiedene Startwerte
+      const blobs = [], r = mulberry32(911 + v * 7);
+      for (let i = 0; i < 14; i++) blobs.push({ x: 30 + r() * 68, y: 45 + r() * 38, r: 18 + r() * 22, a: 0.8 });
+      return cloudTexture(128, 128, blobs);
+    });
     this.clouds = [];
     for (let i = 0; i < 16; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, opacity: 0.8, fog: false }));
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cts[i % 3], transparent: true, depthWrite: false, opacity: 0.8, fog: false }));
       s.position.set(Math.random() * WORLD * 1.4 - WORLD * 0.2, 3400 + Math.random() * 700, Math.random() * WORLD * 1.2 - WORLD * 0.3);
       const sc = 900 + Math.random() * 900; s.scale.set(sc, sc * 0.45, 1);
       this.scene.add(s); this.clouds.push(s);
@@ -3991,6 +4292,13 @@ const S3 = {
     // Nebel
     const fogD = G.weather === 'nebel' ? 0.25 : G.weather === 'sturm' ? 0.38 : G.weather === 'schnee' ? 0.62 - clamp((G.newSnow || 15) / 45, 0, 1) * 0.22 : G.weather === 'regen' ? 0.55 : 1;
     this.scene.fog.color.copy(hor);
+    if (this.hazeU) {
+      // Dunst im Tal nur bei klarem Wetter (Nebel und Niederschlag haben ihre eigene Dichte), Schimmer nur am Tag
+      const hz = this.hazeU, clear = fogD === 1 ? 1 : 0;
+      hz.uHaze.value.set(CURMAP ? CURMAP.town.y : BASE_ALT, 0.3 * clear, 0.25 * clear, (1 - n) * (cloudy ? 0.15 : 0.4));
+      hz.uHazeSun.value.copy(dir);
+      hz.uHazeCol.value.copy(hor).lerp(sunCol, 0.3);
+    }
     this.scene.fog.near = c.dist * 0.6 * fogD + 300 * fogD;
     this.scene.fog.far = (c.dist * 4 + 4500) * fogD;
     this.renderer.setClearColor(hor);

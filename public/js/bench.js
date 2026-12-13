@@ -3,7 +3,7 @@
 // Baut deterministisch ein Testgebiet auf dem Fantasieberg (10 Lifte, 13 Pisten, rund 90 Gebäude),
 // spult bis 11 Uhr vor, fährt drei feste Kameraansichten an und misst je Ansicht Draw-Calls und
 // Dreiecke (Bild und Schattenpass getrennt), JS-Zeit und GPU-Zeit pro Frame und einen Screenshot.
-// t=Spielminuten stellt nur das Licht auf eine Uhrzeit. ab=1 vergleicht alt und neu (ohne/mit Bergschatten) im selben Lauf. Alle Stufen messen und vergleichen: tools/bench-run.js
+// t=Spielminuten stellt nur das Licht auf eine Uhrzeit, s=1 zeigt das Gebiet im Sommer (Betrieb bleibt der Winter-Vormittag). ab=1 vergleicht alt und neu (ohne/mit Bergschatten) im selben Lauf. Alle Stufen messen und vergleichen: tools/bench-run.js
 // Ergebnis: Tabelle im Bild, console.log und window.BENCH (für automatische Messungen).
 
 const Bench = {
@@ -115,6 +115,8 @@ const Bench = {
       { name: 'Start', cam: { x: 3200, z: 4650, dist: S3.W < 600 ? 1500 : 1300, pitch: 0.5, yaw: 0 } },
       { name: 'Talstation', cam: { x: l.a.x, z: l.a.z, dist: 230, pitch: 0.38, yaw: yaw + 0.5 } },
       { name: 'Übersicht', cam: { x: 3200, z: 3600, dist: 4200, pitch: 0.95, yaw: 0 } },
+      // flacher Blick über Fels und Wald bis zum Panorama: hier rechnet der Gelände-Shader am meisten
+      { name: 'Flach', cam: { x: 3200, z: 3000, dist: 2600, pitch: 0.22, yaw: 0.3 } },
     ];
   },
   frames: (n) => new Promise((res) => { let k = 0; const f = () => (++k >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); }),
@@ -199,6 +201,8 @@ const Bench = {
     // Betrieb und Gäste bleiben auf 11 Uhr, damit die Last vergleichbar ist
     const tArg = arg('t', 0);
     if (tArg) S3.photoT = clamp(tArg, 0, 1440);
+    // s=1: dasselbe Gebiet im Sommer zeichnen (mehr Fels und Wiese frei); die Simulation steht dafür still
+    if (arg('s', 0)) { G.speed = 0; G.season = 'summer'; S3.onSeason(); for (const o of S3.objs.values()) o.sig = ''; S3.syncAll(); }
     // ab=1: alt und neu im selben Lauf vergleichen (Shader ohne/mit Bergschatten, abwechselnd alt, neu, alt, neu) –
     // auf demselben Gerät im selben Zustand, daher aussagekräftiger als Messungen zu verschiedenen Zeiten
     // ab=2: zusätzlich zwei Varianten für Objekte (Bäume, Gebäude, Pisten, Figuren): 'vert' liest die Schatten je

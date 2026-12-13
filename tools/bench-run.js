@@ -14,6 +14,7 @@
 //   --out DATEI      Zieldatei (Standard tools/bench/<Datum-Uhrzeit>.json)
 //   --q a,b          Grafikstufen (Standard niedrig,mittel,hoch,ultra)
 //   --t MINUTEN      Uhrzeit fürs Licht, z. B. 1150 für Nacht
+//   --sommer         dasselbe Gebiet im Sommer zeichnen (mehr Fels und Wiese, andere Shader-Zweige)
 //   --ab 1           alt und neu (ohne/mit Bergschatten) im selben Lauf abwechselnd messen
 //   --n / --w        gemessene Frames / Frames zum Einschwingen (Standard wie im Benchmark: 90 / 45)
 //   --size BxH       Bildgröße, --dpr Pixeldichte (Standard mit --gpu 1920x1080 und 2, sonst 1280x720 und 1);
@@ -80,7 +81,7 @@ async function measure() {
   const [w, h] = opt('size', gpu ? '1920x1080' : '1280x720').split('x').map(Number), dpr = +opt('dpr', gpu ? 2 : 1);
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const out = opt('out', path.join(__dirname, 'bench', stamp + '.json'));
-  const extra = ['t', 'n', 'w', 'ab'].map((k) => (opt(k) ? '&' + k + '=' + opt(k) : '')).join('');
+  const extra = ['t', 'n', 'w', 'ab'].map((k) => (opt(k) ? '&' + k + '=' + opt(k) : '')).join('') + (flag('sommer') ? '&s=1' : '');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   if (!gpu) console.log('Hinweis: ohne --gpu läuft Software-WebGL – nur Dreiecke und Draw-Calls sind aussagekräftig.');
   const { chromium } = loadPlaywright();

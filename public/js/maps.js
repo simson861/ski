@@ -115,7 +115,8 @@ const Maps = {
       const fx = clamp(x / cell, 0, n - 1.001), fz = clamp(z / cell, 0, n - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
       return (Hn[j * n + i] * (1 - tx) + Hn[j * n + i + 1] * tx) * (1 - tz) + (Hn[(j + 1) * n + i] * (1 - tx) + Hn[(j + 1) * n + i + 1] * tx) * tz;
     };
-    const ST = 5, lines = [], segs = [];
+    // Längen sind für 50-m-Raster gewählt und wachsen mit gröberen Rastern mit (Sellaronda: rund 100 m)
+    const kc = Math.max(1, cell / 50), ST = 5 * kc, Wmax = M.cliffMax || 85, lines = [], segs = [];
     for (const c of M.cliffs) {
       const pts = []; for (let k = 0; k < c.length; k += 2) pts.push([c[k], c[k + 1]]);
       const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
@@ -131,16 +132,16 @@ const Maps = {
       for (let q = 0; q < ns; q++) {
         const s = Math.min(L, q * ST), [x, z, dx, dz] = at(s), nx = -dz, nz = dx;
         top[q] = hn(x - nx * 4, z - nz * 4);
-        let D = 250, prev = hn(x, z);
-        for (let d = 10; d <= 250; d += 10) { const h = hn(x + nx * d, z + nz * d); if (d >= 30 && prev - h < 3) { D = d - 10; break; } prev = h; }
+        let D = 250 * kc, prev = hn(x, z);
+        for (let d = 10 * kc; d <= 250 * kc; d += 10 * kc) { const h = hn(x + nx * d, z + nz * d); if (d >= 30 * kc && prev - h < 3 * kc) { D = d - 10 * kc; break; } prev = h; }
         Ds[q] = D; foot[q] = Math.min(top[q], hn(x + nx * D, z + nz * D));
-        W[q] = clamp(0.6 * (top[q] - foot[q]) - 6, 0, Math.min(85, L * 0.8));
+        W[q] = clamp(0.6 * (top[q] - foot[q]) - 6, 0, Math.min(Wmax, L * 0.8));
       }
       // längs glätten, an den Enden auslaufen
       const Wsm = new Float32Array(ns), F = new Float32Array(ns);
       for (let q = 0; q < ns; q++) {
         let a = 0; for (let r = -3; r <= 3; r++) a += W[clamp(q + r, 0, ns - 1)];
-        const s = Math.min(L, q * ST); F[q] = smoothstep(0, 25, s) * smoothstep(0, 25, L - s); Wsm[q] = a / 7 * F[q];
+        const s = Math.min(L, q * ST); F[q] = smoothstep(0, 25 * kc, s) * smoothstep(0, 25 * kc, L - s); Wsm[q] = a / 7 * F[q];
       }
       let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity; for (const [x, z] of pts) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z); }
       const line = { pts, cum, L, ST, top, W: Wsm, F, foot, D: Ds, at, box: [bx0, bz0, bx1, bz1], s0: segs.length / 6 };
@@ -156,7 +157,7 @@ const Maps = {
       const corner = new Set();
       for (let s = 0; s <= L; s += 4) { const [x, z] = ln.at(s), i = Math.floor(x / cell), j = Math.floor(z / cell); for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) corner.add((j + b) * n + i + a); }
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-      const i0 = Math.max(0, Math.floor((x0 - 260) / cell)), i1 = Math.min(n - 1, Math.ceil((x1 + 260) / cell)), j0 = Math.max(0, Math.floor((z0 - 260) / cell)), j1 = Math.min(n - 1, Math.ceil((z1 + 260) / cell));
+      const i0 = Math.max(0, Math.floor((x0 - 260 * kc) / cell)), i1 = Math.min(n - 1, Math.ceil((x1 + 260 * kc) / cell)), j0 = Math.max(0, Math.floor((z0 - 260 * kc) / cell)), j1 = Math.min(n - 1, Math.ceil((z1 + 260 * kc) / cell));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const px = i * cell, pz = j * cell;
         let best = Infinity, bs = 0, bd = 0, out = false;
@@ -169,15 +170,15 @@ const Maps = {
         const k = j * n + i, h = Hn[k], Wv = par(ln.W, bs);
         if (Wv < 0.5) continue;
         // Abtrag läuft an den Enden und bei niedrigen Wänden weich aus
-        const tp = par(ln.top, bs), ft = par(ln.foot, bs), D = Math.max(20, par(ln.D, bs)), fade = par(ln.F, bs) * smoothstep(0.5, 8, Wv);
+        const tp = par(ln.top, bs), ft = par(ln.foot, bs), D = Math.max(20 * kc, par(ln.D, bs)), fade = par(ln.F, bs) * smoothstep(0.5, 8, Wv);
         let tgt;
         if (bd >= 0) { if (bd >= D) continue; tgt = Math.max(ft, tp - Wv - Math.max(0, tp - Wv - ft) * Math.pow(bd / D, 0.7)); }
-        else { if (!corner.has(k) || -bd > 75) continue; tgt = tp - Wv; }
+        else { if (!corner.has(k) || -bd > 75 * kc) continue; tgt = tp - Wv; }
         if (tgt < h) H[k] = Math.min(H[k], h - (h - tgt) * fade);
       }
     }
     const D = new Float32Array(n * n); let any = false;
-    for (let k = 0; k < D.length; k++) { const v = Hn[k] - H[k]; if (v > 0.01) { D[k] = v; any = true; } }
+    for (let k = 0; k < D.length; k++) { const v = Hn[k] - H[k]; if (v > 0.01) { D[k] = v; any = true; } else H[k] = Hn[k]; } // kein Abtrag unter 1 cm
     if (!any) return;
     M.H = H;
     // Zellen mit abgetragenen Ecken: Wandstücke im Umkreis von 200 m für den Seitentest
@@ -186,15 +187,15 @@ const Maps = {
       const k = j * n + i; if (!(D[k] || D[k + 1] || D[k + n] || D[k + n + 1])) continue;
       const cx = (i + 0.5) * cell, cz = (j + 0.5) * cell; cellIdx[j * nc + i] = list.length;
       for (const ln of lines) {
-        const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - 200 || cx > bx1 + 200 || cz < bz0 - 200 || cz > bz1 + 200) continue;
-        for (let s = ln.s0; s < ln.s1; s++) if (distSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3])[0] < 200) list.push(s);
+        const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - 200 * kc || cx > bx1 + 200 * kc || cz < bz0 - 200 * kc || cz > bz1 + 200 * kc) continue;
+        for (let s = ln.s0; s < ln.s1; s++) if (distSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3])[0] < 200 * kc) list.push(s);
       }
       list.push(-1);
     }
     // Felder, deren bikubische Umgebung (± 2 Punkte) einen abgetragenen Punkt enthält: dort zeichnet S3.meshHeight linear
     const nearC = new Uint8Array(nc * nc);
     for (let k = 0; k < D.length; k++) if (D[k]) { const pi = k % n, pj = Math.floor(k / n); for (let j = Math.max(0, pj - 2); j <= Math.min(nc - 1, pj + 1); j++) for (let i = Math.max(0, pi - 2); i <= Math.min(nc - 1, pi + 1); i++) nearC[j * nc + i] = 1; }
-    M.cl = { D, S, cell: cellIdx, list: Int32Array.from(list), lines, nc, cs: cell, near: nearC };
+    M.cl = { D, S, cell: cellIdx, list: Int32Array.from(list), lines, nc, cs: cell, near: nearC, kc };
     // Felder ohne Wand darin, deren Ecken und Mitte auf derselben Seite liegen: ohne Seitentest (-1 talseitig, -3 bergseitig)
     const C = M.cl, near = (cx, cz) => { for (const ln of lines) { const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - cell || cx > bx1 + cell || cz < bz0 - cell || cz > bz1 + cell) continue; for (let s = ln.s0; s < ln.s1; s++) if (distSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3])[0] < cell * 0.75) return true; } return false; };
     for (let j = 0; j < nc; j++) for (let i = 0; i < nc; i++) {

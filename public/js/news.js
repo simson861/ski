@@ -3,6 +3,21 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.1.0', items: [
+    '⚡ Flüssiger beim Blick übers Gebiet: In flachen Ansichten und in der Übersicht zeichnet das Spiel auf „Hoch“ ein Fünftel bis über die Hälfte schneller, im Sommer am meisten. Weit entfernte Hänge werden gröber gezeichnet, wo man den Unterschied nicht sieht',
+    '🌳 Mischwald: In tieferen Lagen wachsen jetzt Laubbäume – im Donautal Buchenwald, in den Alpentälern Mischwald. Im Winter stehen sie kahl',
+    '🌲 Wald aus der Ferne: scharfe Waldränder, und der Wald hat die Farbe seiner Bäume',
+    '⛰️ Fels zeigt auch aus der Ferne Bänke und Struktur, unter den Wänden liegt Geröll, Südhänge sind im Sommer trockener, Mulden saftiger',
+    '🌼 Aus der Nähe mehr Natur: Grasbüschel und Blumenwiesen im Sommer, Schneekorn im Winter, Latschen an der Baumgrenze und Felsblöcke auf dem Schutt',
+    '🏔️ Die Berge am Horizont tragen die Farben des Geländes, ihr Schnee taut im Sommer mit der Schneegrenze',
+    '🌫️ Dunst im Tal und gegen die Sonne: Die Ferne wirkt tiefer',
+    '💧 Kiesbänke an den Flüssen, helles Flachwasser am Ufer, der Bergsee hat ein natürliches Ufer, und die Wellen zeigen kein Gittermuster mehr',
+    '☁️ Abwechslungsreichere Wolken',
+  ] },
+  { v: '3.0.2', items: [
+    '🏔️ Felswände jetzt in allen echten Gebieten: In den Dolomiten ragen Sella, Langkofel und die anderen Felstürme mit hellen, senkrechten Wänden auf, auch am Arlberg, in Ischgl, Sölden, am Sonnenkopf und an der Feldsee-Wand am Feldberg stehen die Felsen als echte Wände da',
+    '⚡ Die Felswände sind sparsamer gebaut: Aus der Ferne zeichnet das Spiel sie gröber, aus der Nähe mit allen Felsbänken',
+  ] },
   { v: '3.0.1', items: [
     '🪨 Skiarena Donautal: Die Kalkfelsen über der Donau ragen jetzt als echte, fast senkrechte Felswände auf – allen voran der Stiegelesfels bei Fridingen. Oben bleibt der Wald bis an die Kante, unten liegt eine steile Schutthalde. Pisten und Wege kommen nicht über die Wand',
     '🚠 Die 3S-Bahn hat neue Stationen: ein Baukörper mit Lärchenholz auf Betonsockel, darüber eine getönte Glastonne. Am Berg trägt eine Stahlstütze das Vordach, der Ausgang nach hinten ist offen; im Tal stehen Kassa und Kabinenbahnhof daneben',

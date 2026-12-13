@@ -118,7 +118,7 @@ async function osm(R, P) {
   const q = `[out:json][timeout:180];(
     way["landuse"="forest"](${bb}); way["natural"="wood"](${bb}); relation["landuse"="forest"](${bb}); relation["natural"="wood"](${bb});
     way["natural"="water"](${bb}); relation["natural"="water"](${bb}); way["waterway"~"^(river|stream|canal)$"](${bb});
-    way["natural"~"^(bare_rock|scree|glacier)$"](${bb}); relation["natural"~"^(bare_rock|scree|glacier)$"](${bb});${R.cliffs ? `
+    way["natural"~"^(bare_rock|scree|glacier)$"](${bb}); relation["natural"~"^(bare_rock|scree|glacier)$"](${bb});${R.cliffs !== false ? `
     way["natural"="cliff"](${bb});` : ''}
     way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$"](${bb});
     way["railway"="rail"](${bb});
@@ -132,7 +132,9 @@ async function osm(R, P) {
 }
 // Overpass über curl (nutzt den System-Proxy); einzelne Server-Knoten liefern manchmal Fehlerseiten → wiederholen.
 // overpass-api.de hat die Abfragen dieses Werkzeugs gesperrt (Dez. 2026), deshalb nur noch die anderen öffentlichen Server
-const OVERPASS = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+// OVERPASS_URL=… (durch Kommas getrennt) ersetzt die Liste, z. B. wenn beide Spiegel ausfallen; kleine Abfragen (--felsen)
+// beantwortet overpass-api.de meist noch
+const OVERPASS = process.env.OVERPASS_URL ? process.env.OVERPASS_URL.split(',') : ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 function overpass(q) {
   const qf = path.join(CACHE, 'q_' + process.pid + '.txt'); fs.writeFileSync(qf, 'data=' + encodeURIComponent(q));
   for (let i = 0; i < 80; i++) {
@@ -328,8 +330,9 @@ async function build(R) {
     mask: { n: N, forest: bits(forest), water: bits(waterPoly), rock: bits(rock) },
     rivers, roads, rails, buildings, lifts, places, pano,
     climate: R.climate || undefined,
-    cliffs: R.cliffs ? cliffLines(els, R, P, Float32Array.from(Hq, (v) => v / 4)) : undefined,
+    cliffs: R.cliffs !== false ? cliffLines(els, R, P, Float32Array.from(Hq, (v) => v / 4)) : undefined,
     rockTint: R.rockTint || undefined,
+    cliffMax: R.cliffMax || undefined,
     attribution: 'Gelände: AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessung) · Karte: © OpenStreetMap-Mitwirkende (ODbL)',
     built: new Date().toISOString().slice(0, 10),
   };
@@ -347,7 +350,7 @@ async function refreshCliffs(R) {
   const buf = await cached('felsen_' + R.id + '_' + R.world + '_' + R.lat + '_' + R.lon + '.json', () => overpass(`[out:json][timeout:180];(way["natural"="cliff"](${bb}););out geom;`));
   const b = Buffer.from(M.heights, 'base64'), H = new Float32Array(HN * HN); for (let i = 0; i < H.length; i++) H[i] = b.readUInt16LE(i * 2) / 4;
   M.cliffs = cliffLines(JSON.parse(buf.toString()).elements || [], R, P, H);
-  M.rockTint = R.rockTint || undefined; delete M.rock;
+  M.rockTint = R.rockTint || undefined; M.cliffMax = R.cliffMax || undefined; delete M.rock;
   fs.writeFileSync(f, JSON.stringify(M));
   let len = 0; for (const c of M.cliffs) for (let i = 2; i < c.length; i += 2) len += Math.hypot(c[i] - c[i - 2], c[i + 1] - c[i - 1]);
   console.log('▶', R.name, '· Felswände', M.cliffs.length, '·', Math.round(len), 'm');
@@ -356,7 +359,7 @@ async function refreshCliffs(R) {
 if (require.main === module) {
   (async () => {
     const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
-    if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs) await refreshCliffs(R); return; }
+    if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs !== false) await refreshCliffs(R); return; }
     for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await build(R);
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
