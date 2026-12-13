@@ -2604,7 +2604,7 @@ const S3 = {
   // keep: Querneigung, die bleibt; max: größte Anhebung an der Talkante (m); run: Böschung, m waagerecht je m Höhe;
   // smooth: Glättung längs über ± Reihen; fade: Auslauf an den Pistenenden (m); ramp: Auslauf an Einmündungen, Stationen,
   // Gebäuden, Brücken (m); min: darunter keine Bank; cell: Zellgröße des Ortsrasters für walkH (m)
-  BANK: { keep: 0.08, max: 3, run: 1.5, smooth: 5, fade: 30, ramp: 15, min: 0.25, cell: 16 },
+  BANK: { keep: 0.08, max: 6, run: 1.5, smooth: 5, fade: 30, ramp: 15, min: 0.25, cell: 16 },
   // Hindernisse im Böschungsbereich: Pisten, Wege und Liftstationen nehmen die Böschung in ihrer ganzen Richtung weg
   // (sonst läge die Piste in einem Graben), Häuser nur um sich herum
   cutObstacles(b, R) {
@@ -2622,7 +2622,9 @@ const S3 = {
     if (d.w <= 6 || d.course || b.type === 'teich' || !G.H0) return null;
     const c = Math.cos(b.rot), s = Math.sin(b.rot), y0 = b.y, dMax = CELL * 3 + 12, hx = d.w / 2, hz = d.d / 2;
     // nur Gebäude, deren Einebnung bloß abträgt (neu seit 2.55.2); ältere haben ihr Plateau noch im groben Gelände
-    if (!G.levels.some((o) => o.cut && Math.abs(o.x - b.x) < 0.05 && Math.abs(o.z - b.z) < 0.05)) return null;
+    const own = G.levels.find((o) => o.cut && Math.abs(o.x - b.x) < 0.05 && Math.abs(o.z - b.z) < 0.05);
+    if (!own) return null;
+    const Hb = this.cutBase(own, Math.hypot(hx + dMax, hz + dMax));
     const toW = (lx, lz) => [b.x + lx * c - lz * s, b.z + lx * s + lz * c];
     const obs = obsIn || this.cutObstacles(b, Math.hypot(hx, hz) + dMax);
     // Richtung zu Pisten/Wegen/Stationen: Böschung weg, über gut 20° weich auslaufend. Die vielen Pistenpunkte werden
@@ -2646,12 +2648,12 @@ const S3 = {
     const wallH = (lx, lz) => {
       const qx = Math.max(0, Math.abs(lx) - hx), qz = Math.max(0, Math.abs(lz) - hz), e = Math.hypot(qx, qz) || 1;
       const nx = clamp(lx, -hx, hx) + Math.sign(lx) * qx / e * C.dw, nz = clamp(lz, -hz, hz) + Math.sign(lz) * qz / e * C.dw;
-      const [x, z] = toW(nx, nz), raw = th0(G, x, z) - y0;
+      const [x, z] = toW(nx, nz), raw = th0(G, x, z, Hb) - y0;
       return Math.min(C.wallMax, raw) * smoothstep(C.min, C.min + 1, raw) * mask(x, z);
     };
     const memo = new Map();
     const st = C.ds, ex = hx + dMax, ez = hz + dMax, nx = Math.ceil(2 * ex / st) + 1, nz = Math.ceil(2 * ez / st) + 1;
-    const V = new Float32Array(nx * nz), R = new Float32Array(nx * nz), up = new Uint8Array(nx * nz), X = new Float32Array(nx * nz), Z = new Float32Array(nx * nz);
+    const V = new Float32Array(nx * nz), R = new Float32Array(nx * nz), up = new Uint8Array(nx * nz), X = new Float32Array(nx * nz), Z = new Float32Array(nx * nz), NT = new Float32Array(nx * nz).fill(NaN);
     let any = false;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const lx = -ex + i * st, lz = -ez + j * st, k = j * nx + i, [x, z] = toW(lx, lz), rend = this.surfH(x, z);
@@ -2661,7 +2663,8 @@ const S3 = {
       if (e < C.dw - 0.01) y = Math.max(rend, y0); // Plateau unter dem Gebäude
       else {
         // bergseitig Einschnitt (Mauer, dann steile Böschung bis zum natürlichen Gelände), talseitig Aufschüttung
-        const nat = this.surfH0(x, z, memo);
+        const nat = this.surfH0(x, z, memo, Hb);
+        NT[k] = nat;
         if (Math.abs(nat - rend) < 0.05 && Math.abs(nat - y0) > (e - C.dw) * C.kf + 0.05) continue; // unverändert und außerhalb der Aufschüttung
         const h = wallH(lx, lz);
         if (nat >= y0) {
@@ -2669,9 +2672,12 @@ const S3 = {
           const tgt = Math.min(nat, y0 + h + (e - C.dw) * C.k);
           y = rend + Math.max(0, tgt - rend) * near(x, z, Math.abs(tgt - rend)) * mask(x, z, Math.abs(tgt - rend));
         } else {
-          // Aufschüttung: nie ganz weg (sonst schwebt das Plateau), zu Pisten/Wegen und Häusern hin nur steiler und schmaler
-          const m = Math.max(0.12, Math.min(mask(x, z, y0 - nat), near(x, z, y0 - nat)));
-          y = Math.max(rend, nat, y0 - (e - C.dw) * C.kf / m);
+          // Aufschüttung: nie ganz weg (sonst schwebt das Plateau), zu Pisten/Wegen und Häusern hin nur steiler und schmaler.
+          // Wo das Raster unter das natürliche Gelände abgesenkt ist, dieses nur außerhalb der Pistenrichtungen wieder
+          // aufbauen wie beim Einschnitt (sonst läge es als Platte über Pisten, die auf dem abgesenkten Gelände liegen)
+          const m = Math.max(0.12, Math.min(mask(x, z, y0 - nat), near(x, z, y0 - nat))), dn = nat - rend;
+          const back = dn > 0 ? rend + dn * near(x, z, dn) * mask(x, z, dn) : rend;
+          y = Math.max(rend, back, y0 - (e - C.dw) * C.kf / m);
         }
       }
       V[k] = y; if (y - rend > 0.05) { up[k] = 1; any = true; }
@@ -2696,8 +2702,24 @@ const S3 = {
       if (!(up[k] || up[k + 1] || up[k + nx] || up[k + nx + 1])) continue;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < nx - 1 && jj < nz - 1) cell[jj * nx + ii] = 1; }
     }
-    const pos = [], uv = [], uv1 = [], idx = [], flat = [], map = new Int32Array(nx * nz).fill(-1);
-    const vtx = (k) => { if (map[k] < 0) { map[k] = pos.length / 3; pos.push(X[k], V[k] + (up[k] ? 0.04 : 0.02), Z[k]); uv.push(X[k] / WORLD, Z[k] / WORLD); uv1.push(X[k] / 9, Z[k] / 9); if (!up[k]) flat.push(map[k], X[k], Z[k]); } return map[k]; };
+    // Normalen: Punkte auf dem Gelände wie das gezeichnete Netz dort, Punkte auf dem wiederhergestellten Bezugsgelände wie
+    // dessen Netz (glatte Eckennormalen wie das Gelände). Sonst zeichnen sich Rand und Flächen als hellere, treppige Felder ab.
+    // nrm je Punkt: x, y, z und Gewicht gegenüber der Normalen aus den eigenen Dreiecken (cutMesh)
+    const f = this.Q.mesh, sn = this.meshN, sst = CELL / f, TN = this.terrainGeo.attributes.normal.array, tmp = [0, 0, 0];
+    const hb = f > 1 ? (ii, jj) => { const q = jj * sn + ii; let v = memo.get(q); if (v === undefined) { v = this.meshHeight(ii * sst, jj * sst, Hb); memo.set(q, v); } return v; } : (ii, jj) => Hb[jj * HN + ii];
+    const vnT = (ii, jj, w, o) => { const q = (jj * sn + ii) * 3; o[0] += TN[q] * w; o[1] += TN[q + 1] * w; o[2] += TN[q + 2] * w; };
+    const vnB = (ii, jj, w, o) => {
+      const a = hb(Math.max(0, ii - 1), jj) - hb(Math.min(sn - 1, ii + 1), jj), c = hb(ii, Math.max(0, jj - 1)) - hb(ii, Math.min(sn - 1, jj + 1)), l = Math.hypot(a, 2 * sst, c);
+      o[0] += a / l * w; o[1] += 2 * sst / l * w; o[2] += c / l * w;
+    };
+    const pos = [], uv = [], uv1 = [], idx = [], nrm = [], map = new Int32Array(nx * nz).fill(-1);
+    const vtx = (k) => {
+      if (map[k] >= 0) return map[k];
+      map[k] = pos.length / 3; pos.push(X[k], V[k] + (up[k] ? 0.04 : 0.02), Z[k]); uv.push(X[k] / WORLD, Z[k] / WORLD); uv1.push(X[k] / 9, Z[k] / 9);
+      const dn = Number.isNaN(NT[k]) ? Infinity : Math.abs(V[k] - NT[k]), w = up[k] ? 1 - smoothstep(0.3, 2, dn) : 1;
+      if (w > 0) { this.meshNormal(X[k], Z[k], up[k] ? vnB : vnT, tmp); nrm.push(tmp[0], tmp[1], tmp[2], w); } else nrm.push(0, 1, 0, 0);
+      return map[k];
+    };
     const tri = (a, b1, c1) => {
       const ax0 = pos[b1 * 3] - pos[a * 3], az0 = pos[b1 * 3 + 2] - pos[a * 3 + 2], ax1 = pos[c1 * 3] - pos[a * 3], az1 = pos[c1 * 3 + 2] - pos[a * 3 + 2];
       if (az0 * ax1 - ax0 * az1 > 0) idx.push(a, b1, c1); else idx.push(a, c1, b1);
@@ -2708,7 +2730,28 @@ const S3 = {
       const a1 = vtx(k), b1 = vtx(k + 1), c1 = vtx(k + nx), d1 = vtx(k + nx + 1);
       tri(a1, c1, b1); tri(b1, c1, d1);
     }
-    return { pos, uv, uv1, idx, walls, flat };
+    return { pos, uv, uv1, idx, walls, nrm };
+  },
+  // Normale des Geländenetzes an (x, z): Eckennormalen vn(i, j, Gewicht, out) im Dreieck gemittelt, aufgeteilt wie surfH
+  meshNormal(x, z, vn, out) {
+    const n = this.meshN, step = CELL / this.Q.mesh;
+    const fx = clamp(x / step, 0, n - 1.0001), fz = clamp(z / step, 0, n - 1.0001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    out[0] = out[1] = out[2] = 0;
+    if (tx + tz <= 1) { vn(i, j, 1 - tx - tz, out); vn(i + 1, j, tx, out); vn(i, j + 1, tz, out); } else { vn(i + 1, j + 1, tx + tz - 1, out); vn(i, j + 1, 1 - tx, out); vn(i + 1, j, 1 - tz, out); }
+    const l = Math.hypot(out[0], out[1], out[2]) || 1; out[0] /= l; out[1] /= l; out[2] /= l;
+    return out;
+  },
+  // Bezugsgelände der Böschung: alle Einebnungen außer der eigenen (own). Mit dem ganz natürlichen Gelände (G.H0) baute
+  // sie auch wieder auf, was Liftstationen und Nachbargebäude abgetragen haben: als Platte über deren Pisten und Plätzen,
+  // am Rand mit einer gezackten Kante. Nur Einebnungen in Reichweite R (samt Spline-Einfluss des Netzes) zählen.
+  cutBase(own, R) {
+    const G = this.G, Hb = Float32Array.from(G.H0), T = { H: Hb };
+    for (const op of G.levels) {
+      if (op === own || op.h === undefined) continue;
+      if (Math.hypot(op.x - own.x, op.z - own.z) > R + Math.hypot(op.w, op.d) / 2 + (op.pad ?? 10) + CELL * 4) continue;
+      applyLevel(T, op, false);
+    }
+    return Hb;
   },
   cutMesh(b, cut) {
     const grp = new THREE.Group();
@@ -2717,12 +2760,12 @@ const S3 = {
       g.setAttribute('position', new THREE.Float32BufferAttribute(cut.pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(cut.uv, 2)); g.setAttribute('uv1', new THREE.Float32BufferAttribute(cut.uv1, 2));
       g.setIndex(cut.idx); g.computeVertexNormals(); g.computeBoundingSphere();
-      // Punkte auf dem Gelände: Normale wie das Gelände dort (sonst zeichnet sich der Rand als Treppe ab)
-      const N = g.attributes.normal.array, F = cut.flat;
-      for (let i = 0; i < F.length; i += 3) {
-        const v = F[i], x = F[i + 1], z = F[i + 2], e = 2;
-        const nx2 = this.surfH(x - e, z) - this.surfH(x + e, z), nz2 = this.surfH(x, z - e) - this.surfH(x, z + e), l = Math.hypot(nx2, 2 * e, nz2);
-        N[v * 3] = nx2 / l; N[v * 3 + 1] = 2 * e / l; N[v * 3 + 2] = nz2 / l;
+      // Normalen wie das Gelände darunter bzw. das wiederhergestellte Bezugsgelände (cutFor), auf Böschungen die eigenen
+      const N = g.attributes.normal.array, M = cut.nrm;
+      for (let v = 0; v < M.length / 4; v++) {
+        const w = M[v * 4 + 3]; if (!w) continue;
+        const a = N[v * 3] + (M[v * 4] - N[v * 3]) * w, b = N[v * 3 + 1] + (M[v * 4 + 1] - N[v * 3 + 1]) * w, c = N[v * 3 + 2] + (M[v * 4 + 2] - N[v * 3 + 2]) * w, l = Math.hypot(a, b, c) || 1;
+        N[v * 3] = a / l; N[v * 3 + 1] = b / l; N[v * 3 + 2] = c / l;
       }
       const m = new THREE.Mesh(g, this.terrainMat); m.receiveShadow = true; grp.add(m);
     }
@@ -3176,8 +3219,8 @@ const S3 = {
   },
   // wie surfH, aber für das natürliche Gelände ohne Einebnungen (G.H0), genauso gerechnet wie das sichtbare Netz:
   // so treffen Böschungen am Rand nahtlos auf das gezeichnete Gelände
-  surfH0(x, z, memo) {
-    const G = this.G, H0 = G.H0 || G.H, f = this.Q.mesh, n = this.meshN, step = CELL / f;
+  surfH0(x, z, memo, H0 = this.G.H0 || this.G.H) {
+    const f = this.Q.mesh, n = this.meshN, step = CELL / f;
     const fx = clamp(x / step, 0, n - 1.0001), fz = clamp(z / step, 0, n - 1.0001);
     const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
     const h = f > 1 ? (ii, jj) => { const k = jj * n + ii; let v = memo && memo.get(k); if (v === undefined) { v = this.meshHeight(ii * step, jj * step, H0); if (memo) memo.set(k, v); } return v; } : (ii, jj) => H0[jj * HN + ii];
@@ -3747,6 +3790,8 @@ const S3 = {
     const c = this.skierLin[ci]; this.setInstCol(T.im, T.n, c.r, c.g, c.b);
     T.n++;
   },
+  // Boden unter Figuren: Schneebank, wenn das Netz steht, sonst das Raster
+  figH(x, z) { return this.terrainGeo ? this.walkH(x, z) : th(this.G, x, z); },
   updateDynamic() {
     const G = this.G;
     for (const k in this.fig) for (const T of this.fig[k].t) if (T) T.n = 0;
@@ -3820,7 +3865,7 @@ const S3 = {
       if (s.st === 'rodel') {
         // Sommerrodelbahn: in der Schlange stehend; unterwegs im Wagen auf den Schienen (ein Großer, davor ein Kind)
         const r = s.rod; if (!r) continue;
-        if (r.ph === 'wait') { this.putFig('stand', s.x, (this.terrainGeo ? this.groundH(s.x, s.z) : th(G, s.x, s.z)) + 0.27, s.z, Math.PI / 2 - s.head, 0, 0, s.ci); continue; }
+        if (r.ph === 'wait') { this.putFig('walk', s.x, (this.terrainGeo ? this.groundH(s.x, s.z) : th(G, s.x, s.z)) + 0.27, s.z, Math.PI / 2 - s.head, 0, 0, s.ci); continue; }
         const fx = Math.cos(s.head), fz = Math.sin(s.head), y = (s.ry ?? th(G, s.x, s.z)) + RODEL.rail, yaw = Math.PI / 2 - s.head;
         if (nCoast < 64) {
           this._e2.set(Math.atan(r.sl) * (r.ph === 'up' ? 1 : -1), yaw, 0); this._q.setFromEuler(this._e2);
@@ -3862,6 +3907,13 @@ const S3 = {
       else if (s.st === 'queue' || s.st === 'idle') pose = winter && s.mode === 'ski' ? 'stand' : 'walk';
       else if (s.st === 'fallen' || s.st === 'buried' || s.st === 'injured') pose = 'fallen';
       else if (s.st === 'fade') pose = s.mode === 'ski' ? 'ski' : 'walk';
+      if ((pose === 'stand' || pose === 'tour') && s.st !== 'move' && s.st !== 'xc') {
+        // Stehende mit Ski (und Tourengeher zu Fuß) auf den Hang legen: waagrecht steckten die langen Ski am Steilhang
+        // mit einem Ende, quer zum Hang mit dem oberen Ski ganz im Schnee
+        const fx = Math.cos(s.head || 0), fz = Math.sin(s.head || 0);
+        pitch = Math.atan2(this.figH(s.x - fx, s.z - fz) - this.figH(s.x + fx, s.z + fz), 2) * 0.9;
+        roll = Math.atan2(this.figH(s.x + fz, s.z - fx) - this.figH(s.x - fz, s.z + fx), 2) * 0.7;
+      }
       const bob = pose === 'walk' ? Math.abs(Math.sin((s.walkPhase || 0) * 1.3)) * 0.25 : 0;
       const sc = s.st === 'fade' ? MAN * Math.max(0.05, s.alpha) : MAN;
       this.putFig(pose, s.x, y + bob - (s.st === 'buried' ? 1.6 : 0), s.z, Math.PI / 2 - (s.head || 0), pitch, roll, s.ci, sc);

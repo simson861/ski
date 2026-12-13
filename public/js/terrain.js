@@ -95,9 +95,9 @@ function buildingGround(G, b) {
   for (let i = G.levels.length - 1; i >= 0; i--) { const o = G.levels[i]; if (o.cut && Math.abs(o.x - b.x) < 0.05 && Math.abs(o.z - b.z) < 0.05) return o.h; }
   return th(G, b.x, b.z);
 }
-// natürliche Geländehöhe vor allen Einebnungen (ohne H0: wie th)
-function th0(G, x, z) {
-  const H = G.H0; if (!H) return th(G, x, z);
+// natürliche Geländehöhe vor allen Einebnungen (ohne H0: wie th); H: anderes Bezugsraster (scene.js cutBase)
+function th0(G, x, z, H = G.H0) {
+  if (!H) return th(G, x, z);
   const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
   const a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];

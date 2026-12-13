@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.2.1', items: [
+    '⛷️ Wer mit Ski am Hang steht, steht jetzt auch mit den Ski auf dem Schnee: Am Steilhang steckten sie bisher im Boden und waren nicht zu sehen',
+    '🏔️ Die Schneebank an steilen Querhängen darf doppelt so hoch werden: Pisten quer zum Hang liegen damit flacher',
+    '🛷 Wer an der Sommerrodelbahn ansteht, trägt keine Ski mehr',
+    '🏔️ Gelände an Hütten und Restaurants auf großen Karten (z. B. Arlberg): Keine hellen Platten mehr über Pisten und Häusern, keine gezackten Kanten und keine hohen Wände hinter den Gebäuden. Die Böschung ums Haus baut nur noch das Gelände nach, das das Gebäude selbst abgetragen hat',
+  ] },
   { v: '3.2.0', items: [
     '🏘️ Abwechslung im Tal: Die Häuser der Orte tragen rote Ziegel, ockerbraune Schindeln oder grauen Schiefer, haben Fachwerk, Schindelfassaden oder Holz-Obergeschosse – im Donautal viel Fachwerk und rote Dächer, im Montafon und am Feldberg Schindeln',
     '🌺 Aus der Nähe: gesägte Balkonbretter in vier Arten, Geranien an Balkonen und Fenstern, bunte Haustüren, Hausbänke, Lebensbäume am Eck, Erker, gemalte Fensterumrahmungen und gestreifte Markisen an den großen Häusern, Solarfelder auf manchen Dächern',
