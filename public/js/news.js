@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.3.0', items: [
+    '⏱️ Weniger Ruckler beim Bauen: Gebäude, Liftstationen und Fahrzeuge werden jetzt schon auf dem Startbildschirm und beim Laden vorbereitet. Bisher entstand jedes Modell erst in dem Moment, in dem du es zum ersten Mal ausgewählt oder gebaut hast – das Bild blieb dann kurz stehen',
+    '📊 Beim Laden zeigt ein Balken, wie weit die Vorbereitung ist. Er steht höchstens ein paar Sekunden; was dann noch fehlt, entsteht in Spielpausen',
+  ] },
   { v: '3.2.1', items: [
     '⛷️ Wer mit Ski am Hang steht, steht jetzt auch mit den Ski auf dem Schnee: Am Steilhang steckten sie bisher im Boden und waren nicht zu sehen',
     '🏔️ Die Schneebank an steilen Querhängen darf doppelt so hoch werden: Pisten quer zum Hang liegen damit flacher',

@@ -289,6 +289,8 @@ body.photo #viewbar { display: none; }
 #loading { position: fixed; inset: 0; z-index: 20; background: rgba(233, 239, 246, 0.8); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); display: grid; place-content: center; justify-items: center; text-align: center; font-weight: 600; color: var(--muted); gap: 14px; }
 #loading .spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(10, 132, 255, 0.18); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+#loading .bar { width: min(240px, 60vw); height: 6px; border-radius: 3px; background: rgba(10, 132, 255, 0.18); overflow: hidden; }
+#loading .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; }
 
 /* Balken, Faktoren, Gedanken */
 .bar { display: inline-block; width: 90px; height: 6px; background: var(--fill2); border-radius: 6px; overflow: hidden; vertical-align: middle; margin: 0 6px; }

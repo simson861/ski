@@ -1953,6 +1953,91 @@ const S3 = {
   // ---------- Modelle ----------
   modelCache: {},
   model(key, fn) { if (!this.modelCache[key]) { const m = fn(); for (const g of [m.body, m.roof, m.win, m.glass]) if (g) g.shared = true; this.modelCache[key] = m; } return this.modelCache[key]; },
+  // Schlüssel eines Stationsmodells (Farbe, Stil und Durchfahrt gehören dazu: modelCache lebt über Spielwechsel hinweg)
+  stKey(type, top, col, style, through) { return 'st-' + type + (top ? 't' : 'b') + col + 's' + style + (top && through ? 'd' : ''); },
+  // Fahrzeug eines Lifts (mittlere Stufe) und sein einfaches Fernmodell; kind: 'main' oder 'gondola' (Kabine der Kombibahn)
+  carModels(type, kind, col, hood) {
+    const t = kind === 'gondola' ? 'gondel' : type, key = 'car-' + type + kind + col + (hood ? 'h' : ''), lk = 'carlow-' + t + col;
+    if (!this.modelCache[key]) {
+      const m = makeCarrier(t, col, hood && kind !== 'gondola');
+      m.body.shared = true; if (m.glass) m.glass.shared = true;
+      this.modelCache[key] = m;
+    }
+    if (!this.modelCache[lk]) { this.modelCache[lk] = makeCarrierLow(t, col); this.modelCache[lk].shared = true; }
+    return [this.modelCache[key], this.modelCache[lk]];
+  },
+  // Nahmodell einer Figur (body ist null, wenn es für die Pose keines gibt)
+  figNearModel(pose) { return this.model('fignah-' + pose, () => { const r = makeFigureNear(pose); return { body: r ? figMerge(r) : null }; }); },
+  // Nahmodell eines Fahrzeugs; null, wenn es für diesen Typ keines gibt
+  carNearModel(type, col, hood, heat) {
+    const key = 'carnear-' + type + col + (hood ? 'h' : '') + (heat ? 'w' : '');
+    if (!(key in this.modelCache)) {
+      const m = makeCarrierNear(type, col, hood, heat);
+      if (m) { m.body.shared = true; if (m.glass) m.glass.shared = true; }
+      this.modelCache[key] = m;
+    }
+    return this.modelCache[key];
+  },
+
+  // ---------- Modelle vorbauen ----------
+  // Ein Modell entsteht sonst erst, wenn es zum ersten Mal gebraucht wird: beim Wählen eines Bauwerks, beim Bauen, beim
+  // Ausbau. Das kostet je Modell bis rund 100 ms am Computer und ein Mehrfaches am Handy – ein Ruckler mitten im Spiel.
+  // preFill stellt zusammen, was der Spieler als Nächstes brauchen könnte (das Wichtigste zuerst), preRun baut davon
+  // in Zeitscheiben: unter dem Ladebalken, auf dem Startbildschirm und im Leerlauf (siehe Game in main.js).
+  // Jede Scheibe baut mindestens ein Modell, die Liste wird also sicher leer. Gebaut wird nur die Geometrie im
+  // Arbeitsspeicher; auf die Grafikkarte kommt ein Modell weiterhin erst, wenn es zu sehen ist.
+  preQ: [],
+  preFill(G) {
+    const Q = this.preQ = [];
+    if (!G || this.lowMem) return 0; // knapper Speicher (iPad nach Absturz): alles wie bisher erst bei Bedarf
+    const C = this.modelCache, mobile = this.isMobile();
+    const add = (key, fn) => { if (!(key in C)) Q.push([key, fn]); };
+    // Gebäude: Stufe 1 ist auch das Modell der Bauvorschau
+    const building = (t, lv) => add('b-' + t + lv, () => this.model('b-' + t + lv, () => makeBuilding(t, lv)));
+    const plain = (t) => { const d = BUILDINGS[t]; return !d.course && !d.zip; };
+    // 1. Ausbaustufen dessen, was schon steht
+    for (const b of G.buildings || []) {
+      const lv = (b.level || 1) + 1;
+      if (!b.removed && BUILDINGS[b.type] && plain(b.type) && lv <= 1 + (BLEVELS[b.type] || []).length) building(b.type, lv);
+    }
+    // 2. alle Gebäude in der Reihenfolge, in der die Kapitel sie freischalten
+    const types = Object.keys(BUILDINGS).filter(plain).sort((a, b) => (BUILDINGS[a].ch || 0) - (BUILDINGS[b].ch || 0));
+    for (const t of types) building(t, 1);
+    // 3. Stationen und Fahrzeuge aller Lifttypen in der Farbe und im Stil, in denen neue Lifte entstehen
+    for (const t of Object.keys(LIFTS)) {
+      const def = LIFTS[t], col = G.liftColor ?? def.color, style = def.station === 'modern' ? G.liftStyle || 0 : '';
+      for (const top of [false, true]) {
+        const k = this.stKey(t, top, col, style, false);
+        add(k, () => { const m = this.model(k, () => makeStation(t, top, col, style, false)); this.model(k + '-low', () => lowHull(m)); });
+      }
+      if (def.carrier === 'belt') continue;
+      add('car-' + t + 'main' + col, () => this.carModels(t, 'main', col, false));
+      if (def.carrier === 'kombi') add('car-' + t + 'gondola' + col, () => this.carModels(t, 'gondola', col, false));
+    }
+    // 4. Nahstufen (Fahrzeuge der vorhandenen Lifte, Figuren): am Handy weiter erst bei Bedarf, das spart dort Speicher
+    if (!mobile && this.quality !== 'niedrig') {
+      for (const l of G.lifts || []) {
+        if (l.removed || !LIFTS[l.type] || LIFTS[l.type].carrier === 'belt') continue;
+        const ex = (l.opts && l.opts.extras) || [], col = liftCol(G, l), hood = ex.includes('hood'), heat = ex.includes('heat');
+        add('carnear-' + l.type + col + (hood ? 'h' : '') + (heat ? 'w' : ''), () => this.carNearModel(l.type, col, hood, heat));
+      }
+      for (const p of Object.keys(this.fig || {})) add('fignah-' + p, () => this.figNearModel(p));
+    }
+    return Q.length;
+  },
+  // baut Modelle aus der Liste, bis ms Millisekunden um sind (mindestens eines); gibt zurück, wie viele noch offen sind
+  preRun(ms) {
+    const Q = this.preQ, t0 = performance.now();
+    while (Q.length) {
+      const [key, fn] = Q.shift();
+      if (!(key in this.modelCache)) {
+        // ein Modell, das sich nicht bauen lässt, hält die anderen nicht auf (der Fehler zeigt sich dann beim echten Gebrauch)
+        try { fn(); } catch (e) { console.error('Vorbauen ' + key, e); }
+      }
+      if (performance.now() - t0 >= ms) break;
+    }
+    return Q.length;
+  },
   instModel(m, x, y, z, rot, opts = {}) {
     const grp = new THREE.Group();
     const add = (geo, mat, cast) => { if (!geo) return; const me = new THREE.Mesh(geo, mat); me.castShadow = cast; me.receiveShadow = true; me.userData.stat = true; grp.add(me); return me; };
@@ -2972,7 +3057,7 @@ const S3 = {
     const G = this.G, def = LIFTS[l.type], g = l.g;
     const grp = new THREE.Group(); grp.userData.ref = l;
     // Modellschlüssel mit Farbe, Stil und Durchfahrt (modelCache lebt über Spielwechsel hinweg)
-    const kb = 'st-' + l.type + 'b' + col + 's' + style, kt = 'st-' + l.type + 't' + col + 's' + style + (through ? 'd' : '');
+    const kb = this.stKey(l.type, false, col, style, false), kt = this.stKey(l.type, true, col, style, through);
     const sb = this.model(kb, () => makeStation(l.type, false, col, style, false)), st = this.model(kt, () => makeStation(l.type, true, col, style, through));
     // Mittelstation: die Talstation eines Folgeabschnitts steckt in der Bergstation des vorigen
     const mid = midBelow(G, l);
@@ -3084,20 +3169,11 @@ const S3 = {
     if (def.carrier !== 'belt' && !l.build) {
       const hood = opts.extras.includes('hood');
       const mk = (kind) => {
-        const key = 'car-' + l.type + kind + col + (hood ? 'h' : '');
-        if (!this.modelCache[key]) {
-          const t = kind === 'gondola' ? 'gondel' : l.type;
-          const m = makeCarrier(t, col, hood && kind !== 'gondola');
-          m.body.shared = true; if (m.glass) m.glass.shared = true;
-          this.modelCache[key] = m;
-        }
-        const m = this.modelCache[key];
-        const lk = 'carlow-' + (kind === 'gondola' ? 'gondel' : l.type) + col;
-        if (!this.modelCache[lk]) { this.modelCache[lk] = makeCarrierLow(kind === 'gondola' ? 'gondel' : l.type, col); this.modelCache[lk].shared = true; }
+        const [m, low] = this.carModels(l.type, kind, col, hood);
         const n = l.cars.filter((c) => (c.kind || 'main') === kind).length || 1;
         // nah: volles Modell mit Schatten; ab LIFT_LOD.near das einfache Modell ohne Schatten; ab LIFT_LOD.far gar nicht
         const im = new THREE.InstancedMesh(m.body, this.matBody, n); im.castShadow = true; im.frustumCulled = false;
-        const lo = new THREE.InstancedMesh(this.modelCache[lk], this.matBody, n); lo.castShadow = false; lo.frustumCulled = false;
+        const lo = new THREE.InstancedMesh(low, this.matBody, n); lo.castShadow = false; lo.frustumCulled = false;
         im.count = lo.count = 0;
         grp.add(im, lo);
         let gl = null;
@@ -3115,13 +3191,7 @@ const S3 = {
   // Nahstufe eines Fahrzeugsatzes beim ersten Gebrauch anlegen (iPad-Speicher); false, wenn es kein Nahmodell gibt
   carNear(set) {
     if (set.nearOk !== undefined) return set.nearOk;
-    const key = 'carnear-' + set.type + set.col + (set.hood ? 'h' : '') + (set.heat ? 'w' : '');
-    if (!(key in this.modelCache)) {
-      const m = makeCarrierNear(set.type, set.col, set.hood, set.heat);
-      if (m) { m.body.shared = true; if (m.glass) m.glass.shared = true; }
-      this.modelCache[key] = m;
-    }
-    const m = this.modelCache[key];
+    const m = this.carNearModel(set.type, set.col, set.hood, set.heat);
     if (!m) return (set.nearOk = false);
     set.nh = new THREE.InstancedMesh(m.body, this.matBody, set.n); set.nh.castShadow = true; set.nh.frustumCulled = false; set.nh.count = 0; set.grp.add(set.nh);
     if (m.glass) { set.ngl = new THREE.InstancedMesh(m.glass, this.matGlass, set.n); set.ngl.frustumCulled = false; set.ngl.renderOrder = 4; set.ngl.count = 0; set.grp.add(set.ngl); }
@@ -3768,7 +3838,7 @@ const S3 = {
   figNearTier(pose) {
     const f = this.fig[pose];
     if (f.nearOk === undefined) {
-      const m = this.model('fignah-' + pose, () => { const r = makeFigureNear(pose); return { body: r ? figMerge(r) : null }; });
+      const m = this.figNearModel(pose);
       f.nearOk = !!(m && m.body);
       if (f.nearOk) f.t[0] = this.figTier(m.body, 200, true);
     }
@@ -4862,7 +4932,7 @@ const S3 = {
         this.root.add(grp);
         return;
       }
-      const m = this.model('b-' + pl.type, () => makeBuilding(pl.type));
+      const m = this.model('b-' + pl.type + 1, () => makeBuilding(pl.type, 1)); // dasselbe Modell wie das fertige Gebäude der Stufe 1
       const gm = this.instModel(m, pl.x, th(G, pl.x, pl.z), pl.z, pl.rot, { mat, ghost: true });
       gm.scale.setScalar(BUILDINGS[pl.type].ms || 1);
       grp.add(gm);

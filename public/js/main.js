@@ -1,7 +1,9 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.2.1';
+const GAME_VERSION = '3.3.0';
+// längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
+const PRE_MAX = 8000;
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
@@ -36,6 +38,15 @@ const Game = {
       const G = this.G;
       // Grafik verloren: nichts zeichnen und die Zeit anhalten, bis sie zurück ist (oder neu geladen wird)
       if (this.ctxLost) { last = now; return; }
+      // Ladebalken „Modelle werden vorbereitet“: erst ein Bild des neuen Spiels zeichnen (dabei entstehen Shader und
+      // Texturen), danach gehört die ganze Zeit dem Vorbauen; Uhr und Simulation stehen so lange.
+      if (this.pre && this.pre.drawn) {
+        const left = S3.preRun(30);
+        last = now; this.lastDraw = now;
+        if (left && performance.now() - this.pre.t0 < PRE_MAX) this.loading(true, null, 1 - left / this.pre.n);
+        else this.preEnd();
+        return;
+      }
       // Bildrate begrenzen (siehe fpsCap): Bilder dazwischen auslassen. Die Schwelle liegt unter dem Abstand der
       // Bildrate, damit ein Bild im Takt des Bildschirms nicht knapp verworfen wird (120 Hz → 60, 90 Hz bleibt 90).
       const cap = this.fpsCap(now);
@@ -43,6 +54,8 @@ const Game = {
       if (cap !== this.capWas) { this.capWas = cap; if (this.aq) this.aq.warm = Math.max(this.aq.warm, 0.5); }
       // Leerlauf (pausiert, Kamera steht, nichts bewegt sich): nur zweimal pro Sekunde zeichnen
       const idle = !!G && this.isIdle(G, now);
+      // im Leerlauf den Rest der Vorbau-Liste abarbeiten (im laufenden Spiel nie: ein Modell kann 100 ms und mehr kosten)
+      if (idle && S3.preQ.length) S3.preRun(12);
       if (idle && now - (this.lastDraw || 0) < 500) return;
       if (this.wasIdle && !idle && this.aq) this.aq.warm = 1; // Messfenster nach dem Leerlauf neu beginnen
       this.wasIdle = idle; this.lastDraw = now;
@@ -59,6 +72,9 @@ const Game = {
         if (this.saver) this.camWatch(now);
         if (!this.demo) { UI.updateHud(); if (!Photo.active && !Ride.active) UI.updateLabels(); }
         if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); Music.update(this.demo ? null : G, S3); }
+        // Startbildschirm: je Bild ein Modell vorbauen, dann ist beim Spielstart das meiste schon da
+        if (this.demo && S3.preQ.length && !$('#start').hidden) S3.preRun(0);
+        if (this.pre) this.pre.drawn = true;
       }
     };
     requestAnimationFrame(frame);
@@ -281,9 +297,29 @@ const Game = {
     if (!maps.length) list.insertAdjacentHTML('beforeend', '<p class="muted small">Echte Gebiete sind gerade nicht erreichbar (offline?).</p>');
     $('#s-feed-row').hidden = !maps.length;
   },
-  loading(on, text) {
+  // frac (0…1): Fortschrittsbalken unter dem Text; ohne Angabe nur der Kreisel
+  loading(on, text, frac) {
     $('#loading').hidden = !on;
     if (text) $('#loading .lt').textContent = text;
+    const bar = $('#loading .bar');
+    bar.hidden = !on || frac === undefined;
+    if (frac !== undefined) bar.firstElementChild.style.width = Math.round(clamp(frac, 0, 1) * 100) + '%';
+  },
+  // Modelle vorbauen, die der Spieler gleich brauchen könnte (S3.preFill): unter einem Ladebalken, der höchstens
+  // PRE_MAX Millisekunden steht. Was dann noch fehlt, entsteht im Leerlauf (siehe Bildschleife). Beim Ansehen
+  // fremder Gebiete wird nichts gebaut, im Benchmark soll nichts die Messung stören.
+  // done: was nach dem Balken kommt (Begrüßung, Einführung) – sonst liefen deren Hinweise ungesehen unter dem Balken ab
+  preBegin(done) {
+    const n = this.viewing || Bench.on ? 0 : S3.preFill(this.G);
+    if (!n) { S3.preQ = []; this.loading(false); if (done) done(); return; }
+    this.pre = { n, t0: performance.now(), drawn: false, done };
+    this.loading(true, 'Modelle werden vorbereitet …', 0);
+  },
+  preEnd() {
+    const w = this.pre;
+    this.pre = null; this.loading(false); this.lastInput = performance.now();
+    if (this.aq) this.aq.warm = Math.max(this.aq.warm, 2); // Auto-Grafik: das Vorbauen nicht als schwache Bildrate werten
+    if (w && w.done) w.done();
   },
   showUser() {
     const u = Cloud.user, el2 = $('#s-user');
@@ -323,6 +359,7 @@ const Game = {
     }
     this.G = this.demoG; this.demo = true;
     S3.setGame(this.demoG);
+    if (!Bench.on) S3.preFill(this.demoG);
     S3.cam.x = 3100; S3.cam.z = 3800; S3.cam.dist = 3000; S3.cam.pitch = 0.2; S3.cam.yaw = -0.25;
   },
   async start(mode, mapId, feeders, slot) {
@@ -345,10 +382,11 @@ const Game = {
       // noch nicht speichern: erst wenn gebaut wurde (siehe save) – nur Anschauen belegt keinen Platz und
       // überschreibt keinen alten Spielstand
       this.fresh = buildSig(G);
-      this.loading(false);
-      if (mode === 'karriere') Tutorial.start(G);
-      else UI.toast('🏗️ Freies Bauen: Das ganze Gebiet gehört dir, Geld spielt keine Rolle.', 'good', null, 7000);
-      if (CURMAP && CURMAP.climate && CURMAP.climate.note) setTimeout(() => UI.toast(escapeHtml(CURMAP.climate.note), 'info', null, 12000), 1200);
+      this.preBegin(() => {
+        if (mode === 'karriere') Tutorial.start(G);
+        else UI.toast('🏗️ Freies Bauen: Das ganze Gebiet gehört dir, Geld spielt keine Rolle.', 'good', null, 7000);
+        if (CURMAP && CURMAP.climate && CURMAP.climate.note) setTimeout(() => UI.toast(escapeHtml(CURMAP.climate.note), 'info', null, 12000), 1200);
+      });
     }, 30);
   },
   use(G) {
@@ -447,13 +485,15 @@ const Game = {
         if (!view) Track.spiel(G, 'geladen');
         this.use(G);
         this.viewUi();
-        if (view) UI.toast('👀 Du siehst dir das Skigebiet von <b>' + escapeHtml(view.name) + '</b> an. Schau dich um, tippe Pisten, Lifte und Gäste an – gespeichert wird hier nichts.', 'info', null, 8000);
-        else UI.toast('Willkommen zurück! ' + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '. Drücke ▶ zum Weiterspielen.', 'good');
+        this.preBegin(() => {
+          if (view) UI.toast('👀 Du siehst dir das Skigebiet von <b>' + escapeHtml(view.name) + '</b> an. Schau dich um, tippe Pisten, Lifte und Gäste an – gespeichert wird hier nichts.', 'info', null, 8000);
+          else UI.toast('Willkommen zurück! ' + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '. Drücke ▶ zum Weiterspielen.', 'good');
+        });
       } catch (e) {
         console.error(e);
         UI.toast('⚠️ Der Spielstand konnte nicht geladen werden.', 'bad');
+        this.loading(false);
       }
-      this.loading(false);
     }, 30);
   },
 

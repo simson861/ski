@@ -62,7 +62,8 @@ async function openGame(page, url, map) {
 }
 async function startGame(page, map) {
   await page.evaluate((m) => { S3.autoQ = false; S3.setQuality('niedrig', false, true); Game.start('sandbox', m, false); }, map || null);
-  await waitFor(page, () => Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles, null, { timeout: 600000, polling: 500 });
+  // auch den Ladebalken „Modelle werden vorbereitet“ abwarten: Er liegt über dem Spiel und fängt Klicks ab
+  await waitFor(page, () => Game.G && !Game.demo && S3.G === Game.G && S3.terrainTiles && !Game.pre, null, { timeout: 600000, polling: 500 });
   await page.evaluate(() => { Game.G.speed = 0; Game.G.tutorial = -1; for (const s of ['#tut', '#tray']) { const e = document.querySelector(s); if (e) e.hidden = true; } UI.cancelTool(); });
 }
 

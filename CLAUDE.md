@@ -39,6 +39,7 @@ Check this table before finishing a change. The details are in the sections belo
 | change graphics | `tools/bench-run.js` old/new alternating, `tools/shots.js` before/after | – |
 | add something that moves and casts a shadow while the camera stands still far out (`cam.dist` ≥ 700) | a condition in `S3.shadowTick` (otherwise its shadow only follows every fourth frame) | – |
 | add work that runs in time slices over several frames (like `syncCuts`) | make sure every slice advances (resume where the last one stopped), otherwise it runs forever | `bench-run` (`cutsDone`, cuts only) |
+| add a model the player can cause to appear (new building or lift type, new level, new model key in `S3.modelCache`) | make sure `S3.preFill` (`scene.js`) queues it under the same key the real code uses, otherwise it is built on first use and the frame hitches (prebuilding runs under the loading bar, on the start screen and when idle; see `Game.preBegin` in `main.js`) | – |
 | change or add a carrier, figure, rescue vehicle or station model | `node tools/model-check.js` (loose parts, triangle `LIMITS`) | CI (`model-check`) |
 | add a goal | `GOALS` in `data.js` with `ch`, `prog`, `tip`, `go` (exactly 5 per chapter, `chapterGoals`); money only via `claim` | `sim-test` (chapter order only) |
 | add a medal | `MEDALS` with `steps`/`val`/`fmt`; a lifetime counter goes into `newStats()` (`world.js` keeps old saves via `newStats(o.stats)`) | – |
