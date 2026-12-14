@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.4.0', items: [
+    '🌲 Dichter Wald: Wo Wald ist, steht er jetzt geschlossen – Krone an Krone, mit dunklem Waldboden darunter. Die Waldränder sind ausgefranst, an Bächen und Flüssen wachsen Ufergehölze, am Waldsaum Büsche. Das Kronendach zeigt Gruppen in helleren und dunkleren Grüntönen',
+    '❄️ Schnee nach Gelände: Mulden, Rinnen und die windabgewandte Seite hinter Graten halten mehr Schnee, Kuppen, Grate und steile Flanken apern zuerst aus. Wo die Schneedecke dünn wird, reißt sie fleckig auf; unter Fichten liegt weniger Schnee. Aus der Ferne zeichnet der Wind feine Streifen in den Schnee',
+    '🌾 Wiesen und Felder: Die Wiesen im Tal sind in Schläge geteilt – frisch gemäht mit Mähstreifen, nachgewachsen, hohes Gras, Weide – mit Rainen dazwischen. In den echten Gebieten liegen Äcker und Streuobstwiesen dort, wo sie wirklich sind, die Ufer sind satter grün',
+    '🛣️ Wege und Straßen: Feldwege aus der echten Karte durchziehen die Flur. Aus der Nähe haben Straßen Asphalt mit Flicken, Rand- und Mittellinien, Feldwege zwei Fahrspuren mit Grasnarbe. Im Winter sind die Hauptstraßen geräumt und nass, auf „Hoch“ und „Ultra“ mit Schneewällen am Rand; Nebenstraßen und Feldwege tragen festgefahrenen Schnee',
+  ] },
   { v: '3.3.0', items: [
     '⏱️ Weniger Ruckler beim Bauen: Gebäude, Liftstationen und Fahrzeuge werden jetzt schon auf dem Startbildschirm und beim Laden vorbereitet. Bisher entstand jedes Modell erst in dem Moment, in dem du es zum ersten Mal ausgewählt oder gebaut hast – das Bild blieb dann kurz stehen',
     '📊 Beim Laden zeigt ein Balken, wie weit die Vorbereitung ist. Er steht höchstens ein paar Sekunden; was dann noch fehlt, entsteht in Spielpausen',

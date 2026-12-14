@@ -3177,6 +3177,57 @@ function makeTree(kind, winter) {
   }
   return T.build();
 }
+// Füllbaum (dichter Wald, S3.buildTrees): dieselbe Art wie makeTree, aber höchstens 60 Dreiecke (Stamm nur dreiseitig,
+// weniger Etagen und Büschel). Laubbaum mit breiterer, tiefer ansetzender Krone (rund 8,5 m, ab 40 % der Höhe), damit
+// das Kronendach schließt. Breite höchstens IMP_W (9 m), sonst schneidet das Fernbild die Krone ab.
+function makeTreeFill(kind, winter) {
+  const T = new TB(701 + kind * 13 + (winter ? 5 : 0));
+  if (kind === 0) { // Fichte: vier Etagen statt sieben
+    T.trunk(0.2, 0.12, 2.6, 3, 0x4a3426);
+    for (let i = 0; i < 4; i++) {
+      const f = i / 3, R = 3.0 * (1 - f * 0.78) + 0.3, h = 3.6 - f * 1.2, yb = 1.6 + i * 2.9 + (T.r() - 0.5) * 0.3;
+      T.tier(yb, h, R, 5, winter ? (i % 2 ? 0x1c3a2a : 0x21412f) : (i % 2 ? 0x25482f : 0x2b5135), 0.72 + f * 0.38, 0.75 + f * 0.25);
+    }
+    T.tier(12.7, 2.2, 0.5, 3, winter ? 0x21412f : 0x2b5135, 1.1, 0.9, 0.2);
+  } else if (kind === 1) { // Zirbe: Kern und eine Kuppe
+    T.trunk(0.3, 0.16, 5.0, 3, 0x4b3a2c);
+    const col = winter ? 0x1f3d33 : 0x284a3c;
+    T.blob(0, 6.6, 0, 2.6, 2.8, 2.6, col, 0.8, 6.6);
+    T.blob(0.6, 8.6, -0.3, 1.6, 1.3, 1.6, col, 1.05, 6.6);
+  } else if (kind === 3 && !winter) { // Laubbaum: breite, flache Krone und eine Kuppe
+    T.trunk(0.25, 0.15, 5.2, 3, 0x5b5048);
+    T.blob(0, 7.6, 0, 3.75, 3.0, 3.75, 0x4c7a2f, 0.85, 7.6);
+    T.blob(0.4, 9.7, -0.3, 2.4, 1.8, 2.4, 0x4c7a2f, 1.08, 7.6);
+  } else if (kind === 2 && !winter) { // Lärche: vier lichte Etagen
+    T.trunk(0.18, 0.1, 3.4, 3, 0x5a4434);
+    for (let i = 0; i < 4; i++) {
+      const f = i / 3, R = 2.4 * (1 - f * 0.78) + 0.25, h = 2.8 - f * 0.8, yb = 2.0 + i * 2.9 + (T.r() - 0.5) * 0.4;
+      T.tier(yb, h, R, 4, 0x6f9440, 0.8 + f * 0.3, 0, 0.18, 0.5);
+    }
+    T.tier(12.6, 1.8, 0.4, 3, 0x6f9440, 1.1, 0, 0.15, 0.5);
+  } else { // Laubbaum und Lärche im Winter: kahler Stamm mit wenigen Ästen (je Ast ein Dreieck)
+    const larch = kind === 2, bark = larch ? 0x5d4c3e : 0x6a6058, tip = larch ? 0x6e5d4e : 0x7a6f66;
+    T.trunk(larch ? 0.18 : 0.25, larch ? 0.06 : 0.08, larch ? 13 : 11.5, 3, bark);
+    const L = larch ? 6 : 5;
+    for (let i = 0; i < L; i++) {
+      const f = i / (L - 1), y = (larch ? 2.4 : 4.4) + i * (larch ? 1.8 : 1.5), rot = T.r() * 6.28;
+      const R = larch ? 2.4 * (1 - f * 0.75) + 0.3 : 3.2 * Math.sin(Math.PI * (0.25 + 0.65 * f)) + 0.4;
+      for (let k = 0; k < (larch ? 3 : 4); k++) {
+        const a = rot + k / (larch ? 3 : 4) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), px = -cz * 0.09, pz = cx * 0.09;
+        const ey = larch ? y - 0.2 - R * 0.15 : y + R * 0.75;
+        T.v(px, y + 0.06, pz, 0, 1, 0, bark, 0.85, 0.3); T.v(cx * R, ey, cz * R, cx, 0.5, cz, tip, 1.0, 0.2); T.v(-px, y - 0.06, -pz, 0, 1, 0, bark, 0.85, 0.3);
+      }
+    }
+  }
+  return T.build();
+}
+// Laubbusch (Hasel, Holunder) am Waldsaum und am Ufer, rund 2,5 m hoch, nur im Sommer und nur aus der Nähe
+function makeShrub() {
+  const T = new TB(353), col = 0x52803a;
+  T.blob(0, 1.3, 0, 1.7, 1.3, 1.5, col, 0.85, 1.2);
+  T.blob(0.9, 1.9, 0.4, 1.1, 0.9, 1.0, col, 1.05, 1.2);
+  return T.build();
+}
 // Latsche (Legföhre) an der Baumgrenze: flacher, breiter Busch aus zwei Büscheln, rund 1,5 m hoch (nur aus der Nähe)
 function makeBush(winter) {
   const T = new TB(331 + (winter ? 5 : 0)), col = winter ? 0x1f3d2c : 0x2a4a30;

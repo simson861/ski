@@ -33,6 +33,13 @@ const REAL = [
   { name: 'echt-tal', cam: { village: true, dist: 900, pitch: 0.34, sun: true } }, // Ort im Tal (Fluss), Blick zur Sonne
   { name: 'echt-tal-oben', cam: { village: true, dist: 1400, pitch: 1.2, yaw: 0 } },
   { name: 'echt-bach', cam: { stream: true, dist: 900, pitch: 0.6, yaw: 0.4 } }, // ein Bergbach (falls die Karte einen hat)
+  // Landschaft (Wald, Fels, Flur, Feldweg): je der dichteste Wald, die längste Felswand und die meisten Wiesenschläge im Spielgebiet
+  { name: 'echt-wald-nah', cam: { spot: 'wald', dist: 420, pitch: 0.3, yaw: 0.5 } },
+  { name: 'echt-wald-mittel', cam: { spot: 'wald', dist: 1100, pitch: 0.42, yaw: 0.5 } },
+  { name: 'echt-fels', cam: { spot: 'fels', dist: 700, pitch: 0.28, yaw: 0.3 } },
+  { name: 'echt-fels-oben', cam: { spot: 'fels', dist: 1000, pitch: 0.95, yaw: 0.3 } },
+  { name: 'echt-flur', cam: { spot: 'flur', dist: 600, pitch: 0.3, yaw: 0.2 } },
+  { name: 'echt-weg', cam: { spot: 'weg', dist: 160, pitch: 0.32, yaw: 0.8 } },
 ];
 
 (async () => {
@@ -57,7 +64,8 @@ const REAL = [
         Object.assign(S3.cam, c, { follow: null });
         delete S3.cam.sun; delete S3.cam.village;
         if (c.village) { S3.cam.x = VILLAGE.x; S3.cam.z = VILLAGE.z; }
-        delete S3.cam.stream;
+        delete S3.cam.stream; delete S3.cam.spot;
+        if (c.spot && window.__spots && window.__spots[c.spot]) { S3.cam.x = window.__spots[c.spot][0]; S3.cam.z = window.__spots[c.spot][1]; }
         if (c.stream && CURMAP) { // längster Abschnitt eines Bergbachs (ab 6 m Breite), Mitte
           const M = CURMAP, N = M.mask.n, cm = M.world / N; let best = null;
           for (let j = 0; j < N && !best; j += 2) for (let i = 0; i < N; i += 2) { const x = (i + 0.5) * cm, z = (j + 0.5) * cm; if (inPlay(x, z) && mountainStream(x, z)) { best = [x, z]; break; } }
@@ -69,6 +77,8 @@ const REAL = [
         if (Bench.cloudStart) S3.clouds.forEach((s, i) => { s.position.x = Bench.cloudStart[i]; });
       }, [cam, t]);
       await page.waitForTimeout(700); // Schatten, Detailstufen und Bäume nachziehen lassen
+      // Füllbäume, Begleitbäume und Straßenband entstehen in Zeitscheiben: abwarten, bis alles in Reichweite steht
+      await waitFor(page, () => !S3.fillNext && !S3.lodMore && !S3.roadsPending(), null, { timeout: 120000, polling: 250 }).catch(() => console.log('  (Landschaft nicht ganz fertig: ' + file + ')'));
       await page.evaluate(() => { if (Bench.cloudStart) S3.clouds.forEach((s, i) => { s.position.x = Bench.cloudStart[i]; }); if (S3.sm) S3.sm.cloudT = 0; S3.frame(0); });
       await page.locator('#game').screenshot({ path: path.join(out, file) });
     };
@@ -78,6 +88,15 @@ const REAL = [
     await page.evaluate((m) => Game.start('sandbox', m, true, 2), MAP);
     await waitFor(page, () => Game.G && Game.G.map && S3.G === Game.G && S3.terrainTiles && document.querySelector('#loading').hidden, null, { timeout: 600000, polling: 500 });
     const base = await page.evaluate(() => ({ x: S3.cam.x, z: S3.cam.z, yaw: S3.cam.yaw }));
+    await page.evaluate(() => { // Orte der Landschaftsansichten (siehe REAL)
+      const G = Game.G, M = CURMAP, sp = {}, most = (pts, cs) => { const m = new Map(); let bn = 0, b = null; for (const [x, z] of pts) if (inPlay(x, z)) { const k = Math.floor(x / cs) + ',' + Math.floor(z / cs), n = (m.get(k) || 0) + 1; m.set(k, n); if (n > bn) { bn = n; b = k; } } return b && b.split(',').map((v) => (+v + 0.5) * cs); };
+      sp.wald = most(Array.from({ length: G.treeCount }, (_, k) => [G.trees[k * 4], G.trees[k * 4 + 1]]), 200);
+      const cl = M.cliffs && M.cliffs.length ? M.cliffs.slice().sort((p, q) => q.length - p.length)[0] : null;
+      if (cl) { const i = Math.floor(cl.length / 4) * 2; sp.fels = [cl[i], cl[i + 1]]; }
+      sp.flur = most(S3.flurCells().map((c) => [(c.p[0] + c.p[4]) / 2, (c.p[1] + c.p[5]) / 2]), 800);
+      if (sp.flur && M.tracks) { let bd = Infinity; for (const t of M.tracks) for (let i = 1; i + 1 < t.length; i += 2) { const d = Math.hypot(t[i] - sp.flur[0], t[i + 1] - sp.flur[1]); if (d < bd) { bd = d; sp.weg = [t[i], t[i + 1]]; } } }
+      window.__spots = sp;
+    });
     await page.evaluate(() => { Bench.cloudStart = S3.clouds.map((c) => c.position.x); });
     for (const t of times) for (const v of REAL) await shoot(v.name + '-' + t + '.png', { x: base.x, z: base.z, ...v.cam, yaw: base.yaw + (v.cam.yaw || 0) }, t);
     console.log('Bilder: ' + out);

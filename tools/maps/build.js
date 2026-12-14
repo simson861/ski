@@ -2,6 +2,7 @@
 // Quellen: Höhen – AWS Terrain Tiles (Terrarium; u. a. SRTM, Copernicus/EU-DEM, Landesmodelle),
 //          Wald, Gewässer, Straßen, Gebäude, Orte, Lifte – © OpenStreetMap-Mitwirkende (ODbL) über die Overpass-API.
 // Aufruf: node tools/maps/build.js [id ...]   ·   nur Felswände einer fertigen Karte neu: node tools/maps/build.js --felsen donautal
+//         nur Feldwege und Flurstücke fertiger Karten neu: node tools/maps/build.js --flur [id ...]
 //         nur Gipfel und Gipfelkreuze fertiger Karten neu: node tools/maps/build.js --gipfel [id ...]
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), https = require('https'), { execFileSync } = require('child_process');
@@ -385,12 +386,89 @@ async function refreshPeaks(R) {
   console.log('▶', R.name, '· Gipfel', peaks.length, '· mit Kreuz', peaks.filter((p) => p.c).length, peaks.filter((p) => p.c).slice(0, 8).map((p) => p.n + ' ' + p.e).join(', '));
 }
 
+// Feldwege und Flur einer schon erzeugten Karte holen (--flur id …). Beides ist nur Bild (Bodentextur, Straßenband im
+// Spiel) und landet in eigenen Feldern: M.roads und die Masken bleiben unverändert, denn die Baumliste der Spielstände
+// hängt an ihnen (genTreesReal fragt Maps.onRoad und M.forest ab).
+//   M.tracks = [[Güte, x0, z0, x1, z1, …], …]: Güte 1–3 (0 = unbekannt); highway=track (grade1–grade3 oder ohne Angabe)
+//              und Zufahrten (highway=service ohne Unterart), vereinfacht auf 7 m, ab 100 m Länge
+//   M.fields = [[Art, x0, z0, x1, z1, …], …]: Art 0 Wiese/Weide, 1 Acker, 2 Streuobst; Außenringe, vereinfacht auf 10 m, ab 1,5 ha
+async function refreshLand(R) {
+  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R);
+  delete M.tracks; delete M.fields;
+  const before = JSON.stringify(M).length;
+  const [s, w, n, e] = P.bbox(150), bb = [s, w, n, e].map((v) => v.toFixed(5)).join(',');
+  const buf = await cached('flur_' + R.id + '_' + R.world + '_' + R.lat + '_' + R.lon + '.json', () => overpass(`[out:json][timeout:240];(
+    way["highway"="track"](${bb}); way["highway"="service"][!"service"](${bb});
+    way["landuse"~"^(meadow|farmland|orchard|grass)$"](${bb}); relation["landuse"~"^(meadow|farmland|orchard)$"](${bb});
+  ); out geom;`));
+  const els = JSON.parse(buf.toString()).elements || [];
+  const xz = (g) => P.xz(g.lat, g.lon);
+  const tracks = [];
+  for (const el of els) {
+    if (el.type !== 'way' || !el.tags || !el.geometry || !el.tags.highway || el.tags.tunnel === 'yes') continue;
+    const tt = el.tags.tracktype || '', g = /^grade[123]$/.test(tt) ? +tt[5] : tt ? -1 : 0;
+    if (g < 0) continue; // grade4/5: kaum sichtbare Wiesenwege
+    for (const l of clipLine(el.geometry.map(xz), -150, R.world + 150)) {
+      const p = simplifyLine(l, 7).map(([x, z]) => [Math.round(x), Math.round(z)]);
+      let len = 0; for (let i = 1; i < p.length; i++) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+      if (len >= 100) tracks.push([g, ...p.flat()]); // flach: Belag, dann x, z, x, z …
+    }
+  }
+  // geschlossenen Ring vereinfachen: am weitesten entfernten Punkt teilen (simplifyLine braucht verschiedene Enden)
+  const ringSimplify = (r) => {
+    if (r.length < 4) return r;
+    let far = 0, fd = 0; for (let i = 1; i < r.length; i++) { const d = Math.hypot(r[i][0] - r[0][0], r[i][1] - r[0][1]); if (d > fd) { fd = d; far = i; } }
+    return simplifyLine(r.slice(0, far + 1), 10).slice(0, -1).concat(simplifyLine(r.slice(far).concat([r[0]]), 10).slice(0, -1));
+  };
+  const area = (r) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
+  const KIND = { meadow: 0, grass: 0, farmland: 1, orchard: 2 };
+  const fields = [];
+  for (const el of els) {
+    if (!el.tags || KIND[el.tags.landuse] === undefined) continue;
+    const rings = el.type === 'way' && el.geometry ? [el.geometry.map(xz)]
+      : el.type === 'relation' ? joinRings((el.members || []).filter((m) => m.type === 'way' && m.geometry && (m.role === 'outer' || m.role === '')).map((m) => m.geometry.map(xz))) : [];
+    for (let r of rings) {
+      if (r.length < 4) continue;
+      let cx = 0, cz = 0; for (const [x, z] of r) { cx += x; cz += z; } cx /= r.length; cz /= r.length;
+      if (cx < -100 || cz < -100 || cx > R.world + 100 || cz > R.world + 100) continue;
+      r = ringSimplify(r);
+      if (r.length < 3 || area(r) < 15000) continue;
+      fields.push([KIND[el.tags.landuse], ...r.flatMap(([x, z]) => [Math.round(x), Math.round(z)])]);
+    }
+  }
+  // höchstens 25 % mehr Kartendaten: sonst die kürzesten Wege und kleinsten Flurstücke weglassen (Wege bekommen 70 %)
+  const tlen = (t) => { let l = 0; for (let i = 3; i + 1 < t.length; i += 2) l += Math.hypot(t[i] - t[i - 2], t[i + 1] - t[i - 1]); return l; };
+  const farea = (q) => area(Array.from({ length: (q.length - 1) / 2 }, (_, i) => [q[1 + i * 2], q[2 + i * 2]]));
+  tracks.sort((a, b) => tlen(b) - tlen(a)); fields.sort((a, b) => farea(b) - farea(a));
+  const sz = (o) => JSON.stringify(o).length + 1;
+  let left = before * 0.25, tk = 0, fk = 0;
+  for (let used = 0; tk < tracks.length && used + sz(tracks[tk]) <= left * 0.7; tk++) used += sz(tracks[tk]);
+  for (let i = 0; i < tk; i++) left -= sz(tracks[i]);
+  for (; fk < fields.length && sz(fields[fk]) <= left; fk++) left -= sz(fields[fk]);
+  for (; tk < tracks.length && sz(tracks[tk]) <= left; tk++) left -= sz(tracks[tk]);
+  if (tk < tracks.length || fk < fields.length) console.log('  gekürzt auf', tk, 'von', tracks.length, 'Wegen und', fk, 'von', fields.length, 'Flurstücken');
+  tracks.length = tk; fields.length = fk;
+  M.tracks = tracks; M.fields = fields;
+  fs.writeFileSync(f, JSON.stringify(M));
+  const after = fs.statSync(f).size;
+  let tl = 0; for (const t of tracks) for (let i = 3; i + 1 < t.length; i += 2) tl += Math.hypot(t[i] - t[i - 2], t[i + 1] - t[i - 1]);
+  console.log('▶', R.name, '· Feldwege', tracks.length, '(' + Math.round(tl / 1000) + ' km) · Flurstücke', fields.length, '·', Math.round(before / 1024), '→', Math.round(after / 1024), 'KB (+' + Math.round((after / before - 1) * 100) + ' %)');
+}
+// Dateigrößen in index.json nachtragen (nach Teilabrufen, die eine fertige Karte ändern)
+function refreshIndexSizes() {
+  const fi = path.join(OUT, 'index.json'); if (!fs.existsSync(fi)) return;
+  const idx = JSON.parse(fs.readFileSync(fi));
+  for (const e of idx) { const f = path.join(OUT, e.id + '.json'); if (fs.existsSync(f)) e.size = fs.statSync(f).size; }
+  fs.writeFileSync(fi, JSON.stringify(idx));
+}
+
 if (require.main === module) {
   (async () => {
     const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
+    if (args.includes('--flur')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshLand(R); refreshIndexSizes(); return; }
     if (args.includes('--gipfel')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshPeaks(R); return; }
     if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs !== false) await refreshCliffs(R); return; }
-    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); } // Gipfel gleich mit (eigene kleine Abfrage)
+    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); } // Gipfel, Feldwege und Flur gleich mit (eigene Abfragen)
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
       const M = JSON.parse(fs.readFileSync(path.join(OUT, R.id + '.json')));

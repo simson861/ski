@@ -17,6 +17,11 @@ let CURMAP = null;             // geladene echte Karte (oder null für die fikti
 // Laubbäume (Buche, Ahorn) als Mischwald unterhalb dieser Höhe in Metern; nur Grafik, die Baumliste bleibt gleich.
 // Ohne Eintrag: Alpentäler bis 1000 m, Fantasieberg bis 1150 m. Donautal und Fridingen: Buchenwald der Alb.
 const LEAF_ALT = { donautal: 99999, fridingen: 99999, feldberg: 1350, sonnenkopf: 1100, montafon: 1050 };
+// Hauptwind für den Schnee (x, z: die Richtung, in die er weht; Westwind): Triebschnee im Lee hinter Graten, weniger auf
+// der Luvseite, Windgangeln quer dazu. Nur Grafik (S3.reliefShade, Gelände-Shader).
+const SNOW_WIND = [0.92, 0.38];
+// Breite der Feldwege (M.tracks) in Metern: Bodentextur und Straßenband
+const TRACK_W = 3;
 const leafAlt = () => (CURMAP ? LEAF_ALT[CURMAP.id] ?? 1000 : 1150);
 // Besondere echte Gebäude je Karte: Das OSM-Haus bei `at` bekommt ein eigenes Modell (makeLandmark in models.js); weitere
 // OSM-Häuser im Umkreis r gehören dazu (Anbauten) und werden nicht gezeichnet. Die Lage kommt aus den Kartendaten.

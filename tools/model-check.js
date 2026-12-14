@@ -28,6 +28,8 @@ const LIMITS = {
   sesselNah: 2500, kabineNah: 2500, kabineNahGross: 3000, // makeCarrierNear (Funitel wie Kabine; 3S und Pendelbahn größer)
   stationTal: 6500, stationBerg: 5500, // makeTerminal (kuppelbare Bahnen), alle Stile
   station3S: 5000, // makeStation3S (Tal mit Anbau und Anstellgitter, Berg mit Stütze)
+  baumFuell: 60,        // makeTreeFill je Art und Jahreszeit (Füllbäume im dichten Wald, bis zu einigen Hunderttausend Stück)
+  busch: 40,            // makeShrub (Laubbusch am Waldsaum und Ufer)
 };
 const ctx = { console: { log: console.log, warn() {}, error: console.error }, Math, performance, setTimeout, LIMITS };
 ctx.self = ctx; ctx.window = ctx; ctx.globalThis = ctx;
@@ -187,6 +189,8 @@ const harness = `
     const n = makeFigureNear(p); check('Figur ' + p + ' nah', [n.jacket, n.other], 'figurNah');
   }
   check('Akja', [makeAkja()], 'akja'); check('Motorschlitten', [makeSnowmobile()], 'motorschlitten'); check('Geländewagen', [makeRescueCar()], 'gelaendewagen');
+  for (let k = 0; k < TREE_KINDS; k++) for (const w of [false, true]) check('Füllbaum ' + k + (w ? ' Winter' : ' Sommer'), [makeTreeFill(k, w)], 'baumFuell', false);
+  check('Laubbusch', [makeShrub()], 'busch', false);
   check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
   // Stationen: nur Dreiecksgrenze (Schilder, Säulen und Laternen stehen absichtlich frei)
   for (const type of Object.keys(LIFTS)) {

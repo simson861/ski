@@ -45,6 +45,16 @@ const Maps = {
     };
     for (const r of M.roads) for (let k = 0; k < r.p.length - 1; k++) addSeg(r.p[k][0], r.p[k][1], r.p[k + 1][0], r.p[k + 1][1], r.w / 2);
     for (const r of M.rails) for (let k = 0; k < r.length - 1; k++) addSeg(r[k][0], r[k][1], r[k + 1][0], r[k + 1][1], 4);
+    // Feldwege (M.tracks, nur Bild: Bodentextur, Straßenband, keine Begleit- und Füllbäume darauf): eigenes Raster, die
+    // Simulation kennt sie nicht
+    M.trackGrid = { GS, gn, cells: new Map() };
+    for (const t of M.tracks || []) for (let k = 3; k + 1 < t.length; k += 2) {
+      const sg = [t[k - 2], t[k - 1], t[k], t[k + 1], TRACK_W / 2];
+      for (let j = Math.max(0, Math.floor((Math.min(sg[1], sg[3]) - 4) / GS)); j <= Math.min(gn - 1, Math.floor((Math.max(sg[1], sg[3]) + 4) / GS)); j++)
+        for (let i = Math.max(0, Math.floor((Math.min(sg[0], sg[2]) - 4) / GS)); i <= Math.min(gn - 1, Math.floor((Math.max(sg[0], sg[2]) + 4) / GS)); i++) {
+          const key = j * gn + i; let c = M.trackGrid.cells.get(key); if (!c) M.trackGrid.cells.set(key, (c = [])); c.push(sg);
+        }
+    }
     // Talboden: wenig über dem tiefsten Punkt der Umgebung (ca. 1 km) und eher flach
     const cell = M.world / (n - 1), rad = Math.max(2, Math.round(900 / cell)), tmp = new Float32Array(n * n), lo = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let m = Infinity; for (let q = Math.max(0, i - rad); q <= Math.min(n - 1, i + rad); q++) m = Math.min(m, M.H[j * n + q]); tmp[j * n + i] = m; }
@@ -229,6 +239,15 @@ const Maps = {
     if (i < 0 || j < 0 || i >= g.gn || j >= g.gn) return false;
     const c = g.cells.get(j * g.gn + i);
     if (c) for (const [ax, az, bx, bz, hw] of c) if (hw * 2 >= minW && distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
+    return false;
+  },
+  // liegt (x, z) auf einem Feldweg (plus Abstand pad)?
+  onTrack(M, x, z, pad = 0) {
+    const g = M.trackGrid; if (!g) return false;
+    const i = Math.floor(x / g.GS), j = Math.floor(z / g.GS);
+    if (i < 0 || j < 0 || i >= g.gn || j >= g.gn) return false;
+    const c = g.cells.get(j * g.gn + i);
+    if (c) for (const [ax, az, bx, bz, hw] of c) if (distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
     return false;
   },
   // nächstes Straßen- oder Gleisstück an (x, z): [ax, az, bx, bz, halbe Breite] oder null (Parameter wie onRoad)
