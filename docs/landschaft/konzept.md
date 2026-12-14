@@ -268,7 +268,7 @@ Straßen bekommen wie Pisten ein eigenes Netz über dem Gelände. Die Linie in d
 
 - Die Ansichten stehen jetzt in `REAL` von `tools/shots.js`: `echt-wald-nah`, `echt-wald-mittel`, `echt-fels`, `echt-fels-oben`, `echt-flur`, `echt-weg` (`--map donautal`). Die Orte sucht das Werkzeug selbst (dichtester Wald, längste Felswand, meiste Wiesenschläge, nächster Feldweg) und wartet, bis Füllbäume und Straßenband stehen.
 - In Software-Grafik dauert ein Lauf über zehn Minuten; mit `--gpu` (sichtbares Chromium, `GALLIUM_DRIVER=d3d12`) wenige Minuten.
-- Vorher-/Nachher-Bilder 3.3.0 gegen 3.4.0 liegen in `bilder/`.
+- Vorher-/Nachher-Bilder 3.3.0 gegen 3.4.0 liegen in `bilder/`, die Kalkfelsen (3.4.0 gegen 3.5.0) als `bilder/kalk-*.jpg`.
 
 ## 9. Ergänzungen für CLAUDE.md
 
@@ -284,7 +284,7 @@ Nach der Umsetzung in die Tabelle „Change X → also change Y“:
 - Die Bildzeit des Versuchs streut auf diesem PC stark; die Grenzen aus Regel 7 müssen mit `bench-run` bestätigt werden.
 - Die Ladezeit durch Füllbäume ist nicht gemessen.
 - Auf einem echten Handy ist nichts davon gemessen.
-- Die hellen Kalkfelsen der Luftbilder (Farbe, Streifen, Bewuchs) sind ein eigenes Paket nach A.
+- Die hellen Kalkfelsen der Luftbilder (Farbe, Streifen, Bewuchs) sind ein eigenes Paket nach A (umgesetzt in 3.5.0, siehe 12).
 
 ## 11. Umsetzung (3.4.0)
 
@@ -298,4 +298,16 @@ Alle vier Pakete sind in einer Version (3.4.0) umgesetzt statt je Paket eine Ver
 - **Kartendaten:** `M.tracks` flach als `[Güte, x, z, …]`; je Karte höchstens +25 % Dateigröße (kürzeste Wege und kleinste Flurstücke fallen zuerst weg). Donautal +24 %, Sellaronda +25 %, sonst 8–18 %.
 
 Gemessen (AMD Radeon 740M, `bench-run --gpu`, 3.3.0 viermal, 3.4.0 zweimal, Mittel der Ansichten): Niedrig +7 %, Mittel −6 %, Hoch −6 %, Ultra −7 %; zwei Läufe desselben Stands streuen auf diesem PC um bis zu ±19 %, ein Unterschied unter rund 10 % ist also nicht messbar. Baumliste mit gleichem Startwert bitgleich (Donautal, Montafon, Sellaronda).
+
+## 12. Kalkfelsen (3.5.0)
+
+Ziel nach den Luftbildern (Stiegelesfels, Schloss Bronnen): helle, warmgraue Felstürme ragen aus dem geschlossenen Wald, mit dunklen Streifen in Falllinie und Bewuchs in Rinnen, auf Absätzen und an der Oberkante.
+
+- **Eigenes Wandmaterial `S3.cliffMat`:** derselbe Gelände-Shader mit `cliff: true` (`tWall`). Die ganze Wand ist Fels; vorher bekamen gerundete Oberkanten und Absätze Wiesenfarbe, Waldteppich und dunklen Waldboden, und die Wände gingen aus der Ferne im Wald unter. Wasser gibt es auf Wänden nicht mehr (am Fluss lag die Wassermaske auch auf der Wand).
+- **Kalk im Shader (`kalkRock`):** `uKalk` = (rockTint − 1,2) / 0,8 (Donautal, Fridingen ganz; Sellaronda gut die Hälfte; Alpen 0). Warmes Hellgrau, dunkle Regen- und Algenstreifen (Rauschen quer zur Wand rund 3,5 m, in der Höhe rund 45 m, je Wandrichtung eine Probe), helle frische Abbrüche, gelbliche Flecken, Bänke nur stellenweise, Moos und Gras auf weniger steilen Stellen (Winter braun). Streifen nur bis rund 1,5 km, feine Oktave bis 500 m.
+- **Streulicht (`uBounce`):** Fels im Schatten bekommt Licht vom besonnten Gelände ringsum (Sonnenfarbe × Stärke × 0,12, im Winter 0,2 vom Schnee). Vorher waren Wände im Schatten fast schwarzblau; gilt auf allen Karten.
+- **Form:** Pfeiler von 20–40 m Breite mit schmalen Rinnen, oben gerundet; die waagrechten Absätze sind schwächer (sie wirkten wie ein Steinbruch).
+- **Bewuchs:** `buildCliffs` sammelt Stellen (Absätze, Rinnen, knapp hinter der Oberkante, Fuß) je Baum-Chunk in `S3.cliffSpots`; `smallAt` setzt dort kleine, leicht schiefe Fichten und Laubbäume (Füllmodelle) und Gebüschgruppen, nur aus der Nähe und nicht auf „Niedrig“. Im Winter nur die Bäume. Das Zirbenmodell wirkte an der Wand wie dunkle Kugeln.
+
+Nicht umgesetzt: einzelne Felsköpfe, die im Wald aus dem Kronendach ragen (im Luftbild zahlreich, in den OSM-Daten nur zum Teil als Felslinie).
 

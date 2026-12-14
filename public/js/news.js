@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.5.0', items: [
+    '🪨 Kalkfelsen: Die Felsen im Donautal ragen jetzt hell aus dem Wald – warmes Hellgrau mit dunklen Regenstreifen, hellen Abbruchstellen und Moos auf den Absätzen. Die Wände stehen in Pfeilern mit schmalen Rinnen dazwischen; in den Rinnen, auf den Absätzen und an der Oberkante wachsen kleine Fichten, Laubbäume und Gebüsch. Auch in den Dolomiten sind die Felsen heller und streifiger',
+    '🌗 Felswände im Schatten sind nicht mehr fast schwarzblau: Sie bekommen Licht vom besonnten Gelände ringsum, im Winter vom Schnee',
+  ] },
   { v: '3.4.0', items: [
     '🌲 Dichter Wald: Wo Wald ist, steht er jetzt geschlossen – Krone an Krone, mit dunklem Waldboden darunter. Die Waldränder sind ausgefranst, an Bächen und Flüssen wachsen Ufergehölze, am Waldsaum Büsche. Das Kronendach zeigt Gruppen in helleren und dunkleren Grüntönen',
     '❄️ Schnee nach Gelände: Mulden, Rinnen und die windabgewandte Seite hinter Graten halten mehr Schnee, Kuppen, Grate und steile Flanken apern zuerst aus. Wo die Schneedecke dünn wird, reißt sie fleckig auf; unter Fichten liegt weniger Schnee. Aus der Ferne zeichnet der Wind feine Streifen in den Schnee',
