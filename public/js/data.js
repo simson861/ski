@@ -133,7 +133,7 @@ const CARRIER_HANG = { plate: 3.7, tbar: 4.1, chair: 6.2, gondola: 5.4, kombi: 6
 // Höhe der Gebäudemodelle je Ausbaustufe in Metern (mit Modellmaßstab ms, gemessen an makeBuilding), damit Liftseile
 // darüber hinwegführen. Bei neuen oder höheren Modellen nachmessen. Häuser: makeHouse(v) ohne Maßstab, Kirche: makeChurch.
 const BUILD_H = {
-  huette: [15, 15, 15], restaurant: [16, 16, 18.5], kiosk: [5.5, 5.5, 5.5], schirmbar: [12, 14.5, 19.5], gaudialm: [14, 14],
+  alm: [11, 11], huette: [15, 15, 15], restaurant: [16, 16, 18.5], kiosk: [5.5, 5.5, 5.5], schirmbar: [12, 14.5, 19.5], gaudialm: [14, 14],
   parkplatz: [4, 6.5, 13.5, 21.5], hotel: [21.5, 26, 30.5], resort: [31, 35.5, 40], verleih: [10, 10, 10], skischule: [10, 10, 10],
   funpark: [5, 5, 6], zeitmessung: [6], rettung: [10, 10, 10], kanone: [9.5, 10, 11], teich: [6, 6, 7.5], sprengmast: [10, 10],
   pistenraupe: [9.5, 9.5, 9.5], flutlicht: [19, 20, 20], spielplatz: [7, 12, 12], aussicht: [10, 10, 18.5], bikeshop: [10, 10, 10],
@@ -187,7 +187,7 @@ const PATHS = {
   rodel: { name: 'Sommerrodelbahn', icon: '🛷', perM: 260, base: 40000, width: [4, 4], defW: 4, season: 'summer', attraction: true,
     desc: 'Rodelbahn auf Schienen. Familien lieben sie! Punkte bergab antippen (max. 1,2 km).' },
   wander: { name: 'Wanderweg', icon: '🚶', perM: 4, base: 1000, width: [3, 5], defW: 3, season: 'summer', attraction: true,
-    desc: 'Schmaler Bergweg für Wanderer – von einer Bergstation, Piste oder einem anderen Wanderweg hinunter ins Tal oder zu einem Lift. Flache Stücke und kleine Gegenanstiege sind erlaubt. Biker dürfen nicht drauf.' },
+    desc: 'Schmaler Bergweg für Wanderer – von einer Bergstation, Piste oder einem anderen Wanderweg hinunter ins Tal oder zu einem Lift. Flache Stücke und Anstiege zwischendurch sind erlaubt. Biker dürfen nicht drauf.' },
   schlitten: { name: 'Rodelbahn', icon: '🛷', perM: 12, base: 6000, width: [4, 8], defW: 5, season: 'winter', attraction: true, from: [3, 'winter'], ch: 2,
     desc: 'Naturrodelbahn für den Winter. Punkte bergab antippen (höchstens 3 km). Rodler zahlen 6 €, parken unten, ziehen den Schlitten zu Fuß hinauf und sausen hinunter – Lifte brauchen sie nicht.' },
 };
@@ -213,6 +213,10 @@ const BUILDINGS = {
   restaurant: { name: 'Bergrestaurant', cat: 'gastro', w: 26, d: 20, cost: 75000, maint: 420, cap: 22, spend: 23, stay: [30, 60], desc: 'Großes Restaurant mit Sonnenterrasse.' },
   kiosk:      { name: 'Kiosk', cat: 'gastro', w: 6, d: 6, cost: 7000, maint: 50, cap: 3, spend: 6, stay: [5, 12], desc: 'Kleiner Stand für Tee und Würstchen.' },
   schirmbar:  { name: 'Schirmbar', cat: 'gastro', w: 16, d: 16, cost: 32000, maint: 220, cap: 16, spend: 19, stay: [40, 90], apres: true, desc: 'Après-Ski! Ab dem Nachmittag wird gefeiert. Im Sommer: Sonnenterrasse.' },
+  // Alm: nur im Sommer bewirtschaftet (closed = Jahreszeit, in der sie zu ist, siehe bShut). Kühe weiden rundum
+  // (S3.drawCows, cows je Stufe), Wanderer kehren gern ein und kaufen Bergkäse (cheese € je Gruppe, sim.js leaveBuilding)
+  alm:        { name: 'Alm', cat: 'gastro', w: 18, d: 14, cost: 36000, maint: 130, cap: 10, spend: 15, stay: [25, 50], closed: 'winter', cheese: 9, attract: 1, cows: 6,
+    desc: 'Bewirtschaftete Alm mit Kühen auf der Weide: Wanderer und Biker kehren auf eine Brotzeit ein und kaufen Bergkäse. Lockt im Sommer zusätzliche Gäste an, im Winter ist sie zu.' },
   gaudialm:   { name: 'Gaudi-Alm', cat: 'gastro', w: 34, d: 26, cost: 340000, maint: 1500, cap: 80, spend: 30, stay: [60, 150], apres: true, valley: true, from: [3, 'winter'], ch: 4, desc: 'Die große Après-Ski-Alm an der Talstation: Bühne mit Live-Musik, Außenbar und Terrasse. Ab dem Nachmittag wird gefeiert – wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber. Nur im Tal.' },
   parkplatz:  { name: 'Parkplatz', cat: 'service', w: 40, d: 30, cost: 18000, maint: 60, valley: true, guests: 180, desc: 'Platz für 180 weitere Tagesgäste. Nur im Tal.' },
   hotel:      { name: 'Hotel', cat: 'service', w: 30, d: 22, cost: 190000, maint: 950, beds: 90, night: 95, desc: '90 Betten. Übernachtungsgäste bringen Geld und kommen jeden Tag.' },
@@ -239,10 +243,11 @@ const BUILDINGS = {
     desc: 'Startrampe mit Windsack hoch über dem Tal. Bei gutem Wetter kreisen Gleitschirme über dem Gebiet – ein Hingucker, der im Sommer Gäste anlockt. Braucht einen freien Hang und mindestens 250 m Höhe über dem Tal.' },
 };
 // Modellmaßstab: Gebäude in realistischer Größe (Grundfläche wächst mit)
-const BSCALE = { huette: 1.5, restaurant: 1.4, kiosk: 1.25, schirmbar: 1.3, hotel: 1.5, resort: 1.5, verleih: 1.35, skischule: 1.35, rettung: 1.35, bikeshop: 1.35, pistenraupe: 1.25, aussicht: 1.2, spielplatz: 1.15 };
+const BSCALE = { alm: 1.35, huette: 1.5, restaurant: 1.4, kiosk: 1.25, schirmbar: 1.3, hotel: 1.5, resort: 1.5, verleih: 1.35, skischule: 1.35, rettung: 1.35, bikeshop: 1.35, pistenraupe: 1.25, aussicht: 1.2, spielplatz: 1.15 };
 for (const k in BSCALE) { const d = BUILDINGS[k]; d.ms = BSCALE[k]; d.w = Math.round(d.w * d.ms); d.d = Math.round(d.d * d.ms); }
 // Ausbaustufen (Stufe 1 = Grundwerte aus BUILDINGS)
 const BLEVELS = {
+  alm:        [{ name: 'Sennalm mit Käserei', up: 30000, cap: 16, spend: 18, cheese: 13, maint: 200, attract: 1.4, cows: 9 }],
   huette:     [{ name: 'Almhütte mit Terrasse', up: 30000, cap: 14, spend: 17, maint: 230 }, { name: 'Gourmethütte', up: 65000, cap: 20, spend: 25, maint: 380 }],
   restaurant: [{ name: 'Panoramarestaurant', up: 90000, cap: 32, spend: 26, maint: 560 }, { name: 'Gipfelrestaurant mit Sonnendeck', up: 160000, cap: 46, spend: 31, maint: 820 }],
   kiosk:      [{ name: 'Imbiss mit Sitzplätzen', up: 9000, cap: 6, spend: 8, maint: 70 }, { name: 'Schneebar', up: 18000, cap: 9, spend: 11, maint: 110 }],
@@ -284,7 +289,7 @@ const wearFactor = (o) => 1 + Math.min(WEAR_MAX, wearAge(o) * WEAR_STEP);
 function wearState(o) { const a = o.age || 0; return a < 3 ? ['neuwertig', 'ok'] : a <= WEAR_FREE ? ['gut', 'ok'] : a <= WEAR_FREE + 4 ? ['abgenutzt', 'warn'] : ['marode', 'bad']; }
 
 // Bauzeit in Spieltagen
-const BDAYS = { huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, gaudialm: 10, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2, therme: 12, zipline: 4, gleitschirm: 2 };
+const BDAYS = { alm: 2, huette: 2, restaurant: 4, kiosk: 1, schirmbar: 2, gaudialm: 10, parkplatz: 1, hotel: 6, resort: 12, verleih: 2, skischule: 2, funpark: 2, zeitmessung: 1, rettung: 2, kanone: 1, teich: 5, sprengmast: 2, pistenraupe: 3, flutlicht: 1, spielplatz: 2, aussicht: 3, bikeshop: 2, therme: 12, zipline: 4, gleitschirm: 2 };
 const LDAYS = { teppich: 1, teller: 2, schlepp: 3, sessel2: 4, sessel4: 5, sessel6: 7, sessel8: 8, gondel: 9, kombi: 10, funitel: 12, dreis: 15, pendel: 14, standseil: 13 };
 // Zeitmessanlage: Länge der Rennstrecke (m); sie liegt auf einem geraden Pistenstück, die Mittellinie der Piste
 // darf höchstens COURSE_BEND m (bzw. ein Viertel der Pistenbreite) von der Geraden zwischen Start und Ziel abweichen
@@ -303,6 +308,8 @@ const FLY = { minH: 250, slope: 0.2, ahead: 150, drop: 25, lift: 40, glide: 8, p
 const AIR_T = { zip: 8, fly: 45 };
 const EXPRESS = 0.5; // Aufpreis für Expressbau (halbe Bauzeit)
 const _bdefCache = new Map();
+// Betrieb hat gerade zu (Alm im Winter): keine Gäste, keine Sitzplätze, kein Ziel für Hungrige
+function bShut(G, b) { return BUILDINGS[b.type].closed === G.season; }
 function bDef(b) {
   const lv = b.level || 1;
   const key = b.type + lv;

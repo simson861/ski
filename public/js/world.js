@@ -515,6 +515,7 @@ function planPath(G, type, ctrl, width, editOf) {
   if (unlockLocked(G, def)) { res.err = def.name + ' gibt es erst ab ' + unlockLabel(def) + '.'; return res; }
   if (ctrl.length < 2) { res.err = 'Setze mindestens zwei Punkte.'; return res; }
   const flat = !!def.flat; // Loipe: kein Gefälle nötig, Richtung wie gezeichnet
+  const hike = type === 'wander'; // Wanderweg: darf zwischendurch bergauf gehen (nicht steiler als bergab)
   if (flat && ctrl.length >= 3 && Math.hypot(ctrl[0][0] - ctrl[ctrl.length - 1][0], ctrl[0][1] - ctrl[ctrl.length - 1][1]) < 60) {
     // endet nahe am Start: zur Runde schließen
     ctrl = ctrl.slice(0, -1).concat([[ctrl[0][0], ctrl[0][1]]]); res.ctrl = ctrl; res.loop = true;
@@ -532,7 +533,7 @@ function planPath(G, type, ctrl, width, editOf) {
     const d = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
     len += d;
     const dh = pts[k].y - pts[k + 1].y;
-    if (dh < -5 && !flat) { res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
+    if (dh < -5 && !flat && !hike) { res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
     sl.push(Math.abs(dh) / d);
     if (dh < 0) res.climb = (res.climb || 0) - dh;
   }
@@ -549,10 +550,15 @@ function planPath(G, type, ctrl, width, editOf) {
   if (!flat) { res.maxSlope = mx; res.slope = si.seg; res.diff = si.diff; }
   const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : type === 'wander' ? 0.65 : type === 'schlitten' ? 0.35 : 0.45;
   if (mx > maxAllowed) { res.err = 'Zu steil' + (type === 'piste' ? ' – dort ist eine Felswand!' : ' für diesen Weg.'); return res; }
+  if (hike) { // Anstiege: wie slopeInfo über fünf Abschnitte gemittelt, nur bergauf
+    const up = slopeInfo(pts.map((p) => ({ x: p.x, z: p.z, y: -p.y }))).mx;
+    res.maxSlope = Math.max(mx, up);
+    if (up > maxAllowed) { res.err = 'Zu steil bergauf für einen Wanderweg.'; return res; }
+  }
   if (type === 'rodel' && len > 1200) { res.err = 'Eine Rodelbahn darf höchstens 1,2 km lang sein.'; return res; }
   if (type === 'schlitten' && len > 3000) { res.err = 'Eine Rodelbahn darf höchstens 3 km lang sein.'; return res; }
   // Mindestgefälle je nach Länge (ca. 2 %), damit auch kurze Übungshänge am Förderband gehen; Wanderwege dürfen fast eben sein, Schlitten brauchen 5 %
-  const minDrop = type === 'wander' ? 1 : Math.max(2, len * (type === 'schlitten' ? 0.05 : 0.02));
+  const minDrop = hike ? 0 : Math.max(2, len * (type === 'schlitten' ? 0.05 : 0.02));
   if (!flat && res.drop < minDrop) { res.err = 'Zu wenig Gefälle: Die Strecke fällt nur ' + Math.max(0, Math.round(res.drop)) + ' m, nötig sind mindestens ' + Math.ceil(minDrop) + ' m.'; return res; }
   // Grundstück
   for (const p of pts) {
@@ -1415,7 +1421,7 @@ function serialize(G) {
     water: Math.round(G.water || 0), village: G.village, snowTab: G.snowTab ? G.snowTab.map((v) => Math.round(v * 10) / 10) : undefined,
     prestige: G.prestige || 0, seals: G.seals || [], tasks: G.tasks || [], rival: G.rival || null, trend: G.trend || null, warm: G.warm || 0,
     goalsPaid: G.goalsPaid, medals: G.medals, stats: G.stats, wish: G.wish || null,
-    liftColor: G.liftColor ?? undefined, liftStyle: G.liftStyle || undefined,
+    liftColor: G.liftColor ?? undefined, liftStyle: G.liftStyle || undefined, lastAt: G.lastAt || undefined,
   });
 }
 // Karten-ID eines Spielstands, ohne alles zu lesen
@@ -1470,6 +1476,9 @@ function deserialize(str) {
     goalsPaid: (o.goalsPaid || o.goalsDone || []).slice(), medals: o.medals || {}, stats: newStats(o.stats), wish: o.wish || null,
   });
   G.liftColor = LIFT_COLORS.includes(o.liftColor) ? o.liftColor : null; G.liftStyle = STATION_STYLES[o.liftStyle] ? o.liftStyle : 0;
+  // Ort der letzten Bautätigkeit mit Blickrichtung (Kamera beim Weiterspielen); ältere Stände haben ihn nicht
+  const la = o.lastAt;
+  G.lastAt = la && [la.x, la.z, la.d, la.yaw, la.p].every(Number.isFinite) ? { x: la.x, z: la.z, d: la.d, yaw: la.yaw, p: la.p } : null;
   ensureLate(G); // ältere Stände ab Jahr 3: Nachbargebiet anlegen
   if (!G.snowTab) snowTabReset(G); // ältere Stände: Schneehöhe nach Höhe aus der Bezugsgröße
   clearVillageTrees(G);

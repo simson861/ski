@@ -167,7 +167,25 @@ const Ride = {
       '<path d="M130 148 Q300 150 380 128 L520 128 Q600 150 770 148" stroke="#2c3038" stroke-width="20" stroke-linecap="round" fill="none"/>' +
       '<path d="M232 142 l70 -26 M668 142 l-70 -26" stroke="#8a9099" stroke-width="7" stroke-linecap="round"/>' +
       '<rect x="410" y="112" width="80" height="44" rx="10" fill="#3a3f49"/><rect x="430" y="150" width="40" height="110" rx="8" fill="#2c3038"/>' + grip(150) + grip(750) + '</svg>';
-    const hands = el('div', '', Game.G.season === 'summer' ? '<div class="rb">' + barSvg + '</div>' : '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div>');
+    // Winter: zwischen den Händen die vorderen Ski in Pistengaudi-Blau mit Berglogo. Flach gezeichnet (Spitze oben);
+    // CSS legt sie mit rotateX in die Tiefe, so verkürzen sich Logo und Schrift wie auf dem Schnee
+    const ski = (k) => '<svg viewBox="0 0 100 600" aria-hidden="true"><defs>' +
+      '<linearGradient id="skb' + k + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="0.3" stop-color="#0a84ff"/><stop offset="1" stop-color="#0050c0"/></linearGradient>' +
+      '<linearGradient id="skl' + k + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0a84ff"/></linearGradient>' +
+      '<linearGradient id="skh' + k + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>' +
+      // Kante und Belag, darauf die Decke mit Taillierung (Schaufel breit, Mitte schmal)
+      '<path d="M50 2 C80 2 99 26 99 70 C99 92 96 110 93 140 L87 420 L90 600 L10 600 L13 420 L7 140 C4 110 1 92 1 70 C1 26 20 2 50 2 Z" fill="#0b1f3f"/>' +
+      '<path d="M50 7 C77 7 94 29 94 70 C94 92 91 112 88 142 L82 420 L85 600 L15 600 L18 420 L12 142 C9 112 6 92 6 70 C6 29 23 7 50 7 Z" fill="url(#skb' + k + ')"/>' +
+      // aufgebogene Schaufel: Glanz, Spitzenschutz
+      '<path d="M50 7 C77 7 94 29 94 70 C94 80 93 88 92 96 L8 96 C7 88 6 80 6 70 C6 29 23 7 50 7 Z" fill="url(#skh' + k + ')"/>' +
+      '<path d="M22 20 C34 9 66 9 78 20" stroke="#0b1f3f" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      // Zierstreifen und Logo (wie auf der Startkarte: weißer Berg auf blauem Verlauf)
+      '<path d="M30 600 L36 250 L50 214 L64 250 L70 600" fill="none" stroke="#fff" stroke-opacity="0.85" stroke-width="3"/>' +
+      '<path d="M42 600 L44 262 L50 246 L56 262 L58 600 Z" fill="#5ac8fa" fill-opacity="0.45"/>' +
+      '<g transform="translate(22 108) scale(0.875)"><rect width="64" height="64" rx="16" fill="url(#skl' + k + ')" stroke="#fff" stroke-width="3"/><path d="M8 48l16-22 8 10 7-9 17 21z" fill="#fff"/><path d="M24 26l-4.5 6.2 4.5-2 4 3.2z" fill="#dbeeff"/><path d="M39 27l-3.6 4.6 3.6-1.4 3.2 2.4z" fill="#dbeeff"/></g>' +
+      '<text x="0" y="0" transform="translate(57 470) rotate(-90)" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="21" font-weight="800" letter-spacing="2.5" fill="#fff">PISTENGAUDI</text></svg>';
+    const hands = el('div', '', Game.G.season === 'summer' ? '<div class="rb">' + barSvg + '</div>'
+      : '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div><div class="rsk"><div class="rs l">' + ski('l') + '</div><div class="rs r">' + ski('r') + '</div></div>');
     hands.id = 'ridehands';
     // Knöpfe für den Finger: links lenken, rechts beschleunigen und bremsen. Sichtbar auf Touch-Geräten (und sobald ein Finger tippt).
     const pad = el('div', '', '<div class="rp-g l"><button class="rp" data-a="l" aria-label="Links lenken">◀</button><button class="rp" data-a="r" aria-label="Rechts lenken">▶</button></div>' +
@@ -203,9 +221,13 @@ const Ride = {
       rb.style.transform = 'translate(-50%,' + (18 + bob * 1.5 + r.brake * 4).toFixed(1) + '%) rotate(' + (r.steer * 16).toFixed(1) + 'deg)';
       return;
     }
+    const skis = H.querySelectorAll('.rs');
     for (const s of [-1, 1]) {
       const f = clamp(-s * r.steer + r.brake * 0.6, -1, 1);
       H.children[s < 0 ? 0 : 1].style.transform = 'translate(' + (-s * f * 14).toFixed(1) + '%,' + (46 - f * 34 + bob * s).toFixed(1) + '%) scale(' + (s * (1 - f * 0.1)).toFixed(3) + ',' + (1 - f * 0.1).toFixed(3) + ') rotate(' + (f * 7).toFixed(1) + 'deg)';
+      // Ski: drehen mit dem Einschlag in die Kurve und kanten, rutschen etwas nach außen; Bremsen = Pflug (Spitzen zusammen)
+      const k = skis[s < 0 ? 0 : 1];
+      if (k) k.style.transform = 'translate(' + (-r.steer * 22 + s * r.brake * 40).toFixed(1) + '%,' + (bob * 0.6).toFixed(2) + '%) rotateX(72deg) rotateZ(' + (r.steer * 10 - s * r.brake * 6).toFixed(1) + 'deg) rotateY(' + (r.steer * 14).toFixed(1) + 'deg)';
     }
   },
   again() { const p = this.r && Game.G.byId.get(this.r.pid); if (this.can(p)) this.reset(p); else this.stop(); },

@@ -272,14 +272,14 @@ function computeDemand(G) {
   const liftCap = runLifts.reduce((s, l) => s + LIFTS[l.type].cap, 0);
   const diffs = new Set(usable.filter((p) => p.type === 'piste').map((p) => p.diff));
   // nur Betriebe, an denen Gäste auch vorbeikommen (eine Hütte abseits der Pisten lockt niemanden)
-  const gastro = G.buildings.filter((b) => BUILDINGS[b.type].cat === 'gastro' && !b.build && gastroReachable(G, b));
+  const gastro = G.buildings.filter((b) => BUILDINGS[b.type].cat === 'gastro' && !b.build && !bShut(G, b) && gastroReachable(G, b));
   const seats = gastro.reduce((s, b) => s + bDef(b).cap, 0);
   const freeN = W && G.nav && G.nav.free ? G.nav.free.size : 0;
   const tourKm = W ? usable.filter((p) => p.type === 'tour').reduce((s, p) => s + p.len, 0) / 1000 : 0;
   const family = tm('family') > 1 ? (countB(G, 'skischule') + G.lifts.filter((l) => l.type === 'teppich' && !l.build).length) * 0.6 : 0;
   const attractions = (W ? freeN * 0.35 * (G.newSnow >= 15 ? 1.8 : 1) * tm('free') + Math.min(4, tourKm * 0.6) * tm('tour') + Math.min(3, loipeKm * 0.15) + Math.min(2, sledKm * 0.8) + Math.min(3, countB(G, 'zeitmessung')) * 0.4 * tm('park') + sumB(G, 'funpark', 'attract', 1) * tm('park')
     : rodel * 1.5 * tm('rodel') + sumB(G, 'spielplatz', 'attract', 1) * tm('family') + sumB(G, 'aussicht', 'attract', 1) * 0.8 * tm('wander') + countB(G, 'bikeshop') * 0.5 * tm('bike')
-      + sumB(G, 'zipline', 'attract', 1) * 1.1 * tm('family') + sumB(G, 'gleitschirm', 'attract', 1) * 0.9 * tm('wander')) + family;
+      + sumB(G, 'zipline', 'attract', 1) * 1.1 * tm('family') + sumB(G, 'gleitschirm', 'attract', 1) * 0.9 * tm('wander') + Math.min(3, sumB(G, 'alm', 'attract', 1)) * 0.7 * tm('wander')) + family;
   if (!G.lifts.length) { r.reason = 'Noch kein Lift gebaut.'; return r; }
   if (!valley.length) { r.reason = W ? 'Kein Lift fährt vom Tal ab – Gäste kommen nicht auf den Berg.' : 'Kein sommertauglicher Lift (Sessel/Gondel) fährt vom Tal ab.'; if (!W && !rodel) return r; }
   const km = W ? pisteKm : pisteKm * 0.6 + trailKm * 1.2 * tm('bike') + wanderKm * tm('wander');
@@ -648,7 +648,7 @@ function liftOpCost(l) { const d = LIFTS[l.type]; return (d.op + d.opM * l.g.len
 // mit unbegrenzt vielen Tischen (13,7–14,6 %); die früheren 6 % stammten aus Tagen, an denen viele Gäste gar keine Hütte fanden.
 const GASTRO_PEAK = 0.14;
 function gastroInfo(G) {
-  const all = G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres);
+  const all = G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres && !bShut(G, b));
   // Betriebe abseits aller Wege zählen nicht: dort kommt kein Gast vorbei
   const list = all.filter((b) => gastroReachable(G, b)), off = all.filter((b) => !gastroReachable(G, b));
   const seats = list.reduce((s, b) => s + bDef(b).cap, 0);
@@ -1092,7 +1092,7 @@ function tryXcHut(G, s) {
   if (s.hunger < 0.35) return false;
   let best = null, bd = 250;
   for (const b of G.buildings) {
-    if (b.build || BUILDINGS[b.type].cat !== 'gastro') continue;
+    if (b.build || BUILDINGS[b.type].cat !== 'gastro' || bShut(G, b)) continue;
     const d = Math.hypot(b.x - s.x, b.z - s.z); if (d < bd) { bd = d; best = b; }
   }
   if (!best) return false;
@@ -1129,7 +1129,7 @@ function goFamily(G, s, skip) {
   // Familien: Rodelbahn, Spielplatz, Hütte im Tal (skip: Rodelbahn mit voller Schlange)
   const opts = [];
   for (const p of G.paths) if (p.type === 'rodel' && p.open && !p.closed && p !== skip) opts.push({ kind: 'rodel', p, x: p.pts[p.pts.length - 1].x, z: p.pts[p.pts.length - 1].z });
-  for (const b of G.buildings) if (b.type === 'spielplatz' || (BUILDINGS[b.type].cat === 'gastro' && inValley(G, b.x, b.z))) opts.push({ kind: 'b', b, ...bDoor(b) });
+  for (const b of G.buildings) if (b.type === 'spielplatz' || (BUILDINGS[b.type].cat === 'gastro' && !bShut(G, b) && inValley(G, b.x, b.z))) opts.push({ kind: 'b', b, ...bDoor(b) });
   if (!opts.length || s.runs > 4 || G.time > s.leaveAt) { if (G.nav.valleyLifts.length && rnd() < 0.3 && G.time < s.leaveAt) { s.type = 'hike'; s.mode = 'hike'; goToValleyLift(G, s); return; } goExit(G, s); return; }
   // nahe Ziele bevorzugen
   let sum = 0; const w = opts.map((q) => { const v = walkWeight(s, q.x, q.z) + 0.02; sum += v; return v; });
@@ -1403,7 +1403,7 @@ function tryVisit(G, s) {
   const list = G.nav.nearB[s.node];
   if (!list) return false;
   for (const bid of list) {
-    const b = G.byId.get(bid); if (!b || b.build) continue;
+    const b = G.byId.get(bid); if (!b || b.build || bShut(G, b)) continue;
     const def = bDef(b);
     let want = 0;
     if (b.type === 'aussicht') want = s.visitedAussicht ? 0 : 0.35 * (isWinter(G) ? 0.5 : 1);
@@ -1411,7 +1411,8 @@ function tryVisit(G, s) {
     else if (def.apres) { if (G.time >= 860 && G.time < APRES_LAST && !s.apresDone && !s.night) want = s.apresSeek ? 0.9 : s.wantsHome ? 0.4 : s.party >= PARTY ? 0.3 : 0.08; }
     else if (def.zip) want = s.mode === 'hike' && zipOk(G) ? (s.zipped ? def.share / 3 : def.share) : 0; // Wanderer, die oben vorbeikommen
     else if (def.fly) want = s.mode === 'hike' && !s.flown && !s.wantsHome && flyOk(G) ? def.share : 0;
-    else if (s.hunger > 0.55) want = 0.65;
+    else if (s.hunger > 0.55) want = def.cheese ? 0.75 : 0.65;
+    else if (def.cheese) want = s.mode === 'hike' ? 0.4 : s.mode === 'bike' ? 0.15 : 0.05; // Alm: Brotzeit und Bergkäse
     else if (s.cold > 0.6) want = 0.45;
     else if (b.type === 'kiosk' && s.hunger > 0.3) want = 0.2;
     if (s.visited === bid && G.time - s.visitT < 90) want = 0;
@@ -1483,7 +1484,10 @@ function leaveBuilding(G, s) {
     s.hunger = Math.max(0, s.hunger - (b.type === 'kiosk' ? 0.3 : 0.8));
     s.cold = 0; s.energy = Math.min(1.2, s.energy + 0.2);
     s.visited = b.id; s.visitT = G.time;
-    think(s, def.apres ? (isWinter(G) ? 'Après-Ski in der ' + b.name + '! 🎶' : 'Kühles Getränk auf der Sonnenterrasse 🍹') : pick(['Lecker Kaiserschmarrn in der ' + b.name + '! 😋', 'Germknödel – herrlich! 😋', 'Ein heißer Tee tut gut ☕', 'Gulaschsuppe wie bei Oma 🍲']));
+    // Alm: viele nehmen noch einen Laib Bergkäse mit
+    if (def.cheese && rnd() < 0.6) { const c = def.cheese * s.k * (0.7 + rnd() * 0.6); earn(G, c, 'gastro'); b.revenueToday += c; b.revenueTotal += c; }
+    if (def.cheese) think(s, pick(['Brotzeit auf der ' + b.name + ' – herrlich! 🧀', 'Frische Buttermilch von der Alm 🥛', 'Ein Laib Bergkäse für daheim 🧀', 'Die Kühe haben es hier schön 🐄']));
+    else think(s, def.apres ? (isWinter(G) ? 'Après-Ski in der ' + b.name + '! 🎶' : 'Kühles Getränk auf der Sonnenterrasse 🍹') : pick(['Lecker Kaiserschmarrn in der ' + b.name + '! 😋', 'Germknödel – herrlich! 😋', 'Ein heißer Tee tut gut ☕', 'Gulaschsuppe wie bei Oma 🍲']));
     if (def.apres) { s.apresDone = true; s.wantsHome = true; }
     const d = bDoor(b); s.x = d.x; s.z = d.z;
   }
@@ -2097,7 +2101,7 @@ function step(G, dt) {
   // Gastronomie zur Mittagszeit (11:30–14:00): wie voll sind Hütten und Restaurants? (für die Auslastungsanzeige)
   if (G.time >= 690 && G.time < 840 && dm > 0) {
     let ins = 0, cap = 0;
-    for (const b of G.buildings) if (!b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres) { const c = bDef(b).cap; ins += b.inside; cap += c; b.peakT = Math.max(b.peakT || 0, b.inside / c); }
+    for (const b of G.buildings) if (!b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres && !bShut(G, b)) { const c = bDef(b).cap; ins += b.inside; cap += c; b.peakT = Math.max(b.peakT || 0, b.inside / c); }
     if (cap) { const T = G.today, o = ins / cap; T.gOccSum = (T.gOccSum || 0) + o * dm; T.gOccT = (T.gOccT || 0) + dm; T.gOccPeak = Math.max(T.gOccPeak || 0, o); }
   }
   for (const l of G.lifts) updateLift(G, l, dt, dm);

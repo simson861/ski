@@ -287,6 +287,13 @@ const HARNESS = String.raw`(() => {
       const pl = planPath(V, 'wander', q.ctrl.map((c) => c.slice()), 3);
       if (pl.ok) { const w = buildPath(V, pl); o.wander = Math.round(w.len); o.wanderId = w.id; break; }
     }
+    // Alm neben dem Wanderweg: im Sommer kehren Gäste ein (Brotzeit und Käse), im Winter ist sie zu
+    const wp = V.byId.get(o.wanderId);
+    if (wp) almSearch: for (let k = 4; k < wp.pts.length - 4; k += 3) for (const sd of [-1, 1]) {
+      const a = wp.pts[k], c = wp.pts[k + 1], L = Math.hypot(c.x - a.x, c.z - a.z) || 1, x = a.x - (c.z - a.z) / L * sd * 30, z = a.z + (c.x - a.x) / L * sd * 30;
+      const r = planBuilding(V, 'alm', x, z, Math.atan2(c.x - a.x, c.z - a.z));
+      if (r.ok) { o.almId = placeBuilding(V, r).id; break almSearch; }
+    }
     // Zeitmessanlage: mitten auf einer Piste erlaubt, im Gelände daneben nicht
     // (300-m-Rennstrecke: rastet auf ein gerades Pistenstück ein, Start oben, Ziel unten; krumme Stellen gesperrt)
     let on = null, bent = null;
@@ -319,21 +326,38 @@ const HARNESS = String.raw`(() => {
     computePlan(V); V.speed = 1; V.tutorial = -1;
     o.timingPiste = V.paths.filter((p) => p.timing).length;
     o.planSled = V.plan.sled || 0;
-    const sledders = new Set(); let late = false; o.sledLate = 0; o.maxRuns = 0; o.wanderRuns = 0; o.sawUp = false; o.sawDown = false;
+    const sledders = new Set(); let late = false; o.sledLate = 0; o.maxRuns = 0; o.wanderRuns = 0; o.sawUp = false; o.sawDown = false; o.almIn = 0;
+    const alm = V.byId.get(o.almId); if (alm) alm.build = null;
     const d0 = V.history.length;
     while (V.history.length === d0) {
       step(V, 0.25);
       for (const g of V.skiers) if (g.type === 'sled') { sledders.add(g); if (g.st === 'sled') { if (g.dir > 0) o.sawDown = true; else o.sawUp = true; } }
       const w = V.byId.get(o.wanderId); if (w) o.wanderRuns = Math.max(o.wanderRuns, w.runsToday);
+      if (alm) o.almIn = Math.max(o.almIn, alm.inside);
       if (!late && V.time >= LIFT_CLOSE + 90) { late = true; o.sledLate = V.skiers.filter((g) => g.st === 'sled').length; }
     }
     for (const g of sledders) o.maxRuns = Math.max(o.maxRuns, g.runs);
     const T = V.history[V.history.length - 1].T;
     o.rodler = T.rodler || 0; o.income = T.schlitten || 0; o.stranded = T.stranded; o.sledders = sledders.size;
+    o.alm = alm ? { rev: Math.round(alm.revenueTotal), inside: o.almIn, seats: gastroInfo(V).seats } : null;
     o.bad = Object.keys(T).filter((k) => typeof T[k] === 'number' && !isFinite(T[k]));
     return o;
   };
   R.ext = { winter: extDay('winter'), summer: extDay('summer') };
+  // Wanderweg mit Gegenanstieg: erlaubt (Piste auf derselben Linie nicht); Linie erst bergab, dann deutlich bergauf, dann bergab
+  {
+    setWorld(null);
+    // Linien, die als Piste wegen eines Anstiegs scheitern: als Wanderweg gehen sie (sofern nicht zu steil)
+    const V = newGame('sandbox', 20261207), o = R.hikeUp = { n: 0, ok: 0, upErr: 0 };
+    for (let x = PLAY_MIN + 400; x < PLAY_MAX - 400 && o.ok < 8; x += 170) for (let z = PLAY_MIN + 400; z < PLAY_MAX - 400 && o.ok < 8; z += 170) for (const a of [0, 1.2, 2.4]) {
+      const c = []; for (let i = 0; i < 6; i++) c.push([x + Math.cos(a) * i * 90, z + Math.sin(a) * i * 90]);
+      if (!/bergauf/.test(planPath(V, 'piste', c, 30).err)) continue;
+      o.n++;
+      const w = planPath(V, 'wander', c, 3);
+      if (w.ok && (w.climb || 0) >= 20) o.ok++;
+      if (/Zwischendurch/.test(w.err)) o.upErr++;
+    }
+  }
   {
     setWorld(null); __reseed(5);
     const V = newGame('karriere', 5);
@@ -347,7 +371,7 @@ const HARNESS = String.raw`(() => {
 
   // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
   const o = JSON.parse(rt.text);
-  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle'];
+  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt'];
   for (const k of dropped) delete o[k];
   for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
   for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; }
@@ -795,6 +819,9 @@ check('Rodelbahn: 90 min nach Liftschluss leer, niemand gestrandet', ew.sledLate
 check('Rodelbahn: im Sommer zu, keine Rodler', es.planSled === 0 && es.rodler === 0, es.rodler + ' Rodler im Sommer');
 check('Wanderweg: gebaut und im Sommer begangen', es.wander > 200 && es.wanderRuns > 0, es.wander + ' m, ' + es.wanderRuns + ' Wanderer');
 check('Wanderweg: im Winter zu, niemand strandet', ew.wanderRuns === 0 && es.stranded === 0 && es.bad.length === 0, 'Winter ' + ew.wanderRuns + ' Wanderer, Sommer ' + es.stranded + ' geborgen');
+check('Wanderweg: darf zwischendurch bergauf gehen, Piste nicht', R.hikeUp.ok >= 5 && R.hikeUp.upErr === 0, R.hikeUp.n + ' Linien als Piste „bergauf“ abgelehnt, davon als Wanderweg mit mindestens 20 Hm Gegenanstieg gebaut: ' + R.hikeUp.ok + ', als Wanderweg wegen Anstieg abgelehnt: ' + R.hikeUp.upErr);
+check('Alm: im Sommer kehren Gäste ein, im Winter ist sie zu', !!es.alm && !!ew.alm && es.alm.rev > 0 && es.alm.inside > 0 && ew.alm.rev === 0 && ew.alm.inside === 0,
+  es.alm && ew.alm ? 'Sommer ' + es.alm.inside + ' Tische belegt, ' + es.alm.rev + ' € Umsatz; Winter ' + ew.alm.inside + ' Tische, ' + ew.alm.rev + ' €' : 'kein Bauplatz am Wanderweg');
 check('Zeitmessanlage: nur auf einer Piste', ew.timing === true && /gehört auf eine Piste/.test(ew.timingOff) && ew.timingPiste >= 1, 'auf der Piste: ' + ew.timing + ', daneben: ' + ew.timingOff);
 {
   const c = ew.course || {};

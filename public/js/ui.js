@@ -47,6 +47,9 @@ const CATS = [
   { id: 'view', icon: '👁️', name: 'Ansicht' },
 ];
 
+// Handy hoch oder quer: Beim Bauen weicht die Bauleiste dem Hinweis, der eingeklappt startet (auch in style.css)
+const SMALL_SCREEN = '(max-width: 520px), (max-height: 520px)';
+
 const UI = {
   G: null, tool: null, cat: null, bcat: 'gastro', sheet: null, lastHud: 0, labels: new Map(),
 
@@ -58,6 +61,8 @@ const UI = {
       b.dataset.cat = c.id; b.onclick = () => this.openCat(c.id);
       tb.appendChild(b);
     }
+    // Handy gedreht: Hinweis ein- oder ausgeklappt neu aufbauen
+    if (window.matchMedia) { const mq = window.matchMedia(SMALL_SCREEN); if (mq.addEventListener) mq.addEventListener('change', () => this.hint()); }
     $('#b-play').onclick = () => this.togglePause();
     $('#b-speed').onclick = () => this.cycleSpeed();
     $('#b-skip').onclick = () => Game.skipDay();
@@ -143,8 +148,7 @@ const UI = {
     cls('#b-play', 'pulse', G.speed === 0);
     set('#b-speed', (G.speed || this.prevSpeed || 1) + '×');
     this.updateSoundBtn();
-    const hh = $('#hud').offsetHeight;
-    if (hh && hh !== this.hudH) { this.hudH = hh; document.documentElement.style.setProperty('--hudh', (hh + 6) + 'px'); }
+    this.syncHudH();
     if (this.sheet && this.sheet.live && now - (this.sheet.t || 0) > 700) { this.sheet.t = now; this.refreshSheet(false); }
     Tutorial.check(G);
   },
@@ -353,7 +357,7 @@ const UI = {
       const tabs = el('div', 'tabs traytabs');
       for (const [c, n] of BCATS) { const b = el('button', this.bcat === c ? 'on' : '', n); b.onclick = () => { this.bcat = c; this.cat = null; this.openCat('build'); }; tabs.appendChild(b); }
       tray.appendChild(tabs);
-      for (const k in BUILDINGS) { const d = BUILDINGS[k]; if (d.cat !== this.bcat) continue; const locked = unlockLocked(G, d); items.push({ name: d.name, price: locked ? this.lockShort(d) : fmtMoney(d.cost), bthumb: k, off: locked, action: locked ? () => this.lockToast(d, 'gebaeude', k) : null, tool: d.zip ? { kind: 'zip', type: k } : { kind: 'building', type: k } }); }
+      for (const k in BUILDINGS) { const d = BUILDINGS[k]; if (d.cat !== this.bcat) continue; const locked = unlockLocked(G, d); items.push({ name: d.name + (d.closed === G.season ? ' ☀️' : ''), price: locked ? this.lockShort(d) : fmtMoney(d.cost), bthumb: k, off: locked, action: locked ? () => this.lockToast(d, 'gebaeude', k) : null, tool: d.zip ? { kind: 'zip', type: k } : { kind: 'building', type: k } }); }
       // Dorfausbau: Infrastruktur, die die Gemeinde baut (kein Bauplatz nötig)
       if (this.bcat === 'dorf') {
         const V = G.village;
@@ -410,14 +414,20 @@ const UI = {
     this.tool = null; this.drag = null;
     S3.clearGhost(); S3.setPlan(false); S3.showRadii(null);
     if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
-    $('#hint').hidden = true;
+    $('#hint').hidden = true; this.syncHudH();
     this.closeTray(); this.markCat(null);
+  },
+  // Höhe der oberen Leiste (--hudh: Kompass, 2D-Knopf, Meldungen, Tutorial darunter). Auf dem Handy zeigt sie beim Bauen
+  // nur das Geld (style.css): Beim Ein- und Ausblenden des Bauhinweises sofort nachziehen, sonst springt der Kompass später
+  syncHudH() {
+    const hh = $('#hud').offsetHeight;
+    if (hh && hh !== this.hudH) { this.hudH = hh; document.documentElement.style.setProperty('--hudh', (hh + 6) + 'px'); }
   },
 
   // ---------- Hinweisleiste ----------
   hint() {
     const t = this.tool, h = $('#hint'), G = this.G;
-    if (!t) { h.hidden = true; return; }
+    if (!t) { if (!h.hidden) { h.hidden = true; this.syncHudH(); } return; }
     if (this.sliding) { this.pendingHint = true; return; }
     const txt = $('#hint .hint-text'), ex = $('#hint .hint-extra'), btns = $('#hint .hint-btns');
     ex.innerHTML = ''; btns.innerHTML = '';
@@ -426,7 +436,7 @@ const UI = {
     if (t.kind === 'path') {
       const d = PATHS[t.type];
       if (d.season === 'summer' && G.season === 'winter') s = '<small>⚠️ Wird erst im Sommer genutzt.</small> ';
-      if (!t.ctrl || !t.ctrl.length) s += d.icon + ' <b>' + d.name + ':</b> ' + d.desc + '<br><small>' + (d.flat ? '📍 Tippe den ersten Punkt – dort ist der Parkplatz der Langläufer. Für eine Runde setze den letzten Punkt neben den ersten.' : '📍 Tippe den ersten Punkt. Grüne Kreise = Bergstationen (Start), blaue = Talstationen (Ziel); Punkte in der Nähe docken an.') + '</small>';
+      if (!t.ctrl || !t.ctrl.length) s += d.icon + ' <b>' + d.name + ':</b> <span class="more">' + d.desc + '</span><br><small>' + (d.flat ? '📍 Tippe den ersten Punkt – dort ist der Parkplatz der Langläufer. Für eine Runde setze den letzten Punkt neben den ersten.' : '📍 Tippe den ersten Punkt. Grüne Kreise = Bergstationen (Start), blaue = Talstationen (Ziel); Punkte in der Nähe docken an.') + '</small>';
       else if (t.ctrl.length === 1) {
         s += d.icon + ' <b>Start gesetzt</b>' + (t.snaps && t.snaps[0] ? ' – 🔗 ' + escapeHtml(t.snaps[0]) : '') + '<br><small>' + (d.flat ? 'Tippe den nächsten Punkt – die Loipe darf auch flach sein.' : 'Tippe den nächsten Punkt weiter unten am Hang.') + '</small>';
         ok('↶', () => this.undoPoint(), 'sec').title = 'Punkt zurück';
@@ -434,7 +444,7 @@ const UI = {
         const p = t.plan;
         if (p && p.ok) {
           s += (t.type === 'piste' ? '<span class="dot" style="background:' + DIFF[p.diff].col + '"></span><b>' + DIFF[p.diff].name + '</b>' : d.icon + ' <b>' + d.name + '</b>') +
-            ' · ' + fmtNum(p.len) + ' m · ' + (d.flat ? (p.loop ? '🔁 Runde' : '↔ hin und zurück') + ' · ↗ ' + fmtNum(p.climb || 0) + ' Hm' : '↓ ' + fmtNum(p.drop) + ' Hm') + ' · <b>' + fmtMoney(p.cost) + '</b>' +
+            ' · ' + fmtNum(p.len) + ' m · ' + (d.flat ? (p.loop ? '🔁 Runde' : '↔ hin und zurück') + ' · ↗ ' + fmtNum(p.climb || 0) + ' Hm' : '↓ ' + fmtNum(p.drop) + ' Hm' + (t.type === 'wander' && p.climb >= 5 ? ' · ↗ ' + fmtNum(p.climb) + ' Hm' : '')) + ' · <b>' + fmtMoney(p.cost) + '</b>' +
             (p.gal && p.gal.length ? ' (inkl. ' + (p.gal.length > 1 ? p.gal.length + ' Galerien' : 'Galerie') + ' ' + fmtMoney(p.gal.length * GALLERY_COST) + ')' : '') +
             (p.bridges && p.bridges.length ? ' (inkl. ' + (p.bridges.length > 1 ? p.bridges.length + ' Brücken' : 'Brücke') + ' ' + fmtMoney(bridgeCost(p.bridges, p.width)) + ')' : '') +
             (canAfford(G, p.cost) ? '' : ' <span class="negt">zu teuer</span>');
@@ -471,7 +481,7 @@ const UI = {
           lab.appendChild(r); ex.appendChild(lab);
         }
         if (t.sel !== null && t.sel !== undefined && t.ctrl[t.sel]) {
-          s = '<b>Punkt ' + (t.sel + 1) + ' ausgewählt</b>' + (t.snaps && t.snaps[t.sel] ? ' · 🔗 ' + escapeHtml(t.snaps[t.sel]) : '') + ' <small>– 🗑 entfernt ihn, Tippen daneben hebt die Auswahl auf</small><br>' + s;
+          s = '<b>Punkt ' + (t.sel + 1) + ' ausgewählt</b>' + (t.snaps && t.snaps[t.sel] ? ' · 🔗 ' + escapeHtml(t.snaps[t.sel]) : '') + ' <small class="more">– 🗑 entfernt ihn, Tippen daneben hebt die Auswahl auf</small><br>' + s;
           ok('🗑', () => this.removePoint(t.sel), 'sec danger').title = 'Punkt entfernen';
         } else ok('↶', () => this.undoPoint(), 'sec').title = 'Punkt zurück';
         if (p && p.ok && canAfford(G, p.cost)) ok(t.editOf ? '✓ Übernehmen' : '✓ Bauen', () => this.confirm());
@@ -483,7 +493,7 @@ const UI = {
       else this.liftPanel(t, ex, ok), s = this.liftHead;
     } else if (t.kind === 'zip') {
       const d = BUILDINGS[t.type];
-      if (!t.a) s = '🤸 <b>' + d.name + ':</b> Erst die <b>Startplattform</b> oben antippen, dann die <b>Landung</b> unten. <small>' + escapeHtml(d.desc.replace(/^.*?unten\. /, '')) + '</small>';
+      if (!t.a) s = '🤸 <b>' + d.name + ':</b> Erst die <b>Startplattform</b> oben antippen, dann die <b>Landung</b> unten. <small class="more">' + escapeHtml(d.desc.replace(/^.*?unten\. /, '')) + '</small>';
       else if (!t.b) s = '🤸 Start gesetzt – jetzt die <b>Landung</b> weiter unten antippen (im Tal oder direkt an einem Weg).';
       else {
         const p = t.plan;
@@ -500,7 +510,7 @@ const UI = {
     } else if (t.kind === 'building') {
       const d = BUILDINGS[t.type];
       if (!t.plan && t.count) s = '✅ <b>' + t.count + ' × ' + d.name + '</b> aufgestellt. Tippe auf den nächsten Bauplatz – mit ✕ bist du fertig.';
-      else if (!t.plan) s = '🏗️ <b>' + d.name + ':</b> Tippe auf einen Bauplatz. <small>' + escapeHtml(d.desc) + (d.repeat ? ' Du kannst mehrere nacheinander aufstellen.' : '') + '</small>';
+      else if (!t.plan) s = (d.closed === G.season ? '<small>⚠️ Im Winter geschlossen, öffnet im Sommer.</small> ' : '') + '🏗️ <b>' + d.name + ':</b> Tippe auf einen Bauplatz. <small class="more">' + escapeHtml(d.desc) + (d.repeat ? ' Du kannst mehrere nacheinander aufstellen.' : '') + '</small>';
       else {
         const p = t.plan;
         s = t.suggest ? '✅ <b>' + t.count + ' × ' + d.name + '</b> aufgestellt. <small>Vorschlag für die nächste: ✓ Bauen – oder tippe woanders hin.</small><br>' : '';
@@ -510,10 +520,10 @@ const UI = {
         if (p.ok && d.cat === 'gastro') s += '<br>' + (spotOnRoute(G, t.type, p.x, p.z)
           ? (d.apres && inValley(G, p.x, p.z) ? '<small class="pos">✅ Im Tal: Wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber (bis ca. ' + VALLEY_BAR + ' m von Pistenende oder Talstation).</small>' : '<small class="pos">✅ Liegt an einer Piste oder einem Weg – hier kehren Gäste ein.</small>')
           : '<small class="warnt">⚠️ Hier kommt kein Gast vorbei: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach({ type: t.type })) + ' m entfernt ist (Ringe zeigen die Reichweite der übrigen Betriebe).</small>');
-        if (p.ok && d.spa) s += '<br><small>♨️ Bei Regen, Sturm und Nebel bleiben ' + Math.round(d.damp * 100) + ' % der sonst fehlenden Gäste trotzdem da; wer nach dem Skitag friert, geht bis ca. ' + VALLEY_BAR + ' m zu Fuß herüber.</small>';
+        if (p.ok && d.spa) s += '<br><small class="more">♨️ Bei Regen, Sturm und Nebel bleiben ' + Math.round(d.damp * 100) + ' % der sonst fehlenden Gäste trotzdem da; wer nach dem Skitag friert, geht bis ca. ' + VALLEY_BAR + ' m zu Fuß herüber.</small>';
         if (p.ok && d.fly) s += '<br><small>🪂 Die Rampe zeigt von selbst talwärts. ' + (spotOnRoute(G, t.type, p.x, p.z) ? '✅ Wanderer kommen vorbei und fliegen Tandem.' : '⚠️ Abseits der Wege: Die Schau-Flieger locken trotzdem Gäste, Tandemflüge gibt es aber nur, wenn Wanderer vorbeikommen.') + ' Gelandet wird neben der nächsten Talstation.</small>';
-        if (d.course) s += '<br><small>🏁 Die Strecke ist ' + COURSE_LEN + ' m lang und liegt auf einem geraden Pistenstück: Start oben, Ziel unten. Tippe woanders auf die Piste, um sie zu versetzen.</small>';
-        else s += '<br><small>Gebäude ziehen zum Verschieben' + (d.fly ? '' : ', Pfeile zum Drehen') + '.</small>';
+        if (d.course) s += '<br><small class="tipline">🏁 Die Strecke ist ' + COURSE_LEN + ' m lang und liegt auf einem geraden Pistenstück: Start oben, Ziel unten. Tippe woanders auf die Piste, um sie zu versetzen.</small>';
+        else s += '<br><small class="tipline">Gebäude ziehen zum Verschieben' + (d.fly ? '' : ', Pfeile zum Drehen') + '.</small>';
         if (p.ok && (p.days || t.express)) this.expressChip(t, ex, () => this.replanBuilding());
         if (!d.course && !d.fly) {
           ok('↺', () => { t.rot -= Math.PI / 12; this.replanBuilding(); }, 'sec');
@@ -535,15 +545,29 @@ const UI = {
     else if (t.kind === 'land') s = '🗺️ <b>Land:</b> Tippe auf ein Grundstück mit 🛒, um es zu kaufen. Kaufen kannst du nur Flächen, die an dein Gebiet grenzen – und jedes weitere wird teurer.';
     txt.innerHTML = s;
     Track.plan(t);
+    // Kleiner Bildschirm: eingeklappt nur Kopfzeile, Warnungen, Breite und Knöpfe. Profil, Kennzahlen, Optionen und
+    // Bedienhinweise kommen mit ▴ dazu (gemerkt) – ausgeklappt deckte die Leiste beim Lift über die halbe Karte zu
+    const small = this.smallScreen(), wide = Store.get('pistengaudi-hint-more') === '1';
+    h.classList.toggle('compact', small && !wide);
+    if (small && (txt.querySelector('.tipline, .more') || ex.querySelector(':scope > :not(.wslider)'))) {
+      const b = el('button', 'sec more-btn', wide ? '▾' : '▴');
+      b.title = wide ? 'Weniger anzeigen' : 'Mehr anzeigen: Höhenprofil, Kennzahlen, Optionen, Tipps';
+      b.setAttribute('aria-label', b.title); b.setAttribute('aria-expanded', wide ? 'true' : 'false');
+      b.onclick = () => { Store.set('pistengaudi-hint-more', wide ? '0' : '1'); this.hint(); };
+      btns.prepend(b);
+    }
     ok('✕', () => this.cancelTool(), 'no');
-    h.hidden = false;
+    if (h.hidden) { h.hidden = false; this.syncHudH(); }
   },
+  // Handy hoch oder quer (gleiche Abfrage wie in style.css): Bauleiste und Hinweis sparsam
+  smallScreen() { return !!(window.matchMedia && window.matchMedia(SMALL_SCREEN).matches); },
 
   // Bau-Menü für Lifte: Kennzahlen, Höhenprofil mit Stationen und Stützen, Mittelstationen
   liftPanel(t, ex, ok) {
     const G = this.G, d = LIFTS[t.type], p = t.plan, P = [t.a, ...(t.mids || []), t.b];
-    let s = d.icon + ' <b>' + d.name + '</b> <small>(' + MAKERS[d.maker] + ')</small>';
+    let s = d.icon + ' <b>' + d.name + '</b> <small class="more">(' + MAKERS[d.maker] + ')</small>';
     if (P.length > 2) s += ' · <b>' + (P.length - 1) + ' Abschnitte</b>';
+    if (p.ok) s += '<span class="csum"> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · <b' + (canAfford(G, p.cost) ? '' : ' class="negt"') + '>' + fmtMoney(p.cost) + '</b></span>';
     if (!p.ok) s += '<br>⚠️ ' + escapeHtml(p.err);
     // Höhenprofil entlang aller Abschnitte, Seil über die Stützen
     const pr = [], cable = [], marks = [];
@@ -866,7 +890,7 @@ const UI = {
     } else {
       for (const k of treesNear(G, g.x, g.z, 14)) { if (!isOwned(G, G.trees[k * 4], G.trees[k * 4 + 1])) continue; if (!canAfford(G, TREE_CUT)) return; cutTree(G, k); pay(G, TREE_CUT, 'build'); }
     }
-    if (!this._treeT || performance.now() - this._treeT > 250) { this._treeT = performance.now(); S3.refreshTrees(); Sound.play('tree'); }
+    if (!this._treeT || performance.now() - this._treeT > 250) { this._treeT = performance.now(); S3.refreshTrees(); Sound.play('tree'); this.spot(g.x, g.z); }
   },
 
   onTap(px, py) {
@@ -921,6 +945,7 @@ const UI = {
       if (!canAfford(G, t.plan.cost)) return;
       const p = buildPath(G, t.plan, t.editOf);
       Track.bau(t.editOf ? 'umbau' : 'neu', p, t.plan.cost);
+      this.spot(...this.objMid(p));
       this.afterBuild(p.pts[0].x, p.pts[0].z, t.plan.cost, false);
       updatePathStatus(G);
       if (p.type === 'piste' && p.closed && G.season === 'winter') this.toast('⚠️ ' + escapeHtml(p.name) + ': noch zu wenig Schnee – stelle Schneekanonen auf!', 'warn');
@@ -931,6 +956,7 @@ const UI = {
       const ls = buildLiftChain(G, t.plan, t.editOf), l = ls[ls.length - 1];
       Track.bau(t.editOf ? 'umbau' : 'neu', l, t.plan.cost, { abschnitte: ls.length });
       const nm = ls.length > 1 ? ls[0].name.replace(/ I$/, '') + ' (' + ls.length + ' Abschnitte)' : l.name;
+      this.spot((ls[0].a.x + l.b.x) / 2, (ls[0].a.z + l.b.z) / 2);
       this.afterBuild(l.b.x, l.b.z, t.plan.cost, true);
       if (l.build) this.toast('🏗️ Baustelle: <b>' + escapeHtml(nm) + '</b> (' + LIFTS[l.type].name + ') fährt in ' + l.build.days + ' ' + (l.build.days === 1 ? 'Tag' : 'Tagen') + '.', 'info');
       else this.toast(LIFTS[l.type].icon + ' <b>' + escapeHtml(nm) + '</b> ' + (t.editOf ? 'wurde umgebaut.' : 'fährt!') + (l.deadEnd ? '<br><small>Jetzt eine Piste von der Bergstation ins Tal zeichnen.</small>' : ''), 'good');
@@ -939,6 +965,7 @@ const UI = {
       if (!canAfford(G, t.plan.cost)) return;
       const b = placeBuilding(G, t.plan, t.moveOf);
       Track.bau(t.moveOf ? 'versetzt' : 'neu', b, t.plan.cost);
+      this.spot(b.x, b.z);
       this.afterBuild(b.x, b.z, t.plan.cost, BUILDINGS[b.type].w > 6);
       if (BUILDINGS[b.type].repeat && !t.moveOf) {
         // Schneekanonen & Co.: Werkzeug bleibt aktiv, gleich die nächste aufstellen
@@ -961,6 +988,7 @@ const UI = {
       if (t.moveOf) this.detachSkiers(t.moveOf);
       const b = placeZip(G, t.plan, t.moveOf);
       Track.bau(t.moveOf ? 'versetzt' : 'neu', b, t.plan.cost);
+      this.spot(...this.objMid(b));
       this.afterBuild(b.x, b.z, t.plan.cost, true);
       if (b.build && !t.moveOf) this.toast('🏗️ Baustelle eröffnet: Die Zip-Line ist in ' + b.build.days + ' ' + (b.build.days === 1 ? 'Tag' : 'Tagen') + ' fertig.', 'info');
       else this.toast('🤸 <b>Zip-Line</b> ' + (t.moveOf ? 'versetzt.' : 'gebaut!') + (isWinter(G) ? '<br><small>Sie fährt ab dem Sommer.</small>' : ''), 'good');
@@ -968,6 +996,7 @@ const UI = {
     } else if (t.kind === 'bulldoze' && t.target) {
       const o = t.target;
       const pos = this.objPos(o);
+      this.spot(...this.objMid(o));
       this.detachSkiers(o);
       const refund = removeObject(G, o);
       Track.bau('abriss', o, -refund);
@@ -1078,6 +1107,18 @@ const UI = {
   showParcel(p) { S3.showGhost({ kind: 'sel', obj: { kind: 'parcel', p } }); this.openSheet({ kind: 'parcel', p }); },
   objName(o) { return o.kind === 'building' ? o.name || bName(o) : o.name; },
   objPos(o) { if (o.kind === 'path') return [o.pts[0].x, o.pts[0].z]; if (o.kind === 'lift') return [o.a.x, o.a.z]; return [o.x, o.z]; },
+  // Mitte eines Objekts (Weg: mittlerer Streckenpunkt, Lift und Zip-Line: zwischen beiden Enden)
+  objMid(o) {
+    if (o.kind === 'path') { const q = o.pts[o.pts.length >> 1]; return [q.x, q.z]; }
+    if (o.kind === 'lift') return [(o.a.x + o.b.x) / 2, (o.a.z + o.b.z) / 2];
+    if (isFinite(o.ex) && isFinite(o.ez)) return [(o.x + o.ex) / 2, (o.z + o.ez) / 2];
+    return [o.x, o.z];
+  },
+  // Ort der letzten Bautätigkeit merken: Dort steht die Kamera beim Weiterspielen (Game.use); kommt in den Spielstand
+  spot(x, z) {
+    const G = this.G, c = S3.cam; if (!G || Game.viewing) return;
+    G.lastAt = { x: Math.round(x), z: Math.round(z), d: Math.round(c.dist), yaw: Math.round(c.yaw * 1000) / 1000, p: Math.round(c.pitch * 1000) / 1000 };
+  },
 
   openSheet(s) { Track.sheet(s); this.sheet = s; $('#sheet').classList.toggle('menu', s.kind === 'menu'); $('#sheet').hidden = false; $('#tray').hidden = true; this.refreshSheet(); },
   closeSheet() {
@@ -1131,6 +1172,7 @@ const UI = {
           if (!parcelBuyable(G, p)) { this.deny('Du kannst nur Grundstücke kaufen, die an dein Gebiet grenzen.', 'land', 'grenze'); return; }
           if (!buyParcel(G, p)) { this.deny('Nicht genug Geld.', 'land', 'geld'); return; }
           Track.bau('land', { kind: 'parcel' }, price);
+          { const r = parcelRect(p); this.spot((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2); }
           this.toast('🗺️ Neues Grundstück gekauft!', 'good'); Sound.play('build'); checkGoals(G);
           S3.renderSplat(); this.refreshSheet(); this.updateHud(true); Game.save();
         }, 'primary');
@@ -1209,7 +1251,7 @@ const UI = {
     const ok = await this.confirmDlg('🔧 Generalrevision', '<b>' + escapeHtml(name) + '</b> wird komplett überholt und ist danach wieder wie neu: ' + (o.kind === 'lift' ? 'normale Betriebskosten und seltener Störungen.' : 'normaler Unterhalt.') + '<br><br>Kosten: <b>' + fmtMoney(c) + '</b> (' + Math.round(REVISION * 100) + ' % des Neuwerts)' + (canAfford(G, c) ? '' : '<br><span class="negt">Dafür reicht dein Geld nicht.</span>'), '🔧 Überholen');
     if (!ok) return;
     if (!doRevision(G, o)) { this.deny('Nicht genug Geld.', 'revision', 'geld', o.type); return; }
-    Track.bau('revision', o, c);
+    Track.bau('revision', o, c); this.spot(...this.objMid(o));
     this.toast('🔧 ' + escapeHtml(name) + ' ist wieder wie neu.', 'good'); Sound.play('build');
     this.refreshSheet(); this.updateHud(true); Game.save();
   },
@@ -1251,6 +1293,7 @@ const UI = {
       const d = BUILDINGS[o.type];
       const dd = bDef(o), lv = o.level || 1;
       let h = '<div class="sub">' + (lv > 1 ? escapeHtml(d.name) + ' · ' : '') + escapeHtml(bName(o)) + ' <small class="muted">· Stufe ' + lv + '/' + maxLevel(o.type) + '</small></div>' +
+        (bShut(G, o) ? '<p class="warnt">❄️ Im Winter geschlossen – die Kühe stehen im Stall. Ab dem Sommer kehren wieder Gäste ein.</p>' : '') +
         (o.build ? '<p class="warnt">🏗️ ' + (o.build.upgrade ? 'Ausbau' : 'Baustelle') + ': noch ' + o.build.days + ' ' + (o.build.days === 1 ? 'Tag' : 'Tage') + ' ' + bar(1 - o.build.days / o.build.total, '#ff9f0a') + '</p>' : '') +
         '<p class="muted">' + escapeHtml(o.type === 'parkplatz' ? 'Platz für ' + fmtNum(dd.guests) + ' weitere Tagesgäste. Nur im Tal.' : d.desc) + '</p>' +
         (hasReach(o.type) && !o.build && !gastroReachable(G, o)
@@ -1340,7 +1383,7 @@ const UI = {
       for (const s of G.skiers) if (s.st === 'inside' && s.building === b.id) { s.st = 'idle'; s.timer = 0.1; s.afterIdle = 'resume'; }
       b.inside = 0;
       startUpgrade(G, b, p);
-      Track.bau('ausbau', b, p.cost);
+      Track.bau('ausbau', b, p.cost); this.spot(b.x, b.z);
       $('#modal').hidden = true;
       buildNav(G); S3.syncAll(); S3.sparkle(b.x, b.z); Sound.play('build');
       this.toast(p.days ? '🏗️ Ausbau gestartet – fertig in ' + p.days + ' ' + (p.days === 1 ? 'Tag' : 'Tagen') + '.' : '⬆ Ausgebaut!', 'good');
@@ -1370,7 +1413,7 @@ const UI = {
         if (!canAfford(G, p.cost)) { this.deny('Nicht genug Geld.', 'modernisierung', 'geld', k); return; }
         this.detachSkiers(l);
         buildLift(G, p, l);
-        Track.bau('modernisierung', l, p.cost);
+        Track.bau('modernisierung', l, p.cost); this.spot(...this.objMid(l));
         $('#modal').hidden = true;
         this.afterBuild(l.b.x, l.b.z, p.cost, true);
         this.toast(l.build ? '🏗️ Umbau zur ' + d.name + ' gestartet – ' + l.build.days + ' Tage.' : '🔧 ' + escapeHtml(l.name) + ' modernisiert!', 'good');

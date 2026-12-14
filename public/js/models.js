@@ -279,6 +279,59 @@ function makeBuilding(type, level = 1) {
       B.mt(MT.PLAIN); W.mt(MT.PLAIN);
       h = 9.2; break;
     }
+    case 'alm': {
+      // Sennhütte: Stall im gemauerten Sockel, Wohnteil aus dunklem Holz, flaches Legschindeldach mit Steinen,
+      // davor Terrasse mit Hausbank, Käsestand, Milchkannen, Brunnentrog und ein Stück Weidezaun
+      const w = 10, d = 7, cx = -1.5, cz = -2.5, fz = cz + d / 2, wood = 0x7d5232;
+      B.mt(MT.STONE).box(w + 0.2, 2.4, d + 0.2, cx, 0, cz, PAL.stone);
+      B.mt(MT.LOG).box(w + 0.1, 2.2, d + 0.1, cx, 2.4, cz, wood);
+      snowRoof(B, R, cx, 4.6, cz, w, d, 1.9, 1.2, true, wood);
+      // Steine auf dem Dach (je Dachseite zwei Reihen)
+      B.mt(MT.PLAIN);
+      for (const sg of [-1, 1]) for (const f of [0.35, 0.75]) for (let k = 0; k < 4; k++) {
+        const x = cx + sg * f * (w / 2), z = cz - d / 2 + 0.6 + k * (d - 1.2) / 3;
+        B.sphere(0.26, x, 4.72 + 1.9 * (1 - f) + 0.12, z, k % 2 ? PAL.stoneD : PAL.stone, 0.6, 6);
+      }
+      // Vorderseite: Tür, Fenster mit roten Läden, Balkon im Giebel, Schild
+      doorF(B, W, cx + 2.6, 0.2, fz, 1.1, 2.1, 0, 0x4a2f1c);
+      for (const x of [cx - 2.8, cx - 0.4]) winF(B, W, lights, x, 0.95, fz, 1.0, 1.0, 0, { shutter: 0x9c2b25, flowers: true });
+      for (const x of [cx - 1.8, cx + 1.8]) winF(B, W, lights, x, 2.85, fz + 0.06, 0.9, 1.0, 0, { frame: 0x5a3620, shutter: 0x9c2b25 });
+      B.mt(MT.BOARD).box(3.2, 0.6, 0.1, cx, 4.0, fz + 0.12, 0x4a2f1c); B.mt(MT.PLAIN).box(2.7, 0.1, 0.04, cx, 4.25, fz + 0.18, 0xe8d6a8);
+      // Seite: zweiflügelige Stalltür, kleine Stallfenster
+      for (const z of [cz - 0.6, cz + 0.6]) { B.mt(MT.BOARD).box(0.1, 2.0, 1.15, cx - w / 2 - 0.08, 0, z, 0x5a3a22); }
+      B.mt(MT.PLAIN).box(0.14, 0.12, 2.5, cx - w / 2 - 0.1, 2.0, cz, 0xf1ede4);
+      for (const z of [cz - 2.5, cz + 2.4]) winF(B, W, null, cx - w / 2 - 0.1, 1.2, z, 0.6, 0.5, 3, { cross: false });
+      for (const z of [cz - 1.8, cz + 1.8]) winF(B, W, lights, cx + w / 2 + 0.06, 2.9, z, 0.9, 0.95, 2, { frame: 0x5a3620, shutter: 0x9c2b25, light: false });
+      // Kamin
+      B.mt(MT.STONE).box(0.7, 2.0, 0.7, cx + 2.2, 5.6, cz - 1.5, PAL.stoneD); R.mt(MT.SNOW).box(0.9, 0.22, 0.9, cx + 2.2, 7.6, cz - 1.5, PAL.snow);
+      lights.push([cx + 2.2, 8.0, cz - 1.5, 0]);
+      // Terrasse mit drei Tischen, Hausbank an der Wand
+      B.mt(MT.DECK).box(11.2, 0.2, 4.4, cx, 0, fz + 2.3, PAL.woodL); B.mt(MT.PLAIN);
+      for (const x of [cx - 3.6, cx, cx + 3.6]) tableSet(B, x, fz + 2.6, 0, null, 0.2);
+      bank(B, cx - 2.8, fz + 0.45, 0, 0.2); bank(B, cx - 0.4, fz + 0.45, 0, 0.2);
+      for (const x of [cx - 3.2, cx - 2.4, cx - 0.8, cx]) spot(x, 0.2, fz + 0.45, Math.PI / 2, 0);
+      // Käsestand mit Laiben, Tafel „Bergkäse“
+      B.mt(MT.BOARD).box(2.4, 0.95, 0.9, 6.2, 0, 2.6, wood); B.mt(MT.DECK).box(2.6, 0.08, 1.0, 6.2, 0.95, 2.6, PAL.woodL); B.mt(MT.PLAIN);
+      for (const [x, z, r] of [[5.5, 2.5, 0.34], [6.2, 2.75, 0.3], [6.9, 2.45, 0.34], [6.55, 2.6, 0.26]]) { B.cyl(r, r, 0.22, 12, x, 1.03, z, 0xe9b949); B.cyl(r * 0.96, r * 0.96, 0.23, 12, x, 1.03, z, 0xf6d673); }
+      B.cyl(0.32, 0.32, 0.22, 12, 6.55, 1.25, 2.6, 0xe9b949);
+      for (const x of [5.1, 7.3]) B.box(0.1, 1.4, 0.1, x, 1.0, 2.2, wood);
+      B.mt(MT.BOARD).box(2.5, 0.12, 1.2, 6.2, 2.4, 2.5, 0x9c2b25, 0, 0.12); B.mt(MT.PLAIN);
+      tafel(B, 6.2, 0, 4.4, 1.6, 1.0, 0, 0x4a2f1c);
+      spotRing(6.2, 0, 2.6, 1.2, 2, 1.2, 0.7);
+      // Milchkannen
+      for (const [x, z] of [[4.4, 0.4], [4.9, 0.7], [4.5, 1.0]]) { B.cyl(0.2, 0.22, 0.55, 10, x, 0, z, 0xc5ccd3); B.cyl(0.1, 0.16, 0.14, 10, x, 0.55, z, 0xc5ccd3); B.cyl(0.11, 0.11, 0.05, 10, x, 0.69, z, 0x8a939e); }
+      // Brunnentrog aus einem Stamm mit Röhre
+      B.mt(MT.LOG).box(0.8, 0.6, 2.6, -8.1, 0, 5.2, 0x6b4229); B.mt(MT.PLAIN).box(0.6, 0.04, 2.4, -8.1, 0.5, 5.2, 0x5f8fb0);
+      B.box(0.25, 1.2, 0.25, -8.1, 0, 3.75, 0x6b4229); B.cyl(0.04, 0.04, 0.5, 6, -8.1, 1.05, 4.0, PAL.metalD, Math.PI / 2);
+      // Holzstoß an der Rückseite, Weidezaun hinten und rechts
+      B.mt(MT.BOARD).box(4.0, 1.2, 0.6, cx - 1.5, 0, cz - d / 2 - 0.4, 0x7a4a2a); R.mt(MT.SNOW).box(4.2, 0.2, 0.7, cx - 1.5, 1.2, cz - d / 2 - 0.4, PAL.snow); R.mt(MT.PLAIN);
+      B.mt(MT.BOARD);
+      for (let x = -8.6; x <= 8.7; x += 2.15) B.box(0.14, 1.15, 0.14, x, 0, -6.8, 0x6b4229);
+      for (let z = -6.8; z <= -0.8; z += 2) B.box(0.14, 1.15, 0.14, 8.7, 0, z, 0x6b4229);
+      for (const y of [0.5, 0.95]) { B.box(17.4, 0.1, 0.07, 0, y, -6.8, PAL.wood); B.box(0.07, 0.1, 6.0, 8.7, y, -3.8, PAL.wood); }
+      B.mt(MT.PLAIN);
+      h = 7.8; break;
+    }
     case 'restaurant': {
       const w = 19, d = 11, zc = -3.5, fz = zc + d / 2;
       B.mt(MT.STONE).box(w + 0.4, 3.3, d + 0.4, 0, 0, zc, PAL.stone);
@@ -1014,6 +1067,16 @@ function levelExtras(type, lv, B, R, W, lights) {
   const flag = (x, z, c, h = 7) => { B.cyl(0.06, 0.06, h, 4, x, 0, z, PAL.metal); B.box(1.6, 1, 0.05, x + 0.8, h - 1.2, z, c); };
   let h = 0;
   switch (type) {
+    case 'alm':
+      // Stufe 2: Schaukäserei als Anbau, zwei Tische mit Schirm auf der Wiese, Fahne
+      B.mt(MT.PLASTER).box(4.2, 2.6, 4.2, 6.2, 0, -3.8, 0xf1ebe0);
+      snowRoof(B, R, 6.2, 2.6, -3.8, 4.2, 4.2, 1.2, 0.6, false, 0x7d5232);
+      winF(B, W, lights, 6.2, 0.9, -1.7, 1.6, 1.1, 0, { frame: 0x5a3620, shutter: 0x9c2b25 });
+      B.mt(MT.BOARD).box(2.6, 0.5, 0.1, 6.2, 2.15, -1.62, 0x4a2f1c); B.mt(MT.PLAIN).box(2.2, 0.08, 0.04, 6.2, 2.36, -1.56, 0xe8d6a8);
+      for (const [x, z] of [[4.6, -1.5], [7.8, -1.5]]) B.cyl(0.36, 0.36, 0.25, 12, x, 0, z, 0xe9b949);
+      tableSet(B, -5.1, 6.2, 0, PAL.red, 0); tableSet(B, 1.9, 6.2, 0, 0xf2f2f2, 0);
+      flag(8.3, 6.2, PAL.red, 6);
+      h = 7.8; break;
     case 'huette':
       // Stufe 2: Sonnenschirme, Lichterkette; Stufe 3: Wintergarten und Fahne
       tableSet(B, -2.6, 5.1, 0, PAL.red, 1.0); tableSet(B, 2.6, 5.1, 0, 0xf2f2f2, 1.0);
@@ -3651,6 +3714,24 @@ function makeRodelStation(top) {
   }
   B.mt(MT.PLAIN); R.mt(MT.PLAIN); W.mt(MT.PLAIN);
   return { body: B.build(), roof: R.build(), win: W.build(), lights };
+}
+// Kuh zum Weiden an der Alm (S3.drawCows), Kopf gesenkt; kind 0 Fleckvieh (rotbraun-weiß), 1 Braunvieh. Vorne = +z
+function makeCow(kind = 0) {
+  const B = new GB(), body = kind ? 0x7b6553 : 0x9a4f2c, light = kind ? 0xb9a894 : 0xf2ede4, dark = 0x2e2622;
+  B.rbox(0.82, 0.78, 1.75, 0, 0.72, -0.05, body, 0.16);
+  if (!kind) { B.rbox(0.86, 0.42, 0.7, 0, 0.98, 0.25, light, 0.12); B.rbox(0.86, 0.3, 0.6, 0, 0.7, -0.55, light, 0.1); }
+  B.rbox(0.74, 0.12, 1.4, 0, 0.68, -0.05, light, 0.05);
+  for (const x of [-0.27, 0.27]) for (const z of [0.6, -0.62]) { B.box(0.17, 0.62, 0.2, x, 0.12, z, body); B.box(0.15, 0.16, 0.17, x, 0, z, dark); B.box(0.16, 0.12, 0.18, x, 0.14, z, light); }
+  // Hals und gesenkter Kopf, Ohren, Hörner, Maul, Glocke
+  B.rbox(0.5, 0.48, 0.55, 0, 0.82, 0.92, body, 0.12, 0, 0.55);
+  B.rbox(0.36, 0.38, 0.58, 0, 0.42, 1.18, kind ? body : light, 0.1, 0, 0.9);
+  B.rbox(0.3, 0.2, 0.24, 0, 0.2, 1.42, kind ? 0x3a302a : 0xd8a7a0, 0.06, 0, 0.9);
+  for (const sg of [-1, 1]) { B.box(0.22, 0.08, 0.13, sg * 0.26, 0.66, 1.07, body, 0, 0, sg * 0.4); B.box(0.05, 0.05, 0.16, sg * 0.13, 0.76, 1.08, 0xe8dcc4, 0, -0.4, 0); }
+  B.cone(0.09, 0.16, 6, 0, 0.44, 0.98, 0xc9a23a); B.box(0.34, 0.05, 0.05, 0, 0.62, 0.98, 0x5a3a22);
+  // Euter und Schwanz
+  B.sphere(0.17, 0, 0.66, -0.45, 0xe7b9b0, 0.7, 6);
+  B.box(0.06, 0.62, 0.06, 0, 0.88, -0.93, body, 0, 0.12); B.box(0.1, 0.16, 0.1, 0, 0.74, -0.99, dark);
+  return B.build();
 }
 function makeSled() {
   const B = new GB();

@@ -4360,6 +4360,8 @@ const S3 = {
     this.catMesh = new THREE.InstancedMesh(cat, this.matBody, 12); this.catMesh.frustumCulled = false; this.catMesh.castShadow = true; this.root.add(this.catMesh);
     this.sledMesh = new THREE.InstancedMesh(makeSled(), this.matBody, 80); this.sledMesh.frustumCulled = false; this.root.add(this.sledMesh);
     this.coasterMesh = new THREE.InstancedMesh(makeCoaster(), this.matBody, 64); this.coasterMesh.frustumCulled = false; this.coasterMesh.castShadow = true; this.root.add(this.coasterMesh);
+    // Kühe an den Almen (Fleckvieh, Braunvieh)
+    this.cowMesh = [0, 1].map((k) => { const m = new THREE.InstancedMesh(makeCow(k), this.matBody, 90); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; });
     this._e2 = new THREE.Euler(0, 0, 0, 'YXZ');
     // Pistenrettung: Akja, Motorschlitten, Geländewagen, Hubschrauber mit eigenem Rotor
     const inst = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.matBody, n); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; };
@@ -4569,6 +4571,7 @@ const S3 = {
     this.drawRescue(G, winter);
     this.drawAir(G);
     this.drawTerrace(G);
+    this.drawCows(G);
     this.flushInst(this.sledMesh, nSled); this.flushInst(this.coasterMesh, nCoast);
     Show.figs(); // Publikum, Rennläufer und Musiker eines laufenden Events (show.js)
     for (const k in this.fig) for (const T of this.fig[k].t) if (T) this.flushInst(T.im, T.n);
@@ -4602,6 +4605,48 @@ const S3 = {
         else this.putFig('seat', x, y0 + q[1] * ms + 0.5 * ms - 0.45 * MAN, z, yaw, 0, 0, ci, MAN, true);
       }
     }
+  },
+  // Kühe weiden im Sommer rund um jede Alm (rein optisch). Weideplätze einmal je Alm gesucht (b._cows, nicht gespeichert):
+  // frei von Gebäuden, Stationen, Wegen und Wasser, nicht zu steil; dort grasen sie langsam im Kreis (Spieltakt)
+  cowSpots(G, b) {
+    const key = (b.level || 1) + ':' + G.buildings.length + ':' + G.paths.length + ':' + G.lifts.length;
+    if (b._cows && b._cows.key === key) return b._cows.list;
+    const d = BUILDINGS[b.type], n = bDef(b).cows || 0, R0 = Math.max(d.w, d.d) / 2 + 8, list = [];
+    const obs = obstacles(G, null, { x: b.x, z: b.z, r: R0 + 60 }).filter((o) => Math.hypot(o.x - b.x, o.z - b.z) < R0 + 60 + Math.max(o.w, o.d));
+    const paths = G.paths.filter((p) => p.pts.some((q) => Math.abs(q.x - b.x) < R0 + 70 && Math.abs(q.z - b.z) < R0 + 70));
+    const free = (x, z) => {
+      if (!inPlay(x, z) || inLake(x, z)) return false;
+      if (Math.abs(th(G, x + 3, z) - th(G, x - 3, z)) > 4.2 || Math.abs(th(G, x, z + 3) - th(G, x, z - 3)) > 4.2) return false; // steiler als 35°
+      for (const o of obs) if (pointInRect(o, x, z, 6)) return false;
+      for (const p of paths) for (const q of p.pts) if (Math.abs(q.x - x) < p.width / 2 + 8 && Math.abs(q.z - z) < p.width / 2 + 8) return false;
+      return true;
+    };
+    for (let i = 0; i < n; i++) {
+      for (let t = 0; t < 6; t++) {
+        const a = b.id * 0.71 + i * 2.39996 + t * 0.9, r = R0 + ((i * 37 + b.id * 13 + t * 29) % 100) / 100 * 34;
+        const x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r;
+        if (free(x, z)) { list.push({ x, z, k: (i * 5 + b.id) % 3 === 0 ? 1 : 0, p: i * 1.7 + b.id }); break; }
+      }
+    }
+    b._cows = { key, list };
+    return list;
+  },
+  drawCows(G) {
+    const cp = this.camera.position, n = [0, 0];
+    if (G.season !== 'winter') for (const b of G.buildings) {
+      if (b.build || !bDef(b).cows || (b.x - cp.x) ** 2 + (b.z - cp.z) ** 2 > 1600 * 1600) continue;
+      const t = G.time;
+      for (const c of this.cowSpots(G, b)) {
+        const m = this.cowMesh[c.k]; if (n[c.k] >= 90) continue;
+        // langsam grasen: Ellipse von gut 3 m um den Weideplatz, Blick in Laufrichtung
+        const u = t * 0.012 + c.p, x = c.x + Math.sin(u) * 3.2, z = c.z + Math.cos(u * 0.8) * 2.4;
+        const dx = Math.cos(u) * 3.2, dz = -Math.sin(u * 0.8) * 2.4 * 0.8;
+        this._e.set(0, Math.atan2(dx, dz), 0, 'YXZ'); this._q.setFromEuler(this._e);
+        this._m.compose(this._v.set(x, this.groundH(x, z) - 0.05, z), this._q, this._s.set(1, 1, 1));
+        m.setMatrixAt(n[c.k]++, this._m);
+      }
+    }
+    this.flushInst(this.cowMesh[0], n[0]); this.flushInst(this.cowMesh[1], n[1]);
   },
   // In der Luft: Gäste an der Zip-Line (sitzend unter der Laufkatze) und im Gleitschirm (sim.js 'air'), dazu bei
   // Flugwetter die Schau-Flieger jedes Startplatzes (def.pilots, immer im Kreis: Start, Thermik, Landung, Pause).

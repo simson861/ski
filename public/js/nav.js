@@ -40,7 +40,7 @@ function buildNav(G) {
   }
   const liftTop = new Map();
   const allLifts = G.lifts;
-  for (const b of G.buildings) b._air = null; // Flugbahnen (sim.js airPos): Landewiese neu suchen, Längen neu messen
+  for (const b of G.buildings) { b._air = null; b._cows = null; } // Flugbahnen (sim.js airPos): Landewiese neu suchen, Längen neu messen; Weideplätze der Almkühe (S3.cowSpots) neu suchen
   G = { ...G, lifts: G.lifts.filter((l) => !l.build), buildings: G.buildings.filter((b) => !b.build) };
   for (const l of G.lifts) {
     liftTop.set(l.id, nodes.length);
@@ -173,7 +173,7 @@ function buildNav(G) {
     nodes.forEach((n, i) => {
       if (Math.abs(n.x - b.x) < r && Math.abs(n.z - b.z) < r && Math.hypot(n.x - b.x, n.z - b.z) < r) {
         (nearB[i] || (nearB[i] = [])).push(b.id); reachB.add(b.id);
-        if (def.cat === 'gastro' && !def.apres && !b.build) food[i] = 1;
+        if (def.cat === 'gastro' && !def.apres && !b.build && !bShut(G, b)) food[i] = 1;
       }
     });
   }

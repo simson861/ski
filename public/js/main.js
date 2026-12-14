@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.5.0';
+const GAME_VERSION = '3.6.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 
@@ -397,6 +397,9 @@ const Game = {
     $('#b-compass').hidden = false; $('#b-tilt').hidden = false;
     S3.cam.x = 3200; S3.cam.z = 4650; S3.cam.dist = S3.W < 600 ? 1500 : 1300; S3.cam.pitch = 0.5; S3.cam.yaw = 0; S3.cam.follow = null;
     if (CURMAP) this.camToMountain(G);
+    // Weiterspielen: dort, wo zuletzt gebaut wurde, mit der Blickrichtung von damals (fremde Gebiete von der Übersicht aus)
+    const la = G.lastAt;
+    if (la && !this.viewing) Object.assign(S3.cam, { x: clamp(la.x, 0, WORLD), z: clamp(la.z, 0, WORLD), dist: la.d, yaw: la.yaw, pitch: la.p });
     if (this.resumeCam) { Object.assign(S3.cam, this.resumeCam); this.resumeCam = null; }
     if (G.tutorial >= 0) Tutorial.start(G);
   },

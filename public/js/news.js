@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.6.0', items: [
+    '🐄 Neu: die Alm (Gebäude → Gastro). Im Sommer grasen Kühe rund um die Hütte, Wanderer und Biker kehren auf eine Brotzeit ein und nehmen Bergkäse mit. Eine Alm lockt im Sommer zusätzliche Gäste an, im Winter ist sie geschlossen. Ausbau: Sennalm mit Schaukäserei und mehr Kühen',
+    '📱 Mehr Karte beim Bauen auf dem Handy: Solange du einen Lift, eine Piste oder ein Gebäude setzt, macht die Bauleiste unten dem Bauhinweis Platz (✕ holt sie zurück), und oben steht nur noch das Geld. Der Hinweis zeigt eingeklappt nur das Wichtigste; Höhenprofil, Kennzahlen, Optionen und Tipps klappst du mit ▴ auf. Die Auswahl der Lifte und Gebäude ist etwas kompakter',
+    '🥾 Wanderwege dürfen zwischendurch bergauf gehen: Gegenanstiege sind erlaubt, solange sie nicht zu steil sind. Der Bauhinweis zeigt die Höhenmeter bergauf',
+    '📍 Weiterspielen beginnt dort, wo du zuletzt gebaut hast, mit derselben Blickrichtung',
+    '⛷️ Selbst fahren: In der Ich-Sicht siehst du zwischen den Händen die Spitzen deiner Ski, in Pistengaudi-Blau mit Berglogo. Sie drehen mit in die Kurve, beim Bremsen gehen sie in den Pflug',
+  ] },
   { v: '3.5.0', items: [
     '🪨 Kalkfelsen: Die Felsen im Donautal ragen jetzt hell aus dem Wald – warmes Hellgrau mit dunklen Regenstreifen, hellen Abbruchstellen und Moos auf den Absätzen. Die Wände stehen in Pfeilern mit schmalen Rinnen dazwischen; in den Rinnen, auf den Absätzen und an der Oberkante wachsen kleine Fichten, Laubbäume und Gebüsch. Auch in den Dolomiten sind die Felsen heller und streifiger',
     '🌗 Felswände im Schatten sind nicht mehr fast schwarzblau: Sie bekommen Licht vom besonnten Gelände ringsum, im Winter vom Schnee',
