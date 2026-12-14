@@ -1,12 +1,15 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.6.0';
+const GAME_VERSION = '3.7.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
+  // true, solange die Ladeanzeige des Seitenaufrufs steht: Sie ist schon im HTML sichtbar (app.html), weil bis zum
+  // ersten Bild des Startbildschirms sonst sekundenlang eine leere Seite stünde (Vorführberg aufbauen, Shader übersetzen).
+  boot: true,
 
   init() {
     Sound.init();
@@ -76,6 +79,7 @@ const Game = {
         if (this.demo && S3.preQ.length && !$('#start').hidden) S3.preRun(0);
         if (this.pre) this.pre.drawn = true;
       }
+      if (this.boot) this.loading(false); // erstes Bild steht: Ladeanzeige des Seitenaufrufs weg
     };
     requestAnimationFrame(frame);
     this.setupPwa();
@@ -299,6 +303,7 @@ const Game = {
   },
   // frac (0…1): Fortschrittsbalken unter dem Text; ohne Angabe nur der Kreisel
   loading(on, text, frac) {
+    if (this.boot) { this.boot = false; $('#loading').classList.remove('boot'); }
     $('#loading').hidden = !on;
     if (text) $('#loading .lt').textContent = text;
     const bar = $('#loading .bar');
@@ -588,8 +593,25 @@ window.addEventListener('unhandledrejection', (e) => Game.fail(e.reason, 'Verspr
 window.addEventListener('DOMContentLoaded', () => {
   if (!window.THREE) { document.body.innerHTML = '<p style="padding:20px">Die 3D-Grafik konnte nicht geladen werden.</p>'; return; }
   const test = document.createElement('canvas');
-  if (!(test.getContext('webgl2') || test.getContext('webgl'))) { $('#start .start-card').insertAdjacentHTML('beforeend', '<p class="warnt">⚠️ Dein Gerät unterstützt kein WebGL – das Spiel kann hier nicht laufen.</p>'); $('#start').hidden = false; return; }
-  Game.init();
-  window.SKI = { Game, S3, UI, get G() { return Game.G; } };
-  if (Bench.on) Bench.run();
+  if (!(test.getContext('webgl2') || test.getContext('webgl'))) { $('#start .start-card').insertAdjacentHTML('beforeend', '<p class="warnt">⚠️ Dein Gerät unterstützt kein WebGL – das Spiel kann hier nicht laufen.</p>'); $('#start').hidden = false; $('#loading').hidden = true; return; }
+  // Erst ein Bild zeichnen lassen (die Ladeanzeige aus dem HTML), dann aufbauen: Game.init läuft am Stück und hielte
+  // sonst womöglich schon das erste Zeichnen auf. Der Zeitgeber fängt Tabs im Hintergrund ab (dort kommt kein Bild).
+  // Sprüche der Ladeanzeige: jedes Mal mit einem anderen beginnen (den Wechsel selbst macht das CSS)
+  const says = $('#loading .says');
+  if (says) says.style.setProperty('--k', Math.floor(Math.random() * says.children.length));
+  let went = false;
+  const go = () => {
+    if (went) return;
+    went = true;
+    try { Game.init(); } catch (e) {
+      $('#loading').classList.remove('boot');
+      $('#loading .lt').textContent = 'Das Spiel konnte nicht gestartet werden. Bitte lade die Seite neu.';
+      for (const c of ['.spin', '.bar']) $('#loading ' + c).hidden = true;
+      throw e;
+    }
+    window.SKI = { Game, S3, UI, get G() { return Game.G; } };
+    if (Bench.on) Bench.run();
+  };
+  requestAnimationFrame(() => setTimeout(go, 0));
+  setTimeout(go, 300);
 });

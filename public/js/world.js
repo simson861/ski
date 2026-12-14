@@ -28,7 +28,7 @@ function newGame(mode, seed, opt) {
     water: 0, village: newVillage(),
     prestige: 0, seals: [], tasks: [], rival: null, trend: null, warm: 0,
     goalsPaid: [], medals: {}, stats: newStats(), wish: null,
-    liftColor: null, liftStyle: 0,
+    liftColor: null, liftStyle: 0, razed: [],
   };
   G.map = CURMAP ? CURMAP.id : null;
   if (mode !== 'sandbox' && !CURMAP) { G.owned[parcelIdx(2, 4)] = true; G.owned[parcelIdx(2, 3)] = true; G.owned[parcelIdx(1, 4)] = true; }
@@ -73,8 +73,28 @@ function clearDecorAtLifts(G) {
   if (!CURMAP || !G.decor.length) return;
   const st = G.lifts.flatMap((l) => liftStations(l));
   const n = G.decor.length;
-  G.decor = G.decor.filter((d) => !st.some((s) => Math.hypot(s.x - d.x, s.z - d.z) < 120 && obbOverlap(s, d, 16)));
+  G.decor = G.decor.filter((d) => !st.some((s) => Math.hypot(s.x - d.x, s.z - d.z) < 120 && obbOverlap(s, d, DECOR_LIFT_PAD)));
   if (G.decor.length !== n) G.decorGrid = null;
+}
+const DECOR_LIFT_PAD = 16;
+// Wohnhäuser echter Karten (OSM) können einer neuen Liftstation oder einem Gebäude weichen: Sie werden abgelöst und
+// abgerissen (housePrice). Kirchen und besondere Gebäude (mark, teil) bleiben Hindernisse. Abgerissene Häuser stehen in
+// G.razed (Lage auf dm, die Häuser kommen immer gleich aus den Kartendaten) und fehlen nach dem Laden wieder.
+function razable(o) { return !!o && o.real === true && o.kind === 'haus'; }
+function houseKey(d) { return Math.round(d.x * 10) + ',' + Math.round(d.z * 10); }
+function housePrice(d) { return Math.round(Math.min(HOUSE_BUY_MAX, HOUSE_BUY + HOUSE_BUY_M2 * d.w * d.d) / 100) * 100; }
+function razeHouses(G, list) {
+  const out = (list || []).filter((d) => !d.gone);
+  if (!out.length) return;
+  for (const d of out) { d.gone = true; G.razed.push(houseKey(d)); }
+  G.decor = G.decor.filter((d) => !d.gone);
+  G.decorGrid = null;
+}
+function applyRazed(G) {
+  if (!G.razed.length) return;
+  const set = new Set(G.razed);
+  G.decor = G.decor.filter((d) => !(razable(d) && set.has(houseKey(d))));
+  G.decorGrid = null;
 }
 // Zubringer: echte Bahnen, die im Ort (Talboden oder bei einer Ortschaft) beginnen
 function feederCandidates(M) {
@@ -724,7 +744,12 @@ function planLift(G, type, a, b, editOf, opts) {
   const fake = { type, a, b };
   const obs = obstacles(G, editOf, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, r: len / 2 + 60 });
   const linked = (o) => editOf && o.ref.kind === 'lift' && (o.ref.id === editOf.prev || o.ref.id === editOf.next);
-  for (const s of liftStations(fake)) for (const o of obs) if (!linked(o) && obbOverlap(s, o, 2)) { res.err = 'Eine Station ist blockiert.'; return res; }
+  const houses = new Set(); // Wohnhäuser, die den Stationen weichen (beim Laden räumt clearDecorAtLifts denselben Umkreis)
+  for (const s of liftStations(fake)) for (const o of obs) {
+    if (linked(o)) continue;
+    if (CURMAP && razable(o.ref)) { if (obbOverlap(s, o, DECOR_LIFT_PAD)) houses.add(o.ref); continue; }
+    if (obbOverlap(s, o, 2)) { res.err = 'Eine Station ist blockiert.'; return res; }
+  }
   // Zip-Lines: wo sich die Seile kreuzen, mindestens ZIP.lift m übereinander (wie umgekehrt in planZip)
   for (const q of G.buildings) {
     if (!BUILDINGS[q.type].zip) continue;
@@ -742,6 +767,8 @@ function planLift(G, type, a, b, editOf, opts) {
     if (liftRoofs(G, fake, liftTrack(type) + 1).some((r) => r.f1 > 0.02 && r.f0 < 0.98)) { res.err = 'Ein ' + def.name + ' kann nicht über Gebäude führen.'; return res; }
   }
   res.inValley = inValley(G, a.x, a.z);
+  res.houses = [...houses];
+  for (const d of res.houses) res.cost += housePrice(d);
   res.ok = true;
   return res;
 }
@@ -768,12 +795,14 @@ function planLiftChain(G, type, P, editOf, opts) {
     if (r.ok && Math.hypot(r.a.x - P[i].x, r.a.z - P[i].z) > 0.5) { r.ok = false; r.err = 'Der Abschnitt führt bergab – Mittelstationen müssen höher liegen als die Station davor.'; }
     secs.push(r);
   }
+  const seen = new Set();
+  for (const r of secs) if (r.houses) r.houses = r.houses.filter((d) => { if (seen.has(d)) { r.cost -= housePrice(d); return false; } seen.add(d); return true; });
   const bad = secs.findIndex((r) => !r.ok);
   const res = {
     ok: bad < 0, err: bad < 0 ? '' : (ROMAN[bad] ? 'Abschnitt ' + ROMAN[bad] + ': ' : '') + secs[bad].err, type, opts,
     a: { ...P[0] }, b: { ...P[P.length - 1] }, sections: secs,
     len: secs.reduce((s, r) => s + r.len, 0), rise: secs.reduce((s, r) => s + r.rise, 0), cost: secs.reduce((s, r) => s + r.cost, 0),
-    instant: secs[0].instant, inValley: secs[0].inValley,
+    instant: secs[0].instant, inValley: secs[0].inValley, houses: [...seen],
   };
   if (res.instant) for (const r of secs) { r.instant = true; r.days = 0; }
   res.days = Math.max(...secs.map((r) => r.days || 0));
@@ -800,6 +829,7 @@ function buildLift(G, plan, editOf) {
   l.build = plan.days ? { days: plan.days, total: plan.days, upgrade: !!editOf } : null;
   l.a = { ...plan.a }; l.b = { ...plan.b };
   l.cost = (editOf ? editOf.cost : 0) + plan.cost;
+  razeHouses(G, plan.houses);
   if (editOf && editOf.type !== plan.type) l.age = 0; // neue Bahn (Modernisierung): kein Verschleiß
   const def = LIFTS[l.type];
   for (const s of liftStations(l)) {
@@ -1154,9 +1184,12 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   let hmin = 1e9, hmax = -1e9;
   for (const [cx, cz] of rectCorners(o).concat([[x, z]])) { const h = th(G, cx, cz); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); }
   if (!def.course && hmax - hmin > Math.max(8, Math.hypot(def.w, def.d) * (def.fly ? 0.9 : 0.45))) { res.err = 'Zu steil zum Bauen.'; return res; } // Startrampe steht auf Stelzen am Hang
+  const houses = [];
   for (const ob of obstacles(G, moveOf, { x, z, r: def.course ? def.d / 2 + 20 : 60 })) {
     if (def.course && ob.ref.kind === 'building' && BUILDINGS[ob.ref.type].w <= 6) continue; // Schneekanonen & Co. am Pistenrand
-    if (obbOverlap(o, ob, 2)) { res.err = def.course ? 'Auf der Strecke steht schon etwas.' : 'Hier steht schon etwas.'; return res; }
+    if (!obbOverlap(o, ob, 2)) continue;
+    if (CURMAP && !def.course && razable(ob.ref)) { houses.push(ob.ref); continue; } // Wohnhaus: wird abgelöst und abgerissen
+    res.err = def.course ? 'Auf der Strecke steht schon etwas.' : 'Hier steht schon etwas.'; return res;
   }
   if (def.needPiste && !G.paths.some((p) => p.type === 'piste' && distToPath(p, x, z)[0] < p.width / 2)) { res.err = def.name + ' gehört auf eine Piste.'; return res; }
   if (!def.onPiste) {
@@ -1168,6 +1201,8 @@ function planBuilding(G, type, x, z, rot, moveOf) {
   res.trees = treesInRect(G, x, z, def.w, def.d, rot, 4);
   res.cost += res.trees.length * TREE_CLEAR;
   if (res.express && res.days) { res.cost = Math.round(res.cost * (1 + EXPRESS)); res.days = buildDays(res.days, true); }
+  res.houses = houses;
+  for (const d of houses) res.cost += housePrice(d);
   if (def.type === 'aussicht') void 0;
   res.ok = true;
   return res;
@@ -1208,6 +1243,7 @@ function placeBuilding(G, plan, moveOf) {
   }
   b.y = buildingGround(G, b);
   for (const t of plan.trees) cutTree(G, t);
+  razeHouses(G, plan.houses);
   pay(G, plan.cost, 'build');
   const r = Math.max(def.w, def.d);
   refreshLiftsNear(G, b.x, b.z, r); if (from) refreshLiftsNear(G, from.x, from.z, r);
@@ -1421,7 +1457,7 @@ function serialize(G) {
     water: Math.round(G.water || 0), village: G.village, snowTab: G.snowTab ? G.snowTab.map((v) => Math.round(v * 10) / 10) : undefined,
     prestige: G.prestige || 0, seals: G.seals || [], tasks: G.tasks || [], rival: G.rival || null, trend: G.trend || null, warm: G.warm || 0,
     goalsPaid: G.goalsPaid, medals: G.medals, stats: G.stats, wish: G.wish || null,
-    liftColor: G.liftColor ?? undefined, liftStyle: G.liftStyle || undefined, lastAt: G.lastAt || undefined,
+    liftColor: G.liftColor ?? undefined, liftStyle: G.liftStyle || undefined, lastAt: G.lastAt || undefined, razed: G.razed && G.razed.length ? G.razed : undefined,
   });
 }
 // Karten-ID eines Spielstands, ohne alles zu lesen
@@ -1435,6 +1471,7 @@ function deserialize(str) {
   const G = { v: 2, tgen: o.tgen || 1, mode: o.mode, seed: o.seed, map: o.map || null, levels: [], treePlanted: [], decor: [], paths: [], lifts: [], buildings: [], today: newToday(), plan: null };
   G.owned = o.owned.map(Boolean); G.startOwned = o.startOwned;
   genTerrain(G); genTrees(G); genVillage(G);
+  G.razed = Array.isArray(o.razed) ? o.razed.filter((k) => typeof k === 'string') : []; applyRazed(G); // abgelöste Wohnhäuser
   G.decorLevels = G.levels.length;
   for (const a of o.levels) { const op = { x: a[0], z: a[1], w: a[2], d: a[3], rot: a[4], pad: a[5], h: a[6] }; if (a[7]) op.cut = 1; G.levels.push(op); applyLevel(G, op, false); }
   for (const k of o.cut) if (k < G.treeCount) G.treeAlive[k] = 0;

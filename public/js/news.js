@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.7.0', items: [
+    '🎄 Weihnachtszeit: Vom 1. Advent bis Dreikönig (6. Januar) steht in jedem Ort der Karte – Stadt, Dorf und Weiler – ein großer Weihnachtsbaum mit Lichterkette, Kugeln, Stern und Geschenken, in den Dörfern und Städten hinter einem geschmückten Zaun. Drumherum je nach Ortsgröße: Krippe mit Stern von Bethlehem, Glühweinstand, Feuerkorb, Schneemann, Leuchtrentier mit Schlitten, Nussknacker, Tännchen im Kübel sowie Masten mit Herrnhuter Sternen und Lichterketten bis hinauf in den Baum. Am Adventskranz brennt jede Woche eine Kerze mehr. Die Lichter leuchten und funkeln am Tag wie in der Nacht; nachts liegt ihr warmer Schein auf dem Schnee. Auf dem Startbildschirm gilt das echte Datum',
+    '🏚️ Bauen, wo schon ein Haus steht: Steht auf einer echten Karte ein Wohnhaus genau dort, wo deine Liftstation, Hütte oder Alm hin soll, kaufst du es beim Bau mit ab und lässt es abreißen. Der Bauhinweis sagt, wie viele Häuser weichen und was das kostet (ein normales Haus rund 17.000 €). Kirchen und besondere Gebäude bleiben stehen',
+    '⛷️ Selbst fahren: Unter den Ski staubt der Schnee – in Kurven an der Außenkante, beim Pflug nach vorn, im Tiefschnee neben der Piste kräftig. Dazu hörst du die Ski: leises Gleiten, das mit dem Tempo heller wird, Zischen beim Kanten und Kratzen beim Bremsen',
+    '🚡 Selbst fahren: Wer direkt an einer Talstation hängen bleibt (Nachbarstation, Haus, Schneekanone im Weg), steigt trotzdem in den Lift ein. Ist der Lift zu, sagt dir das eine Meldung',
+    '⏳ Beim Öffnen des Spiels steht sofort die Ladeanzeige mit Schorsch und wechselnden Sprüchen statt einer leeren Seite',
+  ] },
   { v: '3.6.0', items: [
     '🐄 Neu: die Alm (Gebäude → Gastro). Im Sommer grasen Kühe rund um die Hütte, Wanderer und Biker kehren auf eine Brotzeit ein und nehmen Bergkäse mit. Eine Alm lockt im Sommer zusätzliche Gäste an, im Winter ist sie geschlossen. Ausbau: Sennalm mit Schaukäserei und mehr Kühen',
     '📱 Mehr Karte beim Bauen auf dem Handy: Solange du einen Lift, eine Piste oder ein Gebäude setzt, macht die Bauleiste unten dem Bauhinweis Platz (✕ holt sie zurück), und oben steht nur noch das Geld. Der Hinweis zeigt eingeklappt nur das Wichtigste; Höhenprofil, Kennzahlen, Optionen und Tipps klappst du mit ▴ auf. Die Auswahl der Lifte und Gebäude ist etwas kompakter',

@@ -349,6 +349,8 @@ const BCATS = [
 ];
 
 const TREE_COST = 30, TREE_CUT = 25, TREE_CLEAR = 45;
+// Wohnhaus einer echten Karte, das einer Station oder einem Gebäude weicht: Ablöse plus Abriss, nach Grundfläche
+const HOUSE_BUY = 8000, HOUSE_BUY_M2 = 60, HOUSE_BUY_MAX = 60000; // typisches Haus (150 m²) rund 17.000 €
 const GALLERY_COST = 60000; // Galerie über Hauptstraße oder Bahn, je Querung einer Piste oder eines Wegs (echte Karten)
 // Brücke über einen Fluss (echte Karten): Grundpreis plus je m² Fahrbahn, höchstens BRIDGE_MAX m lang
 const BRIDGE_BASE = 8000, BRIDGE_PER_M2 = 40, BRIDGE_MAX = 80;
@@ -766,5 +768,19 @@ function holidayName(d) {
   if (m === 2 && t >= 22) return 'Osterferien';
   if (m === 7 || (m === 6 && t >= 20)) return 'Sommerferien';
   return '';
+}
+// 1. Advent eines Jahres: der vierte Sonntag vor Heiligabend (liegt zwischen 27. November und 3. Dezember)
+function firstAdvent(year) {
+  const d4 = 24 - new Date(year, 11, 24).getDay(); // 4. Advent: der Sonntag am oder vor dem 24.
+  return new Date(year, 11, d4 - 21);
+}
+// Weihnachtszeit vom 1. Advent bis Dreikönig (6. Januar): 0 = nein, sonst die Zahl der brennenden Adventskerzen (1–4).
+// In dieser Zeit sind die Orte geschmückt (xmas.js). Im Spiel springt der Winter in 4-Tages-Schritten ab dem 1. Dezember.
+function xmasTime(d) {
+  const m = d.getMonth(), t = d.getDate();
+  if (m === 0) return t <= 6 ? 4 : 0;
+  if (m < 10) return 0;
+  const a = firstAdvent(d.getFullYear()), day = new Date(d.getFullYear(), m, t);
+  return day < a ? 0 : Math.min(4, 1 + Math.floor(Math.round((day - a) / 864e5) / 7));
 }
 const seasonDays = (G) => (G.season === 'summer' ? DAYS_SUMMER : DAYS_WINTER);

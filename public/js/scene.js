@@ -202,6 +202,12 @@ function cloudTexture(w, h, blobs) {
   return t;
 }
 
+// Kühe im Nahmodell: höchstens so weit von der Kamera (m) und so viele je Rasse und Haltung
+const COW_NEAR_R = 90, COW_NEAR_N = 24;
+// Nachladen im laufenden Bild (S3.bgUntil): so viele Millisekunden je Bild teilen sich Böschungen (syncCuts), Begleit-
+// und Füllbäume (updateTreeLod), Füllbaum-Fernbilder (fillStep), Straßenkacheln (roadStep) und Ortshäuser der Nahstufe
+// (updateTownDetail)
+const BG_MS = 6;
 const S3 = {
   G: null, quality: 'hoch',
   cam: { x: 3200, z: 4600, y: 1100, dist: 900, yaw: 0, pitch: 0.62, follow: null },
@@ -1610,8 +1616,19 @@ const S3 = {
     return pat;
   },
   // Spuren im Tiefschnee
+  // Kennzahl dessen, was drawTracks zeichnet (je befahrener Linie Lage und Zahl der Spuren): Am neuen Tag wird die
+  // Bodentextur nur neu gemalt, wenn sie sich geändert hat – im Sommer und ohne Tiefschneefahrer also nie. Das
+  // Neumalen samt Hochladen der bis zu 4096² Bildpunkte kostet einen spürbaren Ruckler.
+  trackSig() {
+    const G = this.G;
+    if (!G || G.season !== 'winter' || !G.nav || !G.nav.free) return '';
+    let s = '';
+    for (const lines of G.nav.free.values()) for (const L of lines) if (L.used) s += Math.min(4, 1 + Math.floor(L.used / 6)) + ':' + L.pts.length + ':' + Math.round(L.pts[0].x) + ':' + Math.round(L.pts[0].z) + ';';
+    return s;
+  },
   drawTracks() {
     const G = this.G, x = this.splatCtx, k = TEX / WORLD;
+    this.tracksSig = this.trackSig();
     if (G.season !== 'winter' || !G.nav || !G.nav.free) return;
     for (const lines of G.nav.free.values()) for (const L of lines) {
       if (!L.used) continue;
@@ -2025,16 +2042,21 @@ const S3 = {
       // eine Region weiterbauen, bis die Zeit um ist; true, wenn sie fertig ist
       this.fillMake = (reg, until) => {
         // je Füllindex ein Fach: erst alle ersten Füllbäume, dann alle zweiten … – so dünnt mesh.count gleichmäßig aus
-        const J = reg.job || (reg.job = { idx: 0, b: Array.from({ length: FILL }, () => ({ m: [], c: [], ch: [], kd: [] })) }), L = reg.list;
-        while (J.idx < L.length) {
+        // Die Fächer sind typisierte Felder in voller Länge (je Baum höchstens ein Füllbaum je Fach): Vorher sammelten
+        // gewöhnliche Listen Zahl für Zahl, und das Zusammenfügen am Ende (bis zu einigen Hunderttausend Zahlen auf
+        // einmal, außerhalb der Zeitscheibe) kostete je Region 10–35 ms in einem einzigen Bild.
+        const L = reg.list, N = L.length;
+        const J = reg.job || (reg.job = { idx: 0, b: Array.from({ length: FILL }, () => ({ n: 0, m: new Float32Array(N * 16), c: new Float32Array(N * 3), ch: new Float32Array(N), kd: new Float32Array(N) })) });
+        while (J.idx < N) {
           const [k, bi, kind] = L[J.idx++];
-          for (let i = 0; i < FILL; i++) if (compAt(k, Q.comp + i)) { const B = J.b[i]; for (let t = 0; t < 16; t++) B.m.push(m.elements[t]); B.c.push(c.r, c.g, c.b); B.ch.push(bi); B.kd.push(kind + TREE_KINDS); }
+          for (let i = 0; i < FILL; i++) if (compAt(k, Q.comp + i)) { const B = J.b[i], n = B.n++; B.m.set(m.elements, n * 16); B.c[n * 3] = c.r; B.c[n * 3 + 1] = c.g; B.c[n * 3 + 2] = c.b; B.ch[n] = bi; B.kd[n] = kind + TREE_KINDS; }
           if ((J.idx & 15) === 0 && performance.now() > until) return false;
         }
         reg.job = null;
-        const cat = (key) => Float32Array.from(J.b.flatMap((B) => B[key])), cut = [0];
-        for (const B of J.b) cut.push(cut[cut.length - 1] + B.ch.length);
-        reg.data = { m: cat('m'), c: cat('c'), ch: cat('ch'), kd: cat('kd'), cut };
+        const cut = [0];
+        for (const B of J.b) cut.push(cut[cut.length - 1] + B.n);
+        const cat = (key, sz) => { const out = new Float32Array(cut[FILL] * sz); J.b.forEach((B, i) => out.set(B[key].subarray(0, B.n * sz), cut[i] * sz)); return out; };
+        reg.data = { m: cat('m', 16), c: cat('c', 3), ch: cat('ch', 1), kd: cat('kd', 1), cut };
         this.fillCache.set(reg.ri, { key: reg.key, data: reg.data });
         return true;
       };
@@ -2045,7 +2067,14 @@ const S3 = {
         // die Instanzdaten teilen sich Netz und Zwischenspeicher (kein zweites Exemplar im Speicher)
         const mesh = new THREE.InstancedMesh(g, imp.mat, n);
         mesh.instanceMatrix = new THREE.InstancedBufferAttribute(D.m, 16); mesh.instanceColor = new THREE.InstancedBufferAttribute(D.c, 3);
-        mesh.castShadow = false; mesh.computeBoundingSphere();
+        mesh.castShadow = false;
+        // Hüllkugel aus den Standorten (three.js rechnet sonst je Instanz eine Kugel um und vereinigt sie: einige ms je Netz)
+        let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, sm = 0;
+        for (let o = 0; o < n * 16; o += 16) {
+          const x = D.m[o + 12], y = D.m[o + 13], z = D.m[o + 14], sy = D.m[o + 5];
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; if (sy > sm) sm = sy;
+        }
+        mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + (IMP_H + IMP_W) * sm * 1.5);
         this.treeGroup.add(mesh); reg.mesh = mesh;
       };
     }
@@ -2060,7 +2089,7 @@ const S3 = {
   fillStep() {
     const r = this.fillNext;
     if (!r || !this.fillMake) return;
-    if (this.fillMake(r, performance.now() + 4)) { if (r.want) this.fillMesh(r); this.fillNext = this.fillPick(); }
+    if (this.fillMake(r, this.bgUntil(4))) { if (r.want) this.fillMesh(r); this.fillNext = this.fillPick(); }
   },
   fillPick() {
     let best = null, used = 0;
@@ -2120,8 +2149,9 @@ const S3 = {
     this.updateRockLod(); this.updatePoleLod(); this.updateTerrainLod();
     let budget = force ? Infinity : 12; // neue Chunks je Durchgang, der Rest bleibt so lange Fernbild (kein Ruckler)
     // Begleit- und Füllbäume: höchstens rund 6 ms je Durchgang (ein Chunk mit Füllbäumen kostet einige Millisekunden)
-    const compUntil = force ? Infinity : performance.now() + 6, fill = this.fillN() > 0, cIn = fill && this.Q.std ? 2.6 : 3.2, cOut = fill && this.Q.std ? 2.1 : 2.6;
+    const compUntil = force ? Infinity : this.bgUntil(6), fill = this.fillN() > 0, cIn = fill && this.Q.std ? 2.6 : 3.2, cOut = fill && this.Q.std ? 2.1 : 2.6;
     this.lodMore = false;
+    let compN = 0, freeN = 0;
     const p = this.camera.position, k = 15 * this.H / (2 * Math.tan(this.camera.fov * Math.PI / 360)), px = this.Q.treePx;
     const c = this.cam, R = (this.shadowR || 1400) * 1.42, half = TREE_CHUNK * 0.71;
     let changed = false;
@@ -2129,12 +2159,17 @@ const S3 = {
       const d = Math.max(1, Math.hypot(ch.x - p.x, ch.z - p.z, (th(this.G, ch.x, ch.z) - p.y) * 0.5) - half);
       const size = k / d, near = ch.isNear ? size > px * 0.85 : size > px * 1.15;
       if (near && !ch.nears) { if (budget-- <= 0) { this.lodMore = true; continue; } this.treeMake.near(ch); }
-      else if (!near && ch.nears && size < px * 0.5) { if (ch.isNear || ch.isComp) { this.treeNear[ch.bi * 4] = this.treeNear[ch.bi * 4 + 1] = 0; changed = true; } this.treeMake.free(ch); ch.isNear = ch.isComp = false; continue; }
+      else if (!near && ch.nears && size < px * 0.5) {
+        // höchstens 12 Chunks je Durchgang freigeben, der Rest gleich im übernächsten Bild (bleibt so lange unsichtbar
+        // liegen): Fährt die Kamera schnell weg, fielen sonst Dutzende ins selbe Bild (bis zu 28 ms)
+        if (freeN++ < 12 || force) { if (ch.isNear || ch.isComp) { this.treeNear[ch.bi * 4] = this.treeNear[ch.bi * 4 + 1] = 0; changed = true; } this.treeMake.free(ch); ch.isNear = ch.isComp = false; continue; }
+        this.lodMore = true;
+      }
       if (near !== ch.isNear) { ch.isNear = near; for (const nm of ch.nears) nm.visible = near; this.treeNear[ch.bi * 4] = near ? 255 : 0; changed = true; }
       // Begleitbäume erst, wenn ein Baum rund dreimal so groß im Bild ist wie an der 3D-Grenze (mit Füllbäumen auf „Hoch“
       // und „Ultra“ etwas früher: deren Fernbilder fallen aus der Nähe als flache Kreuze auf; auf „Mittel“ zu teuer)
       let comp = near && size > px * (ch.isComp ? cOut : cIn);
-      if (comp && !ch.comps) { if (performance.now() > compUntil) { this.lodMore = true; comp = false; } else this.treeMake.comp(ch); }
+      if (comp && !ch.comps) { if (compN && performance.now() > compUntil) { this.lodMore = true; comp = false; } else { compN++; this.treeMake.comp(ch); } } // mindestens einer je Durchgang
       if (comp !== ch.isComp && ch.comps) { ch.isComp = comp; for (const cm of ch.comps) cm.visible = comp; this.treeNear[ch.bi * 4 + 1] = comp ? 255 : 0; changed = true; }
       if (near && this.Q.treeShadow) { const cs = Math.hypot(ch.x - c.x, ch.z - c.z) < R + half; for (const nm of ch.nears) nm.castShadow = cs; }
     }
@@ -2370,7 +2405,9 @@ const S3 = {
         add('carnear-' + l.type + col + (hood ? 'h' : '') + (heat ? 'w' : ''), () => this.carNearModel(l.type, col, hood, heat));
       }
       for (const p of Object.keys(this.fig || {})) add('fignah-' + p, () => this.figNearModel(p));
+      if ((G.buildings || []).some((b) => b.type === 'alm')) for (let i = 0; i < 4; i++) add('kuhnah-' + i, () => this.cowNearModel(i));
     }
+    Xmas.pre(G, add); // Weihnachtsschmuck (nur in der Weihnachtszeit)
     return Q.length;
   },
   // baut Modelle aus der Liste, bis ms Millisekunden um sind (mindestens eines); gibt zurück, wie viele noch offen sind
@@ -2654,12 +2691,8 @@ const S3 = {
       const key = clamp(Math.floor(d.z / CS), 0, cn - 1) * cn + clamp(Math.floor(d.x / CS), 0, cn - 1);
       let b = buckets.get(key); if (!b) buckets.set(key, (b = [])); b.push(d);
     }
-    for (const list of buckets.values()) {
-      const m = makeTownBlocks(list, yAt);
-      const body = new THREE.Mesh(m.body, this.matBody), roof = new THREE.Mesh(m.roof, this.matRoof), win = new THREE.Mesh(m.win, this.matWin);
-      body.castShadow = roof.castShadow = true; body.receiveShadow = roof.receiveShadow = true;
-      this.root.add(body, roof, win);
-    }
+    this.townBk = [];
+    for (const list of buckets.values()) this.townBk.push({ list, meshes: this.townMeshes(list, yAt) });
     // Kacheln für die Nahstufe (Zusätze erst bauen, wenn die Kamera in der Nähe ist)
     const TC = TOWN_LOD.cell, cells = new Map();
     for (const d of G.decor) {
@@ -2670,7 +2703,35 @@ const S3 = {
     }
     for (const cl of cells.values()) { cl.cx /= cl.items.length; cl.cz /= cl.items.length; }
     this.townCells = { list: [...cells.values()], yAt };
+    this.townRazed = G.razed ? G.razed.length : 0;
     this.seatMarks();
+  },
+  townMeshes(list, yAt) {
+    const m = makeTownBlocks(list, yAt);
+    const body = new THREE.Mesh(m.body, this.matBody), roof = new THREE.Mesh(m.roof, this.matRoof), win = new THREE.Mesh(m.win, this.matWin);
+    body.castShadow = roof.castShadow = true; body.receiveShadow = roof.receiveShadow = true;
+    this.root.add(body, roof, win);
+    return [body, roof, win];
+  },
+  // Wohnhäuser, die einer Station oder einem Gebäude gewichen sind (razeHouses, d.gone): nur die betroffenen Kacheln neu
+  syncTown() {
+    const G = this.G, T = this.townCells, n = G.razed ? G.razed.length : 0;
+    if (!T || !this.townBk || n === this.townRazed) return;
+    this.townRazed = n;
+    for (const bk of this.townBk) {
+      if (!bk.list.some((d) => d.gone)) continue;
+      bk.list = bk.list.filter((d) => !d.gone);
+      for (const me of bk.meshes) this.drop(me);
+      bk.meshes = bk.list.length ? this.townMeshes(bk.list, T.yAt) : [];
+    }
+    for (const cl of T.list) {
+      if (!cl.items.some((d) => d.gone)) continue;
+      cl.items = cl.items.filter((d) => !d.gone); cl.job = null;
+      if (cl.meshes) { for (const me of cl.meshes) this.drop(me); cl.meshes = null; }
+      if (cl.items.length) { cl.cx = cl.items.reduce((a, d) => a + d.x, 0) / cl.items.length; cl.cz = cl.items.reduce((a, d) => a + d.z, 0) / cl.items.length; }
+    }
+    T.list = T.list.filter((cl) => cl.items.length);
+    this.castersDirty = true;
   },
   // Besondere Gebäude (LANDMARKS) stehen auf dem höchsten Punkt des sichtbaren Geländes unter ihrer Grundfläche. Ihr Hof
   // ist zwar eingeebnet, aber eine Liftstation oder ein Gebäude daneben ebnet später ihre eigene Fläche ein und hebt
@@ -2693,18 +2754,44 @@ const S3 = {
   // Nahstufe der Ortshäuser: Fenster, Läden, Türen, Balkone, Dachkanten … nur für Kacheln nahe am Blickpunkt, je Aufruf höchstens eine neue
   updateTownDetail(force) {
     const T = this.townCells;
-    if (!T || (!force && (this.lodTick || 0) % 6)) return;
+    if (!T || (!force && !this.townBusy && (this.lodTick || 0) % 6)) return;
     const c = this.cam, R = this.Q.town, on = R > 0 && (this.photo || c.dist < TOWN_LOD.dist);
-    let built = 0;
+    let built = 0, busy = false;
     for (const cl of T.list) {
       const d = on ? Math.hypot(cl.cx - c.x, cl.cz - c.z) : Infinity;
       if (cl.meshes && d > R + TOWN_LOD.keep) { for (const me of cl.meshes) { this.root.remove(me); me.geometry.dispose(); } cl.meshes = null; }
-      else if (!cl.meshes && d < R && !built) {
-        const m = makeTownBlocks(cl.items, T.yAt, true); built++;
-        cl.meshes = [new THREE.Mesh(m.body, this.matBodyM), new THREE.Mesh(m.roof, this.matRoofM), new THREE.Mesh(m.win, this.matWin)]; // aLp/aLn je Haus, siehe makeTownBlocks
+      else if (!cl.meshes && d < R) {
+        busy = true; // solange etwas fehlt, in jedem Bild weiter (townBusy), sonst nur jedes sechste nachsehen
+        if (built) continue;
+        built++;
+        // Eine Kachel am Stück kostete 70–100 ms (am Handy ein Mehrfaches): ein Hänger bei jedem Ort, über den die Kamera
+        // fährt. Jetzt Haus für Haus über mehrere Bilder (Zeit aus bgUntil, mindestens ein Haus je Bild), am Ende zu
+        // denselben drei Netzen zusammengefügt – die Kachel erscheint wie bisher auf einmal.
+        const J = cl.job || (cl.job = { at: 0, parts: [] }), until = this.bgUntil(4);
+        do J.parts.push(makeTownBlocks([cl.items[J.at++]], T.yAt, true)); while (J.at < cl.items.length && performance.now() < until);
+        if (J.at < cl.items.length) continue;
+        cl.job = null;
+        const geo = (k) => this.mergeGeos(J.parts.map((q) => q[k]));
+        cl.meshes = [new THREE.Mesh(geo('body'), this.matBodyM), new THREE.Mesh(geo('roof'), this.matRoofM), new THREE.Mesh(geo('win'), this.matWin)]; // aLp/aLn je Haus, siehe makeTownBlocks
         for (const me of cl.meshes) { me.receiveShadow = true; this.root.add(me); }
-      }
+      } else if (cl.job && d > R + TOWN_LOD.keep) cl.job = null; // angefangen und weit weg: verwerfen
     }
+    this.townBusy = busy;
+  },
+  // Geometrien gleicher Art (ohne Index, Float32-Attribute) zu einer zusammenfügen; fehlt einer ein Attribut (aMat, wenn
+  // ein Teil nur das einfache Material nutzt), gilt dort 0
+  mergeGeos(list) {
+    const g = new THREE.BufferGeometry(), size = {};
+    let n = 0;
+    for (const q of list) { n += q.attributes.position.count; for (const k in q.attributes) size[k] = q.attributes[k].itemSize; }
+    for (const k in size) {
+      const a = new Float32Array(n * size[k]);
+      let o = 0;
+      for (const q of list) { if (q.attributes[k]) a.set(q.attributes[k].array, o * size[k]); o += q.attributes.position.count; }
+      g.setAttribute(k, new THREE.BufferAttribute(a, size[k]));
+    }
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    return g;
   },
 
   // ---------- Wachsendes Dorf, Bahn und Verkehr ----------
@@ -2927,7 +3014,9 @@ const S3 = {
     this.buildGalleries();
     this.buildBridges();
     this.syncVillage();
+    this.syncTown();
     this.updateLiftLod(true);
+    Xmas.touch(); // Weihnachtsschmuck: steht nach dem Umbau etwas im Weg?
     this.castersDirty = true; this.nightList = null;
   },
   syncBuilding(b) {
@@ -3348,17 +3437,18 @@ const S3 = {
     const sig = this.pathSig() + '|' + this.terrainMatId + '|' + G.buildings.map((b) => b.id + ':' + b.x + ',' + b.z + ',' + b.rot + ',' + b.y + (b.build ? 'b' : '')).join(';') + '|' + G.lifts.length + '|' + G.levels.length + '|' + this.Q.mesh + '|' + (G.village ? G.village.houses : 0);
     if (sig === this.cutSig && this.cuts && !this.cutPending) return;
     // je Gebäude höchstens ein paar Millisekunden pro Bild (beim Laden viele Gebäude: über einige Bilder verteilt)
-    const t0 = performance.now();
+    const until = this.bgUntil(6);
     // Durchgang dort fortsetzen, wo die letzte Portion aufgehört hat. Früher begann jede Portion vorn: Ab etwa 80
     // Gebäuden (am Handy viel früher) brauchte schon das Prüfen der fertigen die ganze Zeitscheibe, die hinteren
     // kamen nie dran, und die Zeitscheibe lief in jedem Bild für immer mit.
     let i = this.cutPending && this.cutPass === sig ? this.cutAt : 0;
+    const i0 = i;
     this.cutPass = sig; this.cutPending = false;
     // je Gebäude nur neu rechnen, wenn sich in seiner Umgebung etwas geändert hat (Lage, Hindernisse, Einebnungen)
     if (!this.cuts) { this.cuts = new THREE.Group(); this.root.add(this.cuts); }
     const cache = this.cutCache || (this.cutCache = new Map());
     for (; i < G.buildings.length; i++) {
-      if (performance.now() - t0 > 6) { this.cutPending = true; this.cutAt = i; break; }
+      if (i > i0 && performance.now() > until) { this.cutPending = true; this.cutAt = i; break; } // mindestens ein Gebäude je Portion
       const b = G.buildings[i];
       const d = BUILDINGS[b.type], R = Math.hypot(d.w, d.d) / 2 + CELL * 3 + 12;
       const obs = this.cutObstacles(b, R);
@@ -3796,7 +3886,7 @@ const S3 = {
   // Gelände unter Kacheln geändert (Einebnung): diese neu bauen
   touchRoads(x0, x1, z0, z1) {
     if (!this.roadT) return;
-    for (const t of this.roadT) if (t.mesh && t.x + t.half > x0 && t.x - t.half < x1 && t.z + t.half > z0 && t.z - t.half < z1) t.key = '';
+    for (const t of this.roadT) if (t.x + t.half > x0 && t.x - t.half < x1 && t.z + t.half > z0 && t.z - t.half < z1) { if (t.mesh) t.key = ''; t.job = null; }
   },
   roadMaterial() {
     const key = this.quality;
@@ -3863,10 +3953,14 @@ const S3 = {
     return mat;
   },
   // ein Kachelnetz: Querschnitte alle 4 m, gerade Strecken ohne Knick im Gelände ausgedünnt (höchstens 5 cm Abweichung)
-  roadMesh(tile) {
+  // until: Zeitpunkt, ab dem die Arbeit im nächsten Bild weitergeht (tile.job merkt den Stand; Rückgabe undefined).
+  // Eine dichte Kachel kostete am Stück bis zu 18 ms.
+  roadMesh(tile, until = Infinity) {
     const winter = this.G.season === 'winter', walls = winter && this.Q.std;
-    const pos = [], rd = [], idx = [];
-    for (const st of tile.list) {
+    const J = tile.job || { i: 0, pos: [], rd: [], idx: [] }, pos = J.pos, rd = J.rd, idx = J.idx;
+    while (J.i < tile.list.length) {
+      if (J.i > J.i0 && performance.now() > until) return undefined; // mindestens ein Linienzug je Aufruf
+      const st = tile.list[J.i++];
       const P = st.p, hw = st.hw, lift = this.ROAD_LIFT[st.kind], wall = walls && st.kind >= 2;
       // Stützpunkte entlang der Linie (alle 4 m), Normale aus den Nachbarn (Gehrung an den Ecken)
       const S = [];
@@ -3885,11 +3979,12 @@ const S3 = {
       const row = (s) => { const [nx, nz] = nrm(s); return prof.map(([c, up]) => { const x = S[s][0] + nx * c, z = S[s][1] + nz * c; return [x, this.groundH(x, z) + lift + up, z, c]; }); };
       // ausdünnen: Querschnitt weglassen, wenn er auf der Geraden zwischen seinen Nachbarn liegt
       const rows = [row(0)], keep = [0];
-      let prev = rows[0];
+      let prev = rows[0], ahead = null, aheadS = -1; // der Blick voraus ist der Querschnitt der nächsten Runde: nicht zweimal rechnen
       for (let s = 1; s < S.length; s++) {
-        const r = row(s);
+        const r = s === aheadS ? ahead : row(s);
         if (s < S.length - 1 && S[s][3] === S[s + 1][3] && s - keep[keep.length - 1] < 8) {
-          const nx = row(s + 1); let ok = true;
+          const nx = ahead = row(s + 1); aheadS = s + 1;
+          let ok = true;
           for (let c = 0; c < r.length && ok; c++) if (Math.abs(r[c][1] - (prev[c][1] + nx[c][1]) / 2) > 0.05) ok = false;
           if (ok) continue;
         }
@@ -3921,7 +4016,7 @@ const S3 = {
   // je Bild: Kacheln in Reichweite bauen (höchstens 3 ms), ferne freigeben
   roadStep() {
     if (!this.roadT) return;
-    const R = this.roadR(), p = this.camera.position, key = this.G.season + this.quality + this.roadVer, until = performance.now() + 3;
+    const R = this.roadR(), p = this.camera.position, key = this.G.season + this.quality + this.roadVer;
     if (!R) { for (const t of this.roadT) if (t.mesh) { this.roadGroup.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh = null; t.key = ''; } return; }
     let best = null;
     for (const t of this.roadT) {
@@ -3931,7 +4026,16 @@ const S3 = {
       if (d < R && t.key !== key && (!best || d < best.d)) best = { t, d };
     }
     if (!best) return;
-    const t = best.t, m = this.roadMesh(t);
+    // Zeit des Bildes schon verbraucht (bgUntil): diese Kachel im nächsten Bild – dann aber sicher (roadWait)
+    const until = this.bgUntil(3);
+    if (!this.roadWait && performance.now() >= until) { this.roadWait = true; return; }
+    this.roadWait = false;
+    const t = best.t;
+    if (!t.job || t.job.key !== key) t.job = { key, i: 0, pos: [], rd: [], idx: [] };
+    t.job.i0 = t.job.i;
+    const m = this.roadMesh(t, until);
+    if (m === undefined) return; // Kachel noch nicht fertig: im nächsten Bild weiter
+    t.job = null;
     if (t.mesh) { this.roadGroup.remove(t.mesh); t.mesh.geometry.dispose(); }
     t.mesh = m; t.key = key; if (m) this.roadGroup.add(m);
     if (performance.now() < until) this.roadStep();
@@ -4362,6 +4466,7 @@ const S3 = {
     this.coasterMesh = new THREE.InstancedMesh(makeCoaster(), this.matBody, 64); this.coasterMesh.frustumCulled = false; this.coasterMesh.castShadow = true; this.root.add(this.coasterMesh);
     // Kühe an den Almen (Fleckvieh, Braunvieh)
     this.cowMesh = [0, 1].map((k) => { const m = new THREE.InstancedMesh(makeCow(k), this.matBody, 90); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; });
+    this.cowNear = [null, null, null, null]; // Nahmodelle (Rasse × Haltung), erst bei Bedarf (cowNearMesh)
     this._e2 = new THREE.Euler(0, 0, 0, 'YXZ');
     // Pistenrettung: Akja, Motorschlitten, Geländewagen, Hubschrauber mit eigenem Rotor
     const inst = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.matBody, n); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; };
@@ -4625,28 +4730,59 @@ const S3 = {
       for (let t = 0; t < 6; t++) {
         const a = b.id * 0.71 + i * 2.39996 + t * 0.9, r = R0 + ((i * 37 + b.id * 13 + t * 29) % 100) / 100 * 34;
         const x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r;
-        if (free(x, z)) { list.push({ x, z, k: (i * 5 + b.id) % 3 === 0 ? 1 : 0, p: i * 1.7 + b.id }); break; }
+        // u: etwa jede dritte schaut auf (Nahmodell mit erhobenem Kopf), unabhängig von der Rasse; die anderen grasen
+        const h = (Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(b.id + 7, 0x85ebca6b)) >>> 16;
+        if (free(x, z)) { list.push({ x, z, k: (i * 5 + b.id) % 3 === 0 ? 1 : 0, u: h % 3 === 0 ? 1 : 0, p: i * 1.7 + b.id }); break; }
       }
     }
     b._cows = { key, list };
     return list;
   },
+  // Nahmodell der Kuh i (Rasse i & 1, Kopf oben i >> 1): Geometrie im modelCache (preFill), Instanzen erst beim ersten Heranzoomen
+  cowNearModel(i) { return this.model('kuhnah-' + i, () => ({ body: makeCowNear(i & 1, i >> 1) })); },
+  // Ist die Geometrie noch nicht vorgebaut (Alm erst im Spiel gebaut, Handy), entsteht sie hier – das kostet je Modell
+  // rund 100 ms, am Handy ein Mehrfaches. Alle vier im selben Bild wären ein langer Hänger beim Heranzoomen: deshalb
+  // höchstens eines je Viertelsekunde (null: die Kuh bleibt so lange das einfache Modell). Im Fotomodus sofort.
+  cowNearMesh(i) {
+    if (!this.cowNear[i]) {
+      if (!this.modelCache['kuhnah-' + i] && !this.photo) { const now = performance.now(); if (now - (this.cowBuiltT || 0) < 250) return null; this.cowBuiltT = now; }
+      const m = new THREE.InstancedMesh(this.cowNearModel(i).body, this.matBody, COW_NEAR_N); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); this.cowNear[i] = m;
+    }
+    return this.cowNear[i];
+  },
+  // Alm steht, Nahmodelle fehlen noch: in die Vorbau-Liste (preRun baut sie im Leerlauf, also bei Pause). Am Handy und
+  // im Speicher-Sparmodus wie die übrigen Nahmodelle erst bei Bedarf (preFill).
+  cowQueue() {
+    if (this.lowMem || !this.Q.close || this.isMobile()) return;
+    for (let i = 0; i < 4; i++) { const k = 'kuhnah-' + i; if (!(k in this.modelCache) && !this.preQ.some((q) => q[0] === k)) this.preQ.push([k, () => this.cowNearModel(i)]); }
+  },
   drawCows(G) {
-    const cp = this.camera.position, n = [0, 0];
+    const cp = this.camera.position, n = [0, 0], nn = [0, 0, 0, 0];
+    // aus der Nähe das ausmodellierte Modell (nicht auf „Niedrig“; im Fotomodus und beim Selbstfahren bis COW_NEAR_R)
+    const nr = !this.Q.close ? 0 : Math.min(COW_NEAR_R, this.photo || this.ride ? Infinity : this.Q.close), nr2 = nr * nr;
+    let alm = false;
     if (G.season !== 'winter') for (const b of G.buildings) {
-      if (b.build || !bDef(b).cows || (b.x - cp.x) ** 2 + (b.z - cp.z) ** 2 > 1600 * 1600) continue;
+      if (!bDef(b).cows) continue;
+      alm = true;
+      if (b.build || (b.x - cp.x) ** 2 + (b.z - cp.z) ** 2 > 1600 * 1600) continue;
       const t = G.time;
       for (const c of this.cowSpots(G, b)) {
-        const m = this.cowMesh[c.k]; if (n[c.k] >= 90) continue;
         // langsam grasen: Ellipse von gut 3 m um den Weideplatz, Blick in Laufrichtung
         const u = t * 0.012 + c.p, x = c.x + Math.sin(u) * 3.2, z = c.z + Math.cos(u * 0.8) * 2.4;
+        const near = (x - cp.x) ** 2 + (z - cp.z) ** 2 < nr2, ni = c.k + 2 * (c.u || 0);
+        let m = null;
+        if (near) { if (nn[ni] >= COW_NEAR_N) continue; m = this.cowNearMesh(ni); }
+        const far = !m; // fern, oder das Nahmodell ist noch nicht gebaut
+        if (far) { if (n[c.k] >= 90) continue; m = this.cowMesh[c.k]; }
         const dx = Math.cos(u) * 3.2, dz = -Math.sin(u * 0.8) * 2.4 * 0.8;
         this._e.set(0, Math.atan2(dx, dz), 0, 'YXZ'); this._q.setFromEuler(this._e);
         this._m.compose(this._v.set(x, this.groundH(x, z) - 0.05, z), this._q, this._s.set(1, 1, 1));
-        m.setMatrixAt(n[c.k]++, this._m);
+        m.setMatrixAt(far ? n[c.k]++ : nn[ni]++, this._m);
       }
     }
+    if (alm && !this.modelCache['kuhnah-3']) this.cowQueue();
     this.flushInst(this.cowMesh[0], n[0]); this.flushInst(this.cowMesh[1], n[1]);
+    for (let i = 0; i < 4; i++) if (this.cowNear[i]) this.flushInst(this.cowNear[i], nn[i]);
   },
   // In der Luft: Gäste an der Zip-Line (sitzend unter der Laufkatze) und im Gleitschirm (sim.js 'air'), dazu bei
   // Flugwetter die Schau-Flieger jedes Startplatzes (def.pilots, immer im Kreis: Start, Thermik, Landung, Pause).
@@ -5657,26 +5793,40 @@ const S3 = {
   },
 
   // ---------- Bild ----------
+  // Zeitscheiben der Nachlader: Böschungen, Begleit- und Füllbäume, Füllbaum-Fernbilder und Straßenkacheln hatten je
+  // eine eigene (6 + 6 + 4 + 3 ms), die Ortshäuser der Nahstufe gar keine. Fährt die Kamera über eine echte Karte, fielen sie ins selbe Bild: bis zu 19 ms
+  // zusätzlich, mehr als ein ganzes Bild bei 60 Hz. Jetzt gilt für alle zusammen BG_MS je Bild: bgUntil(ms) gibt den
+  // Zeitpunkt, bis zu dem ein Nachlader höchstens arbeiten darf (seine eigene Scheibe, aber nicht über das Ende der
+  // gemeinsamen hinaus). Außerhalb von frame() (Laden, syncAll) gilt nur die eigene Scheibe. Jeder Nachlader kommt
+  // trotzdem in jedem Aufruf mindestens einen Schritt voran, sonst liefe er für immer mit.
+  bgUntil(ms) { const t = performance.now() + ms; return this.bgEnd ? Math.min(t, this.bgEnd) : t; },
   frame(dt) {
+    this.bgEnd = performance.now() + BG_MS; // ab hier teilen sich alle Nachlader die Zeit (bgUntil)
     if (this.cutPending && this.G) this.syncCuts(); // Böschungen in Portionen fertig bauen
-    if (!this.G) return;
+    if (!this.G) { this.bgEnd = 0; return; }
     if (this.tnLost) { this.buildNoiseTex(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); }
-    if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; this.tracksDirty = true; }
+    // neuer Tag: Pistenbänder neu einfärben (Schneehöhe, Präparierung); die Bodentextur nur, wenn sich die Tiefschneespuren geändert haben
+    if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; if (this.trackSig() !== this.tracksSig) this.tracksDirty = true; else this.ribbonsDirty = true; }
     this.onSeason();
     this.updateCamera();
     this.updateTreeLod();
-    this.fillStep();
-    this.roadStep();
+    // abwechselnd zuerst: wer hinten steht, findet die Zeit des Bildes öfter schon verbraucht
+    if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }
     this.updateLiftLod();
     this.updateTownDetail();
+    this.bgEnd = 0;
     this.updateLighting(dt);
     this.updateShadowCasters();
     Show.update(dt);
+    Xmas.update(dt);
     this.updateDynamic();
     this.updateTraffic(dt);
     this.updateParticles(dt);
     this.updatePlaceLabels(dt);
-    if (this.tracksDirty && this.lodTick % 60 === 0) { this.tracksDirty = false; this.renderSplat(); }
+    if ((this.tracksDirty || this.ribbonsDirty) && this.lodTick % 60 === 0) {
+      if (this.tracksDirty) this.renderSplat(); else this.recolorRibbons();
+      this.tracksDirty = this.ribbonsDirty = false;
+    }
     this.shadowTick();
     this.renderer.render(this.scene, this.camera);
   },

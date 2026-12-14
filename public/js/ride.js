@@ -22,6 +22,7 @@ const RIDE = {
   touchSteer: 0.38, touchEase: 3.5,      // Finger: nur halber Lenkeinschlag und weicheres Einlenken
   show: 0.75,                            // Anzeige: Das Tempo ist fürs Fahrgefühl überhöht, angezeigt wird ein glaubwürdiger Wert
   tree: 1.3, fallT: 1.6,                 // Abstand, ab dem ein Baum trifft; Dauer eines Sturzes
+  boardNear: 6,                          // angestoßen, aber höchstens so weit (m) neben einer Talstation: trotzdem einsteigen
 };
 const RIDE_KEYS = {
   ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowDown: 'b', KeyS: 'b', Space: 'b', ArrowUp: 'p', KeyW: 'p',
@@ -123,6 +124,7 @@ const Ride = {
     Track.ride('fahren_ende');
     const G = Game.G;
     this.active = false; this.r = null;
+    Sound.ski(null);
     S3.ride = null; S3.photo = false;
     S3.camera.fov = this.fovSave || 42; S3.camera.updateProjectionMatrix();
     document.body.classList.remove('ride');
@@ -185,7 +187,7 @@ const Ride = {
       '<g transform="translate(22 108) scale(0.875)"><rect width="64" height="64" rx="16" fill="url(#skl' + k + ')" stroke="#fff" stroke-width="3"/><path d="M8 48l16-22 8 10 7-9 17 21z" fill="#fff"/><path d="M24 26l-4.5 6.2 4.5-2 4 3.2z" fill="#dbeeff"/><path d="M39 27l-3.6 4.6 3.6-1.4 3.2 2.4z" fill="#dbeeff"/></g>' +
       '<text x="0" y="0" transform="translate(57 470) rotate(-90)" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="21" font-weight="800" letter-spacing="2.5" fill="#fff">PISTENGAUDI</text></svg>';
     const hands = el('div', '', Game.G.season === 'summer' ? '<div class="rb">' + barSvg + '</div>'
-      : '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div><div class="rsk"><div class="rs l">' + ski('l') + '</div><div class="rs r">' + ski('r') + '</div></div>');
+      : '<div class="rh l">' + hand + '</div><div class="rh r">' + hand + '</div><div class="rsk"><div class="rs l">' + ski('l') + '</div><div class="rs r">' + ski('r') + '</div></div><canvas class="rspray"></canvas>');
     hands.id = 'ridehands';
     // Knöpfe für den Finger: links lenken, rechts beschleunigen und bremsen. Sichtbar auf Touch-Geräten (und sobald ein Finger tippt).
     const pad = el('div', '', '<div class="rp-g l"><button class="rp" data-a="l" aria-label="Links lenken">◀</button><button class="rp" data-a="r" aria-label="Rechts lenken">▶</button></div>' +
@@ -229,6 +231,84 @@ const Ride = {
       const k = skis[s < 0 ? 0 : 1];
       if (k) k.style.transform = 'translate(' + (-r.steer * 22 + s * r.brake * 40).toFixed(1) + '%,' + (bob * 0.6).toFixed(2) + '%) rotateX(72deg) rotateZ(' + (r.steer * 10 - s * r.brake * 6).toFixed(1) + 'deg) rotateY(' + (r.steer * 14).toFixed(1) + 'deg)';
     }
+  },
+  // Schnee staubt an den Ski: in Kurven an der Außenkante, beim Bremsen (Pflug) nach vorn, im Tiefschnee neben der Piste
+  // öfter, bei Tempo ab und zu ein wenig. Ich-Sicht: eigene Bildschirmebene an den gezeichneten Ski; Verfolgersicht:
+  // Partikel der Szene (S3.emit) an den Füßen. Nur im Winter, nicht am Lift und nicht im Sturz.
+  spray(dt) {
+    const r = this.r, H = this.hands, cv = H && H.querySelector('.rspray');
+    const P = this.sp || (this.sp = []);
+    const go = r && !r.bike && !r.lift && !(r.fall > 0) && r.v > 1.5;
+    const turn = go ? Math.abs(r.steer) * Math.min(1, r.v / 10) : 0, brk = go ? r.brake * Math.min(1, r.v / 5) : 0;
+    const dust = go && r.v > 7 ? (r.off ? 0.9 : 0.12) : 0; // Tiefschnee staubt, die Piste nur hier und da
+    const n = (turn * 80 + brk * 90 + dust * 30) * dt; // Teilchen in diesem Bild (Erwartungswert)
+    let k = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    if (r && !r.fp) { // Verfolgersicht: an den Füßen in der Szene
+      const fx = Math.cos(r.h), fz = Math.sin(r.h), sx = -fz, sz = fx, out = -Math.sign(r.steer || 1);
+      for (; k > 0; k--) {
+        const t = Math.random(), kind = t < turn / (turn + brk + dust + 1e-6) ? 0 : t < (turn + brk) / (turn + brk + dust + 1e-6) ? 1 : 2;
+        const side = kind === 0 ? out : Math.random() < 0.5 ? -1 : 1, sp = kind === 0 ? 3 + Math.random() * 4 : 1.5 + Math.random() * 2;
+        const vf = kind === 1 ? 2 + r.v * 0.25 : r.v * 0.35; // Pflug schiebt Schnee nach vorn, sonst bleibt er zurück
+        S3.emit('soft', { x: r.x + sx * side * 0.4 + (Math.random() - 0.5) * 0.6, y: r.y + 0.15, z: r.z + sz * side * 0.4 + (Math.random() - 0.5) * 0.6,
+          vx: fx * vf + sx * side * sp, vy: 1.2 + Math.random() * (kind === 2 ? 1.5 : 2.5), vz: fz * vf + sz * side * sp,
+          life: 0.5 + Math.random() * 0.5, max: 1, size: 0.45 + Math.random() * 0.6, grow: 1.6, col: [0.97, 0.98, 1], g: -5, drag: 0.94 });
+      }
+      k = 0;
+    }
+    if (!cv) return;
+    // nichts in der Luft und nichts Neues: die Ebene bleibt, wie sie ist (leer). Jedes Löschen ließe den Browser die
+    // bildschirmgroße Ebene neu über das Spielbild legen – ohne das in jedem Bild der Fahrt, auch ohne ein Teilchen
+    if (!P.length && (k <= 0 || H.hidden)) {
+      if (this.spOn) { this.spOn = false; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); }
+      return;
+    }
+    const W = innerWidth, Ht = innerHeight;
+    if (cv.width !== W || cv.height !== Ht) { cv.width = W; cv.height = Ht; }
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, W, Ht); this.spOn = true;
+    if (H.hidden) { P.length = 0; return; }
+    // Ich-Sicht: Teilchen an den Kanten der gezeichneten Ski (deren Lage auf dem Bildschirm), Größe nach Bildhöhe
+    if (k > 0) {
+      const skis = H.querySelectorAll('.rs'), u = Ht / 100;
+      const R = [...skis].map((e) => e.getBoundingClientRect());
+      for (; k > 0; k--) {
+        const t = Math.random(), kind = t < turn / (turn + brk + dust + 1e-6) ? 0 : t < (turn + brk) / (turn + brk + dust + 1e-6) ? 1 : 2;
+        const i = Math.random() < 0.5 ? 0 : 1, q = R[i]; if (!q) continue;
+        // an den sichtbaren vorderen zwei Dritteln der Ski (weiter unten fiele der Schnee gleich aus dem Bild)
+        const y = kind === 2 ? q.top + (Ht - q.top) * (0.05 + Math.random() * 0.3) : q.top + (Ht - q.top) * (0.12 + Math.random() * 0.55);
+        let x, vx, vy;
+        if (kind === 0) { const o = r.steer > 0 ? -1 : 1; x = o < 0 ? q.left + q.width * 0.15 : q.right - q.width * 0.15; vx = o * (80 + Math.random() * 220) * u / 8; vy = -(160 + Math.random() * 260) * u / 8; }
+        else if (kind === 1) { const o = i ? -1 : 1; x = o > 0 ? q.right - q.width * 0.2 : q.left + q.width * 0.2; vx = o * (30 + Math.random() * 110) * u / 8; vy = -(200 + Math.random() * 260) * u / 8; }
+        else { x = q.left + q.width * Math.random(); vx = (Math.random() - 0.5) * 60 * u / 8; vy = -(30 + Math.random() * 90) * u / 8; }
+        // jedes vierte Teilchen aus Kurve oder Pflug ist eine größere, durchscheinende Schneewolke, der Rest Brocken und Flocken
+        const cloud = kind < 2 && Math.random() < 0.25;
+        P.push({ x, y, vx: cloud ? vx * 0.5 : vx, vy: cloud ? vy * 0.6 : vy, life: 0.35 + Math.random() * 0.4, max: 0.75, s: (cloud ? 4 + Math.random() * 4 : 1.1 + Math.random() * 2) * u, o: cloud ? 0.35 : 1 });
+      }
+    }
+    if (!P.length) return;
+    // Schnee fliegt hoch, fällt zurück und zieht mit der Fahrt nach unten aus dem Bild
+    const fall = Ht * 1.7, drift = Math.min(1, r ? r.v / 20 : 0) * Ht * 0.35;
+    let m = 0;
+    for (const p of P) {
+      p.life -= dt; if (p.life <= 0) continue;
+      p.vy += fall * dt; p.vx *= 1 - Math.min(1, dt * 2);
+      p.x += p.vx * dt; p.y += (p.vy + drift) * dt;
+      const a = p.life / p.max, rad = p.s * (1.6 - a * 0.6);
+      g.globalAlpha = Math.min(0.9, a * 1.3) * p.o;
+      g.drawImage(this.puff(), p.x - rad, p.y - rad, rad * 2, rad * 2);
+      P[m++] = p;
+    }
+    P.length = m; g.globalAlpha = 1;
+  },
+  // weicher Schneeflocken-Tupfer (einmal gezeichnet)
+  puff() {
+    if (this._puff) return this._puff;
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    // heller Kern, bläulich-grauer Rand (Schnee im Eigenschatten): sonst verschwindet der Staub vor der weißen Piste
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(236,242,252,0.85)'); gr.addColorStop(0.7, 'rgba(200,214,234,0.4)'); gr.addColorStop(1, 'rgba(200,214,234,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+    return (this._puff = c);
   },
   again() { const p = this.r && Game.G.byId.get(this.r.pid); if (this.can(p)) this.reset(p); else this.stop(); },
   setResult(html) { const e = this.bar && this.bar.querySelector('.rd-res'); if (e) { e.innerHTML = html; e.hidden = !html; } },
@@ -316,11 +396,13 @@ const Ride = {
     const G = Game.G, r = this.r;
     if (!this.active || !r || !G) return;
     if (G.season !== r.season) { this.stop(); return; } // Saisonwechsel: Ski und Rad passen nicht mehr
-    if (!$('#modal').hidden) return; // Tagesbericht o. Ä. offen: Fahrt steht
+    if (!$('#modal').hidden) { Sound.ski(null); return; } // Tagesbericht o. Ä. offen: Fahrt steht
     const n = Math.max(1, Math.ceil(dt * RIDE.time / 0.02));
     for (let i = 0; i < n; i++) this.step(dt * RIDE.time / n, dt / n);
     this.camera(1 - Math.exp(-dt * 5));
     this.moveHands();
+    this.spray(dt);
+    Sound.ski(r);
     this.hud();
   },
   // dt: Fahrzeit (gerafft), rt: echte Zeit für Stoppuhr, Sturzdauer und das Einschwingen der Eingaben
@@ -366,11 +448,19 @@ const Ride = {
     const lf = edge ? null : this.liftAt(nx, nz);
     if (lf) { this.board(lf); return; }
     const hit = edge || tree || this.blocked(nx, nz) || (r.bike && inLake(nx, nz) && !S3.onBridge(nx, nz));
+    // Angestoßen, aber direkt an einer Talstation (z. B. Nachbarstation, Haus, Kanone oder Hof im Weg): trotzdem einsteigen.
+    // Maßgeblich ist die nächste Station: Ist sie zu, kommt unten die Meldung (nicht etwa der offene Lift daneben).
+    const near = hit && !edge ? this.liftAt(nx, nz, RIDE.boardNear, true) : null;
+    if (near && this.liftOpen(near)) { this.board(near); return; }
     // die Talstation steht oft im Ziel: Anstoßen dort zählt als Ankunft
     if (hit && !r.done && Math.hypot(r.x - r.goal.x, r.z - r.goal.z) < r.goal.r + 20) { r.v = 0; this.finish(); return; }
     if (hit) {
       // Aufprall: ab knapp 15 km/h ein Sturz, sonst nur stehen bleiben; ein Stück zurück, damit man wegdrehen kann
-      if (r.v > 4) { r.fall = RIDE.fallT; Sound.play('boom'); UI.toast(tree ? 'Autsch – ein Baum! 🌲' : edge ? 'Hier endet das Gebiet.' : 'Autsch – im Weg! 🤕', 'warn', null, 1800); }
+      // an einer geschlossenen Talstation sagen, warum es nicht hochgeht (höchstens alle 4 s)
+      const shut = near && performance.now() - (r.shutT || 0) > 4000 ? '🚫 ' + escapeHtml(near.l.name || LIFTS[near.l.type].name) + (liftSeasonOk(G, near.l) ? ' ist geschlossen.' : ' fährt im Sommer nicht.') : '';
+      if (shut) r.shutT = performance.now();
+      if (r.v > 4) { r.fall = RIDE.fallT; Sound.play('boom'); UI.toast(tree ? 'Autsch – ein Baum! 🌲' : edge ? 'Hier endet das Gebiet.' : shut ? 'Autsch! ' + shut : 'Autsch – im Weg! 🤕', 'warn', null, 2200); }
+      else if (shut) UI.toast(shut, 'warn', null, 2200);
       r.v = 0; r.x -= fx * 2.5; r.z -= fz * 2.5;
     } else { r.x = nx; r.z = nz; }
     const y0 = r.y;
@@ -392,10 +482,22 @@ const Ride = {
     }
     return out;
   },
-  liftAt(x, z) {
-    const G = Game.G;
-    for (const e of this.r.lifts) if (e.l.open && liftSeasonOk(G, e.l) && Math.abs(e.a.x - x) < 60 && Math.abs(e.a.z - z) < 60 && pointInRect(e.st, x, z, 3)) return e;
-    return null;
+  liftOpen(e) { return e.l.open && liftSeasonOk(Game.G, e.l); },
+  // nächste Talstation, deren Grundfläche höchstens pad m von x, z entfernt ist; any: auch geschlossene Lifte
+  liftAt(x, z, pad = 3, any = false) {
+    const G = Game.G, r = this.r;
+    // während der Fahrt fertig gewordene oder neue Lifte dazunehmen
+    const key = G.lifts.length + ':' + G.lifts.reduce((n, l) => n + l.id * (l.build ? 2 : 1), 0);
+    if (r.liftKey !== key) { r.liftKey = key; r.lifts = this.liftList(); }
+    let best = null, bd = Infinity;
+    for (const e of r.lifts) {
+      if (Math.abs(e.a.x - x) > 60 || Math.abs(e.a.z - z) > 60 || !(any || this.liftOpen(e))) continue;
+      // Abstand zum Rechteck der Station (0 innen)
+      const st = e.st, c = Math.cos(st.rot), s = Math.sin(st.rot), dx = x - st.x, dz = z - st.z;
+      const d = Math.hypot(Math.max(0, Math.abs(dx * c + dz * s) - st.w / 2), Math.max(0, Math.abs(-dx * s + dz * c) - st.d / 2));
+      if (d <= pad && d < bd) { bd = d; best = e; }
+    }
+    return best;
   },
   // Einsteigen: Die Zeit bleibt stehen (im Ziel mit Ergebnis), dann geht es neben dem Seil nach oben
   board(e) {

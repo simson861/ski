@@ -514,7 +514,7 @@ const UI = {
       else {
         const p = t.plan;
         s = t.suggest ? '✅ <b>' + t.count + ' × ' + d.name + '</b> aufgestellt. <small>Vorschlag für die nächste: ✓ Bauen – oder tippe woanders hin.</small><br>' : '';
-        s += p.ok ? '🏗️ <b>' + d.name + '</b> · ' + fmtMoney(p.cost) + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>') : '⚠️ ' + escapeHtml(p.err);
+        s += p.ok ? '🏗️ <b>' + d.name + '</b> · ' + fmtMoney(p.cost) + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>') + this.housesHtml(p) : '⚠️ ' + escapeHtml(p.err);
         if (p.ok) s += '<br>' + this.buildTimeHtml(p);
         // Gastronomie: Gäste kehren nur ein, wenn sie nah vorbeikommen – schon beim Platzieren zeigen
         if (p.ok && d.cat === 'gastro') s += '<br>' + (spotOnRoute(G, t.type, p.x, p.z)
@@ -563,12 +563,19 @@ const UI = {
   smallScreen() { return !!(window.matchMedia && window.matchMedia(SMALL_SCREEN).matches); },
 
   // Bau-Menü für Lifte: Kennzahlen, Höhenprofil mit Stationen und Stützen, Mittelstationen
+  // Wohnhäuser, die dem Bau weichen (planLift/planBuilding: p.houses), mit ihrem Anteil an den Kosten
+  housesHtml(p) {
+    const n = p.houses ? p.houses.length : 0;
+    if (!n) return '';
+    return '<br><small class="warnt">🏚️ ' + (n === 1 ? 'Ein Wohnhaus steht im Weg und wird' : n + ' Wohnhäuser stehen im Weg und werden') + ' abgelöst und abgerissen (' + fmtMoney(p.houses.reduce((a, d) => a + housePrice(d), 0)) + ' in den Kosten).</small>';
+  },
   liftPanel(t, ex, ok) {
     const G = this.G, d = LIFTS[t.type], p = t.plan, P = [t.a, ...(t.mids || []), t.b];
     let s = d.icon + ' <b>' + d.name + '</b> <small class="more">(' + MAKERS[d.maker] + ')</small>';
     if (P.length > 2) s += ' · <b>' + (P.length - 1) + ' Abschnitte</b>';
     if (p.ok) s += '<span class="csum"> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · <b' + (canAfford(G, p.cost) ? '' : ' class="negt"') + '>' + fmtMoney(p.cost) + '</b></span>';
     if (!p.ok) s += '<br>⚠️ ' + escapeHtml(p.err);
+    else s += this.housesHtml(p);
     // Höhenprofil entlang aller Abschnitte, Seil über die Stützen
     const pr = [], cable = [], marks = [];
     let base = 0;

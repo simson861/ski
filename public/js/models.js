@@ -1721,8 +1721,9 @@ function makeTownBlocks(items, yAt, detail = false) {
   // Weltkoordinaten wie beim einfachen Haus darunter (Wandstreifen: Bohlen und Fachwerk laufen nahtlos weiter)
   let cur = null, world = false;
   if (detail) { B.lp = []; R.lp = []; }
+  let colOf = -1; // Farbe nur umrechnen, wenn sie wechselt (meist viele Dreiecke hintereinander in derselben)
   const tri = (G, p0, p1, p2, n, c, m) => {
-    col.set(c);
+    if (c !== colOf) { col.set(c); colOf = c; }
     for (const p of [p0, p1, p2]) {
       G.pos.push(p[0], p[1], p[2]); G.nor.push(n[0], n[1], n[2]); G.col.push(col.r, col.g, col.b); G.mats.push(m);
       if (G.lp) {
@@ -3731,6 +3732,168 @@ function makeCow(kind = 0) {
   // Euter und Schwanz
   B.sphere(0.17, 0, 0.66, -0.45, 0xe7b9b0, 0.7, 6);
   B.box(0.06, 0.62, 0.06, 0, 0.88, -0.93, body, 0, 0.12); B.box(0.1, 0.16, 0.1, 0, 0.74, -0.99, dark);
+  return B.build();
+}
+// Nahmodell der Kuh (S3.drawCows, beim Heranzoomen): runder Rumpf mit Hüfthöckern und Hängebauch, Beine mit Knie,
+// Sprunggelenk und gespaltenen Klauen, Euter mit Zitzen, Schwanz mit Quaste, Kopf mit Backen, Augen, Ohren, Hörnern,
+// Flotzmaul und Nüstern, Halsband mit Glocke. Fell und Flecken als Farbe je Eckpunkt (kein Z-Fighting, keine Textur).
+// kind 0 Fleckvieh (rotbraun, weißer Kopf, Bauch und Beine, Brille um die Augen), 1 Braunvieh (graubraun, heller
+// Aalstrich und Maulring, dunkle Nase); up 0 grast (Kopf unten), 1 schaut auf. Maße und Lage wie makeCow.
+function makeCowNear(kind = 0, up = 0) {
+  const B = new GB(), V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), ONE = V(1, 1, 1);
+  const red = 0x9a4f2c, white = 0xf2ede4, brown = 0x7b6553, dark = 0x2e2622;
+  const base = kind ? brown : red;
+  let F = new THREE.Matrix4(); // aktueller Rahmen (Rumpf: Kuh-Koordinaten; Kopf: Kopf-Koordinaten)
+  // feine Fellstruktur: leichtes Mottling, damit große Flächen aus der Nähe nicht wie Plastik wirken
+  const fur = (h, x, y, z) => { _col.set(h); const f = 1 + 0.045 * Math.sin(x * 23 + y * 17) * Math.sin(z * 19 - x * 7) + 0.03 * Math.sin(x * 61 - z * 47 + y * 29); return [_col.r * f, _col.g * f, _col.b * f]; };
+  // Teil übernehmen: m legt es in den Rahmen, die Farbe (Zahl oder Funktion der Rahmen-Koordinaten) gilt dort
+  const part = (geo, m, col, furry = true) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (m) g.applyMatrix4(m);
+    const q = g.attributes.position.array, c = new Float32Array(q.length);
+    for (let i = 0; i < q.length; i += 3) {
+      const h = typeof col === 'number' ? col : col(q[i], q[i + 1], q[i + 2]);
+      const [r, gg, b] = furry ? fur(h, q[i], q[i + 1], q[i + 2]) : (_col.set(h), [_col.r, _col.g, _col.b]);
+      c[i] = r; c[i + 1] = gg; c[i + 2] = b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    B.merge(g, F);
+  };
+  // Normalen an Naht und Polen der Kugel mitteln (gleiche Lage → gleiche Normale), sonst zeigt sich eine Kante
+  const seamN = (g) => {
+    const p = g.attributes.position, n = g.attributes.normal, map = new Map();
+    for (let i = 0; i < p.count; i++) { const k = Math.round(p.getX(i) * 1e4) + ',' + Math.round(p.getY(i) * 1e4) + ',' + Math.round(p.getZ(i) * 1e4); if (!map.has(k)) map.set(k, []); map.get(k).push(i); }
+    for (const ids of map.values()) if (ids.length > 1) {
+      let x = 0, y = 0, z = 0; for (const i of ids) { x += n.getX(i); y += n.getY(i); z += n.getZ(i); }
+      const L = Math.hypot(x, y, z) || 1; for (const i of ids) n.setXYZ(i, x / L, y / L, z / L);
+    }
+  };
+  // verformte Kugel: form(X, Y, Z) → [x, y, z] (Y ist die Längsachse der Kugel), weich schattiert
+  const blob = (seg, form, m, col, furry) => {
+    const g = new THREE.SphereGeometry(1, seg, Math.max(5, Math.round(seg * 0.6))), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const v = form(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, v[0], v[1], v[2]); }
+    if (m) g.applyMatrix4(m);
+    g.computeVertexNormals(); seamN(g);
+    part(g, null, col, furry);
+  };
+  // Ellipsoid von a nach b (Halbachsen: Länge = halber Abstand + over, rw quer in x, rd quer dazu), taper > 0: dicker bei a
+  const ell = (a, b, rw, rd, col, o = {}) => {
+    const A = V(...a), Bv = V(...b), d = Bv.clone().sub(A), hl = d.length() / 2 + (o.over || 0), t = o.taper || 0, seg = o.seg || 12;
+    const m = new THREE.Matrix4().compose(A.clone().add(Bv).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()), ONE);
+    blob(seg, (X, Y, Z) => { const k = 1 - t * Y; return [X * rw * k, Y * hl, Z * rd * k]; }, m, col, o.furry);
+  };
+  const ball = (r, x, y, z, col, seg = 10, furry = false, sx = 1, sy = 1, sz = 1) => part(new THREE.SphereGeometry(r, seg, Math.max(4, seg - 4)), new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion(), V(sx, sy, sz)), col, furry);
+  // kegeliges Rohr von a nach b (Radien r0, r1) mit Kugel am Anfang
+  const limb = (pts, rs, col, seg = 9) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const A = V(...pts[i]), Bv = V(...pts[i + 1]), d = Bv.clone().sub(A), len = d.length();
+      const m = new THREE.Matrix4().compose(A.clone().add(Bv).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()), ONE);
+      part(new THREE.CylinderGeometry(rs[i + 1], rs[i], len, seg, 2, true), m, col);
+      if (i > 0) ball(rs[i] * 1.02, ...pts[i], col, seg, true);
+    }
+  };
+  // Flecken: Fleckvieh rotbraun mit weißem Bauch und weißen Platten (links und rechts verschieden), Braunvieh einfarbig
+  // mit hellem Aalstrich auf dem Rücken und hellerem Bauch
+  const wob = (x, y, z) => 0.05 * Math.sin(x * 11 + z * 7) + 0.04 * Math.sin(y * 13 - z * 9 + 1.7);
+  const spots = [[0.4, 1.0, 0.36, 0.19], [-0.4, 1.12, 0.12, 0.15], [0.38, 1.18, -0.55, 0.13], [-0.36, 0.92, -0.38, 0.17], [0, 1.47, 0.2, 0.12]];
+  const coat = (x, y, z) => {
+    if (kind) {
+      if (y > 1.42 && Math.abs(x) < 0.06 + wob(x, y, z) * 0.4) return 0xa48f7a;
+      return y < 0.82 + wob(x, y, z) ? 0x958271 : brown;
+    }
+    if (y < 0.84 + wob(x, y, z) * 1.4) return white;
+    for (const [sx, sy, sz, r] of spots) if (Math.hypot(x - sx, (y - sy) * 1.2, z - sz) < r + wob(x, y, z)) return white;
+    return red;
+  };
+  const legCol = (y0) => kind ? (x, y) => (y < 0.16 ? 0x6c584a : brown) : (x, y, z) => (y < y0 + wob(x, y, z) ? white : red);
+
+  // Rumpf: Kugel zum Fass verformt (stumpfe Enden, fast kastiger Querschnitt), gerader Rücken mit leichtem Widerrist,
+  // Hängebauch in der Mitte, Hüfthöcker hinten oben. Längsachse der Kugel → z, Naht unten (x = Z, y = X, z = Y).
+  blob(36, (X, Y, Z) => {
+    const a = Y, rho = Math.sqrt(Math.max(0, 1 - a * a));
+    let dx = rho > 1e-6 ? Z / rho : 0, dy = rho > 1e-6 ? X / rho : 0;
+    dx = Math.sign(dx) * Math.abs(dx) ** 0.8; dy = Math.sign(dy) * Math.abs(dy) ** 0.85;
+    const R = Math.max(0, 1 - a ** 4) ** 0.25, z = -0.05 + a * 0.9;
+    // von oben: hinten breites Becken, vorne schmalere Schultern (sonst wirkt der Rumpf wie eine Wurst)
+    const W = 0.35 + 0.05 * (1 - a * a) - 0.05 * Math.max(0, a) + 0.03 * Math.exp(-(((a + 0.6) / 0.3) ** 2));
+    const hook = 0.06 * Math.exp(-(((a + 0.62) / 0.16) ** 2) - (((dy - 0.75) / 0.3) ** 2)) * Math.abs(dx);
+    // Rücken bleibt bis an die Enden fast gerade, der Bauch rundet sich früher ab
+    const y = 1.1 + (dy > 0 ? dy * (0.37 + 0.035 * Math.max(0, a - 0.35) + 0.02 * Math.max(0, -a - 0.7)) * (0.6 + 0.4 * R) : dy * (0.38 + 0.08 * (1 - a * a)) * (0.35 + 0.65 * R));
+    return [dx * (W * R + hook), y, z];
+  }, null, coat, true);
+  // Schultern und Keulen (Oberschenkel) als Muskelpakete, damit die Beine nicht wie Stäbe unter dem Fass hängen
+  for (const sx of [-1, 1]) {
+    ell([sx * 0.24, 1.08, 0.56], [sx * 0.245, 0.7, 0.59], 0.095, 0.13, coat, { over: 0.04, taper: 0.3, furry: true });
+    ell([sx * 0.25, 1.22, -0.66], [sx * 0.26, 0.72, -0.62], 0.13, 0.21, coat, { over: 0.06, taper: 0.2, furry: true });
+  }
+  // Beine: vorne Unterarm–Vorderfußwurzel–Fessel, hinten Unterschenkel–Sprunggelenk (nach hinten)–Fessel
+  const hoof = (x, z) => {
+    for (const s of [-1, 1]) part(new THREE.CylinderGeometry(0.026, 0.04, 0.085, 8), new THREE.Matrix4().compose(V(x + s * 0.022, 0.042, z + 0.012), new THREE.Quaternion(), V(1, 1, 1.35)), dark, false);
+    for (const s of [-1, 1]) ball(0.016, x + s * 0.03, 0.12, z - 0.05, dark, 6);
+  };
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.245;
+    limb([[x, 0.78, 0.58], [x, 0.4, 0.6], [x, 0.14, 0.61], [x, 0.07, 0.655]], [0.085, 0.06, 0.047, 0.045], legCol(0.42));
+    hoof(x, 0.675);
+    const xr = sx * 0.255;
+    limb([[xr, 0.8, -0.6], [xr, 0.5, -0.78], [xr, 0.14, -0.72], [xr, 0.07, -0.68]], [0.1, 0.06, 0.047, 0.045], legCol(0.5));
+    ball(0.055, xr, 0.5, -0.79, legCol(0.5), 9, true); // Fersenhöcker
+    hoof(xr, -0.66);
+  }
+  // Euter (zwei Hälften) mit vier Zitzen
+  const udder = kind ? 0xcda193 : 0xe4b3a8;
+  for (const sx of [-1, 1]) ball(0.11, sx * 0.065, 0.69, -0.42, udder, 12, false, 1, 0.95, 1.6);
+  for (const sx of [-1, 1]) for (const z of [-0.33, -0.5]) part(new THREE.CylinderGeometry(0.019, 0.022, 0.08, 7), new THREE.Matrix4().makeTranslation(sx * 0.075, 0.59, z), udder, false);
+  // Schwanz vom Ansatz über dem Becken bis zur Quaste, leicht zur Seite geschwungen
+  limb([[0, 1.42, -0.86], [0, 1.4, -0.98], [0.015, 1.12, -1.03], [0.045, 0.75, -1.01], [0.06, 0.56, -0.99]], [0.05, 0.04, 0.03, 0.024, 0.02], kind ? brown : red, 7);
+  ell([0.06, 0.6, -0.99], [0.065, 0.36, -0.98], 0.05, 0.05, kind ? 0x3a2f28 : 0xeee4d0, { over: 0.02, taper: -0.3, seg: 9, furry: true });
+
+  // Kopf: Rahmen am Genick (zwischen den Hörnern), vorne = +z zum Maul, oben = Stirnseite
+  const poll = up ? V(0.04, 1.42, 1.04) : V(0, 0.6, 1.16), pitch = up ? 0.78 : 1.18, yaw = up ? 0.28 : -0.1;
+  const H = new THREE.Matrix4().makeTranslation(poll.x, poll.y, poll.z).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeRotationX(pitch));
+  const inHead = (x, y, z) => V(x, y, z).applyMatrix4(H);
+  // Hals von den Schultern bis hinter den Kopf (oben breiter Ansatz), darunter die Wamme
+  const neckA = [0, 1.18, 0.6], nb = inHead(0, -0.03, -0.02);
+  ell(neckA, [nb.x, nb.y, nb.z], 0.16, 0.22, coat, { over: 0.1, taper: 0.22, seg: 18, furry: true });
+  const th = inHead(0, -0.13, 0.08), w0 = V(0, 0.86, 0.82);
+  ell([w0.x, w0.y, w0.z], [th.x, th.y - 0.02, th.z], 0.045, 0.11, kind ? 0x8c7966 : white, { over: 0.05, seg: 12, furry: true });
+  // Halsband mit Glocke: Ring quer zum Hals, die Glocke hängt senkrecht unter seinem tiefsten Punkt
+  const nd = V(nb.x - neckA[0], nb.y - neckA[1], nb.z - neckA[2]).normalize(), cc = V(...neckA).lerp(nb, 0.8);
+  const ring = new THREE.TorusGeometry(1, 0.13, 6, 22); ring.scale(0.135, 0.165, 0.16);
+  part(ring, new THREE.Matrix4().compose(cc, new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), nd), ONE), (x, y, z) => (Math.abs(Math.sin(x * 60 + z * 40)) > 0.85 ? 0xc8443a : 0x4a2c1a), false);
+  const dn = V(0, -1, 0).addScaledVector(nd, nd.y).normalize(), bt = cc.clone().addScaledVector(dn, 0.17);
+  part(new THREE.LatheGeometry([[0, 0], [0.072, 0], [0.068, 0.025], [0.056, 0.09], [0.042, 0.13], [0.02, 0.15], [0, 0.155]].map(([r, y]) => new THREE.Vector2(r, y)), 14), new THREE.Matrix4().makeTranslation(bt.x, bt.y - 0.16, bt.z), 0xc9a23a, false);
+  ball(0.022, bt.x, bt.y - 0.165, bt.z, 0x6b5a2e, 6);
+  part(new THREE.TorusGeometry(0.022, 0.007, 4, 10), new THREE.Matrix4().makeTranslation(bt.x, bt.y, bt.z), 0x6b5a2e, false);
+
+  F = H; // ab hier Kopf-Koordinaten
+  const face = kind ? brown : white;
+  // Schädel: breite flache Stirn, zum Maul schmaler; Backen und Unterkiefer geben die Dreiecksform des Rinderkopfs
+  blob(18, (X, Y, Z) => {
+    const a = Y, t = (a + 1) / 2, w = 0.125 - 0.04 * t, h = 0.105 - 0.025 * t;
+    return [Z * w * (X > 0 ? 1 - 0.25 * X * X : 1), X > 0 ? X * h * 0.92 : X * h, 0.24 + a * 0.27];
+  }, null, face, true);
+  for (const s of [-1, 1]) ball(0.075, s * 0.075, -0.045, 0.17, face, 10, true, 0.75, 1, 1.5);
+  ball(0.07, 0, -0.085, 0.38, face, 10, true, 0.95, 0.55, 1.5);
+  // Flotzmaul mit Nüstern (Braunvieh: dunkle Nase im hellen Maulring)
+  if (kind) ball(0.1, 0, -0.015, 0.47, 0xd9cfbf, 14, false, 1.02, 0.82, 0.75);
+  ball(0.095, 0, -0.01, 0.5, kind ? 0x2f2925 : 0xd9a59b, 14, false, 1, 0.78, 0.75);
+  for (const s of [-1, 1]) ball(0.02, s * 0.045, 0.005, 0.556, 0x3a2626, 7, false, 1, 0.7, 0.6);
+  // Augen in leicht vorstehenden Höhlen (Fleckvieh: rotbraune „Brille“ ums Auge)
+  for (const s of [-1, 1]) {
+    ball(0.045, s * 0.105, 0.04, 0.13, kind ? 0x6a5646 : red, 10, true, 0.8, 1, 1.1);
+    ball(0.024, s * 0.137, 0.042, 0.135, 0x1e1512, 9);
+    ball(0.008, s * 0.152, 0.05, 0.145, 0xe8e4da, 5);
+  }
+  // Ohren waagrecht zur Seite (innen heller), Hörner nach außen und oben geschwungen mit dunkler Spitze
+  for (const s of [-1, 1]) {
+    ell([s * 0.06, 0.02, 0.03], [s * 0.27, -0.03, 0.07], 0.055, 0.022, kind ? brown : red, { over: 0.01, taper: 0.15, seg: 10, furry: true });
+    ell([s * 0.11, 0.008, 0.0575], [s * 0.255, -0.026, 0.085], 0.04, 0.012, kind ? 0xe4d9c8 : 0xe9c5b8, { seg: 8 });
+    limb([[s * 0.04, 0.035, 0.03], [s * 0.13, 0.06, 0.02], [s * 0.2, 0.1, 0.04], [s * 0.23, 0.16, 0.08]], [0.032, 0.026, 0.018, 0.009], (x) => (Math.abs(x) > 0.21 ? 0x3b332b : 0xe6dcc3), 7);
+    ball(0.0095, s * 0.23, 0.16, 0.08, 0x3b332b, 5);
+  }
+  // Stirnlocke zwischen den Hörnern
+  for (const [x, z] of [[0, 0.03], [-0.04, 0.05], [0.04, 0.05], [0, 0.08]]) ball(0.042, x, 0.055, z, face, 8, true, 1, 0.7, 1);
   return B.build();
 }
 function makeSled() {

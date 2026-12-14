@@ -1,0 +1,115 @@
+--- a/public/js/scene.js	2026-12-14 08:59:04.921918059 +0100
++++ b/public/js/scene.js	2026-12-14 09:26:37.962497926 +0100
+@@ -5,8 +5,8 @@
+ const QUAL = {
+   niedrig: { name: 'Niedrig', coarse: 0, close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
+   mittel:  { name: 'Mittel', coarse: 0, close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 2048 },
+-  hoch:    { name: 'Hoch', coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, treePx: 12, sparkle: false, powder: true, tex: 4096 },
+-  ultra:   { name: 'Ultra', coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, treePx: 8, sparkle: true, powder: true, tex: 4096 },
++  hoch:    { name: 'Hoch', coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, fill: 8, treePx: 12, sparkle: false, powder: true, tex: 4096 },
++  ultra:   { name: 'Ultra', coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, fill: 10, treePx: 8, sparkle: true, powder: true, tex: 4096 },
+ };
+ const CARRIER_S = CARRIER_SCALE;
+ // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
+@@ -969,7 +969,12 @@
+         float crown = fDen > 0.1 ? 0.6 + 0.8 * tNoise(tp * 0.16) : 1.0; // außerhalb des Waldes ohne Gewicht
+         diffuseColor.rgb = mix(diffuseColor.rgb, mix(uForestCol, vec3(0.09, 0.14, 0.14), ${sunOn ? 'uWinter * smoothstep(4.0, 26.0, snowDepthAt(vWp.y))' : 'uWinter'}) * crown, smoothstep(0.1, 0.7, fDen) * 0.9 * fFar * uRockOn * (1.0 - smoothstep(0.75, 0.9, tSlope))); // senkrechte Felswände ohne Waldfarbe
+         // aus der Nähe: Waldboden etwas dunkler (Schatten und Nadelstreu unter den Kronen), fleckig
+-        if (fDen > 0.12) diffuseColor.rgb *= 1.0 - smoothstep(0.12, 0.6, fDen) * (1.0 - fFar) * uRockOn * (0.16 + 0.22 * tNoise(tp * 0.45));` : ''}
++        if (fDen > 0.12) {
++          float fl = smoothstep(0.18, 0.55, fDen) * (1.0 - fFar) * uRockOn * (1.0 - smoothstep(0.75, 0.9, tSlope));
++          float fn = tNoise(tp * 0.45);
++          vec3 flC = mix(mix(vec3(0.028, 0.045, 0.024), vec3(0.075, 0.065, 0.038), fn), diffuseColor.rgb * (0.5 + 0.25 * fn), uWinter);
++          diffuseColor.rgb = mix(diffuseColor.rgb, flC, fl * 0.85);
++        }` : ''}
+         ${snowOn ? `${forest ? '' : 'float fDen = 0.0;'}
+         // Schneedecke: Winter – wo die Simulation wenig Schnee hat, schaut der Boden durch (Südhänge, Kuppen, tiefe Lagen
+         // zuerst); Sommer – Restschnee oberhalb der Schneegrenze, an Nordhängen länger
+@@ -1630,16 +1635,19 @@
+       for (const pt of p.pts) { const pi = Math.floor(pt.x / BK), pj = Math.floor(pt.z / BK); for (let dj = -n; dj <= n; dj++) for (let di = -n; di <= n; di++) blocked.add((pj + dj) * 8192 + pi + di); }
+     }
+     const tg = G.treeGrid;
++    const FILL = Q.fill || 0, fdat = this.forestTex ? this.forestTex.image.data : null, FNn = fdat ? this.forestTex.image.width : 0;
+     const compAt = (k, i) => {
++      const wide = i >= Q.comp;
+       const a = hash01(k, i, 11) * 6.283, d = 2.6 + hash01(k, i, 12) * 3.6, sc = G.trees[k * 4 + 2];
+-      const x = G.trees[k * 4] + Math.cos(a) * d, z = G.trees[k * 4 + 1] + Math.sin(a) * d;
++      const x = G.trees[k * 4] + (wide ? (hash01(k, i, 11) - 0.5) * 30 : Math.cos(a) * d), z = G.trees[k * 4 + 1] + (wide ? (hash01(k, i, 12) - 0.5) * 30 : Math.sin(a) * d);
++      if (wide && (!fdat || x < 0 || z < 0 || x >= WORLD || z >= WORLD || fdat[Math.floor(z / WORLD * FNn) * FNn + Math.floor(x / WORLD * FNn)] < 60 + hash01(k, i, 17) * 50)) return false;
+       if (x < 0 || z < 0 || x >= WORLD || z >= WORLD || blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK))) return false;
+       const i0 = Math.max(0, Math.floor((x - 8) / tg.CS)), i1 = Math.min(tg.cn - 1, Math.floor((x + 8) / tg.CS)), j0 = Math.max(0, Math.floor((z - 8) / tg.CS)), j1 = Math.min(tg.cn - 1, Math.floor((z + 8) / tg.CS));
+       for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) for (const t of tg.cells[j * tg.cn + ii]) if (!G.treeAlive[t] && Math.hypot(G.trees[t * 4] - x, G.trees[t * 4 + 1] - z) < 8) return false;
+       if (inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) return false;
+-      const s2 = sc * (0.55 + hash01(k, i, 13) * 0.5), jit = 0.85 + hash01(k, i, 16) * 0.3;
++      const s2 = sc * (wide ? 0.7 + hash01(k, i, 13) * 0.55 : 0.55 + hash01(k, i, 13) * 0.5), jit = 0.85 + hash01(k, i, 16) * 0.3;
+       e.set(0, hash01(k, i, 14) * 6.283, 0); q.setFromEuler(e);
+-      v.set(x, th(G, x, z) - 0.3, z); s.set(s2, s2 * (0.9 + hash01(k, i, 15) * 0.25), s2);
++      v.set(x, th(G, x, z) - 0.3, z); const wd = wide ? 1.55 : 1; s.set(s2 * wd, s2 * (0.9 + hash01(k, i, 15) * 0.25), s2 * wd);
+       m.compose(v, q, s); c.setRGB(jit, jit * 1.03, jit * 0.97);
+       return true;
+     };
+@@ -1707,7 +1715,7 @@
+         // Arten 0…TREE_KINDS-1, dazu Latschen und Felsblöcke (smallAt)
+         const NK = TREE_KINDS + 2, mats = Array.from({ length: NK }, () => []), cols = Array.from({ length: NK }, () => []);
+         const push = (kc) => { for (let t = 0; t < 16; t++) mats[kc].push(m.elements[t]); cols[kc].push(c.r, c.g, c.b); };
+-        ch.byKind.forEach((lk, kc) => { for (const k of lk) for (let i = 0; i < Q.comp; i++) if (compAt(k, i)) push(kc); });
++        ch.byKind.forEach((lk, kc) => { for (const k of lk) for (let i = 0; i < Q.comp + FILL; i++) if (compAt(k, i)) push(kc); });
+         smallAt(ch, push);
+         for (let kc = 0; kc < NK; kc++) {
+           const n = cols[kc].length / 3; if (!n) continue;
+@@ -1735,10 +1743,14 @@
+     for (const list of regions) {
+       if (!list.length) continue;
+       const g = imp.geo.clone();
+-      const chunkAttr = new THREE.InstancedBufferAttribute(new Float32Array(list.length), 1), kindAttr = new THREE.InstancedBufferAttribute(new Float32Array(list.length), 1);
+-      g.setAttribute('aChunk', chunkAttr); g.setAttribute('aKind', kindAttr);
+-      const far = new THREE.InstancedMesh(g, imp.mat, list.length);
++      const fm = [], fcol = [], fch = [], fk = [];
++      if (FILL) for (const [k, bi, kind] of list) for (let i = Q.comp; i < Q.comp + FILL; i++) if (compAt(k, i)) { for (let t = 0; t < 16; t++) fm.push(m.elements[t]); fcol.push(c.r, c.g, c.b); fch.push(bi); fk.push(kind); }
++      const nAll = list.length + fch.length; this.fillCount = (this.fillCount || 0) + fch.length;
++      const chunkAttr = new THREE.InstancedBufferAttribute(new Float32Array(nAll), 1), kindAttr = new THREE.InstancedBufferAttribute(new Float32Array(nAll), 1), fillAttr = new THREE.InstancedBufferAttribute(new Float32Array(nAll), 1);
++      g.setAttribute('aChunk', chunkAttr); g.setAttribute('aKind', kindAttr); g.setAttribute('aFill', fillAttr);
++      const far = new THREE.InstancedMesh(g, imp.mat, nAll);
+       list.forEach(([k, bi, kind], idx) => { place(k); far.setMatrixAt(idx, m); far.setColorAt(idx, c); chunkAttr.array[idx] = bi; kindAttr.array[idx] = kind; });
++      if (fch.length) { far.instanceMatrix.array.set(fm, list.length * 16); far.instanceColor.array.set(fcol, list.length * 3); chunkAttr.array.set(fch, list.length); kindAttr.array.set(fk, list.length); fillAttr.array.fill(1, list.length); }
+       far.castShadow = false;
+       far.computeBoundingSphere();
+       this.treeGroup.add(far); this.treeRegions.push(far);
+@@ -1753,7 +1765,7 @@
+     const U = this.treeU;
+     mat.onBeforeCompile = (sh) => {
+       sh.uniforms.uNearTex = U.uNearTex; sh.uniforms.uChunkN = U.uChunkN; sh.uniforms.uSnowTex = this.impSnowU; Object.assign(sh.uniforms, this.treeSnowU);
+-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aChunk; attribute float aKind; uniform sampler2D uNearTex; uniform float uChunkN; varying float vKind; varying float vTreeSnow;' + TREE_VERT_HEAD)
++      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aChunk; attribute float aKind; attribute float aFill; uniform sampler2D uNearTex; uniform float uChunkN; varying float vKind; varying float vTreeSnow;' + TREE_VERT_HEAD)
+         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKind = aKind;\n' + TREE_SNOW + '\nvTreeSnow = treeSnowF;\n#ifdef USE_MAP\nvMapUv.x = (vMapUv.x + aKind) / 4.0;\n#endif')
+         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TREE_WIND);
+       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSnowTex; varying float vTreeSnow;')
+@@ -1761,9 +1773,10 @@
+       sh.vertexShader = sh.vertexShader
+         .replace('#include <project_vertex>', `#include <project_vertex>
+         int tN = int(uChunkN + 0.5), tc = int(aChunk + 0.5);
+-        if (texelFetch(uNearTex, ivec2(tc - (tc / tN) * tN, tc / tN), 0).r > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`);
++        vec4 tNr = texelFetch(uNearTex, ivec2(tc - (tc / tN) * tN, tc / tN), 0);
++        if ((aFill > 0.5 ? tNr.g : tNr.r) > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`);
+     };
+-    mat.customProgramCacheKey = () => 'impostor3';
++    mat.customProgramCacheKey = () => 'impostor4';
+     this.patchSun(mat);
+     mat.needsUpdate = true;
+   },
+@@ -1783,12 +1796,12 @@
+       const d = Math.max(1, Math.hypot(ch.x - p.x, ch.z - p.z, (th(this.G, ch.x, ch.z) - p.y) * 0.5) - half);
+       const size = k / d, near = ch.isNear ? size > px * 0.85 : size > px * 1.15;
+       if (near && !ch.nears) { if (budget-- <= 0) { this.lodMore = true; continue; } this.treeMake.near(ch); }
+-      else if (!near && ch.nears && size < px * 0.5) { if (ch.isNear) { this.treeNear[ch.bi * 4] = 0; changed = true; } this.treeMake.free(ch); ch.isNear = ch.isComp = false; continue; }
++      else if (!near && ch.nears && size < px * 0.5) { if (ch.isNear || ch.isComp) { this.treeNear[ch.bi * 4] = 0; this.treeNear[ch.bi * 4 + 1] = 0; changed = true; } this.treeMake.free(ch); ch.isNear = ch.isComp = false; continue; }
+       if (near !== ch.isNear) { ch.isNear = near; for (const nm of ch.nears) nm.visible = near; this.treeNear[ch.bi * 4] = near ? 255 : 0; changed = true; }
+       // Begleitbäume erst, wenn ein Baum rund dreimal so groß im Bild ist wie an der 3D-Grenze
+-      const comp = near && size > px * (ch.isComp ? 2.6 : 3.2);
++      const comp = near && size > px * (ch.isComp ? 1.7 : 2.1);
+       if (comp && !ch.comps) this.treeMake.comp(ch);
+-      if (comp !== ch.isComp) { ch.isComp = comp; for (const cm of ch.comps) cm.visible = comp; }
++      if (comp !== ch.isComp) { ch.isComp = comp; for (const cm of ch.comps) cm.visible = comp; this.treeNear[ch.bi * 4 + 1] = comp ? 255 : 0; changed = true; }
+       if (near && this.Q.treeShadow) { const cs = Math.hypot(ch.x - c.x, ch.z - c.z) < R + half; for (const nm of ch.nears) nm.castShadow = cs; }
+     }
+     if (changed) this.treeU.uNearTex.value.needsUpdate = true;

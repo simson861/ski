@@ -78,7 +78,7 @@ const REAL = [
       }, [cam, t]);
       await page.waitForTimeout(700); // Schatten, Detailstufen und Bäume nachziehen lassen
       // Füllbäume, Begleitbäume und Straßenband entstehen in Zeitscheiben: abwarten, bis alles in Reichweite steht
-      await waitFor(page, () => !S3.fillNext && !S3.lodMore && !S3.roadsPending(), null, { timeout: 120000, polling: 250 }).catch(() => console.log('  (Landschaft nicht ganz fertig: ' + file + ')'));
+      await waitFor(page, () => !S3.fillNext && !S3.lodMore && !S3.roadsPending() && !S3.townBusy, null, { timeout: 120000, polling: 250 }).catch(() => console.log('  (Landschaft nicht ganz fertig: ' + file + ')'));
       await page.evaluate(() => { if (Bench.cloudStart) S3.clouds.forEach((s, i) => { s.position.x = Bench.cloudStart[i]; }); if (S3.sm) S3.sm.cloudT = 0; S3.frame(0); });
       await page.locator('#game').screenshot({ path: path.join(out, file) });
     };

@@ -371,7 +371,7 @@ const HARNESS = String.raw`(() => {
 
   // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
   const o = JSON.parse(rt.text);
-  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt'];
+  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt', 'razed'];
   for (const k of dropped) delete o[k];
   for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
   for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; }
@@ -458,6 +458,24 @@ const HARNESS = String.raw`(() => {
   }
   setWorld(M);
   R.real = { map: Rg.map, lifts: Rg.lifts.length, feeders: Rg.lifts.filter((l) => l.feeder).length, same: rr.same, diff: rr.diff, run: runDays(deserialize(rr.text), 1) };
+  // Wohnhäuser weichen einem Gebäude (abgelöst, abgerissen) und bleiben nach dem Laden weg; Kirchen bleiben Hindernisse
+  {
+    const Gh = newGame('sandbox', 5, { map: M }), o = R.raze = { plan: null };
+    const cand = Gh.decor.filter((d) => razable(d) && inPlay(d.x, d.z) && !inVillage(d.x, d.z) && !inLake(d.x, d.z, 20));
+    for (const h of cand) {
+      const p = planBuilding(Gh, 'huette', h.x, h.z, h.rot);
+      if (!p.ok) continue;
+      o.plan = { has: p.houses.includes(h), n: p.houses.length, extra: p.houses.reduce((a, d) => a + housePrice(d), 0) };
+      placeBuilding(Gh, p);
+      const t = roundtrip(Gh), G2 = deserialize(t.text);
+      o.gone = !Gh.decor.includes(h);
+      o.reload = !G2.decor.some((d) => Math.abs(d.x - h.x) < 0.05 && Math.abs(d.z - h.z) < 0.05) && G2.razed.length === p.houses.length;
+      o.same = t.same;
+      break;
+    }
+    const k = Gh.decor.find((d) => d.kind === 'kirche' && inPlay(d.x, d.z));
+    o.church = k ? planBuilding(Gh, 'huette', k.x, k.z, k.rot).err : 'keine Kirche';
+  }
   // neues Spiel wird erst nach dem ersten Bauen gespeichert (buildSig): Tage allein ändern nichts, Bauen und Kaufen schon
   const Gn = deserialize(rr.text), sig0 = buildSig(Gn); runDays(Gn, 2);
   const sigDays = buildSig(Gn); let built = false; Gn.money = 1e9;
@@ -783,6 +801,9 @@ if (R.old.ok) check('Alter Spielstand läuft weiter', R.old.run.days === 1 && R.
 check('Echtes Gebiet (' + MAP + ') mit Zubringer', R.real.map === MAP && R.real.feeders > 0, R.real.lifts + ' Lifte, davon ' + R.real.feeders + ' Zubringer');
 check('Echtes Gebiet: Speichern und Laden', R.real.same, R.real.same ? 'gleich' : R.real.diff);
 check('Echtes Gebiet: ein Tag läuft', R.real.run.days === 1 && R.real.run.badNumbers.length === 0, 'Zahlen: ' + list(R.real.run.badNumbers));
+check('Echtes Gebiet: Wohnhaus weicht einem Gebäude', !!R.raze.plan && R.raze.plan.has && R.raze.gone, R.raze.plan ? R.raze.plan.n + ' Häuser, ' + R.raze.plan.extra + ' € Ablöse' : 'kein Bauplatz auf einem Haus gefunden');
+check('Echtes Gebiet: abgerissene Häuser bleiben nach dem Laden weg', !!R.raze.reload && R.raze.same, R.raze.same ? (R.raze.reload ? 'weg' : 'wieder da') : 'Speichern/Laden ungleich');
+check('Echtes Gebiet: Kirche bleibt Hindernis', /steht schon etwas/.test(R.raze.church), R.raze.church);
 check('Neues Spiel: nur Tage vergehen – gilt als unberührt (wird nicht gespeichert)', R.sig.days, R.sig.days ? '2 Tage ohne Bauen' : 'Fingerabdruck hat sich ohne Bauen geändert');
 check('Neues Spiel: Bauen und Grundstückskauf gelten als gebaut', R.sig.built && R.sig.bought, 'Hütte ' + R.sig.built + ', Grundstück ' + R.sig.bought);
 const FW = R.cliff;

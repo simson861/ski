@@ -291,6 +291,27 @@ body.photo #viewbar { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #loading .bar { width: min(240px, 60vw); height: 6px; border-radius: 3px; background: rgba(10, 132, 255, 0.18); overflow: hidden; }
 #loading .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; }
+/* Seitenaufruf (Klasse boot, steht schon im HTML): Der Aufbau läuft am Stück und kann keine Schritte melden. Der Balken
+   füllt sich deshalb nach Zeit und wird dabei immer langsamer; als transform-Animation läuft er auch dann weiter,
+   wenn das Skript den Browser gerade blockiert. */
+#loading.boot .bar i { width: 100%; transform-origin: 0 50%; animation: bootbar 14s linear forwards; }
+/* Seitenaufruf: Statt des Kreisels steht der Schorsch da und sagt in einer Sprechblase wechselnde Sprüche. Die Sprüche
+   stehen untereinander in .says, das Fenster .sayw zeigt immer eine Zeile. Alle 1,8 s rückt die Spalte um eine Zeile
+   weiter (steps = Zahl der Sprüche in app.html, Dauer = Zahl × 1,8 s), dazu blendet die Zeile ein und aus. Beides sind
+   transform-/opacity-Animationen und laufen wie der Balken ohne das Skript. --k (main.js) wählt den ersten Spruch. */
+#loading .fig { display: none; }
+#loading.boot { grid-template-columns: auto auto; column-gap: 12px; align-items: start; }
+#loading.boot .spin { display: none; }
+#loading.boot .fig { display: block; width: 54px; height: 62px; margin-top: 14px; }
+#loading.boot .lt { position: relative; padding: 9px 13px; border-radius: 14px; background: #fff; box-shadow: var(--shadow); color: var(--text); text-align: left; font-size: min(14px, 3.6vw); }
+#loading.boot .lt::after { content: ""; position: absolute; left: -7px; bottom: 9px; border-style: solid; border-width: 6px 8px 6px 0; border-color: transparent #fff transparent transparent; }
+#loading.boot .sayw { height: 1.5em; line-height: 1.5em; overflow: hidden; animation: bootfade 1.8s linear infinite; }
+#loading.boot .says { animation: bootsay 21.6s steps(12) infinite; animation-delay: calc(var(--k, 0) * -1.8s); }
+#loading .says div { white-space: nowrap; }
+#loading.boot .bar { grid-column: 1 / -1; justify-self: center; margin-top: 4px; }
+@keyframes bootsay { to { transform: translateY(-100%); } }
+@keyframes bootfade { 0%, 100% { opacity: 0; } 12%, 88% { opacity: 1; } }
+@keyframes bootbar { 0% { transform: scaleX(0); } 10% { transform: scaleX(0.4); } 25% { transform: scaleX(0.68); } 50% { transform: scaleX(0.86); } 100% { transform: scaleX(0.96); } }
 
 /* Balken, Faktoren, Gedanken */
 .bar { display: inline-block; width: 90px; height: 6px; background: var(--fill2); border-radius: 6px; overflow: hidden; vertical-align: middle; margin: 0 6px; }
@@ -374,6 +395,7 @@ body.ride #toasts { top: calc(96px + var(--sat)); }
 #ridehands .rsk { position: absolute; left: 50%; bottom: 0; width: min(80vw, 64vh, 520px); height: 50vh; transform: translateX(-50%); perspective: 50vh; perspective-origin: 50% 0; }
 #ridehands .rs { position: absolute; bottom: -30%; width: 24%; transform-origin: 50% 100%; will-change: transform; transform: rotateX(72deg); }
 #ridehands .rs.l { left: 20%; } #ridehands .rs.r { right: 20%; }
+#ridehands .rspray { position: absolute; inset: 0; width: 100%; height: 100%; }
 #ridebar .rd-res { margin-top: 6px; font-size: 14px; text-align: center; }
 #ridepad { position: fixed; left: 0; right: 0; bottom: calc(18px + var(--sab)); z-index: 8; display: flex; justify-content: space-between; padding: 0 calc(16px + var(--sar)) 0 calc(16px + var(--sal)); pointer-events: none; }
 #ridepad[hidden] { display: none; }

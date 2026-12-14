@@ -100,6 +100,48 @@ const Sound = {
       else { const f = 2200 + Math.random() * 1800, k = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < k; i++) this.tone(f * (1 + i * 0.06), 0.09, 'sine', 0.012 * zoom, i * 0.11, 1.25); }
     }
   },
+  // ---------- Selbst fahren: Schnee unter den Ski ----------
+  // Dauerklänge aus Rauschen; Lautstärke und Klangfarbe folgen der Fahrt (Sound.ski aus Ride.tick): leises Gleiten,
+  // das mit dem Tempo heller wird, ein Zischen beim Kanten in der Kurve und körniges Kratzen beim Bremsen (Pflug).
+  // Im Tiefschnee neben der Piste klingt alles dumpfer. Gebaut erst bei der ersten Fahrt.
+  skiSetup() {
+    const ac = this.ctx;
+    if (!ac || this.K) return this.K;
+    const sr = ac.sampleRate, n = sr * 2;
+    const smooth = ac.createBuffer(1, n, sr), d = smooth.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    // Kratzen: viele kurze Körner (Schneekristalle unter der Kante, gut 100 je Sekunde) über leisem Grundrauschen
+    const crunch = ac.createBuffer(1, n, sr), c = crunch.getChannelData(0), dec = Math.exp(-1 / (sr * 0.012));
+    let env = 0;
+    for (let i = 0; i < n; i++) { if (Math.random() < 110 / sr) env = 0.5 + Math.random() * 0.5; env *= dec; c[i] = (Math.random() * 2 - 1) * (0.2 + env); }
+    const out = ac.createGain(); out.gain.value = 1; out.connect(ac.destination);
+    const chain = (buf, freq, q) => {
+      const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+      const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+      const g = ac.createGain(); g.gain.value = 0;
+      src.connect(f); f.connect(g); g.connect(out); src.start(0, Math.random() * 1.5);
+      return { f, g };
+    };
+    this.K = { glide: chain(smooth, 700, 0.6), carve: chain(smooth, 2200, 1.4), brake: chain(crunch, 1200, 1.6), t: 0, quiet: true };
+    return this.K;
+  },
+  // r: Zustand der Fahrt (Ride.r) oder null (Fahrt vorbei, Dialog offen); höchstens 20× je Sekunde nachgeführt
+  ski(r) {
+    const ac = this.ctx, K = this.K;
+    if (!r || !this.on || !ac || ac.state !== 'running' || document.hidden || r.lift || r.fall > 0 || r.bike || r.v < 0.5) {
+      if (K && !K.quiet) { K.quiet = true; for (const k of ['glide', 'carve', 'brake']) K[k].g.gain.setTargetAtTime(0, ac.currentTime, 0.08); }
+      return;
+    }
+    const now = ac.currentTime;
+    if (!this.skiSetup() || (!this.K.quiet && now - this.K.t < 0.05)) return;
+    const k = this.K; k.t = now; k.quiet = false;
+    const spd = clamp(r.v / 25, 0, 1), soft = r.off ? 0.6 : 1;
+    const turn = clamp(Math.abs(r.steer) / 0.6, 0, 1) * Math.min(1, r.v / 10), brk = clamp(r.brake, 0, 1) * Math.min(1, r.v / 4);
+    const set = (c, vol, freq) => { c.g.gain.setTargetAtTime(vol, now, 0.06); c.f.frequency.setTargetAtTime(freq, now, 0.1); };
+    set(k.glide, 0.045 * spd ** 0.8 * soft, (r.off ? 380 : 600) + 900 * spd);
+    set(k.carve, 0.14 * turn * soft, (r.off ? 1100 : 1700) + 1000 * spd);
+    set(k.brake, 0.2 * brk, (r.off ? 650 : 850) + 700 * Math.min(1, r.v / 15));
+  },
   play(name) {
     if (!this.on) return;
     switch (name) {
