@@ -1526,7 +1526,7 @@ const UI = {
       for (const k of ['auto', 'niedrig', 'mittel', 'hoch', 'ultra']) {
         const n = k === 'auto' ? 'Auto' : QUAL[k].name;
         q.appendChild(btn((on(k) ? '● ' : '') + n, () => {
-          if (k === 'auto') { Store.set('gipfelglueck-quality', 'auto'); S3.autoQ = true; Game.aq = null; S3.syncSplatRes(); }
+          if (k === 'auto') { Store.set('gipfelglueck-quality', 'auto'); Store.del(AUTOQ_KEY); S3.autoQ = true; Game.aq = null; S3.syncSplatRes(); }
           else S3.setQuality(k);
           this.refreshSheet();
         }, on(k) ? 'primary' : ''));

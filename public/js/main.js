@@ -1,9 +1,14 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.9.0';
+const GAME_VERSION = '3.10.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
+// Auto-Grafik (Game.autoQuality): erst nach UP_WAIT Sekunden ruckelfreiem Lauf eine Stufe hinauf; misslingt der Versuch, der
+// nächste erst nach RETRY_DAYS Tagen (Stufe und Termin liegen in AUTOQ_KEY, die nächste Sitzung beginnt gleich damit).
+// HITCH: so viele der längsten Bilder je Sekunde zählen nicht (einzelne Hänger beim Bauen oder Tageswechsel).
+// HZ_AGE: so lange (ms) gilt der gemessene Bildschirmtakt, bevor eine niedrige Bildrate neu geprüft wird
+const AUTOQ_KEY = 'gipfelglueck-autoq', AUTOQ = { UP_WAIT: 120, RETRY_DAYS: 3, HITCH: 3, HZ_AGE: 30000 };
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
@@ -50,6 +55,7 @@ const Game = {
         else this.preEnd();
         return;
       }
+      if (this.rafTick(now)) return; // Bildschirmtakt messen, bei Bedarf dafür kurz nichts zeichnen
       // Bildrate begrenzen (siehe fpsCap): Bilder dazwischen auslassen. Die Schwelle liegt unter dem Abstand der
       // Bildrate, damit ein Bild im Takt des Bildschirms nicht knapp verworfen wird (120 Hz → 60, 90 Hz bleibt 90).
       const cap = this.fpsCap(now);
@@ -61,7 +67,7 @@ const Game = {
       if (idle && S3.preQ.length) S3.preRun(12);
       if (idle && now - (this.lastDraw || 0) < 500) return;
       if (this.wasIdle && !idle && this.aq) this.aq.warm = 1; // Messfenster nach dem Leerlauf neu beginnen
-      this.wasIdle = idle; this.lastDraw = now;
+      this.wasIdle = idle; this.lastDraw = now; this.drew();
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
       // gemessen wird nur ohne Sparbremse: Mit 30 Bildern pro Sekunde sähe jedes Gerät zu langsam aus
       if (G && !this.demo && !this.skipping && !idle && cap !== 30) { this.autoQuality(raw); Track.frame(raw); }
@@ -222,40 +228,81 @@ const Game = {
     return true;
   },
 
-  // Auto-Grafik: erst die Pixeldichte stufenlos (1,0 … Grenze der Stufe) an die Bildrate anpassen,
-  // reicht das nicht, eine Stufe herunter; bei dauerhaft flüssigem Lauf mit Hysterese wieder hinauf
-  // (nie über die Voreinstellung des Geräts). Gemessen wird in Fenstern von einer Sekunde.
+  // Takt des Bildschirms: Im Stromsparmodus zeichnen iPhones nur 30-mal pro Sekunde, egal wie leicht das Bild ist. Das ist
+  // kein Ruckeln, und eine niedrigere Stufe hülfe nicht. Gemessen wird der Abstand zweier Aufrufe der Bildschleife, wenn
+  // im ersten nichts gezeichnet wurde (Leerlauf, 120-Hz-Bildschirme); reicht das nicht, lässt probeHz() vier Bilder aus.
+  // true = dieses Bild auslassen
+  hz: { v: 0, at: -1e9, s: [], prev: 0, skip: false, probe: 0 },
+  rafTick(now) {
+    const H = this.hz, iv = now - H.prev;
+    if (H.skip && iv > 2 && iv < 40) { // länger: kein Takt, das Gerät rechnet noch am vorigen Bild
+      H.s.push(iv);
+      if (H.s.length >= 3) { H.v = 1000 / Math.min(...H.s); H.at = now; H.s = []; }
+    }
+    H.prev = now; H.skip = true;
+    if (H.probe > 0) { H.probe--; return true; }
+    return false;
+  },
+  drew() { this.hz.skip = false; },
+  probeHz() { const H = this.hz; H.s = []; H.probe = 4; H.at = performance.now(); }, // at auch ohne Ergebnis: sonst mäße es endlos statt herunterzuschalten
+
+  // Auto-Grafik: erst die Pixeldichte stufenlos (1,0 … Grenze der Stufe) an die Bildrate anpassen, reicht das nicht, eine
+  // Stufe herunter (nie über die Voreinstellung des Geräts). Jeder Wechsel baut Bäume und Schatten neu auf und fällt auf,
+  // darum ruhig: heruntergestuft wird nur bei dauerhaft niedriger Bildrate, hinauf höchstens einmal je Sitzung, und das
+  // Gerät merkt sich seine Stufe. Gemessen wird in Fenstern von einer Sekunde.
   autoQuality(raw) {
     if (!S3.autoQ || raw > 0.25 || document.hidden) return;
-    const A = this.aq || (this.aq = { t: 0, n: 0, warm: 4, peak: 60, good: 0, bad: 0, ceil: 9, ceilT: 0, upWait: 20, top: S3.defaultQuality() });
-    if (A.warm > 0) { A.warm -= raw; A.t = A.n = 0; return; }
-    A.t += raw; A.n++;
+    const A = this.aq || (this.aq = { t: 0, f: [], warm: 4, good: 0, bad: 0, ceil: 9, ceilT: 0, ceilW: 30, tried: false, top: S3.defaultQuality() });
+    if (A.warm > 0) { A.warm -= raw; A.t = 0; A.f = []; return; }
+    A.t += raw; A.f.push(raw);
     if (A.t < 1) return;
-    const fps = A.n / A.t, win = A.t; A.t = 0; A.n = 0;
-    // Bezugsrate: höchstens 60, bei gedrosselten Bildschirmen (z. B. 30 Hz) entsprechend weniger
-    A.peak = Math.max(A.peak * 0.99, Math.min(fps, 60));
-    const ref = Math.max(24, A.peak);
+    // Bildrate ohne die längsten Bilder des Fensters
+    const win = A.t, f = A.f.sort((a, b) => a - b), n = Math.max(1, f.length - Math.min(AUTOQ.HITCH, f.length >> 2));
+    let sum = 0; for (let k = 0; k < n; k++) sum += f[k];
+    const fps = n / sum, H = this.hz; A.t = 0; A.f = [];
+    // Bezugsrate: 60, bei gedrosselten Bildschirmen deren Takt. Nie die erreichte Bildrate: Sonst gälte ein zu schwaches
+    // Gerät nach einer Minute als flüssig, käme eine Stufe höher und fiele gleich wieder herunter.
+    if (H.v && fps > H.v * 1.15) H.v = 0; // Stromsparmodus wieder aus
+    const ref = H.v ? clamp(H.v, 24, 60) : 60;
     if (A.ceilT > 0) A.ceilT -= win; else A.ceil = 9;
     const order = ['niedrig', 'mittel', 'hoch', 'ultra'], i = order.indexOf(S3.quality), dpr = S3.dprCur;
     if (fps < ref * 0.85) {
       A.good = 0;
+      if (++A.bad < 2 || (dpr <= 1.01 && !i)) return;
+      // rund 30 Bilder: erst nachsehen, ob der Bildschirm überhaupt mehr zeigt
+      if (fps > 27 && fps < 33 && performance.now() - H.at > AUTOQ.HZ_AGE) { this.probeHz(); A.bad = 1; A.warm = 0.3; return; }
       if (dpr > 1.01) {
-        // Pixelzahl wächst mit dpr² – grob so weit senken, dass die Bildrate wieder passt
+        // Pixelzahl wächst mit dpr² – grob so weit senken, dass die Bildrate wieder passt; jeder Rückfall verdoppelt die
+        // Wartezeit, bis die höhere Pixeldichte wieder versucht wird
         S3.setDpr(dpr * clamp(Math.sqrt(fps / ref), 0.8, 0.94));
-        A.ceil = dpr - 0.06; A.ceilT = 30; A.warm = 0.5; A.bad = 0;
-      } else if (++A.bad >= 3 && i > 0) {
+        A.ceil = dpr - 0.06; A.ceilT = A.ceilW; A.ceilW = Math.min(A.ceilW * 2, 600); A.warm = 0.5; A.bad = 1;
+      } else if (A.bad >= 5) {
         S3.setQuality(order[i - 1], false, true); S3.setDpr(1);
-        A.bad = 0; A.warm = 3; A.upWait = Math.min(A.upWait * 2, 120);
+        A.bad = 0; A.warm = 3;
+        // nach einem misslungenen Versuch erst in ein paar Tagen wieder
+        Store.set(AUTOQ_KEY, JSON.stringify({ q: order[i - 1], next: A.tried ? Date.now() + AUTOQ.RETRY_DAYS * 864e5 : 0 }));
         UI.toast('Grafik automatisch auf „' + QUAL[order[i - 1]].name + '“ gestellt, damit es flüssig läuft.', 'info');
       }
     } else if (fps > ref * 0.95) {
       A.bad = 0; A.good += win;
-      if (dpr < S3.maxDpr() - 0.01 && dpr < A.ceil && A.good >= 3) { S3.setDpr(Math.min(dpr + 0.125, A.ceil)); A.good = 0; A.warm = 0.5; }
-      else if (dpr >= S3.maxDpr() - 0.01 && i < order.indexOf(A.top) && A.good >= A.upWait) {
+      if (dpr < S3.maxDpr() - 0.01) {
+        if (dpr < A.ceil - 0.01 && A.good >= 3) { S3.setDpr(Math.min(dpr + 0.125, A.ceil)); A.good = 0; A.warm = 0.5; }
+      } else if (i < order.indexOf(A.top) && A.good >= AUTOQ.UP_WAIT && !A.tried && Date.now() >= this.autoPin().next) {
         S3.setQuality(order[i + 1], false, true); S3.setDpr(1);
-        A.good = 0; A.warm = 3;
+        A.good = 0; A.warm = 3; A.tried = true;
+        Store.set(AUTOQ_KEY, JSON.stringify({ q: order[i + 1], next: 0 }));
       }
     } else { A.good = 0; A.bad = 0; } // dazwischen: nichts ändern (Hysterese)
+  },
+  // gemerkte Stufe der Auto-Grafik { q, next: frühester neuer Versuch nach oben }
+  autoPin() {
+    try { const p = JSON.parse(Store.get(AUTOQ_KEY) || 'null'); if (p && QUAL[p.q]) return { q: p.q, next: +p.next || 0 }; } catch (e) { /* egal */ }
+    return { q: null, next: 0 };
+  },
+  // Startstufe der Auto-Grafik: Voreinstellung des Geräts oder die niedrigere Stufe, auf der es zuletzt flüssig lief
+  autoStart() {
+    const top = S3.defaultQuality(), p = this.autoPin().q, order = Object.keys(QUAL);
+    return !Bench.on && p && order.indexOf(p) < order.indexOf(top) ? p : top;
   },
 
   setupStart() {

@@ -279,7 +279,7 @@ const S3 = {
     this.lowMem = this.isMobile() && Date.now() - (+Store.get('gipfelglueck-lowmem') || 0) < LOWMEM_DAYS * 864e5;
     const saved = this.lowMem ? 'auto' : Store.get('gipfelglueck-quality');
     this.autoQ = !saved || saved === 'auto';
-    this.setQuality(QUAL[saved] ? saved : this.defaultQuality(), true);
+    this.setQuality(QUAL[saved] ? saved : Game.autoStart(), true);
   },
   // Voreinstellung je Gerät (Auto-Grafik geht nie darüber hinaus)
   // iPads melden sich seit iPadOS 13 wie ein Mac („Macintosh“) – nur die Zahl der Berührpunkte verrät sie. Ohne das

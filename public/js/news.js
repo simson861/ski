@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.10.0', items: [
+    '📱 Ruhigere Grafik auf „Auto“: Das Spiel schaltet nicht mehr ständig zwischen „Niedrig“ und „Mittel“ hin und her. Einzelne Hänger beim Bauen zählen nicht mehr, und nach dem Herunterschalten wird höchstens einmal je Sitzung wieder die höhere Stufe versucht',
+    '🔋 Im Stromsparmodus zeigen iPhones nur 30 Bilder pro Sekunde. Das hält das Spiel nicht mehr für Ruckeln, die Grafik bleibt so schön wie sonst',
+    '💾 Dein Gerät merkt sich, welche Stufe flüssig läuft, und startet beim nächsten Mal gleich damit. Neu versuchen: im Menü unter „Grafikqualität“ auf „Auto“ tippen',
+  ] },
   { v: '3.9.0', items: [
     '🎟️ Faire Ticketpreise: In großen Gebieten wächst der faire Preis nicht mehr endlos mit jedem Pistenkilometer. Die ersten 15 km zählen voll, danach immer weniger; statt 250 € und mehr sind im Winter je nach Ausstattung gut 100 bis 140 € fair. In kleinen Gebieten ändert sich fast nichts. So bleibt Geld auch in späteren Jahren etwas wert',
     '💾 Laufende Spiele: Ist deine Karte jetzt zu teuer, senkt das Spiel sie einmal je Jahreszeit auf einen passenden Preis und sagt dir Bescheid. Dein Kontostand bleibt, wie er ist',

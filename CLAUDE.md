@@ -36,6 +36,7 @@ Check this table before finishing a change. The details are in the sections belo
 | add an external resource or inline code | a deliberate change to `Http::CSP` | `csp-test` |
 | fix a simulation bug | a `sim-test` scenario that reproduces it | – |
 | change balancing or anything that moves money | `tools/economy-sim.js` before and after, averaged over several seeds | – |
+| change the auto quality (`autoQuality`, `rafTick`) | `node tools/quality-test.js` | – |
 | change graphics | `tools/bench-run.js` old/new alternating, `tools/shots.js` before/after | – |
 | add something that moves and casts a shadow while the camera stands still far out (`cam.dist` ≥ 700) | a condition in `S3.shadowTick` (otherwise its shadow only follows every fourth frame) | – |
 | add work that runs in time slices over several frames (like `syncCuts`) | make sure every slice advances (resume where the last one stopped), otherwise it runs forever | `bench-run` (`cutsDone`, cuts only) |
@@ -77,6 +78,7 @@ node tools/camera-test.js               # mouse/keyboard camera (PG_URL=… to u
 node tools/context-test.js              # lost WebGL context: restore, reload with resume, no reload loop, background
 node tools/ipad-test.js                 # iPad user agent: detection, memory on game change, trees near camera only, crash → low-memory start
 node tools/csp-test.js                  # clicks through the game and fails on any Content-Security-Policy violation
+node tools/quality-test.js              # auto quality (Game.autoQuality) with simulated devices: no flapping, 30 Hz low-power mode, remembered level (< 1 s, no browser)
 node tools/economy-sim.js [Saisons] [Seed]   # headless career bot, prints money/profit/tax per season
 node tools/model-check.js [filter]      # every carrier/figure (mid, far, near), rescue vehicle and modern station: loose parts (gap > 2 cm), triangle LIMITS
 node tools/track-report.js <unpacked ZIP folder> [--bot economy.txt] [--heute JJJJ-MM-TT]   # report from the admin "Auswertung" download (--beispiel <folder> writes sample data)
@@ -230,6 +232,7 @@ New JS files must be added both as a `<script>` in `templates/app.html` and to `
   - `ctxLost`: the WebGL context is gone (`setupContextLoss`). The frame loop draws nothing and the clock stops. If the browser restores the context, three.js re-uploads everything by itself. If not within `CTX_WAIT` ms while visible, the game saves and reloads; `sessionStorage` `pg-resume` reopens the same slot and camera (`resume()`). A second loss within 60 s shows a „Neu laden“ button instead of reloading again.
 - **Power use (phones get warm, battery):** every drawn frame costs energy, so the frame loop draws no more than needed.
   - `Game.fpsCap(now)` limits the frame rate by skipping `requestAnimationFrame` callbacks: phones and tablets at most 60 (many screens run at 120 Hz), the start screen 30, desktop unlimited. „Akku sparen“ (`Game.saver`, menu under „Grafikqualität“, `Store` key `gipfelglueck-saver`) draws 30 while nobody moves the camera (`lastInput`, `camWatch`), never during the self-ride. Auto quality and `Track.frame` do not measure while the 30 cap is active.
+  - Auto quality (`Game.autoQuality`, constants in `AUTOQ`): one-second windows without their longest frames; first pixel ratio, then one level down. The reference rate is 60 or the measured display rate (`rafTick`/`probeHz`: 30 Hz in iOS low-power mode), never the achieved frame rate (until 3.9.0 it decayed towards it, so weak phones were raised and dropped again). At most one attempt upwards per session; the level is remembered in `Store` key `gipfelglueck-autoq` (`autoPin`/`autoStart`), a failed attempt blocks the next for `RETRY_DAYS`. Check changes with `tools/quality-test.js`.
   - Idle (`isIdle`): paused, camera still, no particles or precipitation → two frames per second.
   - `S3.shadowTick()` decides when the shadow map is redrawn (`shadowMap.autoUpdate` is off, except in the benchmark): every frame while the camera moves, close up (`cam.dist` < 700, figures cast shadows), in photo mode, on the self-ride, at speed 4× and 8× and when the sun jumps; otherwise every fourth frame (every second at speed 2× or while a shadow-map texel is smaller than 1 m, i.e. on „Hoch“/„Ultra“).
   - `S3.syncCuts()` builds the cut meshes in slices of ~6 ms and resumes at `cutAt`. Until 3.0.0 every slice started at the first building, so from about 80 buildings (far fewer on a phone) checking the finished ones used up the whole slice: the rest was never built and the slice ran in every frame forever.
