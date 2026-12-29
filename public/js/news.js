@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.9.0', items: [
+    '🎟️ Faire Ticketpreise: In großen Gebieten wächst der faire Preis nicht mehr endlos mit jedem Pistenkilometer. Die ersten 15 km zählen voll, danach immer weniger; statt 250 € und mehr sind im Winter je nach Ausstattung gut 100 bis 140 € fair. In kleinen Gebieten ändert sich fast nichts. So bleibt Geld auch in späteren Jahren etwas wert',
+    '💾 Laufende Spiele: Ist deine Karte jetzt zu teuer, senkt das Spiel sie einmal je Jahreszeit auf einen passenden Preis und sagt dir Bescheid. Dein Kontostand bleibt, wie er ist',
+    '🥊 Auch das Nachbargebiet verlangt keine Fantasiepreise mehr',
+  ] },
   { v: '3.8.0', items: [
     '👋 Starthilfe im freien Bauen: Schorsch zeigt dir in drei kurzen Schritten, wie du den ersten Lift und die erste Piste baust. Wer das schon kann, tippt auf „Überspringen“',
     '⛷️ Klappt die erste Piste im freien Bauen nicht, weil sie bergauf geht oder zu flach ist, sagt dir der Bauhinweis, wo du am besten anfängst',

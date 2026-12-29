@@ -296,8 +296,9 @@ function computeDemand(G) {
     f.snow = 0.55 + 0.45 * (n ? q / n : 0);
   } else f.snow = 1;
   f.rep = 0.35 + G.reputation * 1.3;
-  const fair = (W ? 24 : 18) + km * 1.6 + diffs.size * 2.5 + (G.lifts.some((l) => LIFTS[l.type].group === 'kabine' || LIFTS[l.type].group === 'pendel') ? 5 : 0) + G.lifts.reduce((m, l) => Math.max(m, liftComfort(l)), 0) * 4 + Math.min(8, gastro.length * 1.2) + attractions * 2 + (freeN ? 2 : 0) + (G.seals ? G.seals.length * 1.5 : 0);
+  const fair = (W ? 24 : 18) + fairKm(km) + diffs.size * 2.5 + (G.lifts.some((l) => LIFTS[l.type].group === 'kabine' || LIFTS[l.type].group === 'pendel') ? 5 : 0) + G.lifts.reduce((m, l) => Math.max(m, liftComfort(l)), 0) * 4 + Math.min(8, gastro.length * 1.2) + fairAttr(attractions) + (freeN ? 2 : 0) + (G.seals ? G.seals.length * 1.5 : 0);
   r.fair = Math.round(fair);
+  r.fairCut = km * FAIR_KM.per - fairKm(km) + attractions * FAIR_ATTR.per - fairAttr(attractions); // so viel höher war er bis 3.8.0 (adaptPrice)
   // Konkurrenz: Angebot und Preis im Vergleich zum Nachbargebiet (1 = gleichauf)
   // Im Skiverbund (gemeinsamer Skipass über die Verbindungsbahn) bringt das Nachbargebiet stattdessen Gäste – je größer es ist, desto mehr
   let fairV = fair;
@@ -340,8 +341,23 @@ function computeDemand(G) {
   return r;
 }
 
+// Spielstände bis 3.8.0: Der faire Preis großer Gebiete war viel höher. Einmal je Jahreszeit (G.oldPrice) einen Preis über dem
+// neuen fairen Preis senken, sonst blieben über Nacht die Gäste aus: auf den fairen Preis, wer vorher schon teurer als fair war,
+// bleibt im selben Verhältnis darüber. true = Preis geändert
+function adaptPrice(G, d) {
+  if (!G.oldPrice || !G.oldPrice.includes(G.season) || !isFinite(d.fair) || !(d.fair > 0)) return false;
+  G.oldPrice = G.oldPrice.filter((s) => s !== G.season);
+  const p = Math.max(d.fair, Math.round(G.price * d.fair / (d.fair + d.fairCut)));
+  if (p >= G.price) return false;
+  G.priceNote = '🎟️ Der faire Ticketpreis großer Gebiete ist jetzt niedriger (bei dir ca. ' + d.fair + ' €). Damit weiter Gäste kommen, kostet deine Karte nun ' + p + ' € statt ' + G.price + ' €.';
+  msg(G, G.priceNote, 'info'); // beim Laden ist die Oberfläche noch nicht so weit: Game.load zeigt priceNote (wird nicht gespeichert)
+  G.price = p;
+  return true;
+}
+
 function computePlan(G) {
-  const d = computeDemand(G);
+  let d = computeDemand(G);
+  if (adaptPrice(G, d)) d = computeDemand(G);
   const k = Math.max(1, Math.ceil(d.total / 450));
   G.plan = { ...d, k, objs: Math.ceil(d.total / k), spawned: 0, nightObjs: Math.ceil(d.night / k), nightSpawned: 0 };
   G.forecast = d;

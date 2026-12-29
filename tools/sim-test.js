@@ -371,7 +371,7 @@ const HARNESS = String.raw`(() => {
 
   // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
   const o = JSON.parse(rt.text);
-  const dropped = ['tgen', 'planted', 'prices', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt', 'razed'];
+  const dropped = ['tgen', 'planted', 'prices', 'oldPrice', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt', 'razed'];
   for (const k of dropped) delete o[k];
   for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
   for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; }
@@ -379,6 +379,18 @@ const HARNESS = String.raw`(() => {
   for (const p of o.paths) { p.groom = []; p.cannon = []; }
   try { const G3 = deserialize(JSON.stringify(o)); R.old = { ok: true, run: runDays(G3, 1), reputation: G3.reputation, village: !!G3.village }; }
   catch (e) { R.old = { ok: false, err: String(e && e.stack || e) }; }
+
+  // 4b) Ticketpreis (3.9.0): Der faire Preis wuchs mit jedem Pistenkilometer ohne Grenze (bis 300 €). Kleine Gebiete wie früher,
+  //     große gedeckelt; Stände bis 3.8.0 bekommen je Jahreszeit einmal einen passenden Preis, neue Stände nie.
+  {
+    const adapt = (price, old) => { const g = { price, season: 'winter', day: 0, time: 0, log: [], oldPrice: old }, ch = adaptPrice(g, { fair: 120, fairCut: 80 }); return [g.price, ch, (g.oldPrice || []).join()].join('/'); };
+    const oNew = JSON.parse(rt.text), oOld = JSON.parse(rt.text); delete oOld.oldPrice; oOld.price = 400;
+    const gOld = deserialize(JSON.stringify(oOld)), gNew = deserialize(JSON.stringify({ ...oNew, price: 400 }));
+    R.fair = { small: [fairKm(5), fairKm(15), fairAttr(4)].map((v) => +v.toFixed(2)), big: [fairKm(100), fairKm(1000), fairAttr(500)].map((v) => +v.toFixed(1)),
+      mono: Array.from({ length: 200 }, (_, k) => fairKm(k + 1) >= fairKm(k)).every(Boolean),
+      adapt: [adapt(190, ['winter', 'summer']), adapt(260, ['winter']), adapt(90, ['winter']), adapt(190, ['summer']), adapt(190, undefined)],
+      load: gOld.price < 400 && gOld.price >= gOld.forecast.fair && gOld.oldPrice.join() === 'summer' && gNew.price === 400, again: deserialize(serialize(gOld)).price === gOld.price, loadInfo: gOld.price + ' € bei fair ' + gOld.forecast.fair + ' €' };
+  }
 
   // 5) echtes Gebiet mit Zubringerlift: Speichern und Laden samt Karte, ein Tag läuft
   const M = Maps.prepare(JSON.parse(__mapJson)); Maps.cache[M.id] = M;
@@ -796,6 +808,8 @@ check('Benchmark-Gebiet aufgebaut', R.bench.lifts === 10 && R.bench.paths >= 10,
 scenario('Karriere (Benchmark-Gebiet)', R.bench.run);
 check('Speichern und Laden ergibt denselben Stand', R.save.same, R.save.same ? R.save.len + ' Zeichen' : R.save.diff);
 scenario('Nach dem Laden', R.loaded);
+check('Fairer Preis: klein wie früher, groß gedeckelt', R.fair.small.join() === '8,24,8' && R.fair.big[0] < 56 && R.fair.big[1] <= 56 && R.fair.big[2] <= 20 && R.fair.mono, 'klein ' + R.fair.small.join(', ') + ' €, groß ' + R.fair.big.join(', ') + ' €');
+check('Ticketpreis alter Spielstände: einmal je Jahreszeit angepasst', R.fair.adapt.join(' ') === '120/true/summer 156/true/ 90/false/ 190/false/summer 190/false/' && R.fair.load && R.fair.again, R.fair.adapt.join(' ') + ', geladen: ' + R.fair.loadInfo);
 check('Alter Spielstand ohne neuere Felder lädt', R.old.ok, R.old.ok ? 'Bewertung ' + R.old.reputation + ', Dorf ' + (R.old.village ? 'da' : 'fehlt') : R.old.err.split('\n').slice(0, 4).join(' | '));
 if (R.old.ok) check('Alter Spielstand läuft weiter', R.old.run.days === 1 && R.old.run.badNumbers.length === 0 && R.old.run.guests[0] > 0, 'Gäste ' + R.old.run.guests.join(', ') + ', Zahlen: ' + list(R.old.run.badNumbers));
 check('Echtes Gebiet (' + MAP + ') mit Zubringer', R.real.map === MAP && R.real.feeders > 0, R.real.lifts + ' Lifte, davon ' + R.real.feeders + ' Zubringer');

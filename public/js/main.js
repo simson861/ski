@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.8.0';
+const GAME_VERSION = '3.9.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 
@@ -495,6 +495,7 @@ const Game = {
         this.preBegin(() => {
           if (view) UI.toast('👀 Du siehst dir das Skigebiet von <b>' + escapeHtml(view.name) + '</b> an. Schau dich um, tippe Pisten, Lifte und Gäste an – gespeichert wird hier nichts.', 'info', null, 8000);
           else UI.toast('Willkommen zurück! ' + (G.season === 'winter' ? 'Winter' : 'Sommer') + ' ' + G.year + ', Tag ' + (G.day + 1) + '. Drücke ▶ zum Weiterspielen.', 'good');
+          if (G.priceNote && !view) UI.toast(G.priceNote, 'info', null, 15000);
         });
       } catch (e) {
         console.error(e);

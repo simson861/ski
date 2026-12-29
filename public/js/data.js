@@ -275,6 +275,11 @@ const BLEVELS = {
 // ---------- Wirtschaft im späten Spiel (Werte per tools/economy-sim.js eingestellt) ----------
 // Liftpersonal pro Betriebstag (Kasse, Ein- und Ausstieg, Technik) – große Bahnen brauchen viel mehr Leute
 const LIFT_STAFF = { teppich: 50, teller: 100, schlepp: 150, sessel2: 400, sessel4: 600, sessel6: 1300, sessel8: 1600, gondel: 2400, kombi: 2600, funitel: 3200, dreis: 3800, pendel: 2800, standseil: 2800 };
+// Fairer Ticketpreis: Pistenkilometer und Attraktionen zählen anfangs voll (PER € je km bzw. Punkt bis zum Betrag LIN),
+// danach immer weniger und zusammen nie mehr als MAX €. Vorher ohne Grenze: Gebiete mit 100 km kamen auf 250–300 € je Karte.
+const FAIR_KM = { per: 1.6, lin: 24, max: 56 }, FAIR_ATTR = { per: 2, lin: 10, max: 20 };
+const fairPart = (F, n) => { const v = n * F.per, r = F.max - F.lin; return v <= F.lin ? v : F.lin + r * (1 - Math.exp((F.lin - v) / r)); };
+const fairKm = (km) => fairPart(FAIR_KM, km), fairAttr = (n) => fairPart(FAIR_ATTR, n);
 // Wareneinsatz: Anteil vom Umsatz für Essen und Getränke, Zimmer, Leihgeräte und das Personal dort
 const GOODS = { gastro: 0.45, hotel: 0.5, service: 0.35 };
 // Gewinnsteuer am Saisonende auf den Gewinn nach Investitionen: [bis Betrag, Satz]
@@ -673,7 +678,7 @@ const TRENDS = {
 // Konkurrenz: Namen des Nachbargebiets, Wachstum der Pistenkilometer je Jahr, Obergrenze
 const RIVAL_NAMES = ['Kaiserjoch', 'Silbertal', 'Hochfirst', 'Almkogel', 'Zirbenkar', 'Gamsleiten', 'Sonnwendjoch', 'Weißhorn'];
 const RIVAL_KM0 = 12, RIVAL_GROW = [3, 5], RIVAL_MAX = 70;
-const rivalFair = (R, winter) => (winter ? 42 + R.km * 1.6 : 30 + R.km * 0.9);
+const rivalFair = (R, winter) => (winter ? 42 + fairKm(R.km) : 30 + fairKm(R.km) * 0.56);
 const rivalPrice = (R, winter) => Math.round(rivalFair(R, winter) * R.pf);
 // Skiverbund mit dem Nachbargebiet: Vertrag (cost) plus tägliche Abgabe; braucht eine Kabinen- oder Pendelbahn, deren Bergstation
 // höchstens edge m vom Rand des bebaubaren Gebiets und mindestens rise m über dem Tal liegt. Danach bringt das Nachbargebiet Gäste statt sie abzuziehen.
