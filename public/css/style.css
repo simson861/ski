@@ -60,6 +60,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 /* über einem Dialog: Meldungen nur zeigen, Klicks gehen an den Dialog darunter */
 body:has(#modal:not([hidden])) .toast { pointer-events: none; }
 /* bei offenem Dialog ganz an den oberen Rand (die HUD-Leiste ist dann ohnehin verdeckt) */
+/* unter dem Tutorial (--tuth: seine Höhe, Tutorial.show); beim Selbstfahren ist es ausgeblendet */
+body:has(#tut:not([hidden])):where(:not(.ride)) #toasts { top: calc(var(--hudh, 52px) + var(--tuth, 104px) + 12px + var(--sat)); }
 body:has(#modal:not([hidden])) #toasts { top: calc(8px + var(--sat)); }
 .toast.out { opacity: 0; transform: translateY(-8px) scale(0.98); }
 @keyframes tin { from { opacity: 0; transform: translateY(-12px) scale(0.96); } }
@@ -280,7 +282,6 @@ body.photo #viewbar { display: none; }
 #tut .btn.primary { background: #fff; color: var(--accent); }
 #tut .btnrow { margin-top: 8px; clear: both; }
 #tut .tut-fig { float: left; width: 40px; height: 46px; margin: 0 10px 2px -2px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25)); }
-#tut:not([hidden]) ~ #toasts { top: calc(var(--hudh, 52px) + 116px + var(--sat)); }
 .tut-hl { animation: hl 1.2s ease-in-out infinite; position: relative; z-index: 2; }
 @keyframes hl { 0%, 100% { box-shadow: 0 0 0 0 rgba(10, 132, 255, 0.7); } 50% { box-shadow: 0 0 0 6px rgba(10, 132, 255, 0), 0 0 22px 6px rgba(10, 132, 255, 0.55); } }
 .round.pulse { animation: hl 1.4s ease-in-out infinite; }

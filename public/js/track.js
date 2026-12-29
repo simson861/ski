@@ -219,7 +219,7 @@ const Track = {
   // Tutorial-Schritt erreicht (jeder Schritt einmal je Spiel), übersprungen oder fertig
   tut(G, abbruch) {
     try {
-      const i = G.tutorial, n = TUT_STEPS.length;
+      const i = G.tutorial, n = tutSteps(G).length;
       if (i === undefined || i < 0) return;
       const aktion = abbruch ? 'abbruch' : i >= n ? 'fertig' : 'erreicht', k = G.seed + ':' + i + ':' + aktion;
       if (this.lastTut === k) return;

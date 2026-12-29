@@ -84,7 +84,7 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Die Tagesbilanz zeigt Einnahmen und Ausgaben.
   - Statistik pro Piste, dazu Warnungen bei Sackgassen.
   - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
-- **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen**.
+- **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen** (mit kurzer Starthilfe).
 - **Gästebuch** (nur angemeldet, Startbildschirm und Menü): kurze Einträge (bis 500 Zeichen) mit Lob, Ideen oder Fehlern; alle Angemeldeten sehen die letzten 200. Admins können Einträge löschen.
 - **Hall of Fame** (Startbildschirm und Menü → Spiel): eine Gesamtliste der Top 50 – je Spieler das beste Skigebiet aus Karriere-Spielen mit Pistenkilometern, Gebiet und höchstem Kontostand, Medaillen für Platz 1–3. Gezeigt wird der **Nickname**, den jeder Spieler beim ersten Öffnen nach der Anmeldung wählt (änderbar in der Hall of Fame und unter Menü → Spiel; Spieler ohne Nickname erscheinen mit Vorname und Anfangsbuchstabe); wer nicht erscheinen möchte, nimmt dort den Haken heraus. Mit 👀 siehst du dir das Skigebiet eines anderen Spielers an (sein bester Karriere-Spielstand auf diesem Gebiet): Es läuft wie ein normales Spiel, du kannst dich umschauen und alles antippen, aber es gibt keine Bauleiste und nichts wird gespeichert; „Zurück“ führt zum Startbildschirm.
 - **Neuigkeiten:** Unten auf dem Startbildschirm steht, was in den letzten Versionen neu ist (`public/js/news.js`, bei jeder Version ergänzen).

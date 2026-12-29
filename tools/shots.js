@@ -73,7 +73,7 @@ const REAL = [
         }
         if (c.sun) { S3.updateLighting(0); const d = S3.sunDir; S3.cam.yaw = Math.atan2(d.x, -d.z); } // Kamera blickt zur Sonne
         if (c.y === undefined) S3.cam.y = th(Game.G, S3.cam.x, S3.cam.z);
-        for (const k of ['#hud', '#toolbar', '#tray', '#hint', '#b-compass', '#b-tilt', '#toasts']) { const e = document.querySelector(k); if (e) e.style.visibility = 'hidden'; }
+        for (const k of ['#hud', '#toolbar', '#tray', '#hint', '#b-compass', '#b-tilt', '#toasts', '#tut']) { const e = document.querySelector(k); if (e) e.style.visibility = 'hidden'; }
         if (Bench.cloudStart) S3.clouds.forEach((s, i) => { s.position.x = Bench.cloudStart[i]; });
       }, [cam, t]);
       await page.waitForTimeout(700); // Schatten, Detailstufen und Bäume nachziehen lassen

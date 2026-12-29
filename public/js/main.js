@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.7.0';
+const GAME_VERSION = '3.8.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 
@@ -388,8 +388,7 @@ const Game = {
       // überschreibt keinen alten Spielstand
       this.fresh = buildSig(G);
       this.preBegin(() => {
-        if (mode === 'karriere') Tutorial.start(G);
-        else UI.toast('🏗️ Freies Bauen: Das ganze Gebiet gehört dir, Geld spielt keine Rolle.', 'good', null, 7000);
+        Tutorial.start(G, true); // im freien Bauen nur die kurze Starthilfe (SANDBOX_STEPS)
         if (CURMAP && CURMAP.climate && CURMAP.climate.note) setTimeout(() => UI.toast(escapeHtml(CURMAP.climate.note), 'info', null, 12000), 1200);
       });
     }, 30);

@@ -553,7 +553,7 @@ function planPath(G, type, ctrl, width, editOf) {
     const d = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
     len += d;
     const dh = pts[k].y - pts[k + 1].y;
-    if (dh < -5 && !flat && !hike) { res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
+    if (dh < -5 && !flat && !hike) { res.uphill = true; res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
     sl.push(Math.abs(dh) / d);
     if (dh < 0) res.climb = (res.climb || 0) - dh;
   }
@@ -579,7 +579,7 @@ function planPath(G, type, ctrl, width, editOf) {
   if (type === 'schlitten' && len > 3000) { res.err = 'Eine Rodelbahn darf höchstens 3 km lang sein.'; return res; }
   // Mindestgefälle je nach Länge (ca. 2 %), damit auch kurze Übungshänge am Förderband gehen; Wanderwege dürfen fast eben sein, Schlitten brauchen 5 %
   const minDrop = hike ? 0 : Math.max(2, len * (type === 'schlitten' ? 0.05 : 0.02));
-  if (!flat && res.drop < minDrop) { res.err = 'Zu wenig Gefälle: Die Strecke fällt nur ' + Math.max(0, Math.round(res.drop)) + ' m, nötig sind mindestens ' + Math.ceil(minDrop) + ' m.'; return res; }
+  if (!flat && res.drop < minDrop) { res.uphill = true; res.err = 'Zu wenig Gefälle: Die Strecke fällt nur ' + Math.max(0, Math.round(res.drop)) + ' m, nötig sind mindestens ' + Math.ceil(minDrop) + ' m.'; return res; }
   // Grundstück
   for (const p of pts) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }

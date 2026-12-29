@@ -453,7 +453,11 @@ const UI = {
           if (sn[sn.length - 1]) ends.push('Ende: ' + escapeHtml(sn[sn.length - 1]));
           if (!d.flat && inValley(G, p.pts[p.pts.length - 1].x, p.pts[p.pts.length - 1].z)) ends.push('endet im Tal ✅');
           if (ends.length) s += '<br><small>🔗 ' + ends.join(' · ') + '</small>';
-        } else if (p) s += '⚠️ ' + escapeHtml(p.err);
+        } else if (p) {
+          s += '⚠️ ' + escapeHtml(p.err);
+          // Starthilfe im freien Bauen, bis die erste Piste steht (planPath: uphill = geht bergauf oder fällt zu wenig)
+          if (p.uphill && t.type === 'piste' && isSandbox(G) && !G.paths.some((q) => q.type === 'piste')) s += '<br><small>💡 Nimm die Punkte mit ↶ zurück und fang <b>oben am Berg</b> an, am besten an einer Bergstation. Dann nur noch bergab.</small>';
+        }
         s += '<br><small class="tipline">Strecke antippen: Punkt einfügen · daneben: verlängern · Punkt antippen: auswählen/entfernen · ziehen: verschieben</small>';
         if (p && p.pts && p.pts.length > 2) {
           let dist = 0; const pr = [], cum = [];

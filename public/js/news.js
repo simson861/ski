@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.8.0', items: [
+    '👋 Starthilfe im freien Bauen: Schorsch zeigt dir in drei kurzen Schritten, wie du den ersten Lift und die erste Piste baust. Wer das schon kann, tippt auf „Überspringen“',
+    '⛷️ Klappt die erste Piste im freien Bauen nicht, weil sie bergauf geht oder zu flach ist, sagt dir der Bauhinweis, wo du am besten anfängst',
+    '💬 Meldungen verdecken das Tutorial nicht mehr, sie erscheinen jetzt darunter',
+  ] },
   { v: '3.7.0', items: [
     '🎄 Weihnachtszeit: Vom 1. Advent bis Dreikönig (6. Januar) steht in jedem Ort der Karte – Stadt, Dorf und Weiler – ein großer Weihnachtsbaum mit Lichterkette, Kugeln, Stern und Geschenken, in den Dörfern und Städten hinter einem geschmückten Zaun. Drumherum je nach Ortsgröße: Krippe mit Stern von Bethlehem, Glühweinstand, Feuerkorb, Schneemann, Leuchtrentier mit Schlitten, Nussknacker, Tännchen im Kübel sowie Masten mit Herrnhuter Sternen und Lichterketten bis hinauf in den Baum. Am Adventskranz brennt jede Woche eine Kerze mehr. Die Lichter leuchten und funkeln am Tag wie in der Nacht; nachts liegt ihr warmer Schein auf dem Schnee. Auf dem Startbildschirm gilt das echte Datum',
     '🏚️ Bauen, wo schon ein Haus steht: Steht auf einer echten Karte ein Wohnhaus genau dort, wo deine Liftstation, Hütte oder Alm hin soll, kaufst du es beim Bau mit ab und lässt es abreißen. Der Bauhinweis sagt, wie viele Häuser weichen und was das kostet (ein normales Haus rund 17.000 €). Kirchen und besondere Gebäude bleiben stehen',

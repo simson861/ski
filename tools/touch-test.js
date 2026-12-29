@@ -384,6 +384,25 @@ const PATH_NAME = { wander: 'Wanderweg', piste: 'Piste' };
       const ok = /parallel/.test(t.help) && /Doppeltipp/.test(t.help) && /Zwei-Finger-Tipp/.test(t.help) && /Pinsel/.test(t.help) && /parallel/.test(t.tut) && /Bergstation/.test(t.tut) && /Tippe/.test(t.tut);
       check('Hilfe und Tutorial beschreiben die Gesten', ok, ok ? 'ja' : 'Text fehlt');
     }
+    // 11) Starthilfe im freien Bauen: Lift, Piste, fertig; Tipp bei bergauf gezeichneter erster Piste
+    {
+      const r = await page.evaluate(() => {
+        const G = S3.G, box = document.querySelector('#tut'), lifts = G.lifts, paths = G.paths, o = {};
+        try {
+          G.lifts = []; G.paths = [];
+          Tutorial.start(G, true); o.s1 = !box.hidden && /1\/3/.test(box.textContent) && /Lift/.test(box.textContent);
+          UI.setTool({ kind: 'path', type: 'piste', width: 30, ctrl: [[0, 0], [100, 0]], snaps: [], added: [] });
+          UI.tool.plan = { ok: false, err: 'Zwischendurch geht es bergauf.', uphill: true }; UI.hint();
+          o.tip = /oben am Berg/.test(document.querySelector('#hint').textContent);
+          UI.cancelTool();
+          G.lifts = [{ feeder: false }]; Tutorial.check(G); o.s2 = /2\/3/.test(box.textContent) && /Piste/.test(box.textContent);
+          G.paths = [{ type: 'piste' }]; Tutorial.check(G); o.s3 = /3\/3/.test(box.textContent);
+          box.querySelector('.btn.primary').click(); o.end = box.hidden && G.tutorial === -1;
+        } finally { G.lifts = lifts; G.paths = paths; G.tutorial = -1; box.hidden = true; }
+        return o;
+      });
+      check('Starthilfe im freien Bauen', r.s1 && r.tip && r.s2 && r.s3 && r.end, JSON.stringify(r));
+    }
     check('Keine Konsolenfehler', !errors.length, errors.length ? errors.slice(0, 3).join(' | ') : 'keine');
   } catch (e) {
     check('Testlauf', false, e.message.split('\n')[0]);
