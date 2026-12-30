@@ -118,10 +118,10 @@ Object.assign(S3, {
     let nx = 0, ny = 0, nz = 0; for (let m = 0; m < 4; m++) { const o = g + (m & 1) * 3 + (m >> 1) * mn * 3; nx += N[o] * w[m]; ny += N[o + 1] * w[m]; nz += N[o + 2] * w[m]; }
     const e = 1.2, sx = -nx / ny + (res(x + e, z) - res(x - e, z)) / (2 * e), sz = -nz / ny + (res(x, z + e) - res(x, z - e)) / (2 * e), sl = Math.hypot(sx, sz), L = 1 / Math.hypot(sl, 1);
     out[0] = x; out[1] = y; out[2] = z; out[3] = -sx * L; out[4] = L; out[5] = -sz * L;
-    const rock = (out[6] = smoothstep(1, 1.9, sl));
+    const rock = (out[6] = felsOhne(x, z) ? 0 : smoothstep(1, 1.9, sl));
     if (rau && rock > 0) { // Kalk: Pfeiler und senkrechte Risse (Rauschen in der Karte: an der Wand lotrecht), schwache waagrechte Bänke
       const nz1 = this.cliffNoise || (this.cliffNoise = makeNoise(9091)), cr = Math.abs(nz1.n2(x / 6.5 + 40, z / 6.5) * 2 - 1);
-      const d = rock * ((nz1.fbm(x / 9, z / 9, 2) - 0.5) * 3.2 - (1 - smoothstep(0, 0.22, cr)) * 1.3 + (nz1.n2(y / 2.6, (x + z) / 40) - 0.5) * 0.9);
+      const st = smoothstep(1.4, 3.6, sl), d = rock * ((nz1.fbm(x / 9, z / 9, 2) - 0.5) * (0.8 + 2.4 * st) - (1 - smoothstep(0, 0.22, cr)) * 1.3 * st + (nz1.n2(y / 2.6, (x + z) / 40) - 0.5) * 0.9);
       out[0] += out[3] * d; out[1] += out[4] * d; out[2] += out[5] * d;
     }
     return out;
@@ -148,7 +148,7 @@ Object.assign(S3, {
         nx += (mx / ml - nx) * f; ny += (my / ml - ny) * f; nz += (mz / ml - nz) * f; const q = Math.hypot(nx, ny, nz) || 1; nx /= q; ny /= q; nz /= q;
       }
       const u = a / n, v = b / n, w = (inn[0] * (1 - u) + inn[1] * u) * (1 - v) + (inn[2] * (1 - u) + inn[3] * u) * v;
-      B.p.push(Q[p] - c.x, Q[p + 1], Q[p + 2] - c.z); B.n.push(nx, ny, nz); B.w.push(w * w * (3 - 2 * w));
+      B.p.push(Q[p] - c.x, Q[p + 1], Q[p + 2] - c.z); B.n.push(nx, ny, nz); B.w.push(felsOhne(Q[p], Q[p + 2]) ? -1 : w * w * (3 - 2 * w)); // −1: Böschung ohne Fels
     }
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const p = v0 + b * (n + 1) + a, q = p + n + 1, h = (e) => B.p[e * 3 + 1];

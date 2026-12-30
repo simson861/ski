@@ -9,13 +9,13 @@ const MH = { rot: 0x8e2027, lade: 0x7c2226, braun: 0x5a3424, schwarz: 0x2c211c, 
 // Walmdach über x0…x1 / z0…z1 mit First r0…r1 bei z = v, o Überstand; k: Knick [Höhe, Einzug] (gebrochenes Dach)
 function mhWalm(h, x0, x1, z0, z1, e, f, r0, r1, v, o = {}) {
   const ue = o.o ?? 0.6, R = h.R, B = h.B, W = (p) => h.w3(p[0], p[1], p[2]), ring = (d, y) => [[x0 - d, y, z0 - d], [x1 + d, y, z0 - d], [x1 + d, y, z1 + d], [x0 - d, y, z1 + d]];
-  const loft = (a, b) => { for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; h.fl(R, [a[j], a[i], b[i], b[j]].map(W), PAL.snow); } };
+  const rc = h.rc ?? PAL.snow, loft = (a, b) => { for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; h.fl(R, [a[j], a[i], b[i], b[j]].map(W), rc); } };
   const y0 = e - ue * 0.7; let a = ring(ue, y0 + 0.2);
   B.mt(MT.BOARD); h.fl(B, ring(ue, y0).map(W), o.br ?? PAL.woodD); { const c = ring(ue, y0), d = ring(ue, y0 + 0.2); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; h.fl(B, [c[j], c[i], d[i], d[j]].map(W), o.br ?? PAL.woodD); } } B.mt(MT.PLAIN);
   R.mt(o.m ?? MT.ROOF_R);
   if (o.k) { const b = ring(-o.k[1], o.k[0]), c = ring(-o.k[1] + 0.25, o.k[0] + 0.05); loft(a, b); loft(c, ring(-o.k[1], o.k[0] + 0.3)); a = ring(-o.k[1], o.k[0] + 0.3); }
   const p = [r0, f + 0.2, v], q = [r1, f + 0.2, v];
-  for (const P of [[a[1], a[0], p, q], [a[3], a[2], q, p], [a[2], a[1], q], [a[0], a[3], p]]) h.fl(R, P.map(W), PAL.snow);
+  for (const P of [[a[1], a[0], p, q], [a[3], a[2], q, p], [a[2], a[1], q], [a[0], a[3], p]]) h.fl(R, P.map(W), rc);
   R.mt(MT.PLAIN);
 }
 // Umriss ohne Giebel (Walmdach)
@@ -429,16 +429,34 @@ const MUEHLHEIM = {
     const h = new FHaus(6.9, 8.6, 6.4, 9.6), fe = { k: 0xd9cfb8, f: FH.rahmen, n: 2, r: 2 }; h.tief = 5; h.wand([[0.5, 0xb9b09a], [99, 0xf0ebdc]]); h.dach(MT.ROOF, { g: 0.1 }); h.fe(0, [-2.3, 0, 2.3], 4.3, 0.8, 1.2, fe); h.fe(0, [-2.3, 0, 2.3], 2.6, 0.8, 1.1, fe); h.to(0, -0.4, 1.0, 2.0, 0x6b4630, { k: 0xc7bda8 }); h.to(0, 2.1, 1.0, 2.0, 0x7a2c26, { k: 0xc7bda8 }); mhKran(h, 0, -0.6, 1.7, 7.0, 1.4, 0xe9e2d0, 0x6b4630); h.fe(1, [-2, 2], 4.2, 0.9, 1.2, fe); h.fe(1, [-2, 2], 0.9, 0.9, 1.2, fe); return h.fertig();
   },
   // Schloss Bronnen über dem Donautal: Wohnturm mit Walmdach. Kommt mit dem Felsen aus dem Geländemodell
-  bronnen_m() {
-    const h = mhWand(new FHaus(11.2, 11.0, 9.4, 15.0)), B = h.B, w = 0xf4f0e2, f = { k: 0xd8d2c0, s: 0x2c3a52, f: FH.rahmen, n: 2, r: 3 }; h.tief = 8; h.wand([[-0.2, 0xb5ab94, MT.STONE], [99, w]]);
-    mhWalm(h, -5.6, 5.6, -5.5, 5.5, 9.4, 15.0, -1.6, 1.6, 0, { o: 0.6 }); for (let s = 0; s < 4; s++) { h.fe(s, [-3.2, 0, 3.2], 6.5, 1.1, 1.6, f); h.fe(s, [-3.2, 3.2], 3.4, 1.1, 1.6, f); h.fe(s, [-3.2, 3.2], 0.8, 0.9, 1.2, f); h.ka(B, s, 0, 6.0, h.hb(s) * 2, 0.16, 0, 0.1, 0xd8d2c0); } h.to(3, 0, 1.4, 2.4, 0x5a3a26, { b: 1, k: 0xb5ab94 });
-    const a = h.teil(3.0, 7.2, 5.0, 3.6, [6.4, 5.4], 6.6, -1.6); a.tief = 8; a.wand([[99, w]], [0, 2, 3]); a.dach(MT.ROOF_R, { o: 0.4, g: 0.2 }); a.fe(0, [0], 3.0, 1.0, 1.4, f); B.mt(MT.PLASTER).box(0.9, 3.4, 0.9, 1.2, 14, 0.4, 0xf0ece0); B.mt(MT.PLAIN); return h.fertig();
+  bronnen_m() { // Schloss Bronnen nach Luftaufnahmen: cremefarbener Turmbau, geknicktes rotes Dach mit goldenen Knäufen, südlicher Vorbau mit Walmdach
+    const h = mhWand(new FHaus(11.2, 11.0, 9.4, 15.0)), B = h.B, w = 0xf0dfbc, g = 0x1f5148, f = { k: 0xe2cfa6, kb: 0.1, s: g, f: FH.rahmen, n: 2, r: 3 }, zu = (s, u, y, b, hh, t = h) => { t.ka(B, s, u, y, b + 0.24, hh + 0.24, 0, 0.05, 0xe2cfa6); B.mt(MT.BOARD); t.ka(B, s, u, y + 0.12, b, hh, 0.02, 0.09, g); B.mt(MT.PLAIN); };
+    h.tief = 8; h.rc = 0xeeb4ac; h.wand([[-0.6, 0xb5ab94, MT.STONE], [99, w]]);
+    const K = (a, b) => [[-a, -b], [-a, b], [a, b], [a, -b]]; // Dach: Aufschiebling, steile Fläche, Gesims, flache Haube
+    beMantel(h, K(6.15, 6.05), 9.25, K(5.3, 5.2), 10.1, MT.ROOF_R); beMantel(h, K(5.3, 5.2), 10.1, K(3.6, 3.5), 12.9, MT.ROOF_R); beMantel(h, K(3.85, 3.75), 12.85, [[-1.4, -0.1], [-1.4, 0.1], [1.4, 0.1], [1.4, -0.1]], 14.9, MT.ROOF_R);
+    beMauer(h, K(3.62, 3.52), 12.6, 12.9, 0xb4574a); h.fl(B, [h.w3(-6.1, 9.24, -6), h.w3(6.1, 9.24, -6), h.w3(6.1, 9.24, 6), h.w3(-6.1, 9.24, 6)], 0xe2cfa6); h.fl(B, [h.w3(-3.85, 12.84, -3.75), h.w3(3.85, 12.84, -3.75), h.w3(3.85, 12.84, 3.75), h.w3(-3.85, 12.84, 3.75)], 0xb4574a);
+    for (const x of [-1.35, 1.35]) { B.tube([[x, 14.8, 0], [x, 15.7, 0]], 0.05, FH.kupfer, 4); fhHelm(B, [[0.02, 0], [0.2, 0.12], [0.2, 0.3], [0.02, 0.45]], 5, x, 15.6, 0, FH.gold); }
+    zu(3, 1.6, 5.9, 1.3, 2.6); h.fe(3, [-3.2, 3.4], 2.2, 1.1, 1.6, f); h.fe(3, [-3.2], 6.2, 1.1, 1.7, f); h.to(3, 0.2, 1.4, 2.4, 0x5a3a26, { b: 1, k: 0xb5ab94 });
+    zu(0, -4.1, 6.2, 1.1, 1.9); for (const s of [1, 2]) { h.fe(s, [-3.2, 0, 3.2], 6.2, 1.1, 1.7, f); h.fe(s, [-3.2, 3.2], 2.2, 1.1, 1.6, f); }
+    const a = mhWand(h.teil(1.6, 7.4, 6.4, 4.0, 6.4, 6.4)), Q = [[-3.7, -2], [-3.7, 2.5], [3.7, 2.5], [3.7, -2]]; a.tief = 9; a.wand([[-0.6, 0xb5ab94, MT.STONE], [99, w]], [0, 2, 3]); a.rc = h.rc; beMantel(a, Q, 6.25, [[-3.0, -2], [-3.0, 1.8], [3.0, 1.8], [3.0, -2]], 6.75, MT.ROOF_R); beMantel(a, [[-3.0, -2], [-3.0, 1.8], [3.0, 1.8], [3.0, -2]], 6.75, [[-0.6, -2], [-0.6, -1.4], [0.9, -1.4], [0.9, -2]], 8.9, MT.ROOF_R, false); a.fl(B, Q.map(([x, z]) => a.w3(x, 6.24, z)).reverse(), 0xe2cfa6);
+    zu(3, 0.2, 4.3, 1.0, 1.5, a); zu(3, 0.2, 1.2, 1.0, 1.7, a); h.bx(1.9, 0.7, 1.0, 0.2, 7.3, 8.2, 0x6f7a80, MT.METAL);
+    B.mt(MT.PLASTER).box(0.75, 3.4, 0.75, 0.9, 10.2, 4.6, w); B.mt(MT.PLAIN); h.bx(1.1, 0.14, 1.3, 2.6, 11.35, 4.5, 0x8fb0c8, MT.GLAS);
+    return h.fertig();
   },
-  bronnenhaus_m() { // Vorburg: Giebelhaus auf der Felskante
-    const h = new FHaus(11.6, 6.0, 5.6, 9.6), d = 0x9a4a38, w = 0xf3eee0, fe = { k: d, kb: 0.09, f: FH.rahmen, s: 0xa8463a, n: 2, r: 2 }; h.tief = 12; h.wand([[-0.4, 0xb5ab94, MT.STONE], [99, w]]); h.dach(MT.ROOF_R, { g: 0.4 }); for (const s of [0, 1]) { h.fa(s, 2.8, 5.5, '/..|..\\', d, { r: 2 }); h.fe(s, [-3.8, -1.2, 1.4, 4], 3.6, 0.85, 1.15, fe); h.fe(s, [-3.8, 1.4, 4], 0.9, 0.85, 1.15, fe); } for (const s of [2, 3]) { h.fa(s, 2.8, 5.5, '/..\\', d, { r: 2 }); h.fe(s, [-1.4, 1.4], 3.6, 0.85, 1.15, fe); h.fe(s, [0], 6.6, 0.8, 1, fe); } h.to(1, -1.2, 1.2, 2.2, 0x5a3a26, { b: 2, k: 0xb5ab94 }); return h.fertig();
+  bronnenhaus_m() { // Vorburg auf der Felskante: unten verputzt, oben graues Fachwerk, Westgiebel verbrettert, Schleppdach im Osten
+    const h = new FHaus(11.6, 6.4, 5.4, 9.8), B = h.B, d = 0x77716b, w = 0xf2f0ea, r = 0x9c2430, br = 0x47423f, fe = { k: d, kb: 0.09, f: FH.rahmen, s: r, n: 2, r: 3 }; h.tief = 12; h.rc = 0xf4b0a4; h.wand([[-3.4, 0xb5ab94, MT.STONE], [99, w]]); h.dach(MT.ROOF_R, { g: 0.35, o: 0.5 });
+    for (const s of [0, 1]) { h.fa(s, 2.9, 5.35, '/..|./.\\', d, { r: 2 }); h.fe(s, [-3.6, -0.3, 3.4], 3.55, 0.95, 1.2, fe); } h.ka(B, 0, -2.4, 2.65, 6.4, 0.25, 0, 0.3, 0x5a4c40); h.fe(0, [-3.7], 0.3, 0.9, 1.0, { ...fe, k: w }); h.fe(1, [-3.6, 0, 3.4], 0.5, 0.9, 1.1, { ...fe, k: w });
+    B.mt(MT.BOARD); h.wf(B, 3, [[-3.2, 2.4], [3.2, 2.4], [3.2, 5.4], [0, 9.8], [-3.2, 5.4]], 0.1, br); B.mt(MT.PLAIN); h.fe(3, [-1.7, 1.7], 3.6, 0.8, 1.2, { ...fe, k: br }); h.fe(3, [0.2], 6.4, 0.7, 0.95, { ...fe, k: br });
+    h.to(0, 1.5, 1.7, 1.9, r, { b: 1, k: w, y: 0.7 }); h.bx(3.2, 3.6, 1.6, 1.8, -3.2, 4.0, 0xb5ab94, MT.STONE); h.bx(3.4, 0.16, 1.8, 1.8, 0.4, 4.0, 0xb8604c, MT.ROOF_R); h.bx(0.9, 5.4, 0.7, -5.4, -3.2, 3.5, w, MT.PLASTER);
+    // Schleppdach: weiße Seitenwände steigen mit dem Dach an
+    B.mt(MT.PLASTER); for (const z of [3.2, -3.2]) { const P = [h.w3(5.8, -6, z), h.w3(9.3, -6, z), h.w3(9.3, 2.5, z), h.w3(5.8, 5.6, z)]; h.fl(B, z > 0 ? P : P.reverse(), w); } h.fl(B, [h.w3(9.3, -6, 3.2), h.w3(9.3, -6, -3.2), h.w3(9.3, 2.5, -3.2), h.w3(9.3, 2.5, 3.2)], w); B.mt(MT.PLAIN);
+    h.R.mt(MT.ROOF_R); h.fl(h.R, [h.w3(5.7, 5.8, 3.5), h.w3(9.8, 2.2, 3.5), h.w3(9.8, 2.2, -3.5), h.w3(5.7, 5.8, -3.5)], h.rc); h.R.mt(MT.PLAIN); h.ka(B, 0, 7.6, 2.3, 0.5, 0.9, 0, 0.04, 0x2a2624); h.ka(B, 0, 4.4, 0.6, 0.7, 0.7, 0, 0.04, 0x5b5f62); h.kamin(-0.3, 0.2, 0.7, 1.0, 0x8c98a2); return h.fertig();
   },
-  bronnenkap_m() { // Schlosskapelle mit Dachreiter
-    const h = new FHaus(5.6, 4.4, 4.2, 6.8), B = h.B; h.tief = 8; h.wand([[99, 0xf6f4ee]]); h.dach(MT.ROOF, { g: 0.12, o: 0.35 }); h.fe(0, [-1, 1.2], 1.6, 0.6, 1.5, { f: 0x5b5f62, b: 1, k: 0xd8cfb8, n: 1, r: 3 }); h.fe(1, [-1.2, 1], 1.6, 0.6, 1.5, { f: 0x5b5f62, b: 1, k: 0xd8cfb8, n: 1, r: 3 }); h.to(2, 0, 1.0, 2.1, 0x5a3a26, { b: 1, k: 0xd8cfb8 }); B.mt(MT.BOARD).box(0.7, 1.1, 0.7, 0, 6.5, 0, 0x4a4640); B.mt(MT.PLAIN); fhHelm(B, [[0.65, 0], [0.3, 0.6], [0.06, 1.6]], 6, 0, 7.6, 0, 0x3a3a3c); B.tube([[0, 9.1, 0], [0, 9.8, 0]], 0.03, FH.gold, 4); return h.fertig();
+  bronnenkap_m() { // Schlosskapelle: weißer Würfel mit altem Zeltdach, offener Dachreiter mit Kupferhaube; Gartenmauer entlang der Felskante
+    const h = mhWand(new FHaus(5.6, 5.2, 3.6, 3.6)), B = h.B; h.tief = 8; h.rc = 0x7d8c8c; h.wand([[99, 0xf1efec]]); const K = (a, b) => [[-a, -b], [-a, b], [a, b], [a, -b]]; beMantel(h, K(3.15, 2.95), 3.5, K(2.6, 2.4), 4.0, MT.ROOF_R); beMantel(h, K(2.6, 2.4), 4.0, K(0.3, 0.3), 6.6, MT.ROOF_R); h.fl(B, K(3.1, 2.9).map(([x, z]) => h.w3(x, 3.49, z)).reverse(), 0xd8cfc0);
+    h.fe(0, [0.9], 1.7, 0.45, 0.9, { f: 0x3a3a3c, b: 1, k: 0xe4e0d8, n: 1, r: 2 }); h.fe(1, [-0.9], 1.7, 0.45, 0.9, { f: 0x3a3a3c, b: 1, k: 0xe4e0d8, n: 1, r: 2 }); h.to(3, -0.6, 1.0, 2.1, 0x5a3a26, { b: 1, k: 0xd8cfb8 });
+    for (const [x, z] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]]) B.box(0.12, 1.6, 0.12, x, 6.2, z, 0x4a4640); fhHelm(B, [[0.75, 0], [0.62, 0.35], [0.5, 0.75], [0.2, 0.95], [0.06, 1.5]], 6, 0, 7.6, 0, 0x2f5a50); fhHelm(B, [[0.02, 0], [0.13, 0.1], [0.13, 0.22], [0.02, 0.32]], 5, 0, 9.05, 0, FH.gold);
+    for (const [a, b, u, v] of [[[-2.8, 2.0], [-9.2, 0.6], 0.6, 0.3], [[-9.2, 0.6], [-15.4, -0.6], 0.3, -0.4]]) beMauerwerk(h, a, b, -7, [[0, u + 0.4], [1, v + 0.4]], 0.5, 0xa79f90); return h.fertig();
   },
 };
 
@@ -454,8 +472,7 @@ const MUEHLHEIM_FERN = {
   haupt39_m: { w: 0xf0ece0, m: MT.FACH, s: 3.1, k: 0xbdb6a6 }, haupt41_m: { w: 0xf1e8e2 }, haupt37_m: { w: MH.weiss, m: MT.FACH, s: 2.9, k: 0xe9e2d0 }, kirch7_m: { T: 9.4, cz: -0.3, e: 10.6, f: 12.9, w: 0xf4f2ee }, kurze8_m: { cz: -1.1, w: 0xb4b2ae }, schloss8_m: { w: 0xf6f5f2 },
   bahnhof_m: { w: 0xe6e8dc, m: MT.SCHINDEL, s: 4.3, k: 0xb08a4a, km: MT.STONE, d: MT.ROOF_G, q: [[0, 3.25, 4.2, 7.9, 10.4, 13.6, 1]] },
   halden1_m: { w: MH.weiss, m: MT.FACH, s: 2.5, k: 0xf1ece0 }, halden3_m: { w: 0xf5f3ee }, halden5_m: { w: 0xf6f4ef }, halden7_m: { w: 0xf0ebdc, d: MT.ROOF },
-  bronnen_m: { T: 11, w: 0xf4f0e2, walm: 1 }, bronnenhaus_m: { w: 0xf3eee0 }, bronnenkap_m: { w: 0xf6f4ee, d: MT.ROOF },
+  bronnen_m: { T: 11, w: 0xf0dfbc, walm: 1 }, bronnenhaus_m: { w: 0xf2f0ea }, bronnenkap_m: { w: 0xf1efec, walm: 1 },
 };
 
 // alle Häuser nach Fotos (scene.js, model-check): Modell und Fernmodell je Name
-const STADT = { ...FRIDINGEN, ...MUEHLHEIM }, STADT_FERN = { ...FRIDINGEN_FERN, ...MUEHLHEIM_FERN };

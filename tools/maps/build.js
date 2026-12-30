@@ -4,6 +4,7 @@
 // Aufruf: node tools/maps/build.js [id ...]   ·   nur Felswände einer fertigen Karte neu: node tools/maps/build.js --felsen donautal
 //         nur Feldwege und Flurstücke fertiger Karten neu: node tools/maps/build.js --flur [id ...]
 //         nur amtliche Haushöhen (Mühlheim und Fridingen, LoD2 des LGL Baden-Württemberg): node tools/maps/build.js --hoehen [id ...]
+//         nur die Dachfarben (M.dach, aus dem Luftbild DOP20 des LGL, Regionen mit „lod2“): node tools/maps/build.js --dach [id ...]
 //         nur die echten Felsformen (M.fels, DGM1 des LGL, Regionen mit „dgm“): node tools/maps/build.js --konturen [id ...]
 //         nur Gipfel und Gipfelkreuze fertiger Karten neu: node tools/maps/build.js --gipfel [id ...]
 'use strict';
@@ -18,7 +19,7 @@ fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(CACHE, { recursive: true })
 function get(url, body) {
   return new Promise((res, rej) => {
     const u = new URL(url);
-    const req = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: body ? 'POST' : 'GET', headers: { 'User-Agent': 'pistengaudi-mapbuilder/1.0', ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) } }, (r) => {
+    const req = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: body ? 'POST' : 'GET', headers: { 'User-Agent': 'map-builder/1.0', ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) } }, (r) => {
       if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { res(get(r.headers.location, body)); return; }
       const ch = []; r.on('data', (d) => ch.push(d)); r.on('end', () => { const b = Buffer.concat(ch); if (r.statusCode !== 200) rej(new Error(url + ' -> ' + r.statusCode + ' ' + b.toString().slice(0, 300))); else res(b); });
     });
@@ -34,14 +35,14 @@ async function cached(key, fn) {
 }
 // minimaler PNG-Dekoder (8 bit, RGB/RGBA, ohne Interlacing) – reicht für die Höhenkacheln
 function decodePNG(buf) {
-  let p = 8, w = 0, h = 0, ct = 0; const idat = [];
+  let p = 8, w = 0, h = 0, ct = 0, pal = null; const idat = [];
   while (p < buf.length) {
     const len = buf.readUInt32BE(p), type = buf.toString('ascii', p + 4, p + 8), d = buf.subarray(p + 8, p + 8 + len);
     if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); ct = d[9]; if (d[8] !== 8 || d[12]) throw new Error('PNG-Format nicht unterstützt'); }
-    else if (type === 'IDAT') idat.push(d); else if (type === 'IEND') break;
+    else if (type === 'PLTE') pal = d; else if (type === 'IDAT') idat.push(d); else if (type === 'IEND') break;
     p += 12 + len;
   }
-  const bpp = ct === 6 ? 4 : ct === 2 ? 3 : ct === 0 ? 1 : 0; if (!bpp) throw new Error('PNG-Farbtyp ' + ct);
+  const bpp = ct === 6 ? 4 : ct === 2 ? 3 : ct === 0 || ct === 3 ? 1 : 0; if (!bpp) throw new Error('PNG-Farbtyp ' + ct);
   const raw = zlib.inflateSync(Buffer.concat(idat)), out = Buffer.alloc(w * h * bpp), st = w * bpp;
   for (let y = 0; y < h; y++) {
     const f = raw[y * (st + 1)], src = raw.subarray(y * (st + 1) + 1, (y + 1) * (st + 1)), o = y * st;
@@ -53,7 +54,9 @@ function decodePNG(buf) {
       out[o + x] = v & 255;
     }
   }
-  return { w, h, bpp, data: out };
+  if (ct !== 3) return { w, h, bpp, data: out };
+  const rgb = Buffer.alloc(w * h * 3); for (let i = 0; i < w * h; i++) pal.copy(rgb, i * 3, out[i] * 3, out[i] * 3 + 3); // Farbtabelle
+  return { w, h, bpp: 3, data: rgb };
 }
 const lon2x = (lon, z) => (lon + 180) / 360 * 2 ** z;
 const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z; };
@@ -144,7 +147,7 @@ function overpass(q) {
   for (let i = 0; i < 80; i++) {
     const url = OVERPASS[i % OVERPASS.length];
     try {
-      const b = execFileSync('curl', ['-sS', '-m', '300', '-A', 'pistengaudi-mapbuilder/1.0', '--data-binary', '@' + qf, '-H', 'Content-Type: application/x-www-form-urlencoded', url], { maxBuffer: 1 << 30 });
+      const b = execFileSync('curl', ['-sS', '-m', '300', '-A', 'map-builder/1.0', '--data-binary', '@' + qf, '-H', 'Content-Type: application/x-www-form-urlencoded', url], { maxBuffer: 1 << 30 });
       if (b.subarray(0, 200).toString().includes('"elements"') || b.subarray(0, 300).toString().includes('"version"')) { console.log('  Overpass ok', url, (b.length / 1e6).toFixed(1) + ' MB'); return b; }
       console.log('  Overpass Fehlerseite, neuer Versuch', i + 1);
     } catch (e) { console.log('  Overpass Fehler', i + 1, String(e.message).slice(0, 80)); }
@@ -429,6 +432,43 @@ async function refreshHeights(R) {
   const med = (l) => l.sort((a, b) => a - b)[l.length >> 1] / 10;
   console.log('▶', R.name, '· Haushöhen', M.houseH.length, 'von', M.buildings.length, '· Traufe', med(M.houseH.map((q) => q[1])), 'm · Dach', med(M.houseH.map((q) => q[2])), 'm (Median)');
 }
+// ---------- Dachfarben nach dem Luftbild ----------
+// Farbklasse je Haus aus den amtlichen Luftbildern (DOP20 des LGL, „LGL, www.lgl-bw.de, dl-de/by-2-0“), Regionen mit `lod2`.
+// Ergebnis M.dach: ein Zeichen je Haus in M.buildings (Klassen siehe DACH in public/js/data.js, 0 = unbekannt). Gemessen wird
+// auf der helleren Dachhälfte: Die Schattenseite wäre überall bräunlich dunkel.
+function dachKlasse(P) {
+  if (P.length < 12) return 0;
+  const hell = P.map((q) => [q[0] * 0.3 + q[1] * 0.59 + q[2] * 0.11, q]).sort((a, b) => a[0] - b[0]), n = hell.length;
+  const L = hell.slice(n >> 1, Math.max((n >> 1) + 1, Math.floor(n * 0.92))).map((q) => q[1]), [r, g, b] = [0, 1, 2].map((k) => L.reduce((s, q) => s + q[k], 0) / L.length), v = (r + g + b) / 3;
+  if (g > r + 6 && g > b + 6) return v < 95 ? 0 : 10; // Bäume darüber | begrüntes Dach
+  const c = (r - b) / v, t = (r - g) / v;
+  if (c > 0.42 && t > 0.2) return v > 150 ? 1 : v > 112 ? 2 : 3;
+  if (c > 0.27 && t > 0.12) return v > 120 ? 2 : 3;
+  if (c > 0.12) return v > 135 ? 5 : 4;
+  if (c < -0.1 && v > 105) return 9;
+  return v < 98 ? 6 : v < 160 ? 7 : 8;
+}
+// Quellenangabe für die Daten des LGL (Pflicht nach dl-de/by-2-0), je nachdem was die Karte davon enthält
+function lglQuelle(M) {
+  const t = [M.fels && 'Felsen (DGM1)', M.houseH && 'Haushöhen (LoD2)', M.dach && 'Dachfarben (DOP20)'].filter(Boolean);
+  M.attribution = M.attribution.split(/ · (?:Felsen|Haushöhen|Dachfarben)/)[0] + (t.length ? ' · ' + t.join(', ') + ': LGL Baden-Württemberg, www.lgl-bw.de, dl-de/by-2-0' : '');
+}
+async function refreshRoofs(R) {
+  if (!R.lod2) return;
+  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R), KA = 1000, T = new Map();
+  const E = M.buildings.map(([x, z]) => toUtm32(...P.ll(x, z))), need = new Set(E.map(([e, n]) => Math.floor(e / KA) + '_' + Math.floor(n / KA)));
+  const url = (e, n) => 'https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=IMAGES_DOP_20_RGB&STYLES=&CRS=EPSG:25832&FORMAT=image/png&WIDTH=1000&HEIGHT=1000&BBOX=' + [e * KA, n * KA, (e + 1) * KA, (n + 1) * KA].join(',');
+  const list = [...need]; let at = 0;
+  await Promise.all([0, 1, 2].map(async () => { while (at < list.length) { const k = list[at++], [e, n] = k.split('_').map(Number); try { T.set(k, decodePNG(await cached('dop_' + k + '.png', () => get(url(e, n))))); } catch (err) { console.log('  Luftbild', k, 'fehlt:', err.message); } } }));
+  const px = (e, n) => { const i = Math.floor(e / KA), j = Math.floor(n / KA), t = T.get(i + '_' + j); if (!t) return null; const o = ((t.h - 1 - Math.floor(n - j * KA)) * t.w + Math.floor(e - i * KA)) * t.bpp; return [t.data[o], t.data[o + 1], t.data[o + 2]]; };
+  M.dach = M.buildings.map(([, , w, d, ang], i) => {
+    const c = Math.cos(ang), s = Math.sin(ang), Q = [], a = Math.max(1, w / 2 - 1), b = Math.max(1, d / 2 - 1);
+    for (let u = -a; u <= a; u++) for (let v = -b; v <= b; v++) { const q = px(E[i][0] + u * c - v * s, E[i][1] - (u * s + v * c)); if (q) Q.push(q); } // z läuft nach Süden
+    return dachKlasse(Q).toString(36);
+  }).join('');
+  lglQuelle(M); fs.writeFileSync(f, JSON.stringify(M));
+  const z = {}; for (const q of M.dach) z[q] = (z[q] || 0) + 1; console.log('▶', R.name, '· Dachfarben', JSON.stringify(z));
+}
 // ---------- Felsen nach dem Geländemodell ----------
 // Echte Konturen der Felsen aus dem Digitalen Geländemodell DGM1 (1-m-Raster aus Laserbefliegung; Datenquelle: LGL,
 // www.lgl-bw.de, dl-de/by-2-0). R.dgm nennt die 2-km-Kacheln (UTM 32, wie bei lod2). Das 50-m-Raster M.heights bleibt,
@@ -490,6 +530,9 @@ async function refreshRocks(R) {
     if (!ok) continue;
     c = mx - mn > 12 ? c / 196 : 0; cls[j * nc + i] = c >= 0.13 ? 4 : c >= 0.05 || (osm[j * nc + i] && c >= 0.02) ? 3 : 0;
   }
+  // Orte mit genauem Gelände (R.fein: [Breite, Länge, Halbmesser]): wie die Felder um einen Fels, damit Terrassen, Burgfelsen und Höfe
+  // unter den nach Fotos gebauten Häusern auf der echten Höhe liegen
+  for (const [la, lo, r] of R.fein || []) { const [X, Z] = P.xz(la, lo); for (let j = 3; j < nc - 3; j++) for (let i = 3; i < nc - 3; i++) if (!cls[j * nc + i] && Math.hypot((i + 0.5) * cs - X, (j + 0.5) * cs - Z) < r && !isNaN(h((i + 0.5) * cs, (j + 0.5) * cs))) cls[j * nc + i] = 2; }
   const ring = cls.slice(); let holes = 0;
   for (let j = 1; j < nc - 1; j++) for (let i = 1; i < nc - 1; i++) { if (cls[j * nc + i]) continue; let o = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (cls[(j + b) * nc + i + a]) o = 1; if (o) { if (isNaN(h((i + 0.5) * cs, (j + 0.5) * cs))) holes++; ring[j * nc + i] = 2; } }
   // Gewicht je Rasterecke: am Fels 1, wenn alle vier Felder um sie dazugehören, sonst 0 (dort liegt das alte Gelände)
@@ -525,7 +568,7 @@ async function refreshRocks(R) {
   while (nb) bit(0);
   const before = fs.statSync(f).size;
   M.fels = { q, n: cnt[1] + cnt[2] + cnt[3] + cnt[4], c: Buffer.from(code).toString('base64'), d: Buffer.from(bits).toString('base64') };
-  if (!/DGM1/.test(M.attribution)) M.attribution += ' · Felsen: DGM1, LGL Baden-Württemberg, www.lgl-bw.de, dl-de/by-2-0';
+  lglQuelle(M);
   fs.writeFileSync(f, JSON.stringify(M));
   console.log('▶', R.name, '· Felsfelder', cnt[4], 'fein,', cnt[3], 'mittel,', cnt[2], 'Rand,', cnt[1], 'Fluss', holes ? '· ' + holes + ' Randfelder ohne DGM' : '', '·', Math.round(before / 1024), '→', Math.round(fs.statSync(f).size / 1024), 'KB');
 }
@@ -633,11 +676,12 @@ if (require.main === module) {
   (async () => {
     const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
     if (args.includes('--flur')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshLand(R); refreshIndexSizes(); return; }
+    if (args.includes('--dach')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshRoofs(R); refreshIndexSizes(); return; }
     if (args.includes('--hoehen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshHeights(R); refreshIndexSizes(); return; }
     if (args.includes('--konturen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshRocks(R); refreshIndexSizes(); return; }
     if (args.includes('--gipfel')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshPeaks(R); return; }
     if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs !== false) await refreshCliffs(R); return; }
-    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); await refreshHeights(R); await refreshRocks(R); } // Gipfel, Feldwege, Flur, Haushöhen und Felskonturen gleich mit (eigene Abfragen)
+    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); await refreshHeights(R); await refreshRoofs(R); await refreshRocks(R); } // Gipfel, Feldwege, Flur, Haushöhen und Felskonturen gleich mit (eigene Abfragen)
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
       const M = JSON.parse(fs.readFileSync(path.join(OUT, R.id + '.json')));

@@ -812,7 +812,7 @@ const S3 = {
             k = 0.93 + 0.1 * n; bH = n * 0.12; bA = bp / 0.4;
           } else if (bm == 5 || bm == 20 || bm == 21) { // Dach: Schnee, wenn in dieser Höhe genug liegt; sonst Schindeln (20 Ziegelrot, 21 Schiefer)
             float roofSnow = uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy));
-            if (roofSnow > 0.5) { float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
+            if (roofSnow > 0.5) { if (bm == 20 && vColor.r < 0.7) diffuseColor.rgb *= vec3(0.896, 0.922, 0.965) / max(vColor.rgb, 0.05); float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
             else {
               if (uWinter > 0.5) diffuseColor.rgb *= vec3(0.33, 0.259, 0.17); // Dachfarbe (im Winter ist das Material weiß)
               vec2 q = uv / vec2(0.32, 0.2); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
@@ -826,6 +826,10 @@ const S3 = {
               else if (bm == 20) diffuseColor.rgb *= mix(vec3(1.5, 0.62, 0.44), vec3(1.15, 0.52, 0.4), smoothstep(0.3, 0.7, rt));
               else diffuseColor.rgb *= mix(vec3(0.4, 0.5, 0.82), vec3(0.3, 0.38, 0.6), smoothstep(0.3, 0.7, rt));
             }
+          } else if (bm == 24) { // Flachdach, Platz, Becken: genau die angegebene Farbe, im Winter unter Schnee
+            float pn = bNoise(uv * 0.5) * 0.6 + bNz(uv * 2.3, bp * 2.3) * 0.4;
+            if (uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy)) > 0.5) { diffuseColor.rgb = vec3(0.896, 0.922, 0.965); k = 0.97 + 0.04 * pn; bH = pn * 0.35; bA = bp / 1.5; }
+            else { diffuseColor.rgb = vColor.rgb; k = 0.9 + 0.18 * pn; }
           } else if (bm == 6) { // Blech mit Stehfalz: Falz mindestens einen Bildpunkt breit, dafür schwächer
             float f = fract(uv.x / 0.55), s = max(1.0 / 28.0, bpu.x / 0.55);
             float rib = mix(exp(-pow((f - 0.5) / s, 2.0)) / (28.0 * s), 0.063, bFade(bpu.x, 0.55));
@@ -1056,7 +1060,7 @@ const S3 = {
         ${ero ? `// Erosionsrelief (FX.bakeErosion): Rinnen und Grate als zusätzliche Steigung. Fels, Schnee und Licht richten sich nach
         // dem Hang samt Rinnen; auf ebenen und eingeebneten Flächen (Täler, Bauplätze) wirkt es nicht
         vec4 er = texture2D(uErTex, tp / uWorld);
-        float eW = smoothstep(0.01, 0.06, 1.0 - vWn.y)${fels ? ' * (1.0 - 0.85 * vIn)' : ''}, // im Fels sind die Rinnen echt
+        float eW = smoothstep(0.01, 0.06, 1.0 - vWn.y)${fels ? ' * (1.0 - 0.85 * max(vIn, 0.0))' : ''}, // im Fels sind die Rinnen echt
            eR = (er.b - 0.5) * eW; vec2 eS = (er.rg * 2.0 - 1.0) * eW * (1.0 - 0.35 * uWinter); // Schnee füllt die Rinnen teilweise
         vec3 eN = normalize(vWn - vWn.y * vec3(eS.x, 0.0, eS.y));` : 'float eR = 0.0; vec3 eN = vWn;'}
         float tSlope = 1.0 - clamp(eN.y, 0.0, 1.0);
@@ -1086,7 +1090,7 @@ const S3 = {
           }
         }
         #endif` : 'vec4 gd = vec4(0.5, 0.5, 0.0, 0.0); float gNear = 0.0;'}
-        vec3 rG = vec3(0.0); float tn2 = 0.0, rockAmt = 0.0, ledge = 0.0, tWall = ${cliff ? '1.0' : fels ? 'smoothstep(0.34, 0.44, tSlope)' : '0.0'}; // tWall: Felswand (cliffMat)
+        vec3 rG = vec3(0.0); float tn2 = 0.0, rockAmt = 0.0, ledge = 0.0, tWall = ${cliff ? '1.0' : fels ? 'smoothstep(0.34, 0.44, tSlope) * step(-0.5, vIn)' : '0.0'}; // tWall: Felswand (cliffMat)
         if (uRockOn > 0.5 && (tWall > 0.5 || tSlope + 0.16 >= tLo)) {
           vec3 pdx = dFdx(vWp), pdy = dFdy(vWp);
           // drei Größen, je Bildpunkt höchstens zwei: 26 m aus der Nähe, 130 m, ab 750 m zunehmend 610 m (sonst sähe man die Kachel)
@@ -1099,7 +1103,7 @@ const S3 = {
           }
           else if (tFarR > 0.0) { r2 = rockTex(vWp + tn * 25.0, eN, 1.0 / 610.0, pdx, pdy, rG, 0.9 * tFarR); r1 = mix(r1, r2, tFarR * 0.8); r2 = mix(r1, r2, tFarR); }
           tn2 = mix(r1.x * 0.5 + r2.x * 0.5, 0.52, tFarR * 0.45);
-          rockAmt = max(tWall, smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.18 + (r1.x - 0.5) * 0.09 + (r2.y - 0.5) * 0.06)) * uRockOn;
+          rockAmt = max(tWall, smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.18 + (r1.x - 0.5) * 0.09 + (r2.y - 0.5) * 0.06)) * uRockOn${fels ? ' * step(-0.5, vIn)' : ''};
           vec3 rockCol = mix(vec3(0.05, 0.053, 0.06), vec3(0.27, 0.268, 0.27), clamp(tn2 * 1.3 - 0.12, 0.0, 1.0)); // Risse dunkel, Flächen hell
           rockCol *= mix(vec3(0.9, 0.97, 1.08), vec3(1.12, 1.0, 0.84), smoothstep(0.35, 0.65, r1.y * 0.6 + tn5 * 0.4)); // kühl- bis warmgraue Zonen
           rockCol = mix(rockCol, rockCol * vec3(0.8, 0.92, 0.55), smoothstep(0.52, 0.68, r2.y) * 0.4 * (1.0 - uWinter)) * uRockTint; // Flechten; uRockTint: heller Kalk (Karte)
@@ -1287,6 +1291,7 @@ const S3 = {
     // dichter Wald = 1: so viele Bäume je Fläche wie früher 5 (ab Geländeversion 2: 5,5) Bäume auf einer 50-m-Zelle
     const fdiv = (G.tgen || 1) >= 2 ? 5.5 : 5, fnorm = 2500 / fdiv / ((2 * fr + 1) * fcs) ** 2, fd = fc;
     for (let q = 0; q < FN * FN; q++) fd[q] = Math.min(1, fd[q] * fnorm);
+    if (CURMAP) for (const [x0, x1, z0, z1] of waldFreiBox(CURMAP.id)) for (let j = Math.floor(z0 / fcs); j <= z1 / fcs; j++) for (let i = Math.floor(x0 / fcs); i <= x1 / fcs; i++) if (waldFrei(CURMAP.id, (i + 0.5) * fcs, (j + 0.5) * fcs)) fd[j * FN + i] *= 0.12; // Schneise: kein Waldteppich
     const step = WORLD / R;
     // Relief aus dem Höhenfeld (Mulden, Talböden, Grate) – einmal beim Aufbau, kostet im Bild nichts
     const AN = HN, AS = CELL, ao = this.reliefShade(G), cat = this.snowCatch;
@@ -1626,6 +1631,20 @@ const S3 = {
       path(); x.stroke();
       if (!winter && tw >= 2.4) { x.lineWidth = tw * 0.25; x.strokeStyle = 'rgba(112,140,72,0.55)'; path(); x.stroke(); }
     }
+    // Schutthalden: heller Kalkschutt mit weichem Rand, dunklere Streifen zum Tal; im Winter verschneit
+    if (!winter) for (const P of HALDEN[M.id] || []) {
+      const R = mulberry32(Math.round(P[0] * 7 + P[1])), X = P.filter((_, i) => i % 2 === 0), Z = P.filter((_, i) => i % 2), x0 = Math.min(...X), z0 = Math.min(...Z), bx = Math.max(...X) - x0, bz = Math.max(...Z) - z0;
+      x.beginPath(); for (let i = 0; i < P.length; i += 2) x.lineTo(P[i] * k, P[i + 1] * k); x.closePath(); x.lineJoin = 'round';
+      x.lineWidth = 8 * k; x.strokeStyle = 'rgba(170,166,150,0.4)'; x.stroke(); x.fillStyle = '#b3b0a6'; x.fill(); x.save(); x.clip();
+      for (let n = Math.round(bx * bz / 28); n > 0; n--) { // Streifen in Falllinie
+        let a = x0 + R() * bx, b = z0 + R() * bz; const l = 5 + R() * 9; x.beginPath(); x.moveTo(a * k, b * k);
+        for (let i = 0; i < l; i++) { const gx = Maps.hAt(M, a + 12, b) - Maps.hAt(M, a - 12, b), gz = Maps.hAt(M, a, b + 12) - Maps.hAt(M, a, b - 12), g = Math.hypot(gx, gz) || 1; a -= gx / g * 4; b -= gz / g * 4; x.lineTo(a * k, b * k); }
+        x.lineWidth = (0.8 + R() * 2.2) * k; x.strokeStyle = R() < 0.55 ? 'rgba(112,110,102,0.32)' : 'rgba(226,223,214,0.42)'; x.stroke();
+      }
+      x.restore();
+    }
+    // Höfe und Plätze der nach Fotos gebauten Orte (PLAETZE in data.js): Kies oder Pflaster, im Winter geräumt
+    for (const [c1, ...P] of PLAETZE[M.id] || []) { x.fillStyle = winter ? 'rgba(178,175,170,0.9)' : c1; x.beginPath(); for (let i = 0; i < P.length; i += 2) x.lineTo(P[i] * k, P[i + 1] * k); x.fill(); }
     // Gleise
     for (const r of M.rails) { line(r, 6, winter ? 'rgba(150,140,130,0.9)' : 'rgba(120,105,90,0.9)'); line(r, 2.2, '#4d4a48'); }
     // Straßen: geräumt (grau) mit hellem Rand; im Sommer dunkler Asphalt mit schmalem Bankett
@@ -2045,7 +2064,7 @@ const S3 = {
       for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) for (const t of tg.cells[j * tg.cn + ii]) if (!G.treeAlive[t] && Math.hypot(G.trees[t * 4] - x, G.trees[t * 4 + 1] - z) < 8) return false;
       if (inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.onTrack(CURMAP, x, z, 2) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) return false;
       // direkt vor einer Felswand stünde der Baum in der Wand (wie genTreesReal)
-      if (CURMAP && CURMAP.fels && felsSteil(x, z) > FELS_KAHL) return false;
+      if (CURMAP && CURMAP.fels && (felsSteil(x, z) > FELS_KAHL || waldFrei(CURMAP.id, x, z))) return false;
       if (Cl) { const sd = Maps.cliffSide(Cl, x, z); if (sd >= 0 && sd < 7 && cliffAdd(x, z, true) > 3) return false; }
       const s2 = sc * (fill ? 0.8 + hash01(k, i, 13) * 0.55 : 0.55 + hash01(k, i, 13) * 0.5), jit = 0.85 + hash01(k, i, 16) * 0.3;
       e.set(0, hash01(k, i, 14) * 6.283, 0); q.setFromEuler(e);
@@ -2899,12 +2918,17 @@ const S3 = {
     }
     for (const cl of cells.values()) { cl.cx /= cl.items.length; cl.cz /= cl.items.length; }
     this.townCells = { list: [...cells.values()], yAt };
-    // Häuser mit eigenem Modell: benachbarte gehören zusammen (höchstens 70 m Abstand) und wechseln gemeinsam die Stufe
+    // Häuser mit eigenem Modell: benachbarte gehören zusammen (höchstens 70 m Abstand, zusammen höchstens 190 m ausgedehnt) und wechseln gemeinsam die Stufe
     this.houseSets = [];
     for (const d of G.decor) {
       if (!d.fh) continue;
-      const near = this.houseSets.filter((s) => s.items.some((o) => Math.hypot(o.x - d.x, o.z - d.z) < 70)), s = { items: [d], far: null, near: null, job: null };
-      for (const n of near) s.items.push(...n.items);
+      const s = { items: [d], far: null, near: null, job: null }, near = [];
+      for (const n of this.houseSets) {
+        if (!n.items.some((o) => Math.hypot(o.x - d.x, o.z - d.z) < 70)) continue;
+        const A = s.items.concat(n.items), sp = (k) => Math.max(...A.map((o) => o[k])) - Math.min(...A.map((o) => o[k]));
+        if (Math.max(sp('x'), sp('z')) > 190) continue; // große Orte in Gruppen teilen: sonst stünde immer der ganze Ort in voller Feinheit
+        near.push(n); s.items = A;
+      }
       this.houseSets = this.houseSets.filter((n) => !near.includes(n)); this.houseSets.push(s);
     }
     for (const s of this.houseSets) { s.cx = s.items.reduce((a, d) => a + d.x, 0) / s.items.length; s.cz = s.items.reduce((a, d) => a + d.z, 0) / s.items.length; s.r = Math.max(...s.items.map((d) => Math.hypot(d.x - s.cx, d.z - s.cz) + Math.max(d.w, d.d) / 2)); }
@@ -2957,7 +2981,7 @@ const S3 = {
       if (y > -Infinity && Math.abs(g.position.y - y) > 0.01) { g.position.y = y; g.updateMatrixWorld(true); }
     }
   },
-  // ---------- Häuser nach Fotos (d.fh, Modelle in fridingen.js und muehlheim.js) ----------
+  // ---------- Häuser nach Fotos (d.fh, Modelle in fridingen.js, muehlheim.js und beuron.js) ----------
   // Sie stehen auf dem höchsten Punkt des sichtbaren Geländes unter ihrer Grundfläche (Türen frei, der Sockel reicht 2 m in
   // den Boden). Ändert sich dort das Gelände, werden die Netze ihrer Gruppe neu gebaut. Das Fernmodell steht immer bereit.
   seatHouses() {
@@ -2967,6 +2991,7 @@ const S3 = {
       for (const d of s.items) {
         const ux = Math.cos(d.rot), uz = Math.sin(d.rot); let y = -Infinity;
         for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = i * d.w / 4, b = k * d.d / 4; y = Math.max(y, this.surfH(d.x + ux * a - uz * b, d.z + uz * a + ux * b)); }
+        if (d.y0 && y < d.y0 + (d.fh.startsWith('wild') ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
         if (!(Math.abs(y - d.fy) < 0.02)) { d.fy = y; neu = true; }
       }
       if (!neu) continue;

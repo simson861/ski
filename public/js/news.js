@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.16.0', items: [
+    '⛪ Beuron zum Wiedererkennen: Das ganze Kloster mit Kirche, Gnadenkapelle, Türmen und Innenhöfen und der Ort drumherum sind nach echten Fotos nachgebaut, dazu die alte Holzbrücke, das Jägerhaus und die Ziegelhütte',
+    '🏰 Burg Wildenstein thront mit Vorburg, Torbrücke und Hauptburg auf ihrem Felsen, und auch die Burgruine Kallenberg steht jetzt da. Schloss Bronnen hat sein geknicktes Dach und das Fachwerkhaus an der Felskante bekommen',
+    '🏘️ Fridingen ist nach Luftaufnahmen weitergebaut: Schulzentrum, Sporthalle, Freibad, Sportplätze, Festhalle, Holzbrücke, Feuerwehr, Sägewerk, Kraftwerk, Hammerwerk und die Ruine Maria Hilf',
+    '🎨 In Fridingen, Mühlheim und Beuron haben alle Häuser jetzt ihre echte Dachfarbe aus dem Luftbild, viele flache Dächer sind auch flach',
+    '⛷️ Am Antoni-Lift ist die echte Skischneise frei von Wald, und am Stiegelesfels liegen die hellen Schutthalden',
+  ] },
   { v: '3.15.0', items: [
     '🪨 Echte Felsen im Donautal: Stiegelesfels, Laibfelsen, Knopfmacherfelsen, Schloss Bronnen und alle anderen Felsen zwischen Mühlheim und Beuron haben jetzt ihre wirkliche Form, nach der amtlichen Laservermessung des Landes. In der Skiarena Donautal und auf der Karte Fridingen',
     '🏰 Mühlheim zum Wiedererkennen: 34 Häuser sind nach echten Fotos nachgebaut, darunter das Rathaus mit seinem Fachwerk, Vorderes und Hinteres Schloss, das Obere Tor, die Stadtkirche und die alte Friedhofskirche St. Gallus. Dazu kommt Schloss Bronnen auf seinem Felsen',

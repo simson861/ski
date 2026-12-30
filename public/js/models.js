@@ -6,7 +6,7 @@ const _col = new THREE.Color();
 // 15–23 (ab 3.2): Zierbretter in drei Arten, Fachwerk, Schindelfassade, rotes Ziegel- und graues Schieferdach, Blumenkasten,
 // gestreifte Markise – alles Muster im Gebäude-Shader (S3.patchBuildings), kostet keine zusätzlichen Flächen
 const MT = { PLAIN: 0, LOG: 1, BOARD: 2, STONE: 3, PLASTER: 4, ROOF: 5, METAL: 6, SNOW: 7, CONCRETE: 8, DECK: 9, ASPHALT: 10, SAND: 11, GLAS: 12, LACK: 13, POLSTER: 14,
-  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23 };
+  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24 };
 class GB {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.mats = []; this.m = 0; }
   mt(id) { this.m = id; return this; }
@@ -1742,23 +1742,26 @@ function makeTownBlocks(items, yAt, detail = false) {
     const hw = o.w / 2, hd = o.d / 2, y0 = yAt(o) - 0.6;
     cur = { x: o.x, z: o.z, ux, uz, y0 }; world = false;
     const H = o.eH ?? (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25); // eH, rise: amtliche Maße (M.houseH)
-    const y1 = y0 + H + 0.6, rise = o.rise ?? Math.min(hd * 0.75, o.big ? 4.5 : 3.8), ov = 0.6;
+    const y1 = y0 + H + 0.6, rise = o.rise ?? Math.min(hd * 0.75, o.big ? 4.5 : 3.8), ov = o.rise !== undefined && o.rise < 0.9 ? 0.2 : 0.6;
     // Abwechslung: weitere Zufallsbits aus dem gespeicherten Hauswert (o.h), Anteile je Gegend aus TOWN_STYLE.
     // Dach: ockerbraune Schindeln, rote Ziegel oder Schiefer. Wände: wc/wm Erdgeschoss, uc/um Obergeschoss (Fachwerk,
     // Schindeln, Holz), gc/gm Giebel. Kostet im einfachen Haus höchstens 8 Dreiecke mehr (geteilte Wand).
     const hh = Math.imul(o.h + 1, 2654435761) >>> 0, rp = (hh % 1000) / 1000, sp = ((hh >>> 10) % 1000) / 1000;
-    const rm = rp < ST.rot ? MT.ROOF_R : rp < ST.rot + ST.grau ? MT.ROOF_G : MT.ROOF;
+    // Dachfarbe aus dem Luftbild, wenn die Karte sie kennt (DACH); flach = Flachdach: keine Gauben, Kamine und Dachfenster
+    const flach = o.rise !== undefined && o.rise < 0.9, steil = o.rise === undefined || rise / hd > 0.42, dk = o.dk ? DACH[o.dk] : null;
+    const rm = flach ? MT.PLATZ : dk ? MT[dk[0]] : rp < ST.rot ? MT.ROOF_R : rp < ST.rot + ST.grau ? MT.ROOF_G : MT.ROOF, rc = flach ? DACH_FLACH[o.dk || 0] : dk && dk[1] != null ? dk[1] : PAL.snow;
+    const fach = !ST.kern || ST.kern.some((q) => Math.hypot(o.x - q[0], o.z - q[1]) < q[2]) ? ST.fach : 0;
     const holz = ((hh >>> 5) % 100) / 100 < (ST.holz ?? 1), wood = !o.big && o.h % 4 === 0 && holz;
-    let wc = wood ? PAL.wood : walls[o.h % walls.length], wm = wood ? MT.LOG : MT.PLASTER, uc = wc, um = wm, gc = holz ? PAL.wood : wc, gm = holz ? MT.BOARD : MT.PLASTER;
+    let wc = wood ? PAL.wood : ST.weiss && ((hh >>> 17) % 100) / 100 < ST.weiss ? 0xf5f3ee : walls[o.h % walls.length], wm = wood ? MT.LOG : MT.PLASTER, uc = wc, um = wm, gc = holz ? PAL.wood : wc, gm = holz ? MT.BOARD : MT.PLASTER;
     if (o.big) {
       if ((hh >>> 10) % 3 === 0) wc = 0xd8d0c2; // abgesetztes Sockelgeschoss
       if ((hh >>> 12) & 1) { gc = uc; gm = MT.PLASTER; }
     } else if (wood) {
       if (sp < 0.35) { wc = 0xf1ebe0; wm = MT.PLASTER; } // Blockbau auf gemauertem Erdgeschoss
       else if (sp > 0.8) { uc = PAL.woodD; um = MT.BOARD; }
-    } else if (sp < ST.fach) { uc = 0xf4efe4; um = gm = MT.FACH; gc = uc; }
-    else if (sp < ST.fach + ST.schindel) { uc = gc = (hh >>> 20) & 1 ? 0x93765a : 0x7d6650; um = gm = MT.SCHINDEL; }
-    else if (holz && sp < ST.fach + ST.schindel + 0.28) { uc = gc = [PAL.wood, PAL.woodD, 0x8a5a36][(hh >>> 20) % 3]; um = (hh >>> 22) & 1 ? MT.BOARD : MT.LOG; }
+    } else if (sp < fach) { uc = 0xf4efe4; um = gm = MT.FACH; gc = uc; }
+    else if (sp < fach + ST.schindel) { uc = gc = (hh >>> 20) & 1 ? 0x93765a : 0x7d6650; um = gm = MT.SCHINDEL; }
+    else if (holz && sp < fach + ST.schindel + 0.28) { uc = gc = [PAL.wood, PAL.woodD, 0x8a5a36][(hh >>> 20) % 3]; um = (hh >>> 22) & 1 ? MT.BOARD : MT.LOG; }
     else if (sp > 0.9) { gc = wc; gm = wm; } // verputzter Giebel
     const split = (uc !== wc || um !== wm) && H > 4.6, ys = split ? y0 + 3.75 : y1;
     const nU = [ux, 0, uz], nV = [vx, 0, vz], mU = [-ux, 0, -uz], mV = [-vx, 0, -vz];
@@ -1777,8 +1780,8 @@ function makeTownBlocks(items, yAt, detail = false) {
     world = false;
     // Dachflächen (Schnee/Ziegel macht der Dach-Shader je nach Jahreszeit)
     const ey = y1 - ov * rise / hd, L = Math.hypot(hd, rise), n1 = [vx * rise / L, hd / L, vz * rise / L], n2 = [-vx * rise / L, hd / L, -vz * rise / L];
-    quad(R, P(-hw - ov, ey, hd + ov), P(hw + ov, ey, hd + ov), P(hw + ov, y1 + rise, 0), P(-hw - ov, y1 + rise, 0), n1, PAL.snow, rm);
-    quad(R, P(hw + ov, ey, -hd - ov), P(-hw - ov, ey, -hd - ov), P(-hw - ov, y1 + rise, 0), P(hw + ov, y1 + rise, 0), n2, PAL.snow, rm);
+    quad(R, P(-hw - ov, ey, hd + ov), P(hw + ov, ey, hd + ov), P(hw + ov, y1 + rise, 0), P(-hw - ov, y1 + rise, 0), n1, rc, rm);
+    quad(R, P(hw + ov, ey, -hd - ov), P(-hw - ov, ey, -hd - ov), P(-hw - ov, y1 + rise, 0), P(hw + ov, y1 + rise, 0), n2, rc, rm);
     // Fensterbänder je Geschoss auf den Längsseiten
     const floors = Math.max(1, Math.floor(H / 2.9)), fw = Math.max(1, hw - 1.2);
     for (let f = 0; f < floors; f++) {
@@ -1790,7 +1793,7 @@ function makeTownBlocks(items, yAt, detail = false) {
     // ein Ort kann tausende Häuser haben, darum kostet jedes Detail nur wenige Flächen
     const du = ((o.h % 7) / 6 - 0.5) * Math.max(0, hw * 2 - 5);
     quad(B, P(du - 0.75, y0 + 0.6, hd + 0.07), P(du + 0.75, y0 + 0.6, hd + 0.07), P(du + 0.75, y0 + 2.6, hd + 0.07), P(du - 0.75, y0 + 2.6, hd + 0.07), nV, PAL.woodD, MT.BOARD);
-    if (!o.big) {
+    if (!o.big && !flach) {
       const gw = Math.min(0.9, hd * 0.3), gy = y1 + rise * 0.2;
       quad(W, P(hw + 0.05, gy, gw), P(hw + 0.05, gy, -gw), P(hw + 0.05, gy + gw * 1.9, -gw * 0.6), P(hw + 0.05, gy + gw * 1.9, gw * 0.6), nU, PAL.glassD, 0);
       // Dachfenster auf der Süd-/Straßenseite
@@ -1888,14 +1891,14 @@ function makeTownBlocks(items, yAt, detail = false) {
         bx(B, cu, yb, -hd - 0.45, 2.5, ht, 0.9, uc, MT.PLASTER);
         bx(B, cu, yb - 0.3, -hd - 0.4, 1.9, 0.3, 0.8, PAL.stoneD, MT.STONE);
         for (let f = 1; f < floors; f++) { const a = y0 + 1.6 + f * 2.9; rect(B, 1, cu, a - 0.1, 0.95, wh + 0.2, 0.94, fc, 0); rect(W, 1, cu, a, 0.85, wh, 0.98, PAL.glassD, 0); rect(B, 1, cu, a, 0.03, wh, 1.02, fc, 0); }
-        bx(R, cu, yb + ht, -hd - 0.45, 2.8, 0.16, 1.1, PAL.snow, rm);
+        bx(R, cu, yb + ht, -hd - 0.45, 2.8, 0.16, 1.1, rc, rm);
       }
       // Tür mit Rahmen und Griff, Podest und Stufe, Vordach auf zwei Stützen
       bx(B, du, y0 + 0.95, hd + 0.13, 1.7, 2.2, 0.1, fc, 0);
       bx(B, du, y0 + 0.95, hd + 0.16, 1.3, 2.0, 0.12, o.big ? 0x4a2f1e : [PAL.woodD, 0x2f5d3a, 0x34506b, 0x7a2f24][(hh >>> 25) & 3], MT.BOARD);
       bx(B, du + 0.42, y0 + 1.9, hd + 0.24, 0.1, 0.1, 0.06, 0xc8a24a, 0);
       bx(B, du, y0, hd + 0.75, 2.2, 0.95, 1.1, PAL.stoneD, MT.STONE); bx(B, du, y0, hd + 1.6, 2.2, 0.65, 0.6, PAL.stoneD, MT.STONE);
-      bx(R, du, y0 + 3.22, hd + 0.75, 2.5, 0.14, 1.4, PAL.snow, rm);
+      bx(R, du, y0 + 3.22, hd + 0.75, 2.5, 0.14, 1.4, rc, rm);
       for (const s of [-1, 1]) bx(B, du + s * 1.05, y0 + 0.95, hd + 1.28, 0.12, 2.27, 0.12, PAL.woodD, MT.BOARD);
       // Dachkanten: Traufbretter, Schneewulst an der Traufe und am First, Ortgangbretter an den Giebeln
       for (const s of [-1, 1]) {
@@ -1906,23 +1909,23 @@ function makeTownBlocks(items, yAt, detail = false) {
           quad(B, up(E, -0.3), up(T, -0.3), T, E, su > 0 ? nU : mU, PAL.woodD, MT.BOARD);
         }
       }
-      bx(R, 0, y1 + rise - 0.06, 0, o.w + 2 * ov + 0.1, 0.2, 0.5, PAL.snow, MT.SNOW);
+      if (!flach) bx(R, 0, y1 + rise - 0.06, 0, o.w + 2 * ov + 0.1, 0.2, 0.5, PAL.snow, MT.SNOW);
       // Kamine (das einfache Haus hat nur bei jedem vierten einen), Gauben, Giebelfenster, Holzstoß
       const chim = (cu, cv) => { const yb = y1 + rise * (1 - Math.abs(cv) / hd) - 0.4; bx(B, cu, yb, cv, 0.8, 1.8, 0.8, PAL.stoneD, MT.STONE); bx(R, cu, yb + 1.8, cv, 1.0, 0.16, 1.0, PAL.snow, MT.SNOW); };
       const dorm = (cu, s) => {
         const cv = s * hd * 0.5, yb = y1 + rise * (1 - (Math.abs(cv) + 0.8) / hd), zf = cv + s * 0.84;
         bx(B, cu, yb, cv, 1.7, 1.3, 1.6, wood ? PAL.woodL : wc, wood ? MT.BOARD : wm);
-        bx(R, cu, yb + 1.3, cv, 2.0, 0.16, 1.9, PAL.snow, rm);
+        bx(R, cu, yb + 1.3, cv, 2.0, 0.16, 1.9, rc, rm);
         const A = P(cu - s * 0.5, yb + 0.3, zf), E = P(cu + s * 0.5, yb + 0.3, zf);
         quad(W, A, E, up(E, 0.8), up(A, 0.8), s > 0 ? nV : mV, PAL.glassD, 0);
       };
-      if (o.big) {
+      if (o.big && !flach) {
         chim(-hw * 0.5, hd * 0.3); chim(hw * 0.45, -hd * 0.3);
-        for (const k of o.w > 16 ? [-0.55, 0, 0.55] : [-0.4, 0.4]) for (const s of [-1, 1]) dorm(k * hw, s);
+        if (steil) for (const k of o.w > 16 ? [-0.55, 0, 0.55] : [-0.4, 0.4]) for (const s of [-1, 1]) dorm(k * hw, s);
       } else {
-        if (o.h % 4 !== 0) chim((o.h % 2 ? -1 : 1) * hw * 0.4, (o.h % 3 - 1) * hd * 0.3);
-        if (o.h % 5 < 2 && hd > 2.6) dorm(-hw * 0.3, -1);
-        win(3, 0, y1 + rise * 0.2, 0.4, Math.min(0.8, rise * 0.35), false);
+        if (o.h % 4 !== 0 && !flach) chim((o.h % 2 ? -1 : 1) * hw * 0.4, (o.h % 3 - 1) * hd * 0.3);
+        if (o.h % 5 < 2 && hd > 2.6 && steil) dorm(-hw * 0.3, -1);
+        if (!flach) win(3, 0, y1 + rise * 0.2, 0.4, Math.min(0.8, rise * 0.35), false);
         if (o.h % 3 === 1) { const cu = (du > 0 ? -1 : 1) * hw * 0.6; bx(B, cu, y0, hd + 0.5, 1.8, 1.5, 0.7, PAL.wood, MT.LOG); bx(R, cu, y0 + 1.5, hd + 0.5, 2.0, 0.14, 0.9, PAL.snow, MT.SNOW); }
         // Hausbank neben der Tür, Lebensbaum oder Buchskugel an der Hausecke (je nach Haus)
         const side = du > 0 ? -1 : 1;

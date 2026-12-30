@@ -279,6 +279,27 @@ function applyLevel(G, op, compute = true) {
 
 // Wald erzeugen: x, z, Größe, Variante je Baum
 // echte Karte: Wald aus OpenStreetMap, einzelne Bäume daneben, Baumgrenze je nach Höhe
+// umschließende Rechtecke der Schneisen und Halden [x0, x1, z0, z1]
+const _waldBox = {};
+function waldFreiBox(id) {
+  if (_waldBox[id]) return _waldBox[id];
+  const box = (P, w) => { const X = P.filter((_, i) => i % 2 === 0), Z = P.filter((_, i) => i % 2); return [Math.min(...X) - w, Math.max(...X) + w, Math.min(...Z) - w, Math.max(...Z) + w]; };
+  return _waldBox[id] = (SCHNEISEN[id] || []).map(([w, ...P]) => box(P, w)).concat((HALDEN[id] || []).map((P) => box(P, 0)));
+}
+// echte Skischneise oder Schutthalde: dort steht kein Baum
+function waldFrei(id, x, z) {
+  let nah = false; for (const b of waldFreiBox(id)) if (x > b[0] && x < b[1] && z > b[2] && z < b[3]) { nah = true; break; }
+  if (!nah) return false;
+  for (const [w, ...P] of SCHNEISEN[id] || []) for (let i = 0; i + 3 < P.length; i += 2) {
+    const dx = P[i + 2] - P[i], dz = P[i + 3] - P[i + 1], t = clamp(((x - P[i]) * dx + (z - P[i + 1]) * dz) / (dx * dx + dz * dz), 0, 1);
+    if (Math.hypot(x - P[i] - dx * t, z - P[i + 1] - dz * t) < w) return true;
+  }
+  for (const P of HALDEN[id] || []) {
+    let drin = false; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) if (P[i + 1] > z !== P[j + 1] > z && x < (P[j] - P[i]) * (z - P[i + 1]) / (P[j + 1] - P[i + 1]) + P[i]) drin = !drin;
+    if (drin) return true;
+  }
+  return false;
+}
 function genTreesReal(G, r, nz2) {
   const M = CURMAP, S = WORLD > 10000 ? 25 : 22, n = Math.floor(WORLD / S), out = [];
   // Höhe und Neigung ohne Felswände (wie vor ihnen): Die Baumliste bleibt gleich, gefällte Bäume in Spielständen (Index) stimmen
@@ -296,6 +317,7 @@ function genTreesReal(G, r, nz2) {
   }
   finishTrees(G, out);
   // direkt vor einer Felswand stünden Bäume in der Wand
+  if (waldFreiBox(M.id).length) for (let k = 0; k < G.treeCount; k++) if (waldFrei(M.id, G.trees[k * 4], G.trees[k * 4 + 1])) G.treeAlive[k] = 0;
   if (M.fels) { for (let k = 0; k < G.treeCount; k++) if (felsSteil(G.trees[k * 4], G.trees[k * 4 + 1]) > FELS_KAHL) G.treeAlive[k] = 0; } // auf Fels steht kein Baum
   else if (C) for (let k = 0; k < G.treeCount; k++) { const sd = Maps.cliffSide(C, G.trees[k * 4], G.trees[k * 4 + 1]); if (sd >= 0 && sd < 7 && cliffAdd(G.trees[k * 4], G.trees[k * 4 + 1], true) > 3) G.treeAlive[k] = 0; }
 }

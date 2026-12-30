@@ -130,24 +130,31 @@ function addFeeders(G) {
 // ---------- Dorf ----------
 // Häuser mit eigenem Modell nach Fotos (TOWN_MODELS): ein Eintrag mit fh = Modellname ersetzt alle OSM-Häuser, die zum
 // größeren Teil auf seiner Grundfläche stehen. keys sind deren Schlüssel, damit Spielstände, in denen eines davon schon
-// abgerissen war, weiter stimmen. Gibt die ersetzten Häuser zurück (ihre Bäume werden wie bisher gefällt).
+// abgerissen war, weiter stimmen. y0 (feste Nullhöhe) haben Kloster und Burgen (kind 'denkmal': bleibt stehen). Gibt die ersetzten Häuser zurück (ihre Bäume werden wie bisher gefällt).
 function townModels(G) {
-  const T = TOWN_MODELS[CURMAP.id], weg = [];
+  const T = TOWN_MODELS[CURMAP.id], weg = [], neu = [];
   if (!T) return weg;
+  // Häuser nach Feldern von 100 m, sonst sucht jedes Modell unter allen (auf großen Karten über 10 000)
+  const S = 100, zell = new Map(), fort = new Set(), key = (a, b) => a * 4096 + b;
+  for (const o of G.decor) if (!o.fh) { const k = key(Math.floor(o.x / S), Math.floor(o.z / S)), l = zell.get(k); if (l) l.push(o); else zell.set(k, [o]); }
   for (const id in T) {
-    const [x, z, rot, w, d, eH, f, top] = T[id], R = { x, z, rot, w, d };
-    const old = G.decor.filter((o) => {
-      if (o.fh || Math.hypot(o.x - x, o.z - z) > (w + d) / 2 + 12) return false;
+    const [x, z, rot, w, d, eH, f, top, y0, dazu] = T[id], R = { x, z, rot, w, d };
+    const nah = [], R0 = (w + d) / 2 + 12; let x0 = x - R0, x1 = x + R0, z0 = z - R0, z1 = z + R0; for (const q of dazu || []) { x0 = Math.min(x0, q[0] - 3); x1 = Math.max(x1, q[0] + 3); z0 = Math.min(z0, q[1] - 3); z1 = Math.max(z1, q[1] + 3); }
+    for (let a = Math.floor(x0 / S); a <= x1 / S; a++) for (let b = Math.floor(z0 / S); b <= z1 / S; b++) nah.push(...(zell.get(key(a, b)) || []));
+    const old = nah.filter((o) => {
+      if (fort.has(o)) return false;
+      if (dazu && dazu.some((q) => Math.hypot(o.x - q[0], o.z - q[1]) < 3)) return true;
+      if (Math.hypot(o.x - x, o.z - z) > (w + d) / 2 + 12) return false;
       const c = Math.cos(o.rot), s = Math.sin(o.rot); let n = 0;
       for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = o.w * i / 5, b = o.d * k / 5; if (pointInRect(R, o.x + c * a - s * b, o.z + s * a + c * b, 0.6)) n++; }
       return n > 10; // gut 40 % der Fläche
     });
-    if (!old.length) continue;
-    const keys = old.map(houseKey);
-    weg.push(...old);
-    G.decor = G.decor.filter((o) => !old.includes(o));
-    G.decor.push({ kind: old.some((o) => o.kind === 'kirche') ? 'kirche' : 'haus', real: true, fh: id, keys, x, z, rot, v: 0, big: false, w, d, h: old[0].h, eH, rise: f - eH, top });
+    if (!old.length && !(dazu && !dazu.length)) continue;
+    const keys = old.length ? old.map(houseKey) : undefined;
+    weg.push(...old); for (const o of old) fort.add(o);
+    neu.push({ kind: old.some((o) => o.kind === 'kirche') ? 'kirche' : y0 && !BEURON_ORT_AT[id] ? 'denkmal' : 'haus', real: true, fh: id, keys, x, z, rot, v: 0, big: false, w, d, h: old.length ? old[0].h : 0, eH, rise: f - eH, top, y0 });
   }
+  G.decor = G.decor.filter((o) => !fort.has(o)).concat(neu);
   return weg;
 }
 function genVillage(G) {
@@ -162,7 +169,8 @@ function genVillage(G) {
       const church = kind === 2 && w * d > 150;
       G.decor.push({ kind: church ? 'kirche' : 'haus', real: true, x, z, rot: ang, v: kind === 1 ? 4 : Math.floor(r() * 4), big: kind === 1, w: Math.max(5, w), d: Math.max(5, d), h: Math.floor(r() * 1000) });
       // echte Trauf- und Dachhöhe; der First läuft in w-Richtung, bei einem quer stehenden Dach also Länge und Tiefe tauschen
-      const q = hoch.get(i), o = G.decor[G.decor.length - 1];
+      const q = hoch.get(i), o = G.decor[G.decor.length - 1], dk = CURMAP.dach ? parseInt(CURMAP.dach[i], 36) : 0;
+      if (dk) o.dk = dk; // Dachfarbe aus dem Luftbild (DACH in data.js)
       if (q && !church) { o.eH = q[1] / 10; o.rise = q[2] / 10; if (q[3]) { [o.w, o.d] = [o.d, o.w]; o.rot += Math.PI / 2; } }
     }
     const weg = townModels(G);
@@ -970,8 +978,8 @@ function liftRoofs(G, l, hw) {
     if (o.yard) continue; // Hof eines besonderen Gebäudes: nur Fläche, kein Dach (das Haus selbst steht als eigener Eintrag da)
     if (!CURMAP) add(o, th(G, o.x, o.z), o.kind === 'kirche' ? CHURCH_H : o.kind === 'bus' ? 4 : (HOUSE_H[o.v] || 10) * 1.15);
     // echte Orte (makeTownBlocks): Wandhöhe plus Dach und Kamin; Kirchen nach Größe skaliert
-    else if (o.top) add(o, low(o), o.top + 1);
-    else if (o.eH) add(o, low(o), o.eH + o.rise + 1.3); // amtliche Höhe samt Kamin
+    else if (o.top) add(o, o.y0 || low(o), o.top + 1);
+    else if (o.eH) add(o, o.y0 || low(o), o.eH + o.rise + 1.3); // amtliche Höhe samt Kamin
     else if (o.kind === 'kirche') add(o, low(o), CHURCH_H * clamp(Math.sqrt(o.w * o.d) / 20, 0.6, 1.3));
     else add(o, low(o), (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) + Math.min(o.d * 0.375, 4.5) : 5.2 + (o.h % 3) * 1.25 + Math.min(o.d * 0.375, 3.8)) + 1);
   }

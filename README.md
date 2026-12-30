@@ -43,8 +43,9 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
 - **Echte Skigebiete:** Beim Start wählst du zwischen dem erfundenen **Fantasieberg** und echten Gebieten:
   - **Ischgl** (Silvretta Arena, Paznaun), **Ski Arlberg** (St. Anton, St. Christoph, Stuben, Zürs und Lech auf 14,4 × 14,4 km), **Sölden** (Ötztal mit Gaislachkogl, Giggijoch und Gletschern), **Sellaronda & Dolomiten** (Gröden mit Seceda und Col Raiser, Seiser Alm, Alta Badia, Arabba, Fassatal mit Col Rodella, Ciampac, Buffaure und Catinaccio sowie die Marmolata auf 26 × 26 km), **Sonnenkopf** (Klösterle), **Silvretta Montafon** (Schruns bis Gaschurn) und die **Skiarena Donautal** (Fridingen, Mühlheim an der Donau und Neuhausen ob Eck auf 12,8 × 12,8 km)
   - echtes Gelände (Höhenmodell), Wald, Fels, Gletscher, Seen, Flüsse, Straßen, Gleise und alle Häuser der Orte aus OpenStreetMap, ringsum das echte Bergpanorama bis 42 km
-  - Fridingen an der Donau: 21 Häuser nach Fotos nachgebaut (u. a. Ifflinger Schloss, Rathaus, St. Martinus, St. Anna, Scharf Eck, Löwen, Bahnhof und die Fachwerkhäuser der Altstadt), alle übrigen mit amtlicher Trauf- und Dachhöhe
+  - Fridingen an der Donau: 56 Häuser und Anlagen nach Fotos und Luftaufnahmen nachgebaut (u. a. Schulzentrum, Freibad, Sägewerk, Hammerwerk, Ruine Maria Hilf, Ifflinger Schloss, Rathaus, St. Martinus, St. Anna, Scharf Eck, Löwen, Bahnhof und die Fachwerkhäuser der Altstadt), alle übrigen mit amtlicher Trauf- und Dachhöhe und der Dachfarbe aus dem Luftbild
   - Mühlheim an der Donau: 34 Häuser nach Fotos (u. a. Rathaus, Vorderes und Hinteres Schloss, Oberes Tor, Stadtkirche, St. Gallus), dazu Schloss Bronnen
+  - Beuron: Erzabtei St. Martin und Ort nach Fotos (75 Modelle), Holzbrücke, Jägerhaus, Ziegelhütte, Burg Wildenstein und Ruine Kallenberg
   - Felsen im Donautal (Stiegelesfels, Laibfelsen, Knopfmacherfelsen …) in ihrer echten Form nach der Laservermessung des Landes (DGM1, bis 1,5 m fein)
   - wahlweise **mit Zubringerliften aus dem Ort**: Die echten Talbahnen (z. B. Silvrettabahn, Galzigbahn, Hochjochbahn) stehen schon, du baust das Skigebiet darüber. Kabinen- und Pendelbahnen bringen Gäste am Abend auch wieder ins Tal.
   - Klima nach Höhenlage. Die Skiarena Donautal spielt im **Winter 2040**: Eine kleine Eiszeit macht es rund 4 °C kälter als heute, sodass es wieder verlässlich schneit – aber deutlich weniger als in den Alpen (etwa ein Drittel des Naturschnees auf den Pisten von Ischgl). Schneekanonen helfen.
@@ -219,6 +220,9 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/sim.js` | Tagesablauf, Saisons, Wetter, Wirtschaft, Attraktivität, Gäste-KI, Lifte, Events |
 | `js/models.js` | Low-Poly-Modelle aus Grundkörpern (Gebäude, Stationen, Sessel, Gondeln, Bäume, Figuren) |
 | `js/fridingen.js` | Häuser von Fridingen an der Donau, nach Fotos modelliert (`FRIDINGEN`), dazu einfache Fernmodelle |
+| `js/muehlheim.js` | Häuser von Mühlheim an der Donau und Schloss Bronnen |
+| `js/anlagen.js` | Fridingen außerhalb der Altstadt: Schulzentrum, Freibad, Werke, Ruine Maria Hilf |
+| `js/beuron.js` | Kloster und Ort Beuron, Jägerhaus, Ziegelhütte, Burg Wildenstein, Ruine Kallenberg |
 | `js/fx.js` | Farbabstimmung, räumliche Wolken, Texturen für Fels, Nadeln und Erosion, Filmeffekte am Computer |
 | `js/scene.js` | three.js-Szene: Gelände mit Textur, Wald, Objekte, Figuren, Licht, Himmel, Wetter, Partikel, Kamera, Bauvorschau |
 | `js/sound.js` | Klänge und Umgebungsgeräusche über WebAudio (ohne Audiodateien) |
@@ -280,4 +284,4 @@ node tools/maps/build.js ischgl     # nur eines
 
 Die Gebiete stehen in `tools/maps/regions.js` (Mittelpunkt, Größe, Hauptort). Das Werkzeug lädt Höhenkacheln (AWS Terrain Tiles, Terrarium-Format) und OpenStreetMap-Daten über die Overpass-API, speichert die Rohdaten in `tools/maps/.cache/` und schreibt je Gebiet eine JSON-Datei nach `public/data/maps/` sowie die Übersicht `public/data/maps/index.json`. Hinter einem Proxy mit `NODE_USE_ENV_PROXY=1` starten.
 
-Quellen: Gelände © AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessungen), Karte © OpenStreetMap-Mitwirkende, Lizenz ODbL. Trauf- und Dachhöhen der Häuser um Mühlheim und Fridingen aus dem 3D-Gebäudemodell LoD2 und die Felsen im Donautal aus dem Geländemodell DGM1: LGL, www.lgl-bw.de, dl-de/by-2-0 (bearbeitet; `node tools/maps/build.js --hoehen` bzw. `--konturen` liest nur sie neu ein).
+Quellen: Gelände © AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessungen), Karte © OpenStreetMap-Mitwirkende, Lizenz ODbL. Trauf- und Dachhöhen der Häuser um Mühlheim und Fridingen aus dem 3D-Gebäudemodell LoD2, ihre Dachfarben aus dem Luftbild DOP20 und die Felsen im Donautal aus dem Geländemodell DGM1: LGL, www.lgl-bw.de, dl-de/by-2-0 (bearbeitet; `node tools/maps/build.js --hoehen`, `--dach` bzw. `--konturen` liest nur sie neu ein).

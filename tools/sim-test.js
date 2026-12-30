@@ -855,6 +855,7 @@ const HARNESS = String.raw`(() => {
       for (const d of fh) for (const e of Gc.decor) if (e !== d && !e.yard && pointInRect(d, e.x, e.z, -1.5)) o.over.push(d.fh + '/' + (e.fh || e.kind));
       const m = fh.find((d) => d.fh === 'martinus'), l = { g: { ax: m.x - 300, az: m.z, bx: m.x + 300, bz: m.z, dx: 1, dz: 0, len: 600 } };
       o.high = Math.max(...liftRoofs(Gc, l, 3).filter((r) => r.top > th(Gc, m.x, m.z) + 35).map((r) => r.top - th(Gc, m.x, m.z)), 0);
+      { let n = 0, tot = 0; for (let k = 0; k < Gc.treeCount; k++) if (waldFrei(MC.id, Gc.trees[k * 4], Gc.trees[k * 4 + 1])) { n++; if (!Gc.treeAlive[k]) tot++; } o.frei = [n, tot]; } // Skischneise und Schutthalden
       o.church = m.kind; o.heights = Gc.decor.filter((d) => d.eH && !d.fh).length;
       const z = fh.find((d) => d.fh === 'zehnt1'), S1 = JSON.parse(serialize(Gc)); (S1.razed || (S1.razed = [])).push(z.keys[z.keys.length - 1]);
       const G1 = deserialize(JSON.stringify(S1)); o.razed = !G1.decor.some((d) => d.fh === 'zehnt1') && G1.decor.length === Gc.decor.length - 1;
@@ -866,6 +867,10 @@ const HARNESS = String.raw`(() => {
       const Gf = newGame('sandbox', 11, { map: MF }), F = MF.fels, f = R.fels = { cells: F.list.length, rock: 0, gap: 0, rand: 0, under: 1e9, kahl: 0, wall: 0, bau: null, weg: null, sperr: null };
       const naht = (G) => { let g = 0; for (const k of F.list) { const i = k % F.nc, j = (k - i) / F.nc; for (let t = 1; t < 8; t++) { const x = i * F.cs, z = (j + t / 8) * F.cs, x2 = (i + t / 8) * F.cs, z2 = j * F.cs; g = Math.max(g, Math.abs(th(G, x - 1e-4, z) - th(G, x + 1e-4, z)), Math.abs(th(G, x2, z2 - 1e-4) - th(G, x2, z2 + 1e-4))); } } return g; };
       f.gap = naht(Gf);
+      f.hoch = []; for (const d of Gf.decor) if (d.fh && d.y0) { // feste Nullhöhe (Kloster, Burgen): höchster Boden unter dem Haus liegt in der Nähe
+        let hi = -1e9; const c = Math.cos(d.rot), q = Math.sin(d.rot); for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) hi = Math.max(hi, th(Gf, d.x + c * d.w * a / 8 - q * d.d * b / 8, d.z + q * d.w * a / 8 + c * d.d * b / 8));
+        if (hi < d.y0 - 2.5 || hi > d.y0 + 9) f.hoch.push(d.fh + ' ' + (hi - d.y0).toFixed(1));
+      }
       for (const k of F.list) {
         const i = k % F.nc, j = (k - i) / F.nc, q = F.r[k], g = j * MF.hn + i, sg = F.sag; if (F.cl[k] > 2) f.rock++;
         for (let b = 0; b <= q; b++) for (let a = 0; a <= q; a++) { const u = a / q, w = b / q, s = (sg[g] * (1 - u) + sg[g + 1] * u) * (1 - w) + (sg[g + MF.hn] * (1 - u) + sg[g + MF.hn + 1] * u) * w; f.under = Math.min(f.under, F.v[F.cell[k] + b * (q + 1) + a] + s); }
@@ -977,12 +982,15 @@ check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
   check('Felsen: grobes Geländenetz liegt überall darunter', F.under > -0.05, 'kleinster Abstand ' + F.under.toFixed(2) + ' m');
   check('Felsen: Baumliste unverändert, auf Fels steht keiner', F.same && F.kahl === 0, F.kahl + ' Bäume auf Fels');
   check('Felsen: Hütte und Weg bekommen hergerichtetes Gelände', !!F.bau && F.bau.flach < 0.05 && !!F.weg && F.weg.ab < 0.05, 'Hütte ' + (F.bau ? F.bau.flach.toFixed(2) : '–') + ' m, Weg ' + (F.weg ? F.weg.ab.toFixed(2) : '–') + ' m');
+  check('Häuser nach Fotos: feste Höhen passen zum Gelände', !F.hoch.length, 'daneben: ' + list(F.hoch));
   check('Felsen: kein Weg quer über eine Wand', !!F.sperr, F.sperr || 'keine Sperre gefunden');
-  check('Felsen: Speichern und Laden identisch', F.rt.same && F.load < 0.02, F.rt.diff || 'Abweichung ' + F.load.toFixed(4) + ' m'); }
+  // Wegpunkte werden auf 10 cm gerundet gespeichert: im feinen Raster bis wenige Zentimeter
+  check('Felsen: Speichern und Laden identisch', F.rt.same && F.load < 0.05, F.rt.diff || 'Abweichung ' + F.load.toFixed(4) + ' m'); }
 { const F = R.fotos;
   check('Häuser nach Fotos: alle stehen an ihrem Platz', F.want === F.n && F.n > 50 && F.church === 'kirche' && !F.over.length, F.n + ' von ' + F.want + ', überlappend: ' + list(F.over));
   check('Häuser nach Fotos: Liftseile kennen den Kirchturm', F.high > 38 && F.high < 48, 'höchste Stelle ' + F.high.toFixed(1) + ' m');
   check('Häuser nach Fotos: früher abgerissenes Haus bleibt weg', F.razed, F.razed ? 'weg' : 'wieder da');
+  check('Skischneise und Schutthalden: dort steht kein Baum', F.frei[0] > 10 && F.frei[0] === F.frei[1], F.frei[1] + ' von ' + F.frei[0] + ' Bäumen entfernt');
   check('Amtliche Haushöhen eingelesen', F.heights > 1500, F.heights + ' Häuser'); }
 const W = R.water;
 check('Gewässer gefunden (' + MAP_WATER + ': Bergbäche, Talfluss, Seen)', W.counts.mtn > 0 && W.counts.valley > W.counts.mtn && W.counts.lake > 0 && W.illValley >= 5, JSON.stringify(W.counts) + ', Talfluss-Abschnitte ' + W.illValley);
