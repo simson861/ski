@@ -449,6 +449,7 @@ const S3 = {
     this.roadT = null; this.roadGroup = null; // Netze gab root.traverse frei
     this.objs.clear(); this.cellMeshes = null; this.cellDirty = null; this.ghost = null; this.handles = []; this.villageSig = null; this.crossSig = null; this.crossMeshes = null; this.crossList = null; this.villageGrp = null; this.radiiGrp = null; this.townCells = null; this.cuts = null; this.cutCache = null; this.cutSig = null; this.cutPass = null;
     this.bankGrid = this.bankOf = this.bankP = null; this.bankN = 0;
+    this.foodMesh = null; this.foodPv = null;
   },
 
   // Teil aus der Szene nehmen und seine eigenen Netze auf der Grafikkarte freigeben (gemeinsame Modelle bleiben).
@@ -1627,8 +1628,7 @@ const S3 = {
     this.plan = on;
     if (this.contourU) this.contourU.uContour.value = on ? 1 : 0;
     // Planungsansicht: Bäume und Felsbrocken ausblenden, damit die Höhenlinien frei liegen
-    if (this.treeGroup) this.treeGroup.visible = !on;
-    if (this.rocksMesh) this.rocksMesh.visible = !on;
+    this.showTrees();
     if (on && !this.contourLabels) this.buildContourLabels();
     if (this.contourLabels) { this.contourLabels.visible = on; this.cSet = -1; this.sizeContourLabels(); }
     if (this.G) this.renderSplat();
@@ -1763,7 +1763,68 @@ const S3 = {
       }
     }
   },
-  setOverlay(o) { if (this.overlay === o) return; this.overlay = o; if (this.terrU) this.terrU.uRockOn.value = o ? 0 : 1; this.renderSplat(); },
+  setOverlay(o) {
+    if (this.overlay === o) return;
+    this.overlay = o; if (this.terrU) this.terrU.uRockOn.value = o ? 0 : 1;
+    this.showTrees();
+    this.renderSplat(); this.syncFood();
+  },
+  // Bäume und Felsbrocken verdecken in der Planungsansicht die Höhenlinien und in der Gastro-Ansicht die Strecken
+  showTrees() {
+    const on = !this.plan && this.overlay !== 'food';
+    if (this.treeGroup) this.treeGroup.visible = on;
+    if (this.rocksMesh) this.rocksMesh.visible = on;
+  },
+  // ---------- Gastro-Ansicht: breite Bänder auf allen Strecken, gefärbt nach dem Weg zum nächsten freien Tisch (foodCover) ----------
+  // Violett ist hell gestrichelt und Rot dunkel, damit die Stufen auch ohne Farbensehen zu unterscheiden sind.
+  FOOD_COL: [[0.2, 0.72, 0.36], [1, 0.78, 0.05], [0.5, 0.33, 0.95], [0.95, 0.2, 0.16]],
+  FOOD_COL2: [null, null, [0.9, 0.85, 1], [0.42, 0.04, 0.04]],
+  // Breite nach Kameraabstand: aus der Ferne breiter als die Piste, sonst wären die Bänder auf dem Handy kaum zu sehen
+  foodTier() { const d = this.cam.dist; return d < 1300 ? 0 : d < 2600 ? 1 : d < 5000 ? 2 : 3; },
+  // jede halbe Sekunde (und sofort nach dem Umschalten): hat sich Wegenetz, Auslastung, Bandbreite oder Bauplatz geändert?
+  syncFood() {
+    const G = this.G, on = this.overlay === 'food' && G && G.nav && this.terrainGeo;
+    if (!on) { if (this.foodMesh) { this.drop(this.foodMesh); this.foodMesh = null; } return; }
+    const C = foodCover(G, this.foodPv ? this.foodPv.skip : null), tier = this.foodTier(), pv = this.foodPv && this.foodPv.res, P = pv && pv.base === C ? pv : C;
+    if (!this.foodMesh || this.foodMesh.userData.nav !== C.nav || this.foodMesh.userData.tier !== tier || this.foodMesh.userData.n !== C.paths.length) this.buildFood(C, tier);
+    if (this.foodMesh && this.foodMesh.userData.shown !== P) this.colorFood(P);
+  },
+  // Bauvorschau: { res: Ergebnis von foodPreview, skip: versetzter Betrieb } oder null
+  previewFood(pv) { this.foodPv = pv; this.syncFood(); },
+  buildFood(C, tier) {
+    if (this.foodMesh) { this.drop(this.foodMesh); this.foodMesh = null; }
+    const pos = [], idx = [], rows = [], CC = 5, lift = [0.5, 1.2, 2.5, 4][tier];
+    for (const { p } of C.paths) {
+      const pts = p.pts, W = tier ? Math.max(p.width + 8, [0, 34, 60, 100][tier]) : Math.max(p.width - 3, 8), first = pos.length / 3 / CC;
+      for (let k = 0; k < pts.length; k++) {
+        const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L;
+        for (let c = 0; c < CC; c++) { const o = (c / (CC - 1) - 0.5) * W, x = pts[k].x + nx * o, z = pts[k].z + nz * o; pos.push(x, this.walkH(x, z) + lift, z); }
+        if (k) for (let c = 0; c < CC - 1; c++) { const q = (first + k - 1) * CC + c; idx.push(q, q + CC, q + 1, q + 1, q + CC, q + CC + 1); }
+      }
+      rows.push([first, pts.length, W]);
+    }
+    if (!idx.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
+    g.setIndex(idx);
+    if (!this.foodMat) this.foodMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8, fog: false, toneMapped: false });
+    const m = new THREE.Mesh(g, this.foodMat);
+    m.renderOrder = 3; m.userData = { nav: C.nav, tier, n: C.paths.length, rows, CC };
+    this.foodMesh = m; this.root.add(m);
+  },
+  colorFood(P) {
+    const u = this.foodMesh.userData, col = this.foodMesh.geometry.attributes.color, A = col.array, tmp = this.foodTmp || (this.foodTmp = new THREE.Color());
+    if (!this.foodLin) this.foodLin = [this.FOOD_COL, this.FOOD_COL2].map((l) => l.map((c) => c && tmp.setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace).toArray()));
+    P.paths.forEach(({ cls }, q) => {
+      const [first, n, W] = u.rows[q], dash = Math.max(2, Math.round(W * 0.8 / 10));
+      for (let k = 0; k < n; k++) {
+        const c2 = this.foodLin[1][cls[k]], c = c2 && Math.floor(k / dash) % 2 ? c2 : this.foodLin[0][cls[k]];
+        for (let i = (first + k) * u.CC, e = i + u.CC; i < e; i++) { A[i * 3] = c[0]; A[i * 3 + 1] = c[1]; A[i * 3 + 2] = c[2]; }
+      }
+    });
+    col.needsUpdate = true; u.shown = P;
+  },
 
   // ---------- Wald ----------
   // Fernbild eines Baums (zwei gekreuzte Flächen mit gemalter Silhouette)
@@ -1876,7 +1937,7 @@ const S3 = {
       this.treeGeo.shrub = makeShrub(); this.treeGeo.shrub.shared = true;
     }
     if (this.treeGroup) { this.root.remove(this.treeGroup); for (const r of [...(this.treeRegions || []), ...(this.fillRegs || []).map((f) => f.mesh).filter(Boolean)]) r.geometry.dispose(); this.treeGroup.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
-    this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan;
+    this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan && this.overlay !== 'food';
     this.treeChunks = []; this.treeRegions = [];
     this.root.add(this.treeGroup);
     const CS = TREE_CHUNK, cn = Math.ceil(WORLD / CS), RS = 4, rn = Math.ceil(cn / RS);
@@ -2432,7 +2493,7 @@ const S3 = {
       im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
       grp.add(im); this.rockRegions.push(im);
     }
-    grp.visible = !this.plan; this.rocksMesh = grp;
+    grp.visible = !this.plan && this.overlay !== 'food'; this.rocksMesh = grp;
     this.root.add(grp);
     this.updateRockLod();
   },
@@ -3669,8 +3730,8 @@ const S3 = {
   },
   showRadii(type) {
     if (this.radiiGrp) { this.root.remove(this.radiiGrp); this.radiiGrp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); this.radiiGrp = null; }
-    // Gastronomie: Reichweite aller Betriebe (nur wer innerhalb vorbeikommt, kehrt ein)
-    const gastro = !!type && !!BUILDINGS[type] && BUILDINGS[type].cat === 'gastro';
+    // Après-Ski-Bars: Reichweite aller Betriebe (nur wer innerhalb vorbeikommt, kehrt ein). Hütten zeigen stattdessen die Gastro-Ansicht
+    const gastro = !!type && !!BUILDINGS[type] && !!BUILDINGS[type].apres;
     if (!type || !BUILDINGS[type] || (!BUILDINGS[type].radius && !gastro)) return;
     const grp = new THREE.Group(), mat = this.radiusDiscMat(gastro ? 0xff9f0a : type === 'flutlicht' ? 0xffd23f : 0x5ac8fa);
     for (const b of this.G.buildings) {
@@ -5919,6 +5980,11 @@ const S3 = {
         const R = BUILDINGS[pl.type].radius, m = new THREE.Mesh(this.drapedDisc(pl.x, pl.z, R, 24), this.radiusDiscMat(pl.ok ? 0x34c759 : 0xff3b30));
         m.renderOrder = 5; grp.add(m);
       }
+      // Hütte: Wer innerhalb vorbeikommt, kehrt ein
+      if (d.cat === 'gastro' && pl.ok) {
+        const m = new THREE.Mesh(this.drapedDisc(pl.x, pl.z, buildingReach({ type: pl.type }), 48), this.reachMat = this.reachMat || this.radiusDiscMat(0xff9f0a));
+        m.renderOrder = 5; grp.add(m);
+      }
       // Gleitschirm: Landewiese und Flugrichtung
       if (pl.land) {
         grp.add(this.ringMesh(pl.land.x, pl.land.z, 22, 0x0a84ff));
@@ -6045,6 +6111,8 @@ const S3 = {
     if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; if (this.trackSig() !== this.tracksSig) this.tracksDirty = true; else this.ribbonsDirty = true; }
     this.onSeason();
     this.updateCamera();
+    if (this.foodMesh) this.foodMesh.visible = !Photo.active && !Ride.active;
+    if (this.overlay === 'food' && (this.foodTick = (this.foodTick || 0) + 1) % 30 === 0) this.syncFood();
     this.updateTreeLod();
     // abwechselnd zuerst: wer hinten steht, findet die Zeit des Bildes öfter schon verbraucht
     if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }

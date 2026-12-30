@@ -29,6 +29,25 @@ function homePenalty(G, skill, e) {
 }
 // Bahnen mit Kabinen fahren auch talwärts
 function canRideDown(l) { const g = LIFTS[l.type].group; return g === 'kabine' || g === 'pendel'; }
+// Auf welchen Wegen ist wer unterwegs?
+const NAV_MODES = { ski: ['piste'], hike: ['piste', 'trail', 'wander'], bike: ['trail', 'piste'] };
+// Länge des Weges von jedem Knoten zum nächsten Ziel (src: 1 = Ziel), über die umgekehrten Kanten rev, die ok erlaubt.
+// who (optional): je Knoten das Ziel, zu dem dieser Weg führt (-1 = keins)
+function wayTo(rev, src, ok, who) {
+  const N = rev.length, d = new Float64Array(N).fill(Infinity), h = new MinHeap();
+  if (who) who.fill(-1);
+  for (let i = 0; i < N; i++) if (src[i]) { d[i] = 0; if (who) who[i] = i; h.push(0, i); }
+  while (h.size) {
+    const [dv, t] = h.pop();
+    if (dv > d[t]) continue;
+    for (const r of rev[t]) {
+      if (!ok(r)) continue;
+      const nd = dv + r.len;
+      if (nd < d[r.from]) { d[r.from] = nd; if (who) who[r.from] = who[t]; h.push(nd, r.from); }
+    }
+  }
+  return d;
+}
 function buildNav(G) {
   const REAL = G;
   const nodes = []; // {x, z, y, p, k, lift, valley}
@@ -152,9 +171,7 @@ function buildNav(G) {
     }
     return d;
   };
-  const modes = {
-    ski: ['piste'], hike: ['piste', 'trail', 'wander'], bike: ['trail', 'piste'],
-  };
+  const modes = NAV_MODES;
   const dist = {}, distDown = {};
   for (const m in modes) { dist[m] = run(modes[m], true); distDown[m] = run(modes[m], false); }
   // Heimweg der Skifahrer je Können: zu schwere Pisten zählen als Umweg (Profis: wie oben, ohne Aufschlag)
@@ -179,20 +196,7 @@ function buildNav(G) {
   }
   // Weg zur nächsten Hütte (je Fortbewegung, mit Liften): hungrige Gäste steuern danach (decide)
   const foodDist = {};
-  for (const m in modes) {
-    const d = new Float64Array(N).fill(Infinity), h = new MinHeap();
-    for (let i = 0; i < N; i++) if (food[i]) { d[i] = 0; h.push(0, i); }
-    while (h.size) {
-      const [dv, t] = h.pop();
-      if (dv > d[t]) continue;
-      for (const r of rev[t]) {
-        if (!okType(modes[m], r)) continue;
-        const nd = dv + r.len;
-        if (nd < d[r.from]) { d[r.from] = nd; h.push(nd, r.from); }
-      }
-    }
-    foodDist[m] = d;
-  }
+  for (const m in modes) foodDist[m] = wayTo(rev, food, (r) => okType(modes[m], r));
   // Après-Ski-Bars im Tal: Gäste gehen nach dem Skifahren zu Fuß hinüber (tryValleyBar) – erreichbar, wenn ein
   // Wegpunkt im Tal (Pistenende, Talstation) höchstens VALLEY_BAR m entfernt ist
   for (const b of G.buildings) if (BUILDINGS[b.type].apres && !reachB.has(b.id) && valleyBarOk(G, b.x, b.z, nodes)) reachB.add(b.id);
@@ -200,20 +204,7 @@ function buildNav(G) {
   const apresDown = {};
   const bar = new Uint8Array(N);
   nearB.forEach((l, i) => { if (l && l.some((id) => { const b = G.byId.get(id); return b && !b.build && BUILDINGS[b.type].apres; })) bar[i] = 1; });
-  for (const m in modes) {
-    const d = new Float64Array(N).fill(Infinity), h = new MinHeap();
-    for (let i = 0; i < N; i++) if (bar[i]) { d[i] = 0; h.push(0, i); }
-    while (h.size) {
-      const [dv, t] = h.pop();
-      if (dv > d[t]) continue;
-      for (const r of rev[t]) {
-        if (r.k === 2 || !okType(modes[m], r)) continue;
-        const nd = dv + r.len;
-        if (nd < d[r.from]) { d[r.from] = nd; h.push(nd, r.from); }
-      }
-    }
-    apresDown[m] = d;
-  }
+  for (const m in modes) apresDown[m] = wayTo(rev, bar, (r) => r.k !== 2 && okType(modes[m], r));
   // Licht
   const lamps = G.buildings.filter((b) => b.type === 'flutlicht');
   const litAt = (x, z) => lamps.some((b) => Math.hypot(b.x - x, b.z - z) <= bDef(b).radius);
@@ -271,7 +262,7 @@ function buildNav(G) {
   const timers = G.buildings.filter((b) => b.type === 'zeitmessung');
   for (const p of navPaths) p.timing = p.type === 'piste' && timers.some((b) => distToPath(p, b.x, b.z)[0] < p.width / 2 + 6);
   REAL.nightLifts = nightLifts;
-  REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, reachB, foodDist, apresDown, lit, pathBase, liftTop, valleyLifts, free, downAt };
+  REAL.nav = { nodes, out, dist, distDown, skiDist, skiDistDown, nearB, reachB, foodDist, apresDown, rev, lit, pathBase, liftTop, valleyLifts, free, downAt };
 }
 
 // Reichweite eines Gastrobetriebs (auch Spielplatz, Aussicht) bis zum nächsten Wegpunkt: dreimal (halbe Gebäudegröße plus 45 m)
@@ -291,6 +282,97 @@ function spotOnRoute(G, type, x, z) {
 }
 // Gastrobetrieb an einer Strecke, an der Gäste vorbeikommen? (vor dem ersten Wegenetz: ja)
 function gastroReachable(G, b) { return !G.nav || !G.nav.reachB || G.nav.reachB.has(b.id); }
+
+// ---------- Abdeckung der Gastronomie (Ansicht „Gastronomie“, Bauvorschau, Übersicht) – nur Anzeige ----------
+// Je Wegpunkt eine Stufe: 0 freier Tisch in der Nähe, 1 weiter Weg dorthin, 2 Hütte in der Nähe, aber mittags voll,
+// 3 fehlt (sehr weit oder gar kein Weg). Grenzen in Metern Weg samt Liftfahrt, gemessen mit unbegrenzt vielen Tischen in
+// sieben Fällen (Vorführ- und Benchmark-Gebiet, Winter und Sommer, unterschiedlich viele Hütten): Von den Gästen, die essen
+// wollten, wurden bis 1000 m 91 % rechtzeitig satt, bis 3000 m 79 %, darüber 21 %.
+const FOOD_NEAR = 1000, FOOD_FAR = 3000;
+// Wer sucht auf diesem Weg etwas zu essen? (null: Weg zählt nicht, z. B. Rodelbahn, Loipe, Tour, gerade nicht in Betrieb)
+function foodMode(G, p) {
+  if (!p.open) return null;
+  if (isWinter(G)) return p.type === 'piste' ? 'ski' : null;
+  return p.type === 'trail' ? 'bike' : p.type === 'wander' || p.type === 'piste' ? 'hike' : null;
+}
+// Betriebe, die Hungrige versorgen: Hütten ohne Après-Ski-Bars, die in dieser Saison offen sind – auch Baustellen (sie
+// zählen schon als frei, damit man beim Weiterbauen sieht, was noch fehlt)
+function foodHuts(G, skip) { return G.buildings.filter((b) => b !== skip && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres && !bShut(G, b)); }
+// skip: Betrieb weglassen (wird gerade versetzt). Ergebnis bis zur nächsten Änderung gemerkt (G._food, mit skip G._foodSkip)
+function foodCover(G, skip) {
+  const nav = G.nav; if (!nav) return null;
+  const huts = foodHuts(G, skip), load = huts.map((b) => gastroLoad(G, b));
+  const key = [skip ? skip.id : 0, G.season, huts.map((b, i) => b.id + (load[i].full ? 'v' : 'f') + Math.round(b.x) + ',' + Math.round(b.z) + (b.level || 1)).join(), G.paths.map((p) => (p.open ? 1 : 0)).join(''), G.lifts.map((l) => (l.open ? 1 : 0)).join('')].join('|');
+  const slot = skip ? '_foodSkip' : '_food';
+  if (G[slot] && G[slot].nav === nav && G[slot].key === key) return G[slot];
+  const N = nav.nodes.length, all = new Uint8Array(N), free = new Uint8Array(N), hutAt = new Int32Array(N).fill(-1), hutD = new Float64Array(N).fill(Infinity);
+  huts.forEach((b, h) => {
+    const r = buildingReach(b);
+    nav.nodes.forEach((n, i) => {
+      const d = foodHit(n, b.x, b.z, r); if (d < 0) return;
+      all[i] = 1; if (!load[h].full) free[i] = 1;
+      if (d < hutD[i]) { hutD[i] = d; hutAt[i] = h; }
+    });
+  });
+  const C = { nav, key, huts, load, hutAt, A: {}, F: {}, who: {}, ok: {}, paths: [] };
+  for (const p of G.paths) {
+    const m = foodMode(G, p), base = nav.pathBase.get(p.id);
+    if (!m || base === undefined) continue;
+    if (!C.A[m]) {
+      C.ok[m] = foodOk(G, m); C.who[m] = new Int32Array(N);
+      C.A[m] = wayTo(nav.rev, all, C.ok[m], C.who[m]); C.F[m] = wayTo(nav.rev, free, C.ok[m]);
+    }
+    const cls = new Uint8Array(p.pts.length);
+    for (let k = 0; k < cls.length; k++) cls[k] = foodClass(C.A[m][base + k], C.F[m][base + k]);
+    C.paths.push({ p, m, base, cls });
+  }
+  C.len = foodLen(C.paths);
+  return (G[slot] = C);
+}
+// Abstand eines Wegpunkts zu x/z, -1 = außerhalb der Reichweite r
+function foodHit(n, x, z, r) { if (Math.abs(n.x - x) >= r || Math.abs(n.z - z) >= r) return -1; const d = Math.hypot(n.x - x, n.z - z); return d < r ? d : -1; }
+function foodClass(a, f) { return f <= FOOD_NEAR ? 0 : a <= FOOD_NEAR ? 2 : f <= FOOD_FAR ? 1 : 3; }
+// Kanten, die jemand auf Hüttensuche nehmen kann: passender Weg, offener Lift der Saison
+function foodOk(G, m) {
+  const can = new Map();
+  for (const p of G.paths) can.set(p.id, p.open && NAV_MODES[m].includes(p.type));
+  for (const l of G.lifts) can.set(l.id, !l.build && l.open && liftSeasonOk(G, l));
+  return (r) => can.get(r.id) === true;
+}
+// Meter je Stufe
+function foodLen(paths) {
+  const L = [0, 0, 0, 0];
+  for (const { p, cls } of paths) for (let k = 1; k < cls.length; k++) L[cls[k]] += Math.hypot(p.pts[k].x - p.pts[k - 1].x, p.pts[k].z - p.pts[k - 1].z);
+  return L;
+}
+// Versetzen: Vorschau am alten Platz als Vergleich. Der Betrieb zählt hier wie dort als frei, sonst sähe bei einem vollen
+// schon das Stehenlassen wie ein Gewinn aus
+function oldPlace(G, C, skip) { return C.old || (C.old = foodPreview(G, skip.type, skip.x, skip.z, skip, true)); }
+// Vorschau: Was bringt ein neuer Betrieb (type) an x/z? paths wie in foodCover, gain = Meter, die dadurch gut versorgt sind
+// (beim Versetzen von skip gegenüber dem alten Platz, kann auch negativ sein),
+// relief = volle Betriebe, denen er Gäste abnimmt (für mindestens ein Viertel ihrer Gäste-Wege liegt er etwa gleich nah)
+function foodPreview(G, type, x, z, skip, old) {
+  const C = foodCover(G, skip); if (!C) return null;
+  const nav = G.nav, N = nav.nodes.length, src = new Uint8Array(N), r = buildingReach({ type });
+  let hit = false;
+  nav.nodes.forEach((n, i) => { if (foodHit(n, x, z, r) >= 0) { src[i] = 1; hit = true; } });
+  if (!hit) return { paths: C.paths, len: C.len, gain: skip && !old ? C.len[0] - oldPlace(G, C, skip).len[0] : 0, relief: [], base: C, off: true };
+  const X = {}, near = C.huts.map(() => [0, 0]);
+  const paths = C.paths.map(({ p, m, base, cls }) => {
+    if (!X[m]) X[m] = wayTo(nav.rev, src, C.ok[m]);
+    const A = C.A[m], F = C.F[m], W = C.who[m], D = X[m], c2 = new Uint8Array(cls.length);
+    for (let k = 0; k < cls.length; k++) {
+      const i = base + k, d = D[i];
+      c2[k] = foodClass(Math.min(A[i], d), Math.min(F[i], d));
+      const h = W[i] >= 0 && A[i] <= FOOD_FAR ? C.hutAt[W[i]] : -1;
+      if (h >= 0) { near[h][0]++; if (d <= A[i] + 200) near[h][1]++; }
+    }
+    return { p, m, base, cls: c2 };
+  });
+  const len = foodLen(paths), relief = C.huts.filter((b, h) => C.load[h].full && near[h][0] && near[h][1] >= near[h][0] / 4), res = { paths, len, gain: len[0] - C.len[0], relief, base: C, off: false };
+  if (skip && !old) { const o = oldPlace(G, C, skip); res.gain = len[0] - o.len[0]; res.relief = relief.filter((b) => !o.relief.includes(b)); }
+  return res;
+}
 
 // Abfahrt im freien Gelände: der Falllinie folgen, Pisten ausweichen, bis eine Piste oder das Tal erreicht ist
 function traceFreeride(G, nodes, near, st, side, dSki) {

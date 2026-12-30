@@ -1298,6 +1298,7 @@ function planAlong(G, p, type) {
 function placeBuilding(G, plan, moveOf) {
   const def = BUILDINGS[plan.type];
   let b = moveOf;
+  if (b) gastroFresh(b); // am neuen Platz kommen andere Gäste vorbei
   if (!b) {
     b = { id: G.nextId++, kind: 'building', type: plan.type, level: 1, inside: 0, visitsToday: 0, revenueToday: 0, revenueTotal: 0, cost: plan.cost };
     if (plan.days) b.build = { days: plan.days, total: plan.days };
@@ -1431,6 +1432,7 @@ function startUpgrade(G, b, plan) {
   b.cost += plan.cost;
   b.level = (b.level || 1) + 1;
   b.age = 0; // Ausbau erneuert das Gebäude
+  gastroFresh(b); // mehr Tische: Auslastung neu messen
   if (plan.days) b.build = { days: plan.days, total: plan.days, upgrade: true };
   for (const f of bFoot(b)) refreshLiftsNear(G, f.x, f.z, Math.max(BUILDINGS[b.type].w, BUILDINGS[b.type].d)); // höheres Gebäude
 }
@@ -1521,6 +1523,12 @@ function removeObject(G, o) {
 
 // ---------- Speichern ----------
 const SAVE_KEY = 'gipfelglueck-save-v2';
+// Gastronomie: Auslastung und abgewiesene Gäste des letzten gemessenen Mittags (gastroLoad), damit Ansicht und Übersicht
+// nach dem Laden nicht leer sind
+function gastroSaved(G, b) {
+  const t = G.time >= 840 && b.seenT;
+  return t || b.seenY ? [Math.round((t ? b.peakT : b.peakY) * 100), Math.round(t ? b.fullT : b.fullY)] : undefined;
+}
 function serialize(G) {
   const cut = [];
   for (let k = 0; k < G.treeCount; k++) if (!G.treeAlive[k]) cut.push(k);
@@ -1531,7 +1539,7 @@ function serialize(G) {
     paths: G.paths.map((p) => ({ id: p.id, type: p.type, name: p.name, ctrl: p.ctrl.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), width: p.width, open: p.open, cost: p.cost,
       groom: Array.from(p.groom, (v) => Math.round(v * 100)), cannon: Array.from(p.cannon, (v) => Math.round(v)) })),
     lifts: G.lifts.map((l) => ({ id: l.id, type: l.type, name: l.name, a: l.a, b: l.b, open: l.open, cost: l.cost, opts: l.opts, build: l.build || null, feeder: l.feeder || undefined, prev: l.prev || undefined, next: l.next || undefined, age: l.age || undefined })),
-    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null, age: b.age || undefined, course: b.course || undefined, ex: b.ex, ez: b.ez })),
+    buildings: G.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, z: b.z, rot: b.rot, name: b.name, cost: b.cost, revenueTotal: b.revenueTotal, level: b.level || 1, build: b.build || null, age: b.age || undefined, course: b.course || undefined, ex: b.ex, ez: b.ez, mit: gastroSaved(G, b) })),
     nextId: G.nextId, money: isFinite(G.money) ? G.money : null, loan: G.loan, price: G.price, prices: G.prices || {}, oldPrice: G.oldPrice || [],
     year: G.year, season: G.season, day: G.day, weather: G.weather, temp: G.temp, wind: G.wind, snowBase: G.snowBase, newSnow: G.newSnow,
     avalancheRisk: G.avalancheRisk, wq: G.wq, reputation: G.reputation, record: G.record, history: G.history.slice(-40), seasonLog: G.seasonLog,
@@ -1572,6 +1580,8 @@ function deserialize(str) {
     // Zip-Line ohne Landeplattform (ex, ez fehlen): nicht ladbar, fällt weg
     if (BUILDINGS[b.type].zip && !(isFinite(b.ex) && isFinite(b.ez))) continue;
     const q = { ...b, kind: 'building', inside: 0, visitsToday: 0, revenueToday: 0, y: buildingGround(G, b) };
+    delete q.mit;
+    if (Array.isArray(b.mit) && isFinite(b.mit[0]) && isFinite(b.mit[1])) { q.peakY = q.peakT = b.mit[0] / 100; q.fullY = q.fullT = b.mit[1]; q.seenY = q.seenT = true; }
     if (BUILDINGS[b.type].zip) q.ey = buildingGround(G, { x: b.ex, z: b.ez });
     G.buildings.push(q);
   }

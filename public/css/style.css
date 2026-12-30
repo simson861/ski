@@ -24,7 +24,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .ico.gold { color: var(--gold); }
 
 /* Glas-Grundmaterial: Lichtkante oben, weicher Schatten, Unschärfe dahinter */
-.pill, .round, #toolbar, #tray, #hint, #sheet, .mcard, .start-card, .toast, .sk-card, .lbl, #tut, #photobar, #ridebar, .hud-right {
+.pill, .round, #toolbar, #tray, #hint, #foodleg, #sheet, .mcard, .start-card, .toast, .sk-card, .lbl, #tut, #photobar, #ridebar, .hud-right {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.52));
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
   box-shadow: var(--edge), var(--shadow);
@@ -272,6 +272,7 @@ body.photo #viewbar { display: none; }
 .lbl { position: absolute; left: 0; top: 0; pointer-events: auto; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 650; white-space: nowrap; cursor: pointer; }
 .lbl.warn { background: rgba(255, 214, 120, 0.85); } .lbl.bad { background: rgba(255, 180, 170, 0.9); color: #a1120a; }
 .lbl.peak { pointer-events: none; cursor: default; font-weight: 600; }
+.lbl.voll { background: rgba(222, 210, 255, 0.94); color: #3b1f8f; } .lbl.still { pointer-events: none; } .lbl.unter { margin-top: 27px; }
 .lbl.land { font-size: 13px; padding: 6px 12px; } .lbl.land.off { opacity: 0.65; }
 
 /* Tutorial */
@@ -435,7 +436,7 @@ body.ride #toasts { top: calc(96px + var(--sat)); }
   .sheet-grab { display: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .pill, .round, #toolbar, #tray, #hint, #sheet, .mcard, .start-card, .toast, .sk-card, .lbl, #photobar, #ridebar, .hud-right { background: rgba(255, 255, 255, 0.94); }
+  .pill, .round, #toolbar, #tray, #hint, #foodleg, #sheet, .mcard, .start-card, .toast, .sk-card, .lbl, #photobar, #ridebar, .hud-right { background: rgba(255, 255, 255, 0.94); }
 }
 
 /* Höhenprofil beim Planen */
@@ -696,3 +697,29 @@ body.viewing #b-play, body.viewing #b-speed, body.viewing #b-skip { display: non
 .tbl.gtbl tr.me td { font-weight: 700; }
 .lcard .ph small { margin-left: 4px; }
 .lcard .groombar { margin: 6px 0 4px; }
+
+/* Gastro-Ansicht: Farben der Stufen (0 freier Tisch, 1 weit, 2 voll, 3 fehlt, 9 abseits; wie S3.FOOD_COL), Legende, Übersicht */
+.fsw { display: inline-block; flex: 0 0 auto; background: #33b85c; }
+.fsw.f1 { background: #ffc70d; }
+.fsw.f2 { background: repeating-linear-gradient(90deg, #8054f2 0 6px, #e6d9ff 6px 10px); }
+.fsw.f3 { background: repeating-linear-gradient(90deg, #f23329 0 6px, #6b0a0a 6px 10px); }
+.fsw.f9 { background: #aeaeb2; }
+#foodleg { pointer-events: auto; border-radius: 20px; padding: 8px 12px; width: fit-content; max-width: min(600px, 100%); font-size: 12.5px; line-height: 1.35; }
+#foodleg[hidden] { display: none; }
+#foodleg small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+@media (max-height: 520px) { #foodleg small { display: none; } } /* Handy quer: Platz für die Karte */
+.fl-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.fl-x { flex: 0 0 auto; width: 44px; height: 32px; margin: -4px -6px -4px 0; border-radius: 999px; background: var(--fill); font-weight: 700; }
+.fl-i { display: flex; flex-wrap: wrap; gap: 3px 12px; font-weight: 600; }
+.fl-i span { white-space: nowrap; }
+.fl-i .fsw { width: 20px; height: 8px; border-radius: 3px; margin-right: 5px; }
+body.viewing #foodleg { margin-bottom: 58px; } /* über der Leiste „Skigebiet von …“ */
+.gadv { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 0.5px solid rgba(60, 60, 67, 0.14); font-size: 13.5px; line-height: 1.35; }
+.gadv > span { flex: 1; min-width: 0; } .gadv small { display: block; color: var(--muted); font-size: 12px; }
+.gadv > .fsw { width: 10px; height: 26px; border-radius: 3px; }
+.gadv > .fsw.f2, .gadv > .fsw.f3 { background-size: auto; }
+.gadv .btn.sm { min-width: 44px; min-height: 40px; }
+.gadv ~ .btnrow { margin-bottom: 10px; }
+.gcap { margin: 10px 0 4px; font-size: 13px; font-weight: 650; }
+.gcov { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; margin-bottom: 6px; } .gcov .fsw { min-width: 3px; height: 100%; flex-basis: 0; }
+.leg .fsw { width: 14px; height: 8px; }

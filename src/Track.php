@@ -89,7 +89,7 @@ final class Track
             'id' => 'Kennung aus EVENTS', 'aktion' => 'gebucht | zusehen | spaeter',
         ]],
         'funktion' => ['Sonderfunktion genutzt', [
-            'name' => 'foto | foto_bild (Bild gespeichert) | fahren | fahren_ziel | fahren_ende | bestenliste | gaestebuch | export | import',
+            'name' => 'foto | foto_bild (Bild gespeichert) | fahren | fahren_ziel | fahren_ende | bestenliste | gaestebuch | gastrokarte (Gastro-Ansicht geöffnet) | export | import',
             'typ' => 'Weg- oder Pistentyp beim Selbstfahren', 'sek' => 'Dauer in Echtsekunden (Selbstfahren)',
         ]],
         'ui' => ['Zähler seit dem letzten Paket (höchstens eines je Minute)', [

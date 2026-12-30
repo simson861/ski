@@ -48,6 +48,8 @@ const CATS = [
 ];
 
 // Handy hoch oder quer: Beim Bauen weicht die Bauleiste dem Hinweis, der eingeklappt startet (auch in style.css)
+// Stufen der Gastro-Abdeckung (foodCover in nav.js), Farben in S3.FOOD_COL und .fsw in style.css
+const FOOD_TXT = ['Freier Tisch nah', 'Weiter Weg', 'Hütte voll', 'Hütte fehlt'];
 const SMALL_SCREEN = '(max-width: 520px), (max-height: 520px)';
 
 const UI = {
@@ -90,6 +92,13 @@ const UI = {
     $('#h-rating').onclick = () => this.openMenu('goals');
     $('#h-goal').onclick = () => this.openMenu('goals');
     $('#sheet .close').onclick = () => this.closeSheet();
+    // Gastro-Übersicht (gastroHtml, wird laufend neu geschrieben): Karte öffnen, dort auf Wunsch zu einem Betrieb oder einer Strecke
+    $('#sheet .sheet-body').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-food]'); if (!b || !this.G) return;
+      const o = b.dataset.food === 'map' ? null : this.G.byId.get(+b.dataset.food);
+      this.closeSheet(); this.showFood();
+      if (o) { const [x, z] = this.objMid(o); S3.focus(x, z, o.kind === 'building' ? 900 : 1600); }
+    });
     Bus.on((type, data) => this.onEvent(type, data));
     // Solange ein Schieberegler bedient wird, nichts neu aufbauen (sonst reißt das Ziehen ab)
     const isRange = (e) => e.target && e.target.matches && e.target.matches('input[type=range]');
@@ -110,8 +119,8 @@ const UI = {
     }, { passive: false });
   },
   setGame(G) {
-    this.G = G;
-    this.cancelTool(); this.closeSheet();
+    this.G = G; this.foodView = false;
+    this.cancelTool(); this.closeSheet(); S3.setOverlay(null); this.foodLegend();
     for (const [, l] of this.labels) l.remove(); this.labels.clear();
     $('#toolbar').hidden = false; $('#hud').hidden = false;
     this.updateHud(true);
@@ -179,8 +188,9 @@ const UI = {
     const c = S3.cam, now = performance.now(), key = c.x + '|' + c.y + '|' + c.z + '|' + c.dist + '|' + c.pitch + '|' + c.yaw + '|' + S3.W + '|' + S3.H;
     if (key === this.lblKey && now - (this.lblAt || 0) < 200) return;
     this.lblKey = key; this.lblAt = now;
-    const want = new Map();
-    for (const l of G.lifts) {
+    const want = new Map(), food = S3.overlay === 'food';
+    if (food) this.foodLabels(want);
+    if (!food) for (const l of G.lifts) {
       const q = l.queue ? l.queue.reduce((s, k) => s + k.k, 0) : 0;
       let txt = '', cls = 'lbl';
       if (l.build) { txt = '🏗️ ' + l.build.days + ' T'; cls += ' warn'; }
@@ -192,8 +202,8 @@ const UI = {
       if (!txt) continue;
       want.set('l' + l.id, { x: l.a.x, y: th(G, l.a.x, l.a.z) + 18, z: l.a.z, txt, cls, obj: l });
     }
-    for (const b of G.buildings) if (b.build) want.set('b' + b.id, { x: b.x, y: b.y + 16, z: b.z, txt: '🏗️ ' + b.build.days + ' T', cls: 'lbl warn', obj: b });
-    for (const p of G.paths) if (p.deadEnd && p.type !== 'rodel') {
+    for (const b of G.buildings) if (b.build && !want.has('b' + b.id)) want.set('b' + b.id, { x: b.x, y: b.y + 16, z: b.z, txt: '🏗️ ' + b.build.days + ' T', cls: 'lbl warn', obj: b });
+    if (!food) for (const p of G.paths) if (p.deadEnd && p.type !== 'rodel') {
       const e = p.type === 'tour' ? p.pts[0] : p.pts[p.pts.length - 1];
       want.set('p' + p.id, { x: e.x, y: e.y + 10, z: e.z, txt: '⚠️ Sackgasse', cls: 'lbl warn', obj: p });
     }
@@ -373,8 +383,8 @@ const UI = {
       items.push({ name: 'Bäume fällen', price: TREE_CUT + ' €/Baum', icon: '🪓', tool: { kind: 'trees', mode: 'cut' } });
     }
     if (id === 'view') {
-      const views = [['', '🏔️', 'Normal'], ['snow', '❄️', 'Schneehöhe'], ['groom', '〰️', 'Präparierung'], ['valley', '🟩', 'Talboden'], ['land', '🗺️', 'Grundstücke']];
-      for (const [k, ic, n] of views) items.push({ name: n, price: S3.overlay === k || (!S3.overlay && !k) ? 'aktiv' : '', icon: ic, action: () => { S3.setOverlay(k || null); this.closeTray(); this.markCat(null); } });
+      const views = [['', '🏔️', 'Normal'], ['snow', '❄️', 'Schneehöhe'], ['groom', '〰️', 'Präparierung'], ['food', '🍲', 'Gastronomie'], ['valley', '🟩', 'Talboden'], ['land', '🗺️', 'Grundstücke']];
+      for (const [k, ic, n] of views) items.push({ name: n, price: S3.overlay === k || (!S3.overlay && !k) ? 'aktiv' : '', icon: ic, action: () => { this.closeTray(); this.markCat(null); this.foodView = false; if (k === 'food') this.showFood(); else { S3.setOverlay(k || null); this.foodLegend(); } } });
       items.push({ name: 'Fotomodus', price: 'Bild speichern', icon: '📷', action: () => { this.closeTray(); this.markCat(null); Photo.open(); } });
       items.push({ name: 'Dorf & Anreise', price: (G.village ? G.village.houses : 0) + ' Häuser', icon: '🏘️', action: () => { this.closeTray(); this.markCat(null); this.openMenu('village'); } });
     }
@@ -401,7 +411,9 @@ const UI = {
     S3.clearGhost();
     if (t.kind === 'lift' || t.kind === 'zip' || (t.kind === 'building' && BUILDINGS[t.type].valley)) S3.setOverlay('valley');
     else if (t.kind === 'land') S3.setOverlay('land');
-    else if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
+    else if (this.foodTool()) S3.setOverlay('food'); // Hütte: zeigen, welche Strecken Gäste ohne freien Tisch haben
+    else if (S3.overlay === 'valley' || S3.overlay === 'land' || S3.overlay === 'food') S3.setOverlay(null);
+    this.foodLegend();
     if (t.kind === 'building') t.rot = S3.cam.yaw;
     S3.showRadii(t.kind === 'building' || t.kind === 'zip' ? t.type : null);
     S3.setPlan(t.kind === 'path' || t.kind === 'lift' || t.kind === 'building' || t.kind === 'zip');
@@ -413,7 +425,9 @@ const UI = {
   cancelTool() {
     this.tool = null; this.drag = null;
     S3.clearGhost(); S3.setPlan(false); S3.showRadii(null);
-    if (S3.overlay === 'valley' || S3.overlay === 'land') S3.setOverlay(null);
+    if (S3.foodPv) S3.previewFood(null);
+    if (this.foodView) S3.setOverlay('food'); else if (S3.overlay === 'valley' || S3.overlay === 'land' || S3.overlay === 'food') S3.setOverlay(null);
+    this.foodLegend();
     $('#hint').hidden = true; this.syncHudH();
     this.closeTray(); this.markCat(null);
   },
@@ -512,18 +526,18 @@ const UI = {
         if (p && p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.moveOf ? 'Versetzen' : 'Bauen'), () => this.confirm());
       }
     } else if (t.kind === 'building') {
-      const d = BUILDINGS[t.type];
+      const d = BUILDINGS[t.type], food = this.foodPreviewTool();
       if (!t.plan && t.count) s = '✅ <b>' + t.count + ' × ' + d.name + '</b> aufgestellt. Tippe auf den nächsten Bauplatz – mit ✕ bist du fertig.';
-      else if (!t.plan) s = (d.closed === G.season ? '<small>⚠️ Im Winter geschlossen, öffnet im Sommer.</small> ' : '') + '🏗️ <b>' + d.name + ':</b> Tippe auf einen Bauplatz. <small class="more">' + escapeHtml(d.desc) + (d.repeat ? ' Du kannst mehrere nacheinander aufstellen.' : '') + '</small>';
+      else if (!t.plan) s = (d.closed === G.season ? '<small>⚠️ Im Winter geschlossen, öffnet im Sommer.</small> ' : '') + '🏗️ <b>' + d.name + ':</b> Tippe auf einen Bauplatz' + (food === null && this.foodTool() && G.paths.length ? ' – am besten an einer violetten oder roten Strecke' : '') + '. <small class="more">' + escapeHtml(d.desc) + (d.repeat ? ' Du kannst mehrere nacheinander aufstellen.' : '') + '</small>';
       else {
         const p = t.plan;
         s = t.suggest ? '✅ <b>' + t.count + ' × ' + d.name + '</b> aufgestellt. <small>Vorschlag für die nächste: ✓ Bauen – oder tippe woanders hin.</small><br>' : '';
         s += p.ok ? '🏗️ <b>' + d.name + '</b> · ' + fmtMoney(p.cost) + (p.trees.length ? ' (inkl. ' + p.trees.length + ' Bäume roden)' : '') + (canAfford(G, p.cost) ? '' : ' <span class="negt">– zu teuer!</span>') + this.housesHtml(p) : '⚠️ ' + escapeHtml(p.err);
         if (p.ok) s += '<br>' + this.buildTimeHtml(p);
-        // Gastronomie: Gäste kehren nur ein, wenn sie nah vorbeikommen – schon beim Platzieren zeigen
+        // Gastronomie: Gäste kehren nur ein, wenn sie nah vorbeikommen – und was bringt die Hütte hier? (foodPreview)
         if (p.ok && d.cat === 'gastro') s += '<br>' + (spotOnRoute(G, t.type, p.x, p.z)
-          ? (d.apres && inValley(G, p.x, p.z) ? '<small class="pos">✅ Im Tal: Wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber (bis ca. ' + VALLEY_BAR + ' m von Pistenende oder Talstation).</small>' : '<small class="pos">✅ Liegt an einer Piste oder einem Weg – hier kehren Gäste ein.</small>')
-          : '<small class="warnt">⚠️ Hier kommt kein Gast vorbei: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach({ type: t.type })) + ' m entfernt ist (Ringe zeigen die Reichweite der übrigen Betriebe).</small>');
+          ? (food && !food.off ? this.foodHint(food) : d.apres && inValley(G, p.x, p.z) ? '<small class="pos">✅ Im Tal: Wer Lust auf Après-Ski hat, kommt nach dem Skifahren zu Fuß herüber (bis ca. ' + VALLEY_BAR + ' m von Pistenende oder Talstation).</small>' : '<small class="pos">✅ Liegt an einer Piste oder einem Weg – hier kehren Gäste ein.</small>')
+          : '<small class="warnt">⚠️ Hier kommt kein Gast vorbei: Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. ' + Math.round(buildingReach({ type: t.type })) + ' m entfernt ist' + (d.apres ? ' (Ringe zeigen die Reichweite der übrigen Betriebe)' : ' (oranger Ring)') + '.</small>');
         if (p.ok && d.spa) s += '<br><small class="more">♨️ Bei Regen, Sturm und Nebel bleiben ' + Math.round(d.damp * 100) + ' % der sonst fehlenden Gäste trotzdem da; wer nach dem Skitag friert, geht bis ca. ' + VALLEY_BAR + ' m zu Fuß herüber.</small>';
         if (p.ok && d.fly) s += '<br><small>🪂 Die Rampe zeigt von selbst talwärts. ' + (spotOnRoute(G, t.type, p.x, p.z) ? '✅ Wanderer kommen vorbei und fliegen Tandem.' : '⚠️ Abseits der Wege: Die Schau-Flieger locken trotzdem Gäste, Tandemflüge gibt es aber nur, wenn Wanderer vorbeikommen.') + ' Gelandet wird neben der nächsten Talstation.</small>';
         if (d.course) s += '<br><small class="tipline">🏁 Die Strecke ist ' + COURSE_LEN + ' m lang und liegt auf einem geraden Pistenstück: Start oben, Ziel unten. Tippe woanders auf die Piste, um sie zu versetzen.</small>';
@@ -795,6 +809,8 @@ const UI = {
     } else if (d.move) {
       t.plan = planBuildingX(this.G, t.type, g.x + d.ox, g.z + d.oz, t.rot, t.moveOf, t.express);
       S3.showGhost({ kind: 'building', plan: t.plan });
+      // Gastro-Vorschau und Hinweis beim Ziehen mitführen
+      if (this.foodTool() && (!d.live || performance.now() - d.live > 120)) { d.live = performance.now(); this.hint(); }
     } else if (d.trees) this.paintTrees(px, py);
   },
   onDragEnd(px, py, wasTap) {
@@ -1779,31 +1795,90 @@ const UI = {
   },
   // Personen je Gästegruppe heute (die Simulation rechnet mit Gruppen; Tische zählen Gruppen)
   groupK() { return this.G && this.G.plan ? this.G.plan.k : 1; },
-  // Reicht die Gastronomie? Plätze, geschätzter Bedarf mittags und was gemessen wurde (welche Hütten voll waren)
+  // Gastronomie: Wo klemmt es, und was hilft? Die Summe aller Tische sagt wenig (volle Hütten auf der einen Seite des Berges,
+  // leere auf der anderen), darum stehen oben die drängendsten Stellen (gastroAdvice), dann die Abdeckung der Strecken.
+  // Knöpfe mit data-food behandelt init(): „map“ öffnet die Gastro-Ansicht, eine Nummer zeigt dieses Objekt darin.
   gastroHtml(title = '🍲 Gastronomie', self) {
-    const G = this.G, g = gastroInfo(G), pct = (v) => Math.round(v * 100) + ' %';
+    const G = this.G, g = gastroInfo(G), pct = (v) => Math.round(v * 100) + ' %', C = foodCover(G);
     const kv = (k, v) => '<div><span>' + k + '</span><b>' + v + '</b></div>';
-    const offTxt = g.off.length ? '<p class="warnt small">⚠️ Abseits aller Strecken (zählen nicht, dort kommt kein Gast vorbei): ' + g.off.map((b) => '<b>' + escapeHtml(b.name || bName(b)) + '</b>').join(', ') + '.</p>' : '';
-    if (!g.list.length) return box(title, '<p class="negt">❌ Keine Hütte und kein Restaurant an einer Strecke: Hungrige Gäste finden nichts zu essen und werden unzufrieden.</p>' + offTxt + '<p class="muted small">Baue Hütten direkt an die Pisten (Gebäude → Gastro).</p>', 'warnbox');
-    const when = g.today ? 'heute' : 'gestern';
-    let st, bad = false;
-    if (g.measured && g.share >= 0.05) { bad = true; st = '<p class="warnt"><b>⚠️ Zu wenig Tische:</b> ' + when + ' wurden mittags ' + fmtNum(g.full) + ' Gäste abgewiesen, weil kein Tisch frei war.</p>'; }
-    else if ((g.measured && g.share >= 0.01) || g.seats < g.need) { bad = true; st = '<p class="warnt"><b>⚠️ Knapp:</b> ' + (g.measured && g.full ? when + ' wurden ' + fmtNum(g.full) + ' Gäste abgewiesen.' : 'Für die erwarteten Gäste sind es eher zu wenige Tische.') + '</p>'; }
-    else st = '<p class="pos">✅ Die Gastronomie reicht' + (g.measured && g.peak !== null ? ' – mittags höchstens ' + pct(g.peak) + ' belegt.' : '.') + '</p>';
-    const fullList = g.per.filter((x) => x.full > 0 || x.peak >= 0.95).slice(0, 3);
-    // Wo fehlt eine Hütte? Orte, an denen Gäste Riesenhunger bekamen (ab etwa 3 % der Gäste erwähnenswert)
-    const guestsN = g.measured ? (g.today ? G.today.guests : (G.history[G.history.length - 1] || {}).guests) || 0 : 0;
-    const hungerTxt = g.hungry && guestsN && g.hungry >= guestsN * 0.03 ? '<p class="warnt small">🍽️ ' + fmtNum(g.hungry) + ' Gäste hatten ' + when + ' <b>Riesenhunger</b>, vor allem ' +
-      g.hAt.slice(0, 3).map((x) => (x.o.kind === 'lift' ? 'am Lift ' : 'auf der Piste ') + '<b>' + escapeHtml(x.o.name || '') + '</b> (' + fmtNum(x.n) + ')').join(', ') + '. Dort fehlt eine Hütte in der Nähe – oder die Hütten an diesem Weg sind voll.</p>' : '';
-    const tip = bad ? '<p class="muted small">' + (fullList.length ? 'Voll war vor allem: ' + fullList.map((x) => '<b>' + escapeHtml(x.b.name || bName(x.b)) + '</b>').join(', ') + '. ' : '') + 'Baue in der Nähe weitere Hütten oder baue diese aus (mehr Tische).</p>' : '';
-    const ratio = g.seats ? g.need / g.seats : 1;
-    const rows = g.per.slice(0, 6).map((x) => '<tr' + (self && x.b === self ? ' class="me"' : '') + '><td>' + escapeHtml(x.b.name || bName(x.b)) + '</td><td>' + x.cap + '</td><td>' + (g.measured ? pct(x.peak) : '–') + '</td><td>' + (g.measured ? fmtNum(x.full) : '–') + '</td></tr>').join('');
-    return box(title, st + tip + hungerTxt + offTxt +
-      '<div class="kv">' + kv('Tische', fmtNum(g.seats) + ' <small class="muted">(' + g.list.length + ' Betriebe · ≈ ' + fmtNum(g.seats * g.k) + ' Gäste)</small>') + kv('Bedarf mittags', 'ca. ' + fmtNum(g.need) + ' Tische') +
+    const nm = (o) => '<b>' + escapeHtml(o.name || (o.kind === 'building' ? bName(o) : '')) + '</b>', when = g.today ? 'heute' : 'gestern';
+    const adv = gastroAdvice(G, g), full = adv.filter((x) => x.k === 'voll'), miss = adv.filter((x) => x.k === 'fehlt');
+    const map = '<div class="btnrow"><button class="btn view-ok" data-food="map">🗺️ Auf der Karte ansehen</button></div>';
+    const rows = adv.slice(0, 4).map((x) => '<div class="gadv"><i class="fsw f' + (x.k === 'voll' ? 2 : x.k === 'fehlt' ? 3 : 9) + '"></i><span>' +
+      (x.k === 'voll' ? nm(x.o) + (x.up ? ' ausbauen oder eine zweite Hütte daneben' : ' ist voll ausgebaut: zweite Hütte daneben') + '<small>' + when + ' mittags voll, ' + fmtNum(x.n) + ' Gäste abgewiesen</small>'
+        : x.k === 'fehlt' ? 'Hütte ' + (x.o.kind === 'lift' ? 'am Lift ' : 'an der Strecke ') + nm(x.o) + ' bauen<small>' + fmtNum(x.n) + ' Gäste hatten dort ' + when + ' Riesenhunger, der nächste freie Tisch ist weit weg</small>'
+          : nm(x.o) + ' näher an eine Strecke versetzen<small>Dort kommt kein Gast vorbei, der Betrieb zählt nicht</small>') +
+      '</span><button class="btn sm view-ok" data-food="' + x.o.id + '" aria-label="Auf der Karte zeigen">📍</button></div>').join('');
+    if (!g.list.length) return box(title, '<p class="negt">❌ Keine Hütte und kein Restaurant an einer Strecke: Hungrige Gäste finden nichts zu essen und werden unzufrieden.</p>' + rows + '<p class="muted small">Baue Hütten direkt an die Pisten (Gebäude → Gastro). Beim Platzieren siehst du, welche Strecken eine Hütte versorgt.</p>', 'warnbox');
+    const few = g.seats < g.need, roomy = g.per.filter((x) => x.seen && !x.over && x.peak < 0.7).length;
+    let st;
+    if (few) st = '<p class="warnt"><b>⚠️ Insgesamt zu wenig Tische:</b> ' + fmtNum(g.seats) + ' für mittags etwa ' + fmtNum(g.need) + ' Gästegruppen.</p>';
+    else if (full.length) st = '<p class="warnt"><b>⚠️ ' + full.length + ' von ' + g.list.length + ' Betrieben ' + (full.length === 1 ? 'war' : 'waren') + ' ' + when + ' mittags voll.</b>' + (roomy ? ' Gleichzeitig hatte' + (roomy === 1 ? ' einer' : 'n ' + roomy) + ' noch viel Platz: Die Tische stehen nicht dort, wo die Gäste sind.' : '') + '</p>';
+    else if (miss.length) st = '<p class="warnt"><b>⚠️ Tische gibt es genug,</b> aber nicht überall rechtzeitig erreichbar.</p>';
+    else st = '<p class="pos">✅ ' + (g.measured ? 'Die Gastronomie reicht' + (g.peak !== null ? ' – mittags höchstens ' + pct(g.peak) + ' belegt.' : '.') : 'Genug Tische für die erwarteten Gäste. Wie voll die Hütten werden, siehst du nach dem ersten Mittag.') + '</p>';
+    const L = C ? C.len : [0, 0, 0, 0], sum = L[0] + L[1] + L[2] + L[3];
+    const cover = sum ? '<div class="gcov" role="img" aria-label="' + FOOD_TXT.map((t, i) => t + ' ' + pct(L[i] / sum)).join(', ') + '">' + L.map((v, i) => (v ? '<i class="fsw f' + i + '" style="flex:' + Math.round(v) + '"></i>' : '')).join('') + '</div><div class="leg">' +
+      FOOD_TXT.map((t, i) => (L[i] / sum >= 0.005 ? '<span><i class="fsw f' + i + '"></i>' + t + ' ' + pct(L[i] / sum) + '</span>' : '')).join('') + '</div>' : '';
+    const tbl = g.per.slice(0, 6).map((x) => '<tr' + (self && x.b === self ? ' class="me"' : '') + '><td>' + escapeHtml(x.b.name || bName(x.b)) + '</td><td>' + x.cap + '</td><td>' + (x.seen ? pct(x.peak) : 'neu') + '</td><td>' + (x.seen ? fmtNum(x.full) : '–') + '</td></tr>').join('');
+    return box(title, st + rows + (cover ? '<p class="gcap">So sind deine ' + (isWinter(G) ? 'Pisten' : 'Wege') + ' versorgt</p>' + cover : '') + map +
+      '<div class="kv">' + kv('Tische', fmtNum(g.seats) + ' <small class="muted">(' + g.list.length + (g.list.length === 1 ? ' Betrieb' : ' Betriebe') + ' · ≈ ' + fmtNum(g.seats * g.k) + ' Gäste)</small>') + kv('Bedarf mittags', 'ca. ' + fmtNum(g.need) + ' Tische') +
       kv('Belegt ' + when, g.measured && g.avg !== null ? 'Ø ' + pct(g.avg) + ' · Spitze ' + pct(g.peak) : '–') + '</div>' +
-      '<div class="groombar">' + bar(Math.min(1, ratio), ratio > 1 ? '#ff3b30' : ratio > 0.85 ? '#ff9f0a' : '#34c759') + '<small class="muted">' + (ratio > 1 ? 'Bedarf: ' + Math.round(ratio * 100) + ' % der Tische' : Math.round(ratio * 100) + ' % der Tische gebraucht') + '</small></div>' +
-      (g.list.length > 1 ? '<table class="tbl gtbl"><tr><th>Betrieb</th><th>Tische</th><th>Spitze</th><th>abgewiesen</th></tr>' + rows + '</table>' : '') +
-      '<p class="muted small">An einem Tisch sitzt eine Gästegruppe (' + (g.k > 1 ? 'heute je ca. ' + g.k + ' Personen' : 'heute je 1 Person') + '). Gäste kehren nur ein, wenn ihre Strecke höchstens ca. 50 m am Betrieb vorbeiführt; ab etwa 12 Uhr suchen hungrige Gäste den Weg zur nächsten Hütte. Gemessen wird mittags von 11:30 bis 14 Uhr.</p>', bad ? 'warnbox' : '');
+      (g.list.length > 1 ? '<table class="tbl gtbl"><tr><th>Betrieb</th><th>Tische</th><th>Spitze</th><th>abgewiesen</th></tr>' + tbl + '</table>' : '') +
+      '<p class="muted small">An einem Tisch sitzt eine Gästegruppe (' + (g.k > 1 ? 'heute je ca. ' + g.k + ' Personen' : 'heute je 1 Person') + '). Gäste kehren ein, wenn ihre Strecke höchstens ca. 150 m am Betrieb vorbeiführt; ab etwa 12 Uhr suchen hungrige Gäste den Weg zur nächsten Hütte. Gemessen wird mittags von 11:30 bis 14 Uhr.</p>', few || full.length || miss.length ? 'warnbox' : '');
+  },
+  // ---------- Gastro-Ansicht (S3.setOverlay('food')): Legende, Schilder, Bauvorschau ----------
+  // foodView: vom Spieler eingeschaltet (bleibt nach dem Bauen an); beim Platzieren einer Hütte geht sie von selbst an
+  showFood(on = true) {
+    this.foodView = on;
+    if (on) Track.ev('funktion', { name: 'gastrokarte' });
+    if (!this.foodTool()) S3.setOverlay(on ? 'food' : null);
+    this.foodLegend();
+  },
+  // Wird gerade eine Hütte platziert oder versetzt, die in dieser Jahreszeit offen ist?
+  foodTool() { const t = this.tool, d = t && t.kind === 'building' && BUILDINGS[t.type]; return !!d && d.cat === 'gastro' && !d.apres && d.closed !== this.G.season; },
+  // Bauvorschau neu rechnen: Was bringt die Hütte an dieser Stelle?
+  foodPreviewTool() {
+    const t = this.tool;
+    if (!this.foodTool()) { if (S3.foodPv) S3.previewFood(null); return null; }
+    const p = t.plan, res = p && p.ok ? foodPreview(this.G, t.type, p.x, p.z, t.moveOf) : null;
+    S3.previewFood({ res, skip: t.moveOf || null });
+    return res;
+  },
+  // Satz für den Bauhinweis
+  foodHint(r) {
+    const km = (m) => (m / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km ' + (isWinter(this.G) ? 'Piste' : 'Weg');
+    const rel = r.relief.slice(0, 2).map((b) => '<b>' + escapeHtml(b.name || bName(b)) + '</b>').join(' und ');
+    if (r.gain < -50) return '<small class="negt">⚠️ Schlechter als am alten Platz: ' + km(-r.gain) + ' weniger gut versorgt' + (rel ? ', entlastet aber ' + rel : '') + '.</small>';
+    if (r.gain < 50 && !rel && this.tool.moveOf) return '<small>ℹ️ Versorgt etwa so viel wie am alten Platz.</small>';
+    if (r.gain < 50 && !rel) return '<small>ℹ️ Hilft hier wenig: Rundum gibt es schon freie Tische in der Nähe. Besser an violette oder rote Strecken.</small>';
+    return '<small class="pos">✅ ' + (r.gain >= 50 ? 'Versorgt ' + km(r.gain) + ' neu' + (rel ? ' und entlastet ' + rel : '') : 'Entlastet ' + rel) + '.</small>';
+  },
+  foodLegend() {
+    const e = $('#foodleg'), on = !!this.G && S3.overlay === 'food';
+    if (!on) { if (!e.hidden) e.hidden = true; return; }
+    const tool = !!this.tool, seen = foodHuts(this.G).some((b) => gastroLoad(this.G, b).seen), key = tool + '|' + seen;
+    if (e.dataset.key !== key) {
+      e.dataset.key = key;
+      e.innerHTML = (tool ? '' : '<div class="fl-h"><b>🍲 Wo gibt es mittags einen freien Tisch?</b><button class="fl-x" aria-label="Gastro-Ansicht beenden">✕</button></div>') +
+        '<div class="fl-i">' + FOOD_TXT.map((t, i) => '<span><i class="fsw f' + i + '"></i>' + t + '</span>').join('') + '</div>' +
+        (tool ? '' : '<small>' + (seen ? 'An den Hütten: Belegung und abgewiesene Gäste · 🍽️ Gäste mit Riesenhunger' : 'Wie voll die Hütten sind, siehst du nach dem ersten Mittag.') + '</small>');
+      const x = e.querySelector('.fl-x'); if (x) x.onclick = () => this.showFood(false);
+    }
+    e.hidden = false;
+  },
+  // Schilder der Gastro-Ansicht: Belegung je Betrieb und Strecken mit Riesenhunger; aus der Ferne kurz
+  foodLabels(want) {
+    const G = this.G, far = S3.cam.dist > 2200, still = this.tool ? ' still' : '', g = gastroInfo(G), off = new Set(g.off), huts = foodHuts(G, this.tool && this.tool.moveOf);
+    for (const b of huts) {
+      const l = gastroLoad(G, b), nm = far ? '' : ' ' + (b.name || bName(b)) + ' ·';
+      const txt = b.build ? '🏗️' + nm + ' ' + b.build.days + ' T' : off.has(b) ? '🍲' + nm + ' ⚠️ abseits' : !l.seen ? '🍲' + nm + ' neu' : l.full ? '🍲' + nm + ' voll' + (far ? ' · ' + fmtNum(l.rej) : ', ' + fmtNum(l.rej) + ' abgewiesen') : '🍲' + nm + ' ' + Math.round(l.peak * 100) + ' %';
+      want.set('b' + b.id, { x: b.x, y: b.y + 16, z: b.z, txt, cls: 'lbl' + (l.full ? ' voll' : off.has(b) ? ' warn' : '') + still, obj: b });
+    }
+    const min = Math.max(2 * g.k, g.guests * 0.005);
+    for (const { o, n } of g.hAt.slice(0, 8)) if (n >= min) {
+      const [x, z] = o.kind === 'lift' ? [o.a.x, o.a.z] : this.objMid(o);
+      want.set('h' + o.id, { x, y: th(G, x, z) + 12, z, txt: '🍽️ ' + fmtNum(n) + (far ? '' : ' mit Riesenhunger'), cls: 'lbl bad' + (huts.some((b) => Math.hypot(b.x - x, b.z - z) < S3.cam.dist * 0.08) ? ' unter' : '') + still, obj: o }); // neben einer Hütte: unter deren Schild
+    }
   },
   // Lifte: Auslastung heute (Fahrten gegen Förderleistung seit Betriebsbeginn), Wartezeit, Schlange
   // Aussehen aller Bahnen (gebietsweit): Liftfarbe und Stil der Stationen kuppelbarer Bahnen
@@ -2648,7 +2723,7 @@ const HELP_HTML = `
 <li>🚡 <b>Lifte</b>: Von der Talstation den Hang hinauf ziehen. Neue Gäste kommen nur, wenn ein Lift im <b>Talboden</b> (grün) startet. Die Endpunkte lassen sich verschieben.</li>
 <li>⛷️ <b>Pisten</b>: Punkte nacheinander antippen, von der Bergstation den Hang hinunter. Punkte in der Nähe einer Liftstation (grüne Kreise = Bergstation, blaue = Talstation) oder einer anderen Piste docken automatisch an. Danach kannst du die Punkte verschieben, mit ↶ den letzten Punkt zurücknehmen und die Breite einstellen. Die Steilheit bestimmt die Farbe.</li>
 <li>🔁 Jede Piste sollte bei einer Talstation, einer anderen Piste oder im Tal enden. Sonst zeigt ein ⚠️ eine Sackgasse an.</li>
-<li>🍲 <b>Hütten</b> direkt neben den Pisten machen hungrige Gäste glücklich: Gäste kehren nur ein, wenn ihre Strecke höchstens ca. 50 m vorbeiführt (beim Platzieren zeigen orange Ringe die Reichweite). Ab Mittag suchen hungrige Gäste den Weg zur nächsten Hütte. Ein Tisch fasst eine Gästegruppe. Gebäude kannst du frei drehen und später versetzen.</li>
+<li>🍲 <b>Hütten</b> direkt neben den Pisten machen hungrige Gäste glücklich: Gäste kehren nur ein, wenn ihre Strecke höchstens ca. 150 m vorbeiführt. Ab Mittag suchen hungrige Gäste den Weg zur nächsten Hütte. Wo ein freier Tisch fehlt, zeigt <b>Ansicht → Gastronomie</b>; beim Platzieren siehst du sofort, welche Strecken eine Hütte versorgt. Ein Tisch fasst eine Gästegruppe. Gebäude kannst du frei drehen und später versetzen.</li>
 <li>🗺️ <b>Land</b>: Kaufe angrenzende Grundstücke, um dein Gebiet zu vergrößern. Jedes weitere Grundstück wird teurer.</li>
 <li>💶 <b>Großes Gebiet, große Kosten</b>: Jeder Lift braucht Personal, Gastro, Hotels und Verleih haben Wareneinsatz, und am Saisonende fällt auf hohe Gewinne <b>Gewinnsteuer</b> an (Investitionen mindern sie). Ältere Anlagen verschleißen – eine <b>Generalrevision</b> macht sie wieder wie neu.</li>
 <li>❄️ <b>Technik</b>: Schneekanonen beschneien bei Frost, Pistenraupen glätten Buckel, und mit Flutlicht gibt es Nachtskilauf.</li>
