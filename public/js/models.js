@@ -3171,9 +3171,11 @@ class TB {
   // Büschel (Zirbe): verzerrter Ikosaeder, Normalen vom Kronenmittelpunkt aus
   blob(cx, cy, cz, rx, ry, rz, col, light, crownY) {
     const g = new THREE.IcosahedronGeometry(1, 0).toNonIndexed(), P = g.attributes.position.array;
+    const jit = new Map(); // je Ecke derselbe Versatz: geschlossene Büschel ohne klaffende Kanten
     for (let i = 0; i < P.length; i += 3) {
       const t = i - i % 9, ax = Math.abs(P[t] + P[t + 3] + P[t + 6]), ay = Math.abs(P[t + 1] + P[t + 4] + P[t + 7]), az = Math.abs(P[t + 2] + P[t + 5] + P[t + 8]); // Hauptrichtung der Fläche
-      const j = 0.85 + this.r() * 0.3, x = cx + P[i] * rx * j, y = cy + P[i + 1] * ry * j, z = cz + P[i + 2] * rz * j;
+      const jk = Math.round(P[i] * 40) * 10000 + Math.round(P[i + 1] * 40) * 100 + Math.round(P[i + 2] * 40); if (!jit.has(jk)) jit.set(jk, 0.8 + this.r() * 0.4);
+      const j = jit.get(jk), x = cx + P[i] * rx * j, y = cy + P[i + 1] * ry * j, z = cz + P[i + 2] * rz * j;
       const ny = P[i + 1], out = Math.hypot(x, z) / 3.2, up = (y - crownY) / 4;
       this.v(x, y, z, P[i] + x * 0.15, ny + 0.2, P[i + 2] + z * 0.15, col, light * clamp(0.62 + out * 0.22 + up * 0.25 + ny * 0.12, 0.45, 1.25), ny > 0.45 ? (ny - 0.45) * 1.6 : 0, ax > ay && ax > az ? z : x, ay > ax && ay > az ? z : y, 2);
     }
@@ -3211,14 +3213,18 @@ function makeTree(kind, winter) {
     }
     T.blob(0.3, 8.9, -0.2, 1.1, 1.0, 1.1, col, 1.05, 6.4); T.blob(-0.6, 8.2, 0.7, 0.9, 0.8, 0.9, col, 1.0, 6.4);
   } else if (kind === 3 && !winter) { // Laubbaum im Sommer: runde, hellere Krone aus Büscheln
-    T.trunk(0.27, 0.17, 6.4, 5, 0x5b5048);
-    const col = 0x4c7a2f;
-    T.blob(0, 8.4, 0, 2.7, 2.5, 2.7, col, 0.72, 8.4); // dunkler Kern
-    for (let i = 0; i < 4; i++) {
-      const a = i / 4 * Math.PI * 2 + T.r() * 0.8, rr = 1.7 + T.r() * 0.5, y = 7.3 + T.r() * 2.4;
-      T.blob(Math.cos(a) * rr, y, Math.sin(a) * rr, 1.7 + T.r() * 0.4, 1.4 + T.r() * 0.3, 1.7 + T.r() * 0.4, col, 0.95, 8.4);
+    T.trunk(0.27, 0.17, 4.6, 5, 0x5b5048);
+    const col = 0x44692b, col2 = 0x4f7330;
+    T.blob(0, 7.0, 0, 2.9, 3.6, 2.9, col, 0.62, 7.4); // dunkler Kern
+    for (let i = 0; i < 5; i++) { // unterer Kranz: die Krone beginnt tief
+      const a = i / 5 * Math.PI * 2 + T.r() * 0.7, rr = 1.9 + T.r() * 0.6, y = 4.7 + T.r() * 1.5;
+      T.blob(Math.cos(a) * rr, y, Math.sin(a) * rr, 1.5 + T.r() * 0.4, 1.3 + T.r() * 0.4, 1.5 + T.r() * 0.4, i % 2 ? col : col2, 0.92, 7.4);
     }
-    T.blob(0.2, 10.7, -0.1, 1.7, 1.3, 1.7, col, 1.1, 8.4);
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2 + 0.5 + T.r() * 0.7, rr = 1.3 + T.r() * 0.6, y = 7.7 + T.r() * 1.5;
+      T.blob(Math.cos(a) * rr, y, Math.sin(a) * rr, 1.5 + T.r() * 0.4, 1.25 + T.r() * 0.3, 1.5 + T.r() * 0.4, i % 2 ? col2 : col, 1.0, 7.4);
+    }
+    T.blob(0.3, 10.4, -0.2, 1.4, 1.4, 1.4, col2, 1.1, 7.4);
   } else if (kind === 3) { // Laubbaum im Winter: kahl, Äste schräg nach oben, an den Enden gegabelt
     T.trunk(0.27, 0.08, 12.5, 5, 0x6a6058);
     for (let i = 0; i < 7; i++) {
@@ -3272,8 +3278,8 @@ function makeTreeFill(kind, winter) {
     T.blob(0.6, 8.6, -0.3, 1.6, 1.3, 1.6, col, 1.05, 6.6);
   } else if (kind === 3 && !winter) { // Laubbaum: breite, flache Krone und eine Kuppe
     T.trunk(0.25, 0.15, 5.2, 3, 0x5b5048);
-    T.blob(0, 7.6, 0, 3.75, 3.0, 3.75, 0x4c7a2f, 0.85, 7.6);
-    T.blob(0.4, 9.7, -0.3, 2.4, 1.8, 2.4, 0x4c7a2f, 1.08, 7.6);
+    T.blob(0, 7.6, 0, 3.75, 3.0, 3.75, 0x44692b, 0.85, 7.6);
+    T.blob(0.4, 9.7, -0.3, 2.4, 1.8, 2.4, 0x4f7330, 1.08, 7.6);
   } else if (kind === 2 && !winter) { // Lärche: vier lichte Etagen
     T.trunk(0.18, 0.1, 3.4, 3, 0x5a4434);
     for (let i = 0; i < 4; i++) {

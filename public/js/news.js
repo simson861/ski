@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.18.0', items: [
+    '🌳 Rund um Fridingen, Mühlheim und Beuron stehen zwischen den Häusern jetzt die echten Gärten: Bäume, Hecken, Büsche und Rasen genau dort, wo sie auf dem Luftbild zu sehen sind',
+    '🧱 In der Altstadt von Fridingen liegt das rote Kopfsteinpflaster mit den hellen Streifen, den beiden Rosetten und dem Muster auf dem Kirchplatz',
+    '🛣️ Straßen, Gehwege, Einfahrten, Höfe und Parkplätze haben ihre wirkliche Form. Dazu kommen Mittellinien, geparkte Autos und echte Brücken über die Donau und die Bära',
+    '🏞️ Die Donau hat ihren richtigen Verlauf, bewachsene Ufer und ein natürlicheres Grün. Im Winter sind die Straßen geräumt und die Höfe festgefahren',
+    '🌲 Laubbäume haben überall vollere, dichtere Kronen',
+  ] },
   { v: '3.17.0', items: [
     '🏘️ Fast alle Häuser rund um Fridingen, Mühlheim und Beuron haben jetzt ihre echte Form: Grundriss, Anbauten und Dächer stammen aus der amtlichen Vermessung und dem Luftbild, mitsamt Gauben, Kaminen und den Solaranlagen, die wirklich dort liegen',
     '🏠 Rund 1000 Garagen, Schuppen und Neubauten sind dazugekommen, die bisher auf der Karte fehlten',

@@ -34,7 +34,7 @@ const MAP_CLIFF = 'donautal'; // Felswände aus OSM (Stiegelesfels)
 
 // Frischer Kontext mit fest gesätem Zufall (rnd ist beim Laden an Math.random gebunden)
 function load(seed, part) {
-  const src = FILES.map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
+  const src = (part === 'boden' ? [...FILES, 'boden'] : FILES).filter((f) => f !== 'boden' || fs.existsSync(path.join(DIR, f + '.js'))).map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
   let s = seed;
   const M = Object.create(Math);
   M.random = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
@@ -44,6 +44,7 @@ function load(seed, part) {
     btoa: (x) => Buffer.from(x, 'binary').toString('base64'), atob: (x) => Buffer.from(x, 'base64').toString('binary'),
     performance: { now: () => 0 },
   };
+  if (part === 'boden') { ctx.S3 = {}; ctx.__boden = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_CLIFF + '.boden'))); } // nur der Leser der Datei, nicht das Zeichnen
   vm.createContext(ctx);
   vm.runInContext(src, ctx, { filename: 'spiel.js' });
   ctx.__part = part; ctx.__reseed = reseed;
@@ -911,12 +912,28 @@ const HARNESS = String.raw`(() => {
   }
   }
 
+  // Boden und Grün der Orte (boden.js, data/maps/<id>.boden): jede Kachel lesbar, Belag stimmt an bekannten Stellen, Bäume und
+  // Autos stehen nicht in Häusern, Brücken führen über Wasser
+  if (__part === 'boden') {
+    const M = Maps.prepare(JSON.parse(__mapJsonC)); Maps.cache[M.id] = M; Maps.bodenPrep(M, __boden);
+    const G = newGame('sandbox', 11, { map: M }), B = M.boden, O = M.gruen, T = new Uint8Array(ORT.n * ORT.n), b = R.boden = { n: B.fein.size, bad: 0, rest: 0, art: new Array(16).fill(0), baum: O.n, imHaus: 0, imWeg: 0, autos: O.autos.length, autoHaus: 0, autoWiese: 0, hecken: 0, lose: 0 };
+    let ende = 0; for (const [k, at] of B.fein) { ende = Math.max(ende, at[0] + at[1]); if (k % 256 * ORT.kachel >= M.world || (k >> 8) * ORT.kachel >= M.world) b.bad++; Maps.bodenKachel(B.D, at, ORT.n, T); for (let i = 0; i < T.length; i += 7) b.art[T[i]]++; }
+    for (let i = 11; i < 16; i++) b.bad += b.art[i];
+    const inQ = (Q, x, z) => { let r = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][2] > z) !== (Q[j][2] > z) && x < (Q[j][0] - Q[i][0]) * (z - Q[i][2]) / (Q[j][2] - Q[i][2]) + Q[i][0]) r = !r; return r; };
+    const nah = decorNear(G), haus = (x, z, e) => nah(x, z, 5).some((d) => d.kind === 'haus' && !d.neu && !d.fh && pointInRect(d, x, z, -e) && (!d.fo || d.fo.T.some((t) => t.F.some((f) => inQ(f.Q, x - d.x, z - d.z)))));
+    for (let i = 0; i < O.n; i++) { if (!(O.h[i] > 1 && O.h[i] < 52 && O.r[i] > 0)) b.bad++; if (haus(O.x[i], O.z[i], 1.5)) b.imHaus++; }
+    for (const [x, z] of O.autos) { if (haus(x, z, 1.5)) b.autoHaus++; if (Maps.bodenAt(M, x, z) === 8) b.autoWiese++; }
+    for (const t of O.tile.values()) { b.hecken += t.h.length; for (const h of t.h) if (!h.every(Number.isFinite) || h[2] > 64) b.bad++; }
+    b.stelle = [[6518, 5838], [6361, 5760], [6470, 5795]].map(([x, z]) => Maps.bodenAt(M, x, z));
+    b.brueck = M.brueck.length; for (const q of M.brueck) { let w = 0; for (let i = 0; i <= 40; i++) for (const s of [-1, 0, 1]) { const x = (q[0] + (q[2] - q[0]) * i / 40) / 10, z = (q[1] + (q[3] - q[1]) * i / 40) / 10, l = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1, o = s * (q[4] / 20 + 2); if (Maps.bodenAt(M, x - (q[3] - q[1]) / l * o, z + (q[2] - q[0]) / l * o) === 8) w = 1; } if (!w) b.lose++; }
+  }
+
   setWorld(null);
   return JSON.stringify(R);
 })()`;
 
 // Neuer Block in HARNESS → in einen dieser Teile (oder ein neuer). 'wiederholung' rechnet das Benchmark-Gebiet noch einmal
-const PARTS = ['echt', 'karriere', 'bewegung', 'erweiterung', 'demo', 'rettung', 'luft', 'felsen', 'wiederholung'];
+const PARTS = ['echt', 'karriere', 'bewegung', 'erweiterung', 'demo', 'rettung', 'luft', 'felsen', 'boden', 'wiederholung'];
 if (!threads.isMainThread) {
   let out;
   try { out = { r: JSON.parse(vm.runInContext(HARNESS, load(12345, threads.workerData), { filename: 'sim-test' })) }; } catch (e) { out = { err: e && e.stack ? e.stack.split('\n').slice(0, 6).join('\n') : String(e) }; }
@@ -989,6 +1006,12 @@ check('Felswände (' + MAP_CLIFF + '): Höhe springt an der Wand', FW.lines > 20
 check('Felswände: oberhalb natürliches Gelände', FW.upBad === 0, FW.upBad + ' Abweichungen');
 check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' Bäume');
 check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
+{ const B = R.boden;
+  check('Boden der Orte: jede Kachel lesbar, nur bekannte Beläge', B.n > 900 && B.bad === 0 && B.art[1] > 0 && B.art[2] > 0 && B.art[5] > 0, B.n + ' Kacheln, fehlerhaft ' + B.bad);
+  check('Boden der Orte: Pflaster in der Altstadt, Donau an ihrem Platz', (B.stelle[0] === 2 || B.stelle[0] === 7), 'Klassen ' + B.stelle.join(', '));
+  check('Boden der Orte: Bäume und geparkte Autos stehen nicht in Häusern', B.baum > 30000 && B.autos > 1000 && B.imHaus < B.baum * 0.002 && B.autoHaus < B.autos * 0.01 && B.autoWiese === 0, B.imHaus + ' von ' + B.baum + ' Bäumen, ' + B.autoHaus + ' von ' + B.autos + ' Autos, im Wasser ' + B.autoWiese);
+  check('Boden der Orte: jede Brücke führt über Wasser', B.brueck > 10 && B.lose === 0, B.brueck + ' Brücken, ohne Wasser ' + B.lose);
+}
 { const F = R.fels.form;
   check('Hausformen: alle lesbar, jede gehört zu einem Haus', F.n > 5000 && F.bad === 0 && F.fremd === 0 && F.weit < 60, JSON.stringify(F));
   check('Hausformen: neue Häuser weichen beim Laden einem vorhandenen Weg, die übrigen bleiben', F.im === 1 && F.rest === 0 && F.nach < F.alle && F.nach > F.alle - 8, F.nach + ' von ' + F.alle);

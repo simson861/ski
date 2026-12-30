@@ -223,6 +223,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/muehlheim.js` | Häuser von Mühlheim an der Donau und Schloss Bronnen |
 | `js/anlagen.js` | Fridingen außerhalb der Altstadt: Schulzentrum, Freibad, Werke, Ruine Maria Hilf |
 | `js/formen.js` | Ortshäuser in ihrer echten Form (Grundriss, Dach, Gauben, Kamine, Solarfelder) aus `M.formen` |
+| `js/boden.js` | Boden und Grün der Orte nach dem Luftbild: Asphalt, Pflaster, Höfe, Rasen, Hecken, Bäume, Brücken, geparkte Autos (`data/maps/<id>.boden`) |
 | `js/beuron.js` | Kloster und Ort Beuron, Jägerhaus, Ziegelhütte, Burg Wildenstein, Ruine Kallenberg |
 | `js/fx.js` | Farbabstimmung, räumliche Wolken, Texturen für Fels, Nadeln und Erosion, Filmeffekte am Computer |
 | `js/scene.js` | three.js-Szene: Gelände mit Textur, Wald, Objekte, Figuren, Licht, Himmel, Wetter, Partikel, Kamera, Bauvorschau |
@@ -285,4 +286,4 @@ node tools/maps/build.js ischgl     # nur eines
 
 Die Gebiete stehen in `tools/maps/regions.js` (Mittelpunkt, Größe, Hauptort). Das Werkzeug lädt Höhenkacheln (AWS Terrain Tiles, Terrarium-Format) und OpenStreetMap-Daten über die Overpass-API, speichert die Rohdaten in `tools/maps/.cache/` und schreibt je Gebiet eine JSON-Datei nach `public/data/maps/` sowie die Übersicht `public/data/maps/index.json`. Hinter einem Proxy mit `NODE_USE_ENV_PROXY=1` starten.
 
-Quellen: Gelände © AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessungen), Karte © OpenStreetMap-Mitwirkende, Lizenz ODbL. Trauf- und Dachhöhen der Häuser um Mühlheim und Fridingen aus dem 3D-Gebäudemodell LoD2, ihre Formen aus LoD2 und dem Oberflächenmodell DOM1, Dachfarben und Solarfelder aus dem Luftbild DOP20 und die Felsen im Donautal aus dem Geländemodell DGM1: LGL, www.lgl-bw.de, dl-de/by-2-0 (bearbeitet; `node tools/maps/build.js --hoehen`, `--dach`, `--formen` bzw. `--konturen` liest nur sie neu ein).
+Quellen: Gelände © AWS Terrain Tiles (u. a. SRTM, Copernicus DEM/EU-DEM, Landesvermessungen), Karte © OpenStreetMap-Mitwirkende, Lizenz ODbL. Trauf- und Dachhöhen der Häuser um Mühlheim und Fridingen aus dem 3D-Gebäudemodell LoD2, ihre Formen aus LoD2 und dem Oberflächenmodell DOM1, Dachfarben und Solarfelder aus dem Luftbild DOP20 Straßen, Höfe, Gärten, Hecken und Bäume der Orte aus dem Liegenschaftskataster ALKIS (nur Flächen, keine Eigentumsdaten), DOM1 und DOP20 und die Felsen im Donautal aus dem Geländemodell DGM1: LGL, www.lgl-bw.de, dl-de/by-2-0 (bearbeitet; `node tools/maps/build.js --hoehen`, `--dach`, `--formen`, `--boden` bzw. `--konturen` liest nur sie neu ein).

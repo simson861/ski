@@ -14,7 +14,10 @@ const Maps = {
     if (this.cache[id]) return this.cache[id];
     const r = await fetch('data/maps/' + id + '.json?v=' + GAME_VERSION); // Version: nach Updates keine alte Karte aus Zwischenspeichern
     if (!r.ok) throw new Error('Karte „' + id + '“ konnte nicht geladen werden.');
-    return (this.cache[id] = this.prepare(await r.json()));
+    const M = this.prepare(await r.json());
+    // Boden und Grün der Orte (boden.js): eigene Datei, nur Bild – fehlt sie (offline), geht es ohne weiter
+    if (M.bodenV && this.bodenPrep) try { const b = await fetch('data/maps/' + id + '.boden?v=' + M.bodenV); if (b.ok && !/html/.test(b.headers.get('content-type') || '')) this.bodenPrep(M, new Uint8Array(await b.arrayBuffer())); } catch (e) { M.boden = null; }
+    return (this.cache[id] = M);
   },
   prepare(M) {
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));

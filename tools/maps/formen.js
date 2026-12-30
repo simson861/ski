@@ -139,10 +139,13 @@ function solar(F, px, dom, s, Zu) {
   return out;
 }
 
-module.exports = async function refreshForms(R, { OUT, proj, cached, get, unzip, utm32, toUtm32, decodePNG, lglQuelle }) {
-  if (!R.lod2) return;
-  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R), N = M.buildings.length;
-  // --- LoD2: Teile mit Grundriss G und Dachflächen r in Kartenmetern
+// Aufgaben mit höchstens n gleichzeitig abarbeiten; Fehlschläge nur melden
+const lauf = async (list, fn, n) => { let at = 0; await Promise.all(Array.from({ length: n }, async () => { while (at < list.length) { const k = list[at++]; try { await fn(k); } catch (err) { console.log('  fehlt:', k, err.message.slice(0, 90)); } } })); };
+const TB = 500;
+// Luftbild DOP20 als Kachel von 500 m (0,2 m je Bildpunkt)
+const holeBild = (k, cached, get) => { const [e, n] = k.split('_').map(Number); return cached('dopg_' + k + '.png', () => get('https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=IMAGES_DOP_20_RGB&STYLES=&CRS=EPSG:25832&FORMAT=image/png&WIDTH=2500&HEIGHT=2500&BBOX=' + [e * TB, n * TB, (e + 1) * TB, (n + 1) * TB].join(','))); };
+// Gebäudeteile aus LoD2 mit Grundriss G und Dachflächen F in Kartenmetern
+async function teile(R, P, { cached, get, unzip, utm32 }) {
   const parts = [];
   for (const k of R.lod2) for (const [name, read] of unzip(await cached('lod2_' + k + '.zip', () => get('https://opengeodata.lgl-bw.de/data/lod2/LoD2_32_' + k + '_2_bw.zip')))) {
     if (!/\.gml$/i.test(name)) continue;
@@ -159,6 +162,14 @@ module.exports = async function refreshForms(R, { OUT, proj, cached, get, unzip,
       }
     }
   }
+  return parts;
+}
+
+module.exports = async function refreshForms(R, { OUT, proj, cached, get, unzip, utm32, toUtm32, decodePNG, lglQuelle }) {
+  if (!R.lod2) return;
+  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R), N = M.buildings.length;
+  // --- LoD2: Teile mit Grundriss G und Dachflächen r in Kartenmetern
+  const parts = await teile(R, P, { cached, get, unzip, utm32 });
   const KA = 40, cells = new Map(), key = (x, z) => Math.floor(x / KA) * 4096 + Math.floor(z / KA);
   for (const p of parts) for (let i = Math.floor((p.x0 - 1) / KA); i <= Math.floor((p.x1 + 1) / KA); i++) for (let j = Math.floor((p.z0 - 1) / KA); j <= Math.floor((p.z1 + 1) / KA); j++) { const k = i * 4096 + j; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
   // Dachhöhe des Nachbarn an einer Stelle (-1 = dort steht keiner)
@@ -201,10 +212,9 @@ module.exports = async function refreshForms(R, { OUT, proj, cached, get, unzip,
   }
   // --- Luftbild in Kacheln von 500 m (0,2 m je Bildpunkt) und Oberflächenmodell nur dort, wo Häuser stehen
   const used = [...haus.values()].flat(), ecke = used.map((p) => toUtm32(...P.ll((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2)));
-  const TB = 500, bild = new Map(), dk = new Map(), need = new Set(), dneed = new Set();
+  const bild = new Map(), dk = new Map(), need = new Set(), dneed = new Set();
   for (const [e, n] of ecke) for (const a of [-25, 25]) for (const b of [-25, 25]) { need.add(Math.floor((e + a) / TB) + '_' + Math.floor((n + b) / TB)); dneed.add((Math.floor((e + a - 1000) / 2000) * 2 + 1) + '_' + Math.floor((n + b) / 2000) * 2); }
-  const lauf = async (list, fn, n) => { let at = 0; await Promise.all(Array.from({ length: n }, async () => { while (at < list.length) { const k = list[at++]; try { await fn(k); } catch (err) { console.log('  fehlt:', k, err.message.slice(0, 90)); } } })); };
-  await lauf([...need], async (k) => { const [e, n] = k.split('_').map(Number); bild.set(k, decodePNG(await cached('dopg_' + k + '.png', () => get('https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=IMAGES_DOP_20_RGB&STYLES=&CRS=EPSG:25832&FORMAT=image/png&WIDTH=2500&HEIGHT=2500&BBOX=' + [e * TB, n * TB, (e + 1) * TB, (n + 1) * TB].join(','))))); }, 4);
+  await lauf([...need], async (k) => { bild.set(k, decodePNG(await holeBild(k, cached, get))); }, 4);
   await lauf([...dneed], async (k) => { for (const [name, read] of unzip(await cached('dom1_' + k + '.zip', () => get('https://opengeodata.lgl-bw.de/data/dom1/dom1_32_' + k + '_2_bw.zip')))) { const m = /dom1_32_(\d+_\d+)_1_bw[^/]*\.tif$/.exec(name); if (m) dk.set(m[1], tif(read())); } }, 2);
   const px = (x, z) => { const [e, n] = toUtm32(...P.ll(x, z)), i = Math.floor(e / TB), j = Math.floor(n / TB), t = bild.get(i + '_' + j); if (!t) return null; const o = ((t.h - 1 - Math.floor((n - j * TB) * 5)) * t.w + Math.floor((e - i * TB) * 5)) * t.bpp; return [t.data[o], t.data[o + 1], t.data[o + 2]]; };
   const dom = (x, z) => { const [e, n] = toUtm32(...P.ll(x, z)), i = Math.floor(e / 1000), j = Math.floor(n / 1000), t = dk.get(i + '_' + j); if (!t) return NaN; const v = t.d[(999 - Math.floor(n - j * 1000)) * 1000 + Math.floor(e - i * 1000)]; return v > 200 && v < 3000 ? v : NaN; };
@@ -249,3 +259,4 @@ module.exports = async function refreshForms(R, { OUT, proj, cached, get, unzip,
   M.formen = Buffer.from(A.b).toString('base64'); lglQuelle(M); fs.writeFileSync(f, JSON.stringify(M));
   console.log('▶', R.name, '· Hausformen', ids.length, '(davon', M.neben.length, 'nicht in OSM) · Dachflächen', nF, '· Gauben', Z[0], '+', Z[1], '· Kamine', Z[2], '· Solarfelder', Z[3], '· Wandfarben', nW, '·', Math.round(M.formen.length / 1024), 'KB');
 };
+Object.assign(module.exports, { teile, tif, inside, lauf, holeBild });
