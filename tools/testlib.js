@@ -2,24 +2,36 @@
 // Gemeinsame Helfer für die Browser-Tests unter tools/ (Entwicklungswerkzeuge, nicht Teil des Spiels).
 const path = require('path'), fs = require('fs'), os = require('os'), cp = require('child_process');
 
-// Playwright: lokal installiert oder global (npm root -g)
+// Playwright: lokal installiert oder global (npm root -g). PG_GPU=1: sichtbares Chromium mit echter Grafikkarte statt
+// Software-WebGL – viel schneller, und mehrere Tests können gleichzeitig laufen, ohne dass die Bildrate einbricht
 function loadPlaywright() {
+  const pw = findPlaywright();
+  if (process.env.PG_GPU) {
+    const launch = pw.chromium.launch.bind(pw.chromium), env = { ...process.env };
+    // Unter WSL nimmt Chromium sonst die Software-Grafik (llvmpipe): Mesa auf den D3D12-Treiber stellen
+    if (!env.GALLIUM_DRIVER && fs.existsSync('/usr/lib/wsl/lib/libd3d12.so')) env.GALLIUM_DRIVER = 'd3d12';
+    pw.chromium.launch = (o) => launch({ ...o, headless: false, env, args: ['--ignore-gpu-blocklist', '--use-angle=gl', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--window-position=-2400,0'] });
+  }
+  return pw;
+}
+function findPlaywright() {
   try { return require('playwright'); } catch (e) { /* weiter */ }
   try { return require(path.join(cp.execSync('npm root -g').toString().trim(), 'playwright')); } catch (e) { /* weiter */ }
   console.error('Playwright nicht gefunden (npm i -D playwright oder global installieren).'); process.exit(2);
 }
 
 // Testserver: PG_URL nutzen oder selbst einen PHP-Server mit Dev-Anmeldung und leerem Datenordner starten
-async function startServer() {
+// extra: zusätzliche Umgebungsvariablen; data: Datenordner des eigenen Servers
+async function startServer(extra) {
   if (process.env.PG_URL) return { url: process.env.PG_URL.replace(/\/$/, ''), stop() {} };
   const root = path.join(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-test-'));
-  const env = { ...process.env, APP_ENV: 'development', APP_DATA_DIR: data, DEV_LOGIN_EMAIL: 'browser-test@example.invalid' };
+  const env = { ...process.env, APP_ENV: 'development', APP_DATA_DIR: data, DEV_LOGIN_EMAIL: 'browser-test@example.invalid', ...extra };
   cp.execFileSync('php', ['bin/console', 'migrate'], { cwd: root, env, stdio: 'ignore' });
   const port = 18000 + Math.floor(Math.random() * 2000);
   const srv = cp.spawn('php', ['-S', '127.0.0.1:' + port, '-t', 'public', 'tests/dev-router.php'], { cwd: root, env: { ...env, PHP_CLI_SERVER_WORKERS: '4' }, stdio: 'ignore' });
   const url = 'http://127.0.0.1:' + port;
   for (let i = 0; i < 50; i++) { try { await fetch(url + '/health'); break; } catch (e) { await new Promise((r) => setTimeout(r, 200)); } }
-  return { url, stop() { srv.kill(); fs.rmSync(data, { recursive: true, force: true }); } };
+  return { url, data, stop() { srv.kill(); fs.rmSync(data, { recursive: true, force: true }); } };
 }
 
 // Chromium mit Software-WebGL (läuft auch ohne Grafikkarte)

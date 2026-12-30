@@ -3,6 +3,17 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.11.0', items: [
+    '❄️ Ganze Piste beschneien oder beleuchten: Im Infoblatt einer Piste und im Reiter „Pisten“ stellst du mit einem Knopf alle fehlenden Schneekanonen oder Flutlichter auf. Vorher siehst du, wie viele es werden, was sie kosten und was sie im Betrieb brauchen',
+    '🏚️ Häuser weichen auch Pisten: Steht auf einer echten Karte ein Wohnhaus im Weg, kaufst du es mit ab und lässt es abreißen, wie schon bei Liften und Gebäuden. Der Bauhinweis nennt den Preis. Kirchen und besondere Gebäude bleiben stehen',
+    '⛰️ Geht eine Piste irgendwo bergauf, sagt dir der Bauhinweis jetzt immer, zwischen welchen Punkten das ist. Ist ein Lift zu lang, zu steil oder zu flach, steht dort, was hilft',
+    '💰 Schorsch warnt im Tutorial, wenn nach deinem ersten Lift das Geld für Piste und Hütte nicht mehr reicht',
+    '🏦 Kredit in größeren Schritten: 50.000, 100.000, 200.000 oder 400.000 € auf einmal leihen oder tilgen',
+    '📉 Neue Grafikstufe „Minimal“ für schwache Handys und riesige Gebiete. Auf „Auto“ wählt das Spiel sie nur, wenn „Niedrig“ dauerhaft ruckelt',
+    '🛠️ Verliert ein Handy oder Tablet immer wieder die Grafik, speichert das Spiel, lädt sich einmal neu und läuft danach sparsamer, statt ständig zu flackern',
+    '🎄 In der Dämmerung blieb das Bild neben einem beleuchteten Weihnachtsmarkt hängen – behoben',
+    '☁️ „Zwei Spielstände“ erscheint nicht mehr, wenn nur die Verbindung beim Speichern abgerissen ist. Hat wirklich ein anderes Gerät gespeichert, fragt das Spiel weiterhin nach',
+  ] },
   { v: '3.10.0', items: [
     '📱 Ruhigere Grafik auf „Auto“: Das Spiel schaltet nicht mehr ständig zwischen „Niedrig“ und „Mittel“ hin und her. Einzelne Hänger beim Bauen zählen nicht mehr, und nach dem Herunterschalten wird höchstens einmal je Sitzung wieder die höhere Stufe versucht',
     '🔋 Im Stromsparmodus zeigen iPhones nur 30 Bilder pro Sekunde. Das hält das Spiel nicht mehr für Ruckeln, die Grafik bleibt so schön wie sonst',

@@ -34,7 +34,10 @@ final class Track
     public const TYPES = [
         'start' => ['Sitzung beginnt (einmal je Seitenaufruf; verschickt erst, wenn ein Spiel geöffnet wurde)', [
             'geraet' => 'handy | tablet | rechner',
-            'grafik' => 'Grafikstufe beim Start: niedrig | mittel | hoch | ultra',
+            'os' => 'Betriebssystem grob: ios | android | windows | mac | linux | chromeos | sonst',
+            'ram' => 'Arbeitsspeicher in GB, stark gerundet (nur Chrome und Verwandte, iOS nie)',
+            'sparen' => '„Akku sparen“ eingeschaltet (true/false)',
+            'grafik' => 'Grafikstufe beim Start: minimal (ab 3.11.0) | niedrig | mittel | hoch | ultra',
             'auto' => 'Grafikstufe automatisch (true/false)',
             'app' => 'als App installiert, also ohne Browserleiste (true/false)',
             'lowmem' => 'startet sparsam nach Absturz oder Grafikverlust (true/false)',
@@ -56,20 +59,31 @@ final class Track
             'typ' => 'Typ (Lift-, Weg- oder Gebäudetyp aus data.js, Dorfprojekt)',
             'stufe' => 'Ausbaustufe danach (Gebäude, Dorf)', 'kosten' => 'Kosten in € (Abriss: negative Erstattung)',
             'geld' => 'Kontostand danach (fehlt im freien Bauen)', 'tage' => 'Bauzeit in Tagen (0 = sofort)',
+            'anzahl' => 'auf einmal gebaut (ganze Piste beschneit oder beleuchtet, sonst fehlt es)',
             'abschnitte' => 'Lift mit Mittelstationen: Anzahl Abschnitte', 'laenge' => 'Länge in m (Lift, Weg)',
         ]],
-        'nein' => ['Aktion abgelehnt (gleiche Ablehnung innerhalb von 10 s zusammengefasst)', [
+        'nein' => ['Aktion abgelehnt (gleiche Ablehnung innerhalb von 10 s zusammengefasst). Beim Planen zählt ab 3.11.0 nur ein Fehler, der mindestens eine Sekunde steht; bis 3.10.0 zählte n jede Auffrischung der Hinweisleiste und war viel zu hoch', [
             'was' => 'lift | weg | gebaeude | land | dorf | event | ausbau | modernisierung | revision | baeume',
             'typ' => 'Typ, falls bekannt',
-            'grund' => 'geld | platz | wasser | steil | land (Gelände gehört einem nicht) | gesperrt (erst ab Stufe/Sternen) | gefaelle | laenge | tal | belegt | sonst',
+            'grund' => 'geld | platz | wasser | steil | land (Gelände gehört einem nicht) | gesperrt (erst ab Stufe/Sternen) | gefaelle | laenge | tal | belegt | grenze (nur Flächen neben dem eigenen Gelände) | zeit (nur zu bestimmter Zeit) | sonst',
             'n' => 'wie oft hintereinander',
+        ]],
+        'werkzeug' => ['Bauversuch: vom Auswählen des Werkzeugs bis zum Bauen, Abbrechen oder Wechseln (ab 3.11.0)', [
+            'was' => 'lift | weg | gebaeude', 'typ' => 'Typ, zuletzt gewählt', 'aktion' => 'neu | umbau | versetzt',
+            'ende' => 'gebaut | abbruch | gewechselt (anderes Werkzeug) | verlassen (Seite geschlossen)',
+            'gebaut' => 'wie oft gebaut (Schneekanonen und Ähnliches bleiben ausgewählt)', 'sek' => 'Echtsekunden, ohne Hintergrund und Dialoge',
+            'punkte' => 'gesetzte Punkte (Weg, Lift)', 'fehler' => 'Sekunden, die ein Fehler zu sehen war, je Grund wie bei nein: {gefaelle: 12, geld: 3}',
+            'zuletzt' => 'Fehler, der beim Aufgeben noch stand',
         ]],
         'geld' => ['Kredit aufgenommen oder getilgt, Ticketpreis geändert (Endwert nach 5 s Ruhe)', [
             'art' => 'kredit | tilgung | preis', 'betrag' => 'Betrag in €', 'kredit' => 'offener Kredit danach',
             'preis' => 'Ticketpreis in €', 'vorher' => 'Ticketpreis vorher', 'geld' => 'Kontostand danach',
         ]],
-        'ziel' => ['Ziel, Saisonaufgabe oder Gütesiegel erreicht', [
-            'art' => 'ziel | siegel', 'id' => 'Kennung aus data.js (GOALS, SEALS)',
+        'ziel' => ['Ziel, Gütesiegel oder Gästewunsch erreicht, Saisonaufgabe abgerechnet, Prämie abgeholt', [
+            'art' => 'ziel (erreicht) | siegel | ab 3.11.0: praemie (Ziel abgeholt) | kapitel (abgeholt) | medaille (abgeholt) | wunsch (Gästewunsch) | aufgabe (Saisonaufgabe am Saisonende)',
+            'id' => 'Kennung aus data.js (GOALS, SEALS, MEDALS, TASKS; wunsch: COMPLAINTS; Kapitel: k1 bis k7)',
+            'stufe' => 'Medaille: 1 Bronze, 2 Silber, 3 Gold', 'geld' => 'abgeholte Prämie €',
+            'stand' => 'wunsch: neu | erfuellt | verpasst | abgeholt', 'ok' => 'aufgabe: erfüllt (true/false)',
         ]],
         'event' => ['Event gebucht; Zuschauen angenommen oder abgelehnt', [
             'id' => 'Kennung aus EVENTS', 'aktion' => 'gebucht | zusehen | spaeter',
@@ -86,7 +100,12 @@ final class Track
         'tag' => ['Tagesende', [
             'gaeste' => 'Gäste', 'ein' => 'Einnahmen €', 'aus' => 'Kosten €', 'bau' => 'Bau und Land €',
             'zufr' => 'Zufriedenheit % (fehlt ohne Gäste)', 'geld' => 'Kontostand', 'ruf' => 'Bewertung 0–1',
-            'wetter' => 'Wetter des Tages', 'besch' => 'bis zu zwei häufigste Beschwerden (COMPLAINTS)',
+            'wetter' => 'Wetter des Tages', 'besch' => 'bis zu zwei stärkste Beschwerden (COMPLAINTS, nach Gewicht)',
+            'klagen' => 'Anteil der Gäste in %, die etwas mindestens einmal gestört hat: {queue: 23, hunger: 8} (ab 3.11.0)',
+            'quellen' => 'Einnahmen € nach Quelle: {tickets, night, gastro, hotel, service, parking, rodel, tour, loipe, schlitten, spa, zip} (ab 3.11.0, ohne Nullen)',
+            'kosten' => 'Kosten € nach Art: {lift, staff, maint, snow, groom, interest, light, events, village, goods} (ab 3.11.0, ohne Nullen)',
+            'praemien' => 'an diesem Tag abgeholte Prämien € (nicht in ein enthalten)',
+            'preis' => 'Ticketpreis € am Tagesende (geändert ohne geld-Ereignis: automatisch angepasst, siehe 3.9.0)',
             'echt' => 'Echtsekunden, die der Tag gedauert hat (sichtbar gespielt)',
             'tempo' => 'Echtsekunden je Spieltempo: [Pause, 1×, 2×, 4×, 8×, Vorspulen]',
             'event' => 'Event des Tages', 'unfaelle' => 'Unfälle',
@@ -97,8 +116,16 @@ final class Track
             'von' => 'Anzahl Saisonaufgaben', 'siegel' => 'neue Gütesiegel',
         ]],
         'technik' => ['Technische Auffälligkeit', [
-            'art' => 'kontext (WebGL-Grafik verloren) | absturz (Start nach unerwartetem Ende) | konflikt (Spielstand auf zwei Geräten) | bildzeit | grafik (automatisch umgestellt)',
-            'ms' => 'mittlere Bildzeit in ms (bildzeit)', 'n' => 'Anzahl gemessener Bilder', 'grafik' => 'Grafikstufe',
+            'art' => 'kontext (WebGL-Grafik verloren) | neuladen (danach neu geladen, weil es mehrmals kurz hintereinander geschah) | absturz (Start nach unerwartetem Ende) | konflikt (Spielstand auf zwei Geräten; bis 3.10.0 auch nach einer verlorenen Antwort des Servers) | bildzeit | grafik (automatisch umgestellt; bis 3.10.0 auch von Hand) | wahl (Grafikstufe von Hand gewählt) | sparen („Akku sparen“ umgeschaltet)',
+            'ms' => 'mittlere Bildzeit in ms (bildzeit)', 'n' => 'Anzahl gemessener Bilder', 'grafik' => 'Grafikstufe (wahl: auch auto)', 'auto' => 'Grafikstufe automatisch (true/false)',
+            'an' => 'sparen: eingeschaltet (true/false)', 'sichtbar' => 'kontext: Spiel war zu sehen (true/false)', 'nr' => 'kontext: wievielter Verlust in dieser Sitzung',
+            'dpr' => 'kontext: Pixel je Bildpunkt', 'tex' => 'kontext: Anzahl Texturen', 'splat' => 'kontext: Kantenlänge der Geländetextur', 'geo' => 'kontext: Anzahl Geometrien',
+            'geomb' => 'kontext: Geometrie auf der Grafikkarte in MB', 'heap' => 'kontext: JavaScript-Speicher in MB (nur Chrome)', 'ram' => 'kontext: Arbeitsspeicher in GB, stark gerundet (nur Chrome)',
+        ]],
+        'ende' => ['Seite geschlossen oder in den Hintergrund gelegt (ab 3.11.0). Kommt je Sitzung oft mehrmals, das letzte zählt', [
+            'art' => 'zu | hintergrund (auf dem Handy kommt beim Schließen oft nur das)', 'sek' => 'Sekunden, die das Spiel in dieser Sitzung bisher zu sehen war',
+            'offen' => 'karte | werkzeug | blatt (Infoblatt oder Menü) | leiste (Bauleiste) | dialog | fahren | foto | start (Startbildschirm)', 'typ' => 'Typ des Werkzeugs, Menü-Reiter oder Art des Infoblatts',
+            'fehler' => 'Fehler, der beim Bauen gerade zu sehen war (wie bei nein)', 'tut' => 'Tutorial-Schritt (-1 = aus oder fertig)',
         ]],
     ];
 

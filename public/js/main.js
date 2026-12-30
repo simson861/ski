@@ -1,14 +1,19 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.10.0';
+const GAME_VERSION = '3.11.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 // Auto-Grafik (Game.autoQuality): erst nach UP_WAIT Sekunden ruckelfreiem Lauf eine Stufe hinauf; misslingt der Versuch, der
 // nächste erst nach RETRY_DAYS Tagen (Stufe und Termin liegen in AUTOQ_KEY, die nächste Sitzung beginnt gleich damit).
 // HITCH: so viele der längsten Bilder je Sekunde zählen nicht (einzelne Hänger beim Bauen oder Tageswechsel).
 // HZ_AGE: so lange (ms) gilt der gemessene Bildschirmtakt, bevor eine niedrige Bildrate neu geprüft wird
-const AUTOQ_KEY = 'gipfelglueck-autoq', AUTOQ = { UP_WAIT: 120, RETRY_DAYS: 3, HITCH: 3, HZ_AGE: 30000 };
+// MIN_FPS/MIN_WAIT: „Minimal“ sieht deutlich gröber aus, darum erst, wenn die Bildrate so viele Sekunden am Stück unter
+// diesem Anteil der Bezugsrate liegt (bei 60 Hz: unter 40 Bilder)
+const AUTOQ_KEY = 'gipfelglueck-autoq', AUTOQ = { UP_WAIT: 120, RETRY_DAYS: 3, HITCH: 3, HZ_AGE: 30000, MIN_FPS: 0.66, MIN_WAIT: 90 };
+// Grafik LOSS_N-mal innerhalb von LOSS_MS verloren und jedes Mal zurückbekommen: Der Grafikspeicher ist voll, und three.js
+// lädt immer wieder alles hinein. Nur ein Neuladen der Seite gibt ihn wirklich frei; höchstens einmal je LOSS_PAUSE
+const LOSS_N = 3, LOSS_MS = 300000, LOSS_PAUSE = 600000;
 
 const Game = {
   G: null, demo: false, installEvt: null, slot: 1, fresh: null,
@@ -44,8 +49,9 @@ const Game = {
     };
     const runFrame = (now) => {
       const G = this.G;
-      // Grafik verloren: nichts zeichnen und die Zeit anhalten, bis sie zurück ist (oder neu geladen wird)
-      if (this.ctxLost) { last = now; return; }
+      // Grafik verloren: nichts zeichnen und die Zeit anhalten, bis sie zurück ist (oder neu geladen wird). Der Browser meldet
+      // den Verlust erst etwas später als Ereignis; ein Bild dazwischen scheitert beim Übersetzen der Shader, darum direkt fragen
+      if (this.ctxLost || S3.renderer.getContext().isContextLost()) { last = now; return; }
       // Ladebalken „Modelle werden vorbereitet“: erst ein Bild des neuen Spiels zeichnen (dabei entstehen Shader und
       // Texturen), danach gehört die ganze Zeit dem Vorbauen; Uhr und Simulation stehen so lange.
       if (this.pre && this.pre.drawn) {
@@ -122,6 +128,7 @@ const Game = {
   CTX_WAIT: 4000,
   setupContextLoss(canvas) {
     let timer = 0;
+    const lost = []; // Zeitpunkte der Verluste, während das Spiel zu sehen war
     const arm = () => {
       clearTimeout(timer);
       // im Hintergrund nicht neu laden: erst warten, bis die App wieder zu sehen ist
@@ -131,15 +138,18 @@ const Game = {
       e.preventDefault(); // sonst gibt der Browser den Kontext nie zurück (three.js tut das auch)
       if (this.ctxLost) return;
       this.ctxLost = true;
-      Track.ev('technik', { art: 'kontext', sichtbar: !document.hidden });
+      Track.kontext();
       // mitten im Spiel verloren (nicht im Hintergrund oder gleich nach dem Zurückkehren): Der Speicher reicht nicht
       if (!document.hidden && performance.now() - this.shownAt > 10000) S3.setLowMem();
+      if (!document.hidden) lost.push(performance.now());
+      while (lost.length && performance.now() - lost[0] > LOSS_MS) lost.shift();
       this.save();
       this.loading(true, 'Grafik wird wiederhergestellt …');
       arm();
     });
     canvas.addEventListener('webglcontextrestored', () => {
       if (!this.ctxLost) return;
+      if (lost.length >= LOSS_N && this.lossReload()) { clearTimeout(timer); return; } // lädt gleich neu
       this.ctxLost = false; clearTimeout(timer);
       this.loading(false);
       this.lastInput = performance.now(); // gleich neu zeichnen, auch im Leerlauf
@@ -177,6 +187,20 @@ const Game = {
       return;
     }
     this.reloadForContext();
+  },
+  // Grafik immer wieder verloren: speichern (schon beim Verlust geschehen) und neu laden, danach eine Stufe sparsamer.
+  // false: vor Kurzem schon versucht, dann lieber weiterspielen als ständig neu laden
+  lossReload() {
+    const S = window.sessionStorage;
+    try {
+      if (Date.now() - (+S.getItem('pg-loss-reload') || 0) < LOSS_PAUSE) return false;
+      S.setItem('pg-loss-reload', String(Date.now()));
+    } catch (e) { return false; }
+    S3.setLowMem(!!S3.lowMem || S3.quality === 'niedrig');
+    Track.ev('technik', { art: 'neuladen' });
+    this.loading(true, 'Der Grafikspeicher ist voll. Dein Spiel ist gespeichert und wird neu geladen …');
+    setTimeout(() => this.reloadForContext(), 600); // Hinweis kurz zeigen
+    return true;
   },
   reloadForContext() {
     try {
@@ -252,7 +276,7 @@ const Game = {
   // Gerät merkt sich seine Stufe. Gemessen wird in Fenstern von einer Sekunde.
   autoQuality(raw) {
     if (!S3.autoQ || raw > 0.25 || document.hidden) return;
-    const A = this.aq || (this.aq = { t: 0, f: [], warm: 4, good: 0, bad: 0, ceil: 9, ceilT: 0, ceilW: 30, tried: false, top: S3.defaultQuality() });
+    const A = this.aq || (this.aq = { t: 0, f: [], warm: 4, good: 0, bad: 0, low: 0, ceil: 9, ceilT: 0, ceilW: 30, tried: false, top: S3.defaultQuality() });
     if (A.warm > 0) { A.warm -= raw; A.t = 0; A.f = []; return; }
     A.t += raw; A.f.push(raw);
     if (A.t < 1) return;
@@ -265,7 +289,8 @@ const Game = {
     if (H.v && fps > H.v * 1.15) H.v = 0; // Stromsparmodus wieder aus
     const ref = H.v ? clamp(H.v, 24, 60) : 60;
     if (A.ceilT > 0) A.ceilT -= win; else A.ceil = 9;
-    const order = ['niedrig', 'mittel', 'hoch', 'ultra'], i = order.indexOf(S3.quality), dpr = S3.dprCur;
+    const order = Object.keys(QUAL), i = order.indexOf(S3.quality), dpr = S3.dprCur;
+    A.low = fps < ref * AUTOQ.MIN_FPS ? A.low + win : 0;
     if (fps < ref * 0.85) {
       A.good = 0;
       if (++A.bad < 2 || (dpr <= 1.01 && !i)) return;
@@ -276,9 +301,9 @@ const Game = {
         // Wartezeit, bis die höhere Pixeldichte wieder versucht wird
         S3.setDpr(dpr * clamp(Math.sqrt(fps / ref), 0.8, 0.94));
         A.ceil = dpr - 0.06; A.ceilT = A.ceilW; A.ceilW = Math.min(A.ceilW * 2, 600); A.warm = 0.5; A.bad = 1;
-      } else if (A.bad >= 5) {
+      } else if (A.bad >= 5 && (i > 1 || A.low >= AUTOQ.MIN_WAIT)) {
         S3.setQuality(order[i - 1], false, true); S3.setDpr(1);
-        A.bad = 0; A.warm = 3;
+        A.bad = A.low = 0; A.warm = 3;
         // nach einem misslungenen Versuch erst in ein paar Tagen wieder
         Store.set(AUTOQ_KEY, JSON.stringify({ q: order[i - 1], next: A.tried ? Date.now() + AUTOQ.RETRY_DAYS * 864e5 : 0 }));
         UI.toast('Grafik automatisch auf „' + QUAL[order[i - 1]].name + '“ gestellt, damit es flüssig läuft.', 'info');

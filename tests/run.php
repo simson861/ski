@@ -92,6 +92,14 @@ $r3 = Saves::store($uid, 1, $save, 1, '2.16.0');
 check('veralteter Stand wird abgelehnt (Konflikt)', !$r3['ok'] && $r3['rev'] === 2);
 $r4 = Saves::store($uid, 1, str_replace('100', '200', $save), 'force', '2.16.0');
 check('erzwungen überschreiben', $r4['ok'] && $r4['rev'] === 3);
+$own = str_replace('100', '201', $save);
+Saves::store($uid2, 5, $save, null, '3.11.0');
+Saves::store($uid2, 5, $own, 1, '3.11.0'); // Antwort (rev 2) geht verloren, das Gerät kennt nur rev 1
+$r5 = Saves::store($uid2, 5, str_replace('100', '202', $save), 1, '3.11.0', '', [hash('sha256', $own)]);
+check('eigener Stand mit verlorener Antwort ist kein Konflikt', $r5['ok'] && $r5['rev'] === 3);
+$r6 = Saves::store($uid2, 5, $save, 1, '3.11.0', '', [hash('sha256', $own)]);
+check('fremder Stand dazwischen bleibt ein Konflikt', !$r6['ok'] && $r6['rev'] === 3 && str_contains(Saves::load($uid2, 5)['data'], '202'));
+Saves::delete($uid2, 5);
 $l = Saves::load($uid, 1);
 check('Laden liefert den neuesten Stand', $l !== null && $l['rev'] === 3 && str_contains($l['data'], '200'));
 check('Spielstände sind je Benutzer getrennt', Saves::load($uid2, 1) === null && Saves::meta($uid2, 1) === null && Saves::list($uid2) === []);

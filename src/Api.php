@@ -229,7 +229,9 @@ final class Api
             return;
         }
         $info = $in['info'] ?? '';
-        $r = Saves::store($uid, $slot, $data, $base, (string) ($in['version'] ?? ''), is_string($info) ? $info : '');
+        // Prüfsummen der letzten Uploads dieses Geräts (ab 3.11.0; ältere Fassungen schicken keine)
+        $sent = array_slice(array_values(array_filter(is_array($in['sent'] ?? null) ? $in['sent'] : [], static fn ($h) => is_string($h) && preg_match('/^[0-9a-f]{64}$/D', $h) === 1)), 0, 8);
+        $r = Saves::store($uid, $slot, $data, $base, (string) ($in['version'] ?? ''), is_string($info) ? $info : '', $sent);
         // Bestwerte aus Karriere-Spielen für die Hall of Fame
         // (der Spielstand ist dann schon gespeichert: eine belegte Datenbank darf hier keinen Fehler mehr melden, sonst
         // schickt das Spiel den Stand mit alter Revision noch einmal und sieht einen falschen Konflikt; die Bestwerte

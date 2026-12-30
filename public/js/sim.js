@@ -166,7 +166,7 @@ function progressBuild(G, days) {
       V.proj = null;
       msg(G, P.icon + ' Fertig: ' + P.name + '! Mehr Gäste können anreisen.', 'good', { x: VILLAGE.x, z: VILLAGE.z });
       clearVillageTrees(G);
-      Bus.emit('built', { kind: 'village' });
+      Bus.emit('built', { kind: 'village', type: id, lv });
     }
   }
 }
@@ -496,7 +496,7 @@ function dispatchRescue(G, m, stations, tm) {
 }
 function talRescue(G, m, busyAll) {
   const s = m.s, T = G.today;
-  s.mood -= 15; T.cmp.help = (T.cmp.help || 0) + 6 * s.k; T.tal = (T.tal || 0) + 1;
+  s.mood -= 15; gripe(G, s, 'help', 6); T.tal = (T.tal || 0) + 1;
   T.helpWait = (T.helpWait || 0) + G.time - m.t0; T.helpN = (T.helpN || 0) + 1;
   G.reputation = Math.max(0, G.reputation - 0.002);
   think(s, 'Endlich holt mich die Talrettung … 😞');
@@ -539,7 +539,7 @@ function moveRescue(G, m, dm) {
     T.rescues = (T.rescues || 0) + 1; T.helpWait = (T.helpWait || 0) + wait; T.helpN = (T.helpN || 0) + 1;
     const st = G.byId.get(u.b); if (st) st.visitsToday = (st.visitsToday || 0) + 1; // Einsätze heute (Gebäudeblatt)
     if (wait <= 20) { s.mood += 8; think(s, u.kind === 'heli' ? 'Der Hubschrauber ist schon da! 🚁' : 'Die Pistenrettung ist schon da! 🚑'); }
-    else if (wait > 40) { s.mood -= 8; T.cmp.help = (T.cmp.help || 0) + 3 * s.k; think(s, 'Endlich kommt Hilfe … 😣'); }
+    else if (wait > 40) { s.mood -= 8; gripe(G, s, 'help', 3); think(s, 'Endlich kommt Hilfe … 😣'); }
     else think(s, 'Danke, Pistenrettung! 🚑');
     u.ph = 'work'; u.t = 0; u.T = m.buried ? R.dig : R.work; u.head = Math.atan2(m.z - u.z, m.x - u.x);
     return;
@@ -584,14 +584,14 @@ function endDay(G) {
   if (sat !== null) G.reputation = clamp(G.reputation * 0.8 + (sat / 100) * 0.2 + (G.activeEvent ? EVENTS[G.activeEvent.id].rep : 0), 0, 1);
   if (!isFinite(G.reputation)) G.reputation = 0.5; // Schutz: eine ungültige Bewertung würde keine Gäste mehr bringen
   G.record = Math.max(G.record, T.guests);
-  const entry = { s: G.season, y: G.year, d: G.day, guests: T.guests, income, costs, build: T.build + T.land, sat, weather: G.weather, money: G.money, cmp: topComplaints(T), T: { ...T, cmp: undefined } };
+  const entry = { s: G.season, y: G.year, d: G.day, guests: T.guests, income, costs, build: T.build + T.land, sat, weather: G.weather, money: G.money, cmp: topComplaints(T), T: { ...T, cmp: undefined, cmpN: undefined } };
   G.history.push(entry);
   if (G.history.length > 60) G.history.shift();
   if (!isSandbox(G)) G.stats.rescues += T.rescues || 0;
   checkGoals(G);
   taskFeedback(G);
   wishStep(G, entry);
-  const report = { ...entry };
+  const report = { ...entry, cmpN: T.cmpN };
 
   if (W) {
     // Setzen und Schmelze nach Höhe (Tageshöchstwert: Sonne und Föhn wärmer)
@@ -750,7 +750,7 @@ function settleTasks(G, h, rep) {
     if (!TASKS[t.id]) continue;
     const st = taskState(G, t, h);
     const reward = taskReward(G, st.D);
-    rep.tasks.push({ icon: st.D.icon, text: st.text, ok: st.ok, reward, prestige: st.D.prestige });
+    rep.tasks.push({ id: t.id, icon: st.D.icon, text: st.text, ok: st.ok, reward, prestige: st.D.prestige });
     if (st.ok) { earn(G, reward, 'reward'); G.prestige = (G.prestige || 0) + st.D.prestige; G.stats.tasks++; } else all = false;
   }
   if (all && rep.tasks.length >= 3) { G.prestige = (G.prestige || 0) + TASKS_ALL; rep.tasksAll = TASKS_ALL; }
@@ -937,6 +937,14 @@ function eventSpot(G, id) {
 
 // ---------- Gäste ----------
 let skierSeq = 1;
+// Beschwerde: v Punkte je Gast (Gewicht für topComplaints), dazu die Zahl der Gäste, die das heute mindestens einmal
+// gestört hat (cmpN, für die Spielauswertung; steht nicht im Verlauf und nicht im Spielstand)
+const GRIPE_BIT = Object.fromEntries(Object.keys(COMPLAINTS).map((k, i) => [k, 1 << i]));
+function gripe(G, s, key, v) {
+  const T = G.today, bit = GRIPE_BIT[key];
+  T.cmp[key] = (T.cmp[key] || 0) + v * s.k;
+  if (!(s.gripes & bit)) { s.gripes |= bit; T.cmpN[key] = (T.cmpN[key] || 0) + s.k; }
+}
 function think(s, text) {
   s.thoughts.unshift(text);
   if (s.thoughts.length > 4) s.thoughts.pop();
@@ -987,7 +995,7 @@ function spawnGuest(G, night) {
     party: partyLust(G, type, night),
     mood: 62, leaveAt: night ? 1235 + rnd() * 20 : 840 + rnd() * 150 - (skill === 0 ? 40 : 0), wantsHome: false,
     phase: rnd() * 6, amp: [0.25, 0.5, 0.7][skill] * (0.7 + rnd() * 0.5), lane: 0, laneT: 0, head: 0, lean: 0,
-    pid: 0, lastPid: 0, runs: 0, night: !!night, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(),
+    pid: 0, lastPid: 0, runs: 0, night: !!night, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(), gripes: 0,
   };
   if (W && type === 'ski' && s.skill === 2 && G.nav.free && G.nav.free.size && rnd() < 0.2 + (G.newSnow >= 15 ? 0.3 : 0)) { s.free = true; think(s, G.newSnow >= 15 ? 'Powder Day! Ab in den Tiefschnee! 🤩' : 'Mal sehen, ob es abseits der Pisten was gibt 🏔️'); }
   if (type === 'tour') {
@@ -1007,7 +1015,7 @@ function spawnGuest(G, night) {
   G.today.guests += k;
   const pm = clamp(((G.forecast && isFinite(G.forecast.fair) ? G.forecast.fair : 40) - G.price) * 0.5, -12, 8); // ohne Piste (z. B. nur Langläufer) gibt es keinen fairen Preis
   s.mood += pm;
-  if (pm < -2) { G.today.cmp.price += -pm * 0.3 * k; think(s, 'Ganz schön teuer hier … 💸'); }
+  if (pm < -2) { gripe(G, s, 'price', -pm * 0.3); think(s, 'Ganz schön teuer hier … 💸'); }
   else if (pm > 4) think(s, 'Super Preis für so ein Gebiet! 👍');
   if (W && G.newSnow >= 20) think(s, 'Juhu, Neuschnee! ❄️');
   G.skiers.push(s);
@@ -1030,7 +1038,7 @@ function spawnXc(G, loipes) {
     ci: Math.floor(rnd() * SKIER_COLORS.length), k, hunger: 0.05 + rnd() * 0.2, cold: 0, energy: 0.8 + rnd() * 0.4,
     mood: 64, leaveAt: Math.min(LIFT_CLOSE + 20, Math.max(840 + rnd() * 150, G.time + 120 + rnd() * 60)), wantsHome: false,
     phase: rnd() * 6, amp: 0.3, lane: 0, laneT: 0, head: 0, lean: 0,
-    pid: 0, lastPid: 0, runs: 0, night: false, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(),
+    pid: 0, lastPid: 0, runs: 0, night: false, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(), gripes: 0,
   };
   earn(G, 8 * k, 'loipe'); G.today.guests += k; G.today.xc = (G.today.xc || 0) + k;
   think(s, pick(['Heute wird gelangläuft! ⛷️', 'Frische Spur, frische Luft 🌲', 'Ein paar Runden auf der ' + p.name + ' 🎿']));
@@ -1054,7 +1062,7 @@ function spawnSled(G, runs) {
     ci: Math.floor(rnd() * SKIER_COLORS.length), k, hunger: 0.05 + rnd() * 0.2, cold: 0, energy: 0.8 + rnd() * 0.4,
     mood: 64, leaveAt: Math.min(LIFT_CLOSE + 20, Math.max(840 + rnd() * 150, G.time + 120 + rnd() * 60)), wantsHome: false,
     phase: rnd() * 6, amp: 0.3, lane: 0, laneT: 0, head: 0, lean: 0,
-    pid: 0, lastPid: 0, runs: 0, night: false, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(),
+    pid: 0, lastPid: 0, runs: 0, night: false, wait: 0, timer: 0, alpha: 1, thoughts: [], seen: new Set(), gripes: 0,
   };
   earn(G, 6 * k, 'schlitten'); G.today.guests += k; G.today.rodler = (G.today.rodler || 0) + k;
   think(s, pick(['Heute wird gerodelt! 🛷', 'Schlitten geschnappt und los 🛷', 'Auf zur ' + p.name + '!']));
@@ -1225,7 +1233,7 @@ function finishSkier(G, s, forced) {
     if (s.apresDone) T.apresIn = (T.apresIn || 0) + s.k;
     else {
       if (s.apresFull) T.apresFull = (T.apresFull || 0) + s.k; else T.apresNone = (T.apresNone || 0) + s.k;
-      s.mood -= 4; T.cmp.apres = (T.cmp.apres || 0) + s.k * 0.5;
+      s.mood -= 4; gripe(G, s, 'apres', 0.5);
     }
   }
   G.today.satSum += clamp(isFinite(s.mood) ? s.mood : 50, 0, 100) * s.k;
@@ -1239,7 +1247,7 @@ function rideDown(G, s, l) {
 }
 function rescue(G, s) {
   s.mood -= 25;
-  G.today.stranded += s.k; G.today.cmp.stuck += 5 * s.k;
+  G.today.stranded += s.k; gripe(G, s, 'stuck', 5);
   think(s, 'Ich komme hier nicht mehr weg! 🆘');
   const key = G.year * 1000 + G.day + (G.season === 'summer' ? 500 : 0);
   if (strandedMsgDay !== key) { strandedMsgDay = key; msg(G, '🆘 Gäste stecken fest und müssen ins Tal gebracht werden. Fehlt eine Abfahrt oder ein Lift?', 'bad', { x: s.x, z: s.z }); }
@@ -1286,7 +1294,7 @@ function decide(G, s) {
   const fl = nav.free && nav.free.get(n);
   if (fl && s.mode === 'ski' && (s.free || s.type === 'tour') && (!s.wantsHome || s.type === 'tour') && G.time < LIFT_CLOSE) {
     if (G.freeClosed && s.type !== 'tour') {
-      if (!s.saidClosed) { s.saidClosed = true; s.mood -= 4; G.today.cmp.free += s.k * 2; think(s, 'Die Freeride-Hänge sind gesperrt 😤'); }
+      if (!s.saidClosed) { s.saidClosed = true; s.mood -= 4; gripe(G, s, 'free', 2); think(s, 'Die Freeride-Hänge sind gesperrt 😤'); }
     } else if (s.type === 'tour' || rnd() < 0.55) { startFreeride(G, s, pick(fl)); return; }
   }
   const all = nav.out[n] || [];
@@ -1321,7 +1329,7 @@ function decide(G, s) {
     const dn2 = nav.downAt && nav.downAt.get(n);
     if (dn2 && !dn2.l.broken) {
       // mit dem Lift hochgefahren und oben nichts Passendes: enttäuscht; am Ende einer Piste dagegen ganz normal
-      if (node.lift) { s.mood -= 8; G.today.cmp.boring += s.k; think(s, s.mode === 'ski' ? 'Hier oben gibt es keine Piste für mich … wieder runter 😕' : 'Schöne Aussicht! Und wieder runter 🚠'); }
+      if (node.lift) { s.mood -= 8; gripe(G, s, 'boring', 1); think(s, s.mode === 'ski' ? 'Hier oben gibt es keine Piste für mich … wieder runter 😕' : 'Schöne Aussicht! Und wieder runter 🚠'); }
       else if (rnd() < 0.3) think(s, 'Mit der ' + dn2.l.name + ' zurück ins Tal 🚠');
       rideDown(G, s, dn2.l); return;
     }
@@ -1401,15 +1409,15 @@ function onNewPath(G, s, p) {
   p.runsToday += s.k;
   if (s.mode === 'ski' && p.type === 'piste') {
     const d = p.diff - 1 - s.skill;
-    if (d >= 2) { s.mood -= 6; G.today.cmp.hard += s.k * 2; think(s, 'Die ' + p.name + ' ist mir viel zu steil! 😰'); }
-    else if (d === 1) { s.mood -= 3; G.today.cmp.hard += s.k; think(s, 'Puh, die ' + p.name + ' ist ganz schön schwer.'); }
+    if (d >= 2) { s.mood -= 6; gripe(G, s, 'hard', 2); think(s, 'Die ' + p.name + ' ist mir viel zu steil! 😰'); }
+    else if (d === 1) { s.mood -= 3; gripe(G, s, 'hard', 1); think(s, 'Puh, die ' + p.name + ' ist ganz schön schwer.'); }
     else if (d === 0) { s.mood += 3; if (rnd() < 0.3) think(s, 'Die ' + p.name + ' ist genau mein Ding! 😊'); }
     else s.mood += 1;
     // Zeitmessanlage: kleine Freude an der eigenen Zeit
     if (p.timing && rnd() < 0.25) { s.mood += 1; if (rnd() < 0.5) think(s, pick(['Neue Bestzeit! ⏱️', 'Mal sehen, was die Uhr sagt ⏱️', 'Schneller als gestern! 🏁'])); }
     // Andrang
     const comfort = G.forecast ? G.forecast.comfort : 1000;
-    if (G.today.guests > comfort * 1.1 && rnd() < 0.5) { s.mood -= 2; G.today.cmp.crowd += s.k; if (rnd() < 0.3) think(s, 'So voll hier auf der Piste! 👥'); }
+    if (G.today.guests > comfort * 1.1 && rnd() < 0.5) { s.mood -= 2; gripe(G, s, 'crowd', 1); if (rnd() < 0.3) think(s, 'So voll hier auf der Piste! 👥'); }
   } else if (s.mode === 'bike' && p.type === 'trail') { s.mood += 3; if (rnd() < 0.3) think(s, 'Geiler Trail! 🤘'); }
   else if (s.mode === 'hike' && p.type === 'wander') { s.mood += 4; if (rnd() < 0.25) think(s, pick(['Ein richtig schöner Wanderweg! 🥾', 'Hier lässt es sich wandern 🌼', 'Was für eine Aussicht! ⛰️'])); }
   else if (s.mode === 'hike') { s.mood += 1.5; if (rnd() < 0.2) think(s, 'Was für eine Aussicht! ⛰️'); }
@@ -1522,7 +1530,7 @@ function updateSkier(G, s, dt, dm) {
     s.hunger += dm * (G.time > 690 && G.time < 810 ? 0.0035 : 0.0018);
     if (isWinter(G) && (G.temp < -9 || G.wind > 40)) s.cold += dm * 0.003;
     if (s.hunger > 0.95) {
-      s.mood -= dm * 0.03; G.today.cmp.hunger += dm * 0.02 * s.k;
+      s.mood -= dm * 0.03; gripe(G, s, 'hunger', dm * 0.02);
       if (!s.saidHungry) {
         s.saidHungry = true; think(s, 'Ich habe Riesenhunger! Wo ist die nächste Hütte? 🍽️');
         // wo? (Piste oder Lift) – die Gastro-Übersicht zeigt, wo eine Hütte fehlt
@@ -1530,7 +1538,7 @@ function updateSkier(G, s, dt, dm) {
         if (at) { const H = G.today.hungerAt || (G.today.hungerAt = {}); H[at] = (H[at] || 0) + s.k; }
       }
     }
-    if (s.cold > 1) { s.mood -= dm * 0.02; G.today.cmp.cold += dm * 0.01 * s.k; if (!s.saidCold) { s.saidCold = true; think(s, 'Mir ist so kalt! 🥶'); } }
+    if (s.cold > 1) { s.mood -= dm * 0.02; gripe(G, s, 'cold', dm * 0.01); if (!s.saidCold) { s.saidCold = true; think(s, 'Mir ist so kalt! 🥶'); } }
   }
   switch (s.st) {
     case 'walk': {
@@ -1543,7 +1551,7 @@ function updateSkier(G, s, dt, dm) {
     }
     case 'queue': {
       if (G.time >= LIFT_OPEN || s.night) s.wait += dm; // Warten vor der Öffnung zählt nicht als Anstehen
-      if (s.wait > 12) { s.mood -= dm * 0.08; G.today.cmp.queue += dm * 0.05 * s.k; if (!s.saidQueue && s.wait > 20) { s.saidQueue = true; const l0 = G.byId.get(s.lid); think(s, 'Ewig warten am ' + (l0 ? l0.name : 'Lift') + ' … ⏳'); } }
+      if (s.wait > 12) { s.mood -= dm * 0.08; gripe(G, s, 'queue', dm * 0.05); if (!s.saidQueue && s.wait > 20) { s.saidQueue = true; const l0 = G.byId.get(s.lid); think(s, 'Ewig warten am ' + (l0 ? l0.name : 'Lift') + ' … ⏳'); } }
       const l = G.byId.get(s.lid);
       if (!l) { s.st = 'idle'; s.timer = 0.1; break; }
       const i = l.queue.indexOf(s);
@@ -1739,14 +1747,14 @@ function onNode(G, s) {
     const gq = p.groom[k] + 0.15, sq = clamp((snowAt(G, p, k) - 5) / 30, 0, 1);
     const q = Math.min(gq, sq);
     s.mood += (q - 0.45) * 0.12;
-    if (q < 0.4) { if (gq < sq) { G.today.cmp.bumpy += 0.015 * s.k; if (!s.saidBumpy && rnd() < 0.05) { s.saidBumpy = true; think(s, 'Lauter Buckel auf der ' + p.name + ' 〰️'); } } else G.today.cmp.snow += 0.015 * s.k; }
+    if (q < 0.4) { if (gq < sq) { gripe(G, s, 'bumpy', 0.015); if (!s.saidBumpy && rnd() < 0.05) { s.saidBumpy = true; think(s, 'Lauter Buckel auf der ' + p.name + ' 〰️'); } } else gripe(G, s, 'snow', 0.015); }
     else if (q > 0.85 && !s.saidGroom && rnd() < 0.01) { s.saidGroom = true; think(s, 'Perfekt präpariert! 😍'); }
     s.energy -= 0.0007 * (1 + p.diff * 0.3);
     const over = p.diff - 1 - s.skill;
     const fallP = 0.0003 + Math.max(0, over) * 0.004 + (p.groom[k] < 0.4 ? 0.001 : 0);
     if (rnd() < fallP) {
       G.today.falls += s.k;
-      if (over > 0) G.today.cmp.hard += s.k * 0.5;
+      if (over > 0) gripe(G, s, 'hard', 0.5);
       Bus.emit('fall', s);
       // manche Stürze gehen nicht glimpflich aus: ein Fall für die Pistenrettung
       if (rnd() < Math.min(0.5, INJURY * s.k * (over > 0 ? 2 : 1))) { injure(G, s, pathWhere(p)); return; }

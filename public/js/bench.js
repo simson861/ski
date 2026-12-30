@@ -1,5 +1,5 @@
 'use strict';
-// Leistungsmessung für die Entwicklung: /?bench=1[&q=mittel|hoch|niedrig|ultra][&w=Aufwärm-Frames][&n=Mess-Frames]
+// Leistungsmessung für die Entwicklung: /?bench=1[&q=minimal|niedrig|mittel|hoch|ultra][&w=Aufwärm-Frames][&n=Mess-Frames]
 // Baut deterministisch ein Testgebiet auf dem Fantasieberg (10 Lifte, 13 Pisten, rund 90 Gebäude),
 // spult bis 11 Uhr vor, fährt drei feste Kameraansichten an und misst je Ansicht Draw-Calls und
 // Dreiecke (Bild und Schattenpass getrennt), JS-Zeit und GPU-Zeit pro Frame und einen Screenshot.

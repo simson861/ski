@@ -137,6 +137,7 @@ body:has(#modal:not([hidden])) #toasts { top: calc(8px + var(--sat)); }
   .tabs { flex-wrap: wrap; overflow-x: visible; border-radius: 18px; }
   .tabs button { flex: 1 0 auto; }
 }
+.tabs.slim button { padding: 7px 6px; } /* vier Knöpfe nebeneinander am schmalen Handy */
 .tabs button.on { background: #fff; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04); }
 .traytabs { background: var(--fill); }
 .big { font-size: 30px; font-weight: 700; margin: 8px 0; letter-spacing: -0.02em; }

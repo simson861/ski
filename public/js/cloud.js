@@ -6,7 +6,7 @@
 
 const Cloud = {
   META_KEY: 'pistengaudi-cloud', user: null, online: false, timer: null, busy: false, again: false, conflictOpen: false, retryMs: 0, retryTimer: null,
-  // Merkzettel je Platz: { rev, dirty, at, del }; ältere Versionen hatten nur { rev, dirty, at } für einen Spielstand
+  // Merkzettel je Platz: { rev, dirty, at, del, sent }; ältere Versionen hatten nur { rev, dirty, at } für einen Spielstand
   meta() {
     let m; try { m = JSON.parse(Store.get(this.META_KEY) || '{}'); } catch (e) { m = {}; }
     if (!m.slots) { m.slots = {}; if (m.rev !== undefined || m.dirty) m.slots[1] = { rev: m.rev ?? null, dirty: !!m.dirty, at: m.at || null }; delete m.rev; delete m.dirty; delete m.at; }
@@ -66,7 +66,8 @@ const Cloud = {
       // auf diesem Gerät bewusst neu angelegt (neues Spiel, Datei geladen): ersetzt den Stand auf dem Server
       if (lm.fresh && local) { await this.upload(n, local); continue; }
       if (!local || !lm.dirty) { await this.download(n); continue; }
-      await this.conflict(n, s);
+      // beide Seiten geändert: Der Server entscheidet, ob es wirklich ein anderes Gerät war (sent), sonst fragt conflict()
+      await this.upload(n, local);
     }
   },
   async download(n) {
@@ -75,7 +76,7 @@ const Cloud = {
     const s = r.data.save;
     let info = null; try { info = s.info ? JSON.parse(s.info) : null; } catch (e) { info = null; }
     Slots.write(n, s.data, info || undefined);
-    this.setSlot(n, { rev: s.rev, dirty: false, at: s.updated_at, del: false });
+    this.setSlot(n, { rev: s.rev, dirty: false, at: s.updated_at, del: false, sent: [] });
     return true;
   },
   // nach jedem lokalen Speichern: kurz warten, dann hochladen. fresh: neuer Spielstand auf dem Platz (ersetzt den alten)
@@ -118,13 +119,20 @@ const Cloud = {
       this.setSlot(n, null);
     } catch (e) { /* offline: bleibt vorgemerkt */ }
   },
+  // Prüfsumme eines Spielstands; ohne sichere Verbindung (nur beim Entwickeln) gibt es sie nicht
+  async hash(str) {
+    try { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str))), (b) => b.toString(16).padStart(2, '0')).join(''); } catch (e) { return null; }
+  },
   async upload(n, data, force) {
     try {
-      const lm = this.slotMeta(n);
+      // sent: was dieses Gerät zuletzt hochgeladen hat. Geht nur die Antwort verloren (App geschlossen, Funkloch), hat der
+      // Server gespeichert, das Gerät kennt aber die neue Revision nicht; ohne sent sähe das wie ein anderes Gerät aus.
+      const h = await this.hash(data), lm = this.slotMeta(n), sent = lm.sent || [];
+      if (h) this.setSlot(n, { sent: [h, ...sent.filter((x) => x !== h)].slice(0, 5) });
       const info = Slots.info(n);
       // Karriere: Bestwerte für die Hall of Fame mitschicken (der Server merkt sich je Gebiet das Maximum)
       const fame = info && info.mode === 'karriere' && info.km !== undefined ? { map: info.map || 'fantasie', km: info.km, lifts: info.lifts, guests: info.guests, rating: info.rating, money: info.money || 0 } : undefined;
-      const r = await this.api('PUT', '/save', { slot: n, data, base: force || lm.fresh ? 'force' : (lm.rev ?? null), version: GAME_VERSION, info: info ? JSON.stringify(info) : '', fame });
+      const r = await this.api('PUT', '/save', { slot: n, data, base: force || lm.fresh ? 'force' : (lm.rev ?? null), sent, version: GAME_VERSION, info: info ? JSON.stringify(info) : '', fame });
       if (r.status === 200) { this.retryMs = 0; this.setSlot(n, { rev: r.data.rev, dirty: Slots.data(n) !== data, at: r.data.updated_at, fresh: false }); }
       else if (r.status === 409) await this.conflict(n, r.data);
       else {

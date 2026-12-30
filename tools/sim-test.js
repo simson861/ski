@@ -18,10 +18,11 @@
 //   - Aufgaben (Kapitel, Medaillen, Gästewunsch, Saisonaufträge ab Winter 2): erreicht ist nicht abgeholt, jede Prämie
 //     genau einmal, Kapitel lückenlos, Freischaltung durch Kapitel, Gütesiegel-Checkliste entscheidet wie die alte Fassung
 //   - gleicher Zufall → gleiches Ergebnis (Benchmark-Gebiet zweimal; sonst wären die Tests nicht wiederholbar)
+// Die Teile (PARTS) hängen nicht voneinander ab und laufen gleichzeitig in Threads, jeder mit eigenem Kontext und Zufall.
 // Aufruf: node tools/sim-test.js     Code 1, wenn eine Prüfung fehlschlägt.
 // SIM_DIR=/pfad/zu/js prüft Spieldateien aus einem anderen Ordner (z. B. absichtlich kaputte Kopie).
 
-const fs = require('fs'), path = require('path'), vm = require('vm');
+const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), threads = require('worker_threads');
 const { reporter } = require('./testlib');
 
 const DIR = process.env.SIM_DIR || path.join(__dirname, '..', 'public', 'js');
@@ -31,7 +32,7 @@ const MAP_WATER = 'montafon'; // Talfluss (Ill), Bergbäche und Bergseen
 const MAP_CLIFF = 'donautal'; // Felswände aus OSM (Stiegelesfels)
 
 // Frischer Kontext mit fest gesätem Zufall (rnd ist beim Laden an Math.random gebunden)
-function load(seed, onlyBench) {
+function load(seed, part) {
   const src = FILES.map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
   let s = seed;
   const M = Object.create(Math);
@@ -44,7 +45,7 @@ function load(seed, onlyBench) {
   };
   vm.createContext(ctx);
   vm.runInContext(src, ctx, { filename: 'spiel.js' });
-  ctx.__onlyBench = !!onlyBench; ctx.__reseed = reseed;
+  ctx.__part = part; ctx.__reseed = reseed;
   ctx.__mapJson = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP + '.json'), 'utf8');
   ctx.__mapJsonW = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_WATER + '.json'), 'utf8');
   ctx.__mapJsonC = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_CLIFF + '.json'), 'utf8');
@@ -113,7 +114,7 @@ const HARNESS = String.raw`(() => {
     return { same: a === b, len: a.length, diff: at < 0 ? '' : 'alt …' + a.slice(Math.max(0, at - 60), at + 60) + '… neu …' + b.slice(Math.max(0, at - 60), at + 60) + '…', text: a };
   };
 
-  if (!__onlyBench) {
+  if (__part === 'demo') {
     // 1) Vorführgebiet: voll ausgebaut, Kabinenbahnen mit Talfahrt, Mittelstationen
     setWorld(null);
     const D = newGame('sandbox', 20261207); buildDemo(D);
@@ -154,6 +155,7 @@ const HARNESS = String.raw`(() => {
     R.home = { ok: !bad.length && !!ch && !inValley(H, ch.a.x, ch.a.z) && H.paths.length === 2, bad, run: runDays(H, 2) };
   }
 
+  if (__part === 'karriere' || __part === 'wiederholung') {
   // 3) Benchmark-Gebiet als Karriere (endliches Geld), danach Speichern und Laden
   setWorld(null); __reseed(4711);
   const K = newGame('karriere', 4711); K.owned.fill(true); K.money = 5e6;
@@ -164,9 +166,123 @@ const HARNESS = String.raw`(() => {
   const K2 = deserialize(rt.text);
   R.loaded = runDays(K2, 1);
   R.fingerprint = rt.text.length + ':' + Math.round(K.money) + ':' + K.history.map((h) => h.guests).join(',');
+  if (__part === 'karriere') {
+  // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
+  const o = JSON.parse(rt.text);
+  const dropped = ['tgen', 'planted', 'prices', 'oldPrice', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt', 'razed'];
+  for (const k of dropped) delete o[k];
+  for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
+  for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; }
+  if (o.today) { delete o.today.spa; delete o.today.zip; }
+  for (const p of o.paths) { p.groom = []; p.cannon = []; }
+  try { const G3 = deserialize(JSON.stringify(o)); R.old = { ok: true, run: runDays(G3, 1), reputation: G3.reputation, village: !!G3.village }; }
+  catch (e) { R.old = { ok: false, err: String(e && e.stack || e) }; }
 
-  if (__onlyBench) return JSON.stringify(R);
+  // 4b) Ticketpreis (3.9.0): Der faire Preis wuchs mit jedem Pistenkilometer ohne Grenze (bis 300 €). Kleine Gebiete wie früher,
+  //     große gedeckelt; Stände bis 3.8.0 bekommen je Jahreszeit einmal einen passenden Preis, neue Stände nie.
+  {
+    const adapt = (price, old) => { const g = { price, season: 'winter', day: 0, time: 0, log: [], oldPrice: old }, ch = adaptPrice(g, { fair: 120, fairCut: 80 }); return [g.price, ch, (g.oldPrice || []).join()].join('/'); };
+    const oNew = JSON.parse(rt.text), oOld = JSON.parse(rt.text); delete oOld.oldPrice; oOld.price = 400;
+    const gOld = deserialize(JSON.stringify(oOld)), gNew = deserialize(JSON.stringify({ ...oNew, price: 400 }));
+    R.fair = { small: [fairKm(5), fairKm(15), fairAttr(4)].map((v) => +v.toFixed(2)), big: [fairKm(100), fairKm(1000), fairAttr(500)].map((v) => +v.toFixed(1)),
+      mono: Array.from({ length: 200 }, (_, k) => fairKm(k + 1) >= fairKm(k)).every(Boolean),
+      adapt: [adapt(190, ['winter', 'summer']), adapt(260, ['winter']), adapt(90, ['winter']), adapt(190, ['summer']), adapt(190, undefined)],
+      load: gOld.price < 400 && gOld.price >= gOld.forecast.fair && gOld.oldPrice.join() === 'summer' && gNew.price === 400, again: deserialize(serialize(gOld)).price === gOld.price, loadInfo: gOld.price + ' € bei fair ' + gOld.forecast.fair + ' €' };
+  }
 
+  // 10) Aufgaben: Erreicht ist nicht abgeholt. Benchmark-Karriere (2 Tage gelaufen, Ziele erreicht, nichts abgeholt):
+  //     ohne claim keine Prämie; dann alles abholen – Kapitel lückenlos ab 1, jede Prämie genau einmal, zweites claim false
+  {
+    const o = R.claim = { reward: K.history.reduce((s, h) => s + (h.T.reward || 0), 0), done: K.goalsDone.length, paid: K.goalsPaid.length };
+    const A = deserialize(rt.text); A.money = Math.max(A.money, 1.5e6); // Geschäftssinn in Bronze erreichbar
+    const m0 = A.money, p0 = A.prestige || 0, got = [];
+    for (let k = 0; k < 40; k++) { const cl = claimable(A); if (!cl.length) break; let any = false; for (const c of cl) if (claim(A, c)) { got.push(c); any = true; } if (!any) break; }
+    const val = (c) => (c.k === 'goal' ? GOALS.find((g) => g.id === c.id).reward : c.k === 'chapter' ? CHAPTERS[c.id - 1].money : c.k === 'wish' ? WISH_REWARD : 0);
+    o.money = A.money - m0; o.exp = got.reduce((s, c) => s + val(c), 0); o.todayReward = A.today.reward;
+    o.chapters = CHAPTERS.filter((c) => chapterDone(A, c.n)).map((c) => c.n);
+    o.gaps = o.chapters.some((n, i) => n !== i + 1);
+    const ids = got.map((c) => c.k + ':' + c.id); o.dupes = ids.length - new Set(ids).size;
+    o.n = got.length; o.left = claimable(A).length;
+    o.again = got.map((c) => claim(A, c)).filter(Boolean).length;
+    o.paidAll = A.goalsDone.every((id) => A.goalsPaid.includes(id));
+    let expP = o.chapters.length * CHAPTER_PRESTIGE;
+    for (const id in MEDALS) for (let i = 0; i < (A.medals[id] || 0); i++) expP += MEDAL_PRESTIGE[i];
+    o.prestige = (A.prestige || 0) - p0; o.expP = expP; o.medals = Object.keys(A.medals).filter((k) => k[0] !== 'k').map((k) => k + A.medals[k]).join(',');
+    // abgeholte Stufe bleibt, auch wenn der Wert fällt; erreichtes Ziel bleibt erreicht
+    const tier = A.medals.konto || 0; A.money = 0; checkGoals(A);
+    o.keep = { tier, after: A.medals.konto || 0, again: claimable(A).some((c) => c.k === 'medal' && c.id === 'konto') };
+    const ra = serialize(A); o.rt = ra === serialize(deserialize(ra));
+    // alter Spielstand ohne goalsPaid: alle erreichten Ziele gelten als bezahlt
+    const ob = JSON.parse(rt.text); delete ob.goalsPaid; const B = deserialize(JSON.stringify(ob));
+    o.old = { paid: B.goalsPaid.length, done: B.goalsDone.length, goalClaims: claimable(B).filter((c) => c.k === 'goal').length };
+  }
+  // Freischaltung durch Kapitel: mit medals.k2 ist die Rodelbahn schon im ersten Winter frei, ohne nicht
+  {
+    setWorld(null); __reseed(5);
+    const V = newGame('karriere', 5), c = [[3000, 3000], [3100, 3100]];
+    const L = () => planPath(V, 'schlitten', c, PATHS.schlitten.defW).err;
+    const o = R.unlock = { before: unlockLocked(V, PATHS.schlitten), errBefore: L() };
+    V.medals.k2 = 1;
+    o.after = unlockLocked(V, PATHS.schlitten); o.errAfter = L(); o.trail = unlockLocked(V, PATHS.trail);
+    V.year = 3; o.fresh3w = unlockedNow(V).map((d) => d.name); // Rodelbahn war schon frei: nicht „neu im Baumenü“
+  }
+  // Saisonaufträge ab Winter 2 (halbe Geldprämie), Jahr 1 ohne
+  {
+    setWorld(null); __reseed(6);
+    const T = newGame('karriere', 6); T.tutorial = -1;
+    endSeason(T); const s1 = T.tasks.length;
+    endSeason(T);
+    R.tasks2 = { s1, w2: T.tasks.length, year: T.year, season: T.season, half: T.tasks.every((t) => taskReward(T, TASKS[t.id]) === Math.round(TASKS[t.id].reward * TASK_EARLY)), rival: T.tasks.some((t) => t.id === 'rival') };
+  }
+  // Gästewunsch: zwei Tage dieselbe Beschwerde → Wunsch; drei Tage ohne → geschafft; nach dem Abholen 5 Tage Pause
+  {
+    setWorld(null); __reseed(7);
+    const W = newGame('karriere', 7); W.tutorial = -1;
+    const day = (cmp, guests = 100) => { const e = { s: W.season, y: W.year, d: W.day, guests, cmp }; W.history.push(e); wishStep(W, e); W.day++; return W.wish ? (W.wish.won ? 'won' : W.wish.wait ? 'wait' + W.wish.wait : W.wish.id + W.wish.ok + '/' + W.wish.left) : '-'; };
+    const seq = [day(['price']), day(['price']), day(['hunger']), day(['hunger', 'queue']), day([]), day([], 0), day(['hunger']), day([]), day(['queue']), day([])];
+    const m0 = W.money, ok = claim(W, { k: 'wish', id: 'hunger' }), again = claim(W, { k: 'wish', id: 'hunger' });
+    const pause = []; for (let i = 0; i < 7; i++) pause.push(day(['crowd']));
+    R.wish = { seq: seq.join(' '), ok, again, money: W.money - m0, wishes: W.stats.wishes, pause: pause.join(' ') };
+    // ein laufender Wunsch endet mit der Saison
+    W.wish = { id: 'crowd', left: 5, ok: 1 }; endSeason(W); R.wish.season = W.wish;
+  }
+  // echtes Szenario: Benchmark-Karriere ohne Hütten und Restaurants → die Gäste wünschen sich etwas zu essen
+  {
+    setWorld(null); __reseed(31);
+    const N = newGame('karriere', 31); N.owned.fill(true); N.money = 5e6;
+    Bench.layout(N); N.buildings = N.buildings.filter((b) => BUILDINGS[b.type].cat !== 'gastro' || BUILDINGS[b.type].apres);
+    rebuildIndex(N); buildNav(N); updatePathStatus(N); computePlan(N);
+    const run = runDays(N, 3);
+    R.wishReal = { wish: N.wish, cmp: N.history.slice(-3).map((h) => (h.cmp || []).join('+')).join(' | '), badNumbers: run.badNumbers.length };
+  }
+  // Gütesiegel als Checkliste: dieselbe Vergabe wie die alte Fassung (Prüffunktionen von 2.57.0)
+  {
+    const OLD = {
+      familie: (G) => G.lifts.some((l) => l.type === 'teppich' && !l.build) && bLevelN(G, 'skischule', 2) > 0 && G.paths.filter((p) => p.type === 'piste' && p.diff === 1).length >= 3 && (G.paths.some((p) => p.type === 'schlitten' || p.type === 'rodel') || bLevelN(G, 'spielplatz', 1) > 0),
+      freeride: (G) => !!(G.nav && G.nav.free && G.nav.free.size >= 3) && bLevelN(G, 'sprengmast', 1) > 0 && G.paths.some((p) => p.type === 'tour') && bLevelN(G, 'rettung', 3) > 0,
+      genuss: (G) => G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && (b.level || 1) >= maxLevel(b.type)).length >= 3 && bLevelN(G, 'hotel', 3) + bLevelN(G, 'resort', 3) > 0,
+      sport: (G) => bLevelN(G, 'zeitmessung', 1) > 0 && bLevelN(G, 'funpark', 2) > 0 && G.paths.some((p) => p.type === 'piste' && p.diff === 3 && p.len >= 800) && G.eventsHeld >= 5,
+      anreise: (G) => !!G.village && G.village.done.includes('rail') && G.village.done.includes('bus') && ((G.village.lv && G.village.lv.bus) || 0) >= 2,
+      schnee: (G) => bLevelN(G, 'kanone', 1) >= 15 && bLevelN(G, 'teich', 2) > 0 && bLevelN(G, 'pistenraupe', 3) > 0,
+      ganzjahr: (G) => { const L = G.seasonLog, s = L[L.length - 1], w = L[L.length - 2]; return !!(s && w && s.season === 'summer' && w.season === 'winter' && w.guests >= 25000 && s.guests >= w.guests * 0.9); },
+      spitze: (G) => { const L = G.seasonLog; return L.length >= 2 && L[L.length - 1].rating >= 0.9 && L[L.length - 2].rating >= 0.9; },
+    };
+    setWorld(null);
+    const S = newGame('sandbox', 20261207); buildDemo(S); buildNav(S);
+    const states = [['Benchmark', K], ['Vorführgebiet', S]];
+    const S2 = deserialize(serialize(S)); buildNav(S2);
+    S2.eventsHeld = 5; S2.seasonLog = [{ season: 'winter', guests: 30000, rating: 0.95 }, { season: 'summer', guests: 28000, rating: 0.92 }];
+    for (const b of S2.buildings) b.level = maxLevel(b.type);
+    S2.village.done.push('rail', 'bus'); S2.village.lv = { ...(S2.village.lv || {}), bus: 2 };
+    states.push(['Vorführgebiet voll ausgebaut', S2]);
+    const diff = [], yes = {};
+    for (const [nm, G_] of states) for (const id in SEALS) { const a = OLD[id](G_), b = SEALS[id].check(G_); if (a !== b) diff.push(nm + ' ' + id + ': alt ' + a + ', neu ' + b); if (b) yes[id] = 1; }
+    R.seals = { diff, yes: Object.keys(yes).join(','), parts: Object.values(SEALS).every((x) => x.parts.length && typeof x.need === 'string') };
+  }
+  }
+  }
+
+  if (__part === 'bewegung') {
   // 6) Gäste springen nicht: pro Schritt höchstens die Strecke, die in der Zeit auf der Piste möglich ist.
   //    An einem Knoten dreht sich die Querrichtung der Piste – ohne Glättung machten Gäste dort Seitensprünge.
   setWorld(null); __reseed(5150);
@@ -262,7 +378,9 @@ const HARNESS = String.raw`(() => {
     return o;
   };
   R.move = { winter: moveDay('winter'), summer: moveDay('summer') };
+  }
 
+  if (__part === 'erweiterung') {
   // 8) Erweiterung 2.45.0: Freischaltung nach Saisons, Winter-Rodelbahn (Rodler zu Fuß hinauf, per Schlitten hinunter),
   //    Wanderwege (Wanderer bevorzugen sie, niemand strandet) und Zeitmessanlage (nur auf einer Piste).
   const extDay = (season) => {
@@ -344,6 +462,28 @@ const HARNESS = String.raw`(() => {
     return o;
   };
   R.ext = { winter: extDay('winter'), summer: extDay('summer') };
+  // „Ganze Piste beschneien/beleuchten“ (planAlong): danach liegt jeder Punkt in Reichweite, ein zweiter Aufruf findet nichts mehr
+  {
+    setWorld(null);
+    const V = newGame('sandbox', 20261207), o = R.along = {}; buildDemo(V);
+    V.buildings = V.buildings.filter((b) => b.type !== 'kanone' && b.type !== 'flutlicht'); buildNav(V);
+    const p = V.paths.filter((q) => q.type === 'piste').sort((a, b) => b.len - a.len)[0];
+    for (const type of ['kanone', 'flutlicht']) {
+      const r = planAlong(V, p, type), rad = BUILDINGS[type].radius;
+      for (const q of r.plans) placeBuilding(V, q);
+      buildNav(V);
+      const L = V.buildings.filter((b) => b.type === type);
+      o[type] = { n: r.plans.length, need: p.len / (2 * rad), gap: r.gap, sum: r.cost === r.plans.reduce((s, q) => s + q.cost, 0), dark: p.pts.filter((a) => !L.some((b) => Math.hypot(a.x - b.x, a.z - b.z) <= rad)).length, again: planAlong(V, p, type).plans.length };
+    }
+    o.len = p.len;
+    // eine Piste von der Berg- zur Talstation desselben Lifts: danach fährt er nachts
+    const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < 80;
+    for (const q of V.paths.filter((q) => q.type === 'piste')) {
+      const l = V.lifts.find((l) => !l.night && near(l.b, q.pts[0]) && near(l.a, q.pts[q.pts.length - 1])); if (!l) continue;
+      const r = planAlong(V, q, 'flutlicht'); for (const x of r.plans) placeBuilding(V, x); buildNav(V);
+      o.night = { piste: !!q.night, lift: !!l.night, said: r.night.includes(l), name: q.name + ' / ' + l.name }; break;
+    }
+  }
   // Wanderweg mit Gegenanstieg: erlaubt (Piste auf derselben Linie nicht); Linie erst bergab, dann deutlich bergauf, dann bergab
   {
     setWorld(null);
@@ -368,30 +508,9 @@ const HARNESS = String.raw`(() => {
     V.season = 'summer'; e.y2s = [L('trail')]; e.fresh2s = unlockedNow(V).map((d) => d.name);
     V.year = 3; V.season = 'winter'; e.y3 = [L('schlitten')]; e.fresh3w = unlockedNow(V).map((d) => d.name);
   }
-
-  // 4) alter Spielstand: Felder, die erst später dazukamen, fehlen
-  const o = JSON.parse(rt.text);
-  const dropped = ['tgen', 'planted', 'prices', 'oldPrice', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt', 'razed'];
-  for (const k of dropped) delete o[k];
-  for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
-  for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; }
-  if (o.today) { delete o.today.spa; delete o.today.zip; }
-  for (const p of o.paths) { p.groom = []; p.cannon = []; }
-  try { const G3 = deserialize(JSON.stringify(o)); R.old = { ok: true, run: runDays(G3, 1), reputation: G3.reputation, village: !!G3.village }; }
-  catch (e) { R.old = { ok: false, err: String(e && e.stack || e) }; }
-
-  // 4b) Ticketpreis (3.9.0): Der faire Preis wuchs mit jedem Pistenkilometer ohne Grenze (bis 300 €). Kleine Gebiete wie früher,
-  //     große gedeckelt; Stände bis 3.8.0 bekommen je Jahreszeit einmal einen passenden Preis, neue Stände nie.
-  {
-    const adapt = (price, old) => { const g = { price, season: 'winter', day: 0, time: 0, log: [], oldPrice: old }, ch = adaptPrice(g, { fair: 120, fairCut: 80 }); return [g.price, ch, (g.oldPrice || []).join()].join('/'); };
-    const oNew = JSON.parse(rt.text), oOld = JSON.parse(rt.text); delete oOld.oldPrice; oOld.price = 400;
-    const gOld = deserialize(JSON.stringify(oOld)), gNew = deserialize(JSON.stringify({ ...oNew, price: 400 }));
-    R.fair = { small: [fairKm(5), fairKm(15), fairAttr(4)].map((v) => +v.toFixed(2)), big: [fairKm(100), fairKm(1000), fairAttr(500)].map((v) => +v.toFixed(1)),
-      mono: Array.from({ length: 200 }, (_, k) => fairKm(k + 1) >= fairKm(k)).every(Boolean),
-      adapt: [adapt(190, ['winter', 'summer']), adapt(260, ['winter']), adapt(90, ['winter']), adapt(190, ['summer']), adapt(190, undefined)],
-      load: gOld.price < 400 && gOld.price >= gOld.forecast.fair && gOld.oldPrice.join() === 'summer' && gNew.price === 400, again: deserialize(serialize(gOld)).price === gOld.price, loadInfo: gOld.price + ' € bei fair ' + gOld.forecast.fair + ' €' };
   }
 
+  if (__part === 'echt') {
   // 5) echtes Gebiet mit Zubringerlift: Speichern und Laden samt Karte, ein Tag läuft
   const M = Maps.prepare(JSON.parse(__mapJson)); Maps.cache[M.id] = M;
   const Rg = newGame('karriere', 99, { map: M, feeders: true });
@@ -448,7 +567,7 @@ const HARNESS = String.raw`(() => {
       const l = { type: t, a: p.a, b: p.b }; initLiftRuntime(Gs, l); made.push(l); ok++;
     }
   }
-  R.pylon.real = liftGaps(Gs, made);
+  R.pylon = { real: liftGaps(Gs, made) };
   // Masten vor den Stationen (bis 3.1 oft unnötig hoch: jede Stütze bekam mindestens die volle Regelhöhe, über Dächern
   // die volle Bodenfreiheit): mittlere Höhe der Stützen nahe den Stationen im Verhältnis zur Regelhöhe, große Bahnen
   {
@@ -485,6 +604,19 @@ const HARNESS = String.raw`(() => {
       o.same = t.same;
       break;
     }
+    // … und einer Piste (auf der Falllinie durch ein Haus gelegt); ein schmaler Wanderweg an derselben Stelle nicht
+    const line = (h, w) => { const e = 60, gx = th(Gh, h.x + e, h.z) - th(Gh, h.x - e, h.z), gz = th(Gh, h.x, h.z + e) - th(Gh, h.x, h.z - e), L = Math.hypot(gx, gz) || 1; return planPath(Gh, w, [[h.x + gx / L * 160, h.z + gz / L * 160], [h.x, h.z], [h.x - gx / L * 160, h.z - gz / L * 160]], w === 'piste' ? 30 : 3); };
+    for (const h of Gh.decor.filter((d) => razable(d) && inPlay(d.x, d.z) && !inLake(d.x, d.z, 20))) {
+      const p = line(h, 'piste');
+      if (!p.ok || !p.houses.includes(h)) continue;
+      o.piste = { n: p.houses.length, extra: p.houses.reduce((a, d) => a + housePrice(d), 0), cost: p.cost, wander: line(h, 'wander').err };
+      const before = Gh.razed.length; buildPath(Gh, p);
+      const t = roundtrip(Gh), G2 = deserialize(t.text);
+      o.piste.gone = !Gh.decor.includes(h) && Gh.razed.length === before + p.houses.length;
+      o.piste.reload = t.same && !G2.decor.some((d) => Math.abs(d.x - h.x) < 0.05 && Math.abs(d.z - h.z) < 0.05);
+      break;
+    }
+    for (const c of Gh.decor.filter((d) => d.kind === 'kirche' && inPlay(d.x, d.z))) { const p = line(c, 'piste'); if (p.ok || /Haus/.test(p.err)) { o.pisteChurch = p.err; break; } }
     const k = Gh.decor.find((d) => d.kind === 'kirche' && inPlay(d.x, d.z));
     o.church = k ? planBuilding(Gh, 'huette', k.x, k.z, k.rot).err : 'keine Kirche';
   }
@@ -499,7 +631,9 @@ const HARNESS = String.raw`(() => {
   const sigBuilt = buildSig(Gn); let bought = false;
   for (let i = 0; i < PARCELS * PARCELS && !bought; i++) if (parcelBuyable(Gn, i)) bought = buyParcel(Gn, i) !== false;
   R.sig = { days: sig0 === sigDays, built: built && sigBuilt !== sigDays, bought: bought && buildSig(Gn) !== sigBuilt };
+  }
 
+  if (__part === 'rettung') {
   // 9) Pistenrettung (2.56.0): Unfälle werden Einsätze. Vorführgebiet mit Heliport (Stufe 3), mit Akja-Team (Stufe 1) und
   //    ohne Station, je ein Wintertag, dazu ein Sommertag mit Heliport. Geprüft: jeder Verletzte bekommt Hilfe, bis
   //    Liftschluss sind alle Einsätze erledigt, Stufe 3 kommt schneller als Stufe 1, ohne Station holt die Talrettung.
@@ -528,96 +662,9 @@ const HARNESS = String.raw`(() => {
     return o;
   };
   R.resc = { heli: rescDay(3, 'winter'), akja: rescDay(1, 'winter'), none: rescDay(0, 'winter'), summer: rescDay(2, 'summer', true) };
+  }
 
-  // 10) Aufgaben: Erreicht ist nicht abgeholt. Benchmark-Karriere (2 Tage gelaufen, Ziele erreicht, nichts abgeholt):
-  //     ohne claim keine Prämie; dann alles abholen – Kapitel lückenlos ab 1, jede Prämie genau einmal, zweites claim false
-  {
-    const o = R.claim = { reward: K.history.reduce((s, h) => s + (h.T.reward || 0), 0), done: K.goalsDone.length, paid: K.goalsPaid.length };
-    const A = deserialize(rt.text); A.money = Math.max(A.money, 1.5e6); // Geschäftssinn in Bronze erreichbar
-    const m0 = A.money, p0 = A.prestige || 0, got = [];
-    for (let k = 0; k < 40; k++) { const cl = claimable(A); if (!cl.length) break; let any = false; for (const c of cl) if (claim(A, c)) { got.push(c); any = true; } if (!any) break; }
-    const val = (c) => (c.k === 'goal' ? GOALS.find((g) => g.id === c.id).reward : c.k === 'chapter' ? CHAPTERS[c.id - 1].money : c.k === 'wish' ? WISH_REWARD : 0);
-    o.money = A.money - m0; o.exp = got.reduce((s, c) => s + val(c), 0); o.todayReward = A.today.reward;
-    o.chapters = CHAPTERS.filter((c) => chapterDone(A, c.n)).map((c) => c.n);
-    o.gaps = o.chapters.some((n, i) => n !== i + 1);
-    const ids = got.map((c) => c.k + ':' + c.id); o.dupes = ids.length - new Set(ids).size;
-    o.n = got.length; o.left = claimable(A).length;
-    o.again = got.map((c) => claim(A, c)).filter(Boolean).length;
-    o.paidAll = A.goalsDone.every((id) => A.goalsPaid.includes(id));
-    let expP = o.chapters.length * CHAPTER_PRESTIGE;
-    for (const id in MEDALS) for (let i = 0; i < (A.medals[id] || 0); i++) expP += MEDAL_PRESTIGE[i];
-    o.prestige = (A.prestige || 0) - p0; o.expP = expP; o.medals = Object.keys(A.medals).filter((k) => k[0] !== 'k').map((k) => k + A.medals[k]).join(',');
-    // abgeholte Stufe bleibt, auch wenn der Wert fällt; erreichtes Ziel bleibt erreicht
-    const tier = A.medals.konto || 0; A.money = 0; checkGoals(A);
-    o.keep = { tier, after: A.medals.konto || 0, again: claimable(A).some((c) => c.k === 'medal' && c.id === 'konto') };
-    const ra = serialize(A); o.rt = ra === serialize(deserialize(ra));
-    // alter Spielstand ohne goalsPaid: alle erreichten Ziele gelten als bezahlt
-    const ob = JSON.parse(rt.text); delete ob.goalsPaid; const B = deserialize(JSON.stringify(ob));
-    o.old = { paid: B.goalsPaid.length, done: B.goalsDone.length, goalClaims: claimable(B).filter((c) => c.k === 'goal').length };
-  }
-  // Freischaltung durch Kapitel: mit medals.k2 ist die Rodelbahn schon im ersten Winter frei, ohne nicht
-  {
-    setWorld(null); __reseed(5);
-    const V = newGame('karriere', 5), c = [[3000, 3000], [3100, 3100]];
-    const L = () => planPath(V, 'schlitten', c, PATHS.schlitten.defW).err;
-    const o = R.unlock = { before: unlockLocked(V, PATHS.schlitten), errBefore: L() };
-    V.medals.k2 = 1;
-    o.after = unlockLocked(V, PATHS.schlitten); o.errAfter = L(); o.trail = unlockLocked(V, PATHS.trail);
-    V.year = 3; o.fresh3w = unlockedNow(V).map((d) => d.name); // Rodelbahn war schon frei: nicht „neu im Baumenü“
-  }
-  // Saisonaufträge ab Winter 2 (halbe Geldprämie), Jahr 1 ohne
-  {
-    setWorld(null); __reseed(6);
-    const T = newGame('karriere', 6); T.tutorial = -1;
-    endSeason(T); const s1 = T.tasks.length;
-    endSeason(T);
-    R.tasks2 = { s1, w2: T.tasks.length, year: T.year, season: T.season, half: T.tasks.every((t) => taskReward(T, TASKS[t.id]) === Math.round(TASKS[t.id].reward * TASK_EARLY)), rival: T.tasks.some((t) => t.id === 'rival') };
-  }
-  // Gästewunsch: zwei Tage dieselbe Beschwerde → Wunsch; drei Tage ohne → geschafft; nach dem Abholen 5 Tage Pause
-  {
-    setWorld(null); __reseed(7);
-    const W = newGame('karriere', 7); W.tutorial = -1;
-    const day = (cmp, guests = 100) => { const e = { s: W.season, y: W.year, d: W.day, guests, cmp }; W.history.push(e); wishStep(W, e); W.day++; return W.wish ? (W.wish.won ? 'won' : W.wish.wait ? 'wait' + W.wish.wait : W.wish.id + W.wish.ok + '/' + W.wish.left) : '-'; };
-    const seq = [day(['price']), day(['price']), day(['hunger']), day(['hunger', 'queue']), day([]), day([], 0), day(['hunger']), day([]), day(['queue']), day([])];
-    const m0 = W.money, ok = claim(W, { k: 'wish', id: 'hunger' }), again = claim(W, { k: 'wish', id: 'hunger' });
-    const pause = []; for (let i = 0; i < 7; i++) pause.push(day(['crowd']));
-    R.wish = { seq: seq.join(' '), ok, again, money: W.money - m0, wishes: W.stats.wishes, pause: pause.join(' ') };
-    // ein laufender Wunsch endet mit der Saison
-    W.wish = { id: 'crowd', left: 5, ok: 1 }; endSeason(W); R.wish.season = W.wish;
-  }
-  // echtes Szenario: Benchmark-Karriere ohne Hütten und Restaurants → die Gäste wünschen sich etwas zu essen
-  {
-    setWorld(null); __reseed(31);
-    const N = newGame('karriere', 31); N.owned.fill(true); N.money = 5e6;
-    Bench.layout(N); N.buildings = N.buildings.filter((b) => BUILDINGS[b.type].cat !== 'gastro' || BUILDINGS[b.type].apres);
-    rebuildIndex(N); buildNav(N); updatePathStatus(N); computePlan(N);
-    const run = runDays(N, 3);
-    R.wishReal = { wish: N.wish, cmp: N.history.slice(-3).map((h) => (h.cmp || []).join('+')).join(' | '), badNumbers: run.badNumbers.length };
-  }
-  // Gütesiegel als Checkliste: dieselbe Vergabe wie die alte Fassung (Prüffunktionen von 2.57.0)
-  {
-    const OLD = {
-      familie: (G) => G.lifts.some((l) => l.type === 'teppich' && !l.build) && bLevelN(G, 'skischule', 2) > 0 && G.paths.filter((p) => p.type === 'piste' && p.diff === 1).length >= 3 && (G.paths.some((p) => p.type === 'schlitten' || p.type === 'rodel') || bLevelN(G, 'spielplatz', 1) > 0),
-      freeride: (G) => !!(G.nav && G.nav.free && G.nav.free.size >= 3) && bLevelN(G, 'sprengmast', 1) > 0 && G.paths.some((p) => p.type === 'tour') && bLevelN(G, 'rettung', 3) > 0,
-      genuss: (G) => G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && (b.level || 1) >= maxLevel(b.type)).length >= 3 && bLevelN(G, 'hotel', 3) + bLevelN(G, 'resort', 3) > 0,
-      sport: (G) => bLevelN(G, 'zeitmessung', 1) > 0 && bLevelN(G, 'funpark', 2) > 0 && G.paths.some((p) => p.type === 'piste' && p.diff === 3 && p.len >= 800) && G.eventsHeld >= 5,
-      anreise: (G) => !!G.village && G.village.done.includes('rail') && G.village.done.includes('bus') && ((G.village.lv && G.village.lv.bus) || 0) >= 2,
-      schnee: (G) => bLevelN(G, 'kanone', 1) >= 15 && bLevelN(G, 'teich', 2) > 0 && bLevelN(G, 'pistenraupe', 3) > 0,
-      ganzjahr: (G) => { const L = G.seasonLog, s = L[L.length - 1], w = L[L.length - 2]; return !!(s && w && s.season === 'summer' && w.season === 'winter' && w.guests >= 25000 && s.guests >= w.guests * 0.9); },
-      spitze: (G) => { const L = G.seasonLog; return L.length >= 2 && L[L.length - 1].rating >= 0.9 && L[L.length - 2].rating >= 0.9; },
-    };
-    setWorld(null);
-    const S = newGame('sandbox', 20261207); buildDemo(S); buildNav(S);
-    const states = [['Benchmark', K], ['Vorführgebiet', S]];
-    const S2 = deserialize(serialize(S)); buildNav(S2);
-    S2.eventsHeld = 5; S2.seasonLog = [{ season: 'winter', guests: 30000, rating: 0.95 }, { season: 'summer', guests: 28000, rating: 0.92 }];
-    for (const b of S2.buildings) b.level = maxLevel(b.type);
-    S2.village.done.push('rail', 'bus'); S2.village.lv = { ...(S2.village.lv || {}), bus: 2 };
-    states.push(['Vorführgebiet voll ausgebaut', S2]);
-    const diff = [], yes = {};
-    for (const [nm, G_] of states) for (const id in SEALS) { const a = OLD[id](G_), b = SEALS[id].check(G_); if (a !== b) diff.push(nm + ' ' + id + ': alt ' + a + ', neu ' + b); if (b) yes[id] = 1; }
-    R.seals = { diff, yes: Object.keys(yes).join(','), parts: Object.values(SEALS).every((x) => x.parts.length && typeof x.need === 'string') };
-  }
+  if (__part === 'luft') {
   // 11) In der Luft (2.58.0): Vorführgebiet im Sommer mit Zip-Line (von einer Bergstation ins Tal) und Gleitschirm-
   //     Startplatz, ein sonniger Tag. Geprüft: Bauregeln, Flugbahnen endlich und über dem Gelände, Fahrten und Flüge
   //     finden statt, nach Betriebsschluss ist niemand mehr in der Luft, Speichern und Laden mit Landeplattform.
@@ -743,6 +790,9 @@ const HARNESS = String.raw`(() => {
     return o;
   })();
   R.spa = { with: spaDay(true), without: spaDay(false) };
+  }
+
+  if (__part === 'felsen') {
   // Felswände: talseitig abgetragen, th springt an der Wand nach unten, bergseitig bleibt das natürliche Gelände. Die
   // Baumliste ist dieselbe wie ohne Felswände (gefällte Bäume speichern Indizes); Speichern und Laden ergibt dasselbe
   {
@@ -763,21 +813,35 @@ const HARNESS = String.raw`(() => {
     const G0 = newGame('sandbox', 11, { map: M0 }), t0 = Array.from(G0.trees);
     R.cliff = { lines: MC.cl.lines.length, n, jump: Math.round(jump), flip, upBad, rt: rt.same, rtDiff: rt.diff, trees: trees.length / 4, sameTrees: trees.length === t0.length && trees.every((v, i) => v === t0[i]) };
   }
+  }
+
   setWorld(null);
   return JSON.stringify(R);
 })()`;
 
+// Neuer Block in HARNESS → in einen dieser Teile (oder ein neuer). 'wiederholung' rechnet das Benchmark-Gebiet noch einmal
+const PARTS = ['echt', 'karriere', 'bewegung', 'erweiterung', 'demo', 'rettung', 'luft', 'felsen', 'wiederholung'];
+if (!threads.isMainThread) {
+  let out;
+  try { out = { r: JSON.parse(vm.runInContext(HARNESS, load(12345, threads.workerData), { filename: 'sim-test' })) }; } catch (e) { out = { err: e && e.stack ? e.stack.split('\n').slice(0, 6).join('\n') : String(e) }; }
+  threads.parentPort.postMessage(out);
+} else main();
+
+async function main() {
 const rep = reporter();
 const { check } = rep;
-const t0 = Date.now();
-let R, R2;
-try {
-  R = JSON.parse(vm.runInContext(HARNESS, load(12345), { filename: 'sim-test' }));
-  R2 = JSON.parse(vm.runInContext(HARNESS, load(12345, true), { filename: 'sim-test' }));
-} catch (e) {
-  check('Simulation läuft ohne Fehler', false, e && e.stack ? e.stack.split('\n').slice(0, 6).join('\n') : String(e));
-  rep.finish();
-}
+const t0 = Date.now(), res = {}, queue = [...PARTS], time = {};
+const runPart = (part) => new Promise((done) => {
+  const t = Date.now(), w = new threads.Worker(__filename, { workerData: part });
+  const end = (o) => { if (!res[part]) { res[part] = o; time[part] = ((Date.now() - t) / 1000).toFixed(0); done(); } };
+  w.on('message', end); w.on('error', (e) => end({ err: String(e && e.stack || e) })); w.on('exit', (c) => end({ err: 'Thread endet mit Code ' + c }));
+});
+await Promise.all(Array.from({ length: Math.min(PARTS.length, Math.max(1, os.cpus().length - 1)) }, async () => { while (queue.length) await runPart(queue.shift()); }));
+const broken = PARTS.filter((p) => res[p].err);
+for (const p of broken) check('Simulation läuft ohne Fehler (Teil ' + p + ')', false, res[p].err);
+if (broken.length) rep.finish();
+const R2 = res.wiederholung.r, R = {};
+for (const p of PARTS) if (p !== 'wiederholung') for (const [k, v] of Object.entries(res[p].r)) R[k] = R[k] ? Object.assign({}, R[k], v) : v; // R.pylon füllen zwei Teile
 const WISH_REWARD_ = 5000;
 const list = (a) => (a.length ? a.length + ' – ' + a.slice(0, 5).join('; ') + (a.length > 5 ? ' …' : '') : 'keine');
 const scenario = (name, r) => {
@@ -817,6 +881,10 @@ check('Echtes Gebiet: Speichern und Laden', R.real.same, R.real.same ? 'gleich' 
 check('Echtes Gebiet: ein Tag läuft', R.real.run.days === 1 && R.real.run.badNumbers.length === 0, 'Zahlen: ' + list(R.real.run.badNumbers));
 check('Echtes Gebiet: Wohnhaus weicht einem Gebäude', !!R.raze.plan && R.raze.plan.has && R.raze.gone, R.raze.plan ? R.raze.plan.n + ' Häuser, ' + R.raze.plan.extra + ' € Ablöse' : 'kein Bauplatz auf einem Haus gefunden');
 check('Echtes Gebiet: abgerissene Häuser bleiben nach dem Laden weg', !!R.raze.reload && R.raze.same, R.raze.same ? (R.raze.reload ? 'weg' : 'wieder da') : 'Speichern/Laden ungleich');
+check('Echtes Gebiet: Wohnhaus weicht einer Piste', !!R.raze.piste && R.raze.piste.gone && R.raze.piste.reload && R.raze.piste.cost > R.raze.piste.extra, R.raze.piste ? R.raze.piste.n + ' Häuser, ' + R.raze.piste.extra + ' € Ablöse' : 'keine Piste durch ein Haus gefunden');
+check('Echtes Gebiet: schmale Wege und Kirchen – das Haus bleibt stehen', !!R.raze.piste && /Haus/.test(R.raze.piste.wander) && /Haus/.test(R.raze.pisteChurch || ''), (R.raze.piste ? R.raze.piste.wander : '–') + ' / ' + R.raze.pisteChurch);
+for (const type of ['kanone', 'flutlicht']) { const a = R.along[type]; check('Ganze Piste: ' + type + ' versorgt jeden Punkt', a.n > 0 && !a.dark && !a.gap && a.sum && a.again === 0 && a.n <= a.need * 2.2, a.n + ' Anlagen auf ' + Math.round(R.along.len) + ' m, ' + a.dark + ' Punkte ohne, danach noch ' + a.again); }
+check('Ganze Piste beleuchtet: Nachtskilauf läuft', !!R.along.night && R.along.night.piste && R.along.night.lift && R.along.night.said, R.along.night ? R.along.night.name : 'keine passende Piste');
 check('Echtes Gebiet: Kirche bleibt Hindernis', /steht schon etwas/.test(R.raze.church), R.raze.church);
 check('Neues Spiel: nur Tage vergehen – gilt als unberührt (wird nicht gespeichert)', R.sig.days, R.sig.days ? '2 Tage ohne Bauen' : 'Fingerabdruck hat sich ohne Bauen geändert');
 check('Neues Spiel: Bauen und Grundstückskauf gelten als gebaut', R.sig.built && R.sig.bought, 'Hütte ' + R.sig.built + ', Grundstück ' + R.sig.bought);
@@ -912,5 +980,6 @@ check('Therme: im Tal baubar', SP.with.built, SP.with.built ? 'gebaut' : 'kein B
 check('Therme: Sturmtag – Badegäste zahlen, weniger Gäste bleiben weg', SP.with.spa > 0 && isFinite(SP.with.spa) && SP.with.spaPlan > 0 && SP.with.fw > SP.without.fw && SP.with.guests > SP.without.guests, 'Therme ' + Math.round(SP.with.spa) + ' € (' + SP.with.spaPlan + ' Badegäste geplant), Wetterfaktor ' + SP.without.fw.toFixed(2) + ' → ' + SP.with.fw.toFixed(2) + ', Gäste ' + SP.without.guests + ' → ' + SP.with.guests);
 check('Therme: abends ist niemand mehr drin', SP.with.inLate === 0, SP.with.inLate + ' Gruppen noch in der Therme');
 check('Gleicher Zufall, gleiches Ergebnis', R.fingerprint === R2.fingerprint, R.fingerprint === R2.fingerprint ? 'wiederholbar' : R.fingerprint + ' / ' + R2.fingerprint);
-console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
+console.log('(' + ((Date.now() - t0) / 1000).toFixed(1) + ' s; je Teil: ' + PARTS.map((p) => p + ' ' + time[p]).join(', ') + ')');
 rep.finish();
+}

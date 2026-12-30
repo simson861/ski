@@ -8,7 +8,7 @@
 // (Stellplätze suchen, Fernbäume als Instanzen, Nahmodell je Ort erst in Kameranähe, Licht nach Tageszeit).
 
 const XMAS = {
-  near: { niedrig: 320, mittel: 480, hoch: 650, ultra: 850 }, keep: 1.3, // Nahmodell bis zu diesem Kameraabstand (m), frei ab × keep
+  near: { minimal: 200, niedrig: 320, mittel: 480, hoch: 650, ultra: 850 }, keep: 1.3, // Nahmodell bis zu diesem Kameraabstand (m), frei ab × keep
   H: [17, 13, 9],                                                        // Baumhöhe (m): Stadt/Hauptort, Dorf, Weiler
   snow: 10,                                                              // Schneehauben und Schneemann ab so viel Schnee (cm) am Ort
   fr: { krippe: 2.9, bude0: 3.1, bude1: 3.1, feuer: 1.5, kranz: 1.3, schneemann: 1.1, rentier: 2.7, topf: 0.7, nuss: 0.7, schlitten: 1.3, mast: 0.45 },
@@ -587,7 +587,7 @@ const Xmas = {
     M.halo.uniforms.uAmp.value = 0.5 + 0.5 * n; M.aura.uniforms.uAmp.value = 0.12 + 1.5 * n;
     M.bulbs.color.setScalar(1 - 0.3 * n);
     M.pool.opacity = n * 0.75;
-    if ((n > 0.02) !== st.poolOn) { st.poolOn = n > 0.02; for (const s of st.sites) if (s.near && s.near.userData.pool) s.near.userData.pool.visible = st.poolOn; }
+    if ((n > 0.02) !== st.poolOn) { st.poolOn = n > 0.02; for (const s of st.sites) if (s.near && s.near.userData.xPool) s.near.userData.xPool.visible = st.poolOn; }
   },
 
   // ---------- Stellplätze ----------
@@ -866,7 +866,7 @@ const Xmas = {
     // nachts: warmes Licht auf dem Boden ringsum
     const pool = new THREE.Mesh(S3.drapedDisc(s.x, s.z, s.R + xmasPoolR(s.rank), 14), M.pool); pool.renderOrder = 2; pool.visible = !!st.poolOn;
     pool.position.set(-s.x, 0, -s.z); // die Scheibe liegt schon in Weltkoordinaten
-    grp.add(pool); grp.userData.pool = pool;
+    grp.add(pool); grp.userData.xPool = pool; // nicht „pool“: daran erkennt S3.updateNightLights die Lichtkegel der Flutlichter
     return grp;
   },
 };

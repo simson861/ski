@@ -1,6 +1,17 @@
 'use strict';
 // Geführter Einstieg
 
+// Karriere, erster eigener Lift: Bleibt nach dem Bau genug für die erste Piste, eine Skihütte und ein paar Tage Betrieb?
+// Sonst { text } (Spielauswertung: Wer alles in den Lift steckt, steht danach ohne Piste da und verdient nichts)
+function firstLiftTight(G, p) {
+  if (!G || isSandbox(G) || !p || !p.ok || G.lifts.some((l) => !l.feeder) || G.paths.some((q) => q.type === 'piste')) return null;
+  const d = LIFTS[p.type], op = (p.sections || [p]).reduce((s, r) => s + d.op + d.opM * r.len + (LIFT_STAFF[p.type] || 0), 0);
+  const need = Math.ceil((p.len * 1.3 * PATHS.piste.defW * PATHS.piste.perM2 + BUILDINGS.huette.cost + 5 * op) / 5000) * 5000, rest = G.money - p.cost;
+  if (rest >= need) return null;
+  return { text: (rest < 0 ? 'Für diesen Lift reicht dein Geld nicht.' : 'Danach bleiben dir nur <b>' + fmtMoney(rest) + '</b>. Für die erste Piste, eine Skihütte und die ersten Betriebstage brauchst du noch etwa <b>' + fmtMoney(need) + '</b>.')
+    + ' Nimm eine günstigere Bahn oder eine kürzere Strecke' + (rest < 0 ? '.' : ' – oder leih dir Geld (☰ → Finanzen).') };
+}
+
 const TUT_STEPS = [
   { text: (G) => '👋 <b>Willkommen in ' + (CURMAP ? escapeHtml(CURMAP.town.name) : 'deinem Skigebiet') + '!</b><br>' + (UI.isTouch() ? 'Ein Finger verschiebt die Karte, zwei Finger zoomen und drehen, zwei Finger <b>parallel hoch/runter</b> kippen. Doppeltippen zoomt hinein, Zwei-Finger-Tipp heraus.' : 'Links ziehen verschiebt die Karte, das Mausrad zoomt, rechts ziehen dreht und kippt.') + ' Vorne liegt das Dorf, dahinter der Berg.' + (G.lifts.some((l) => l.feeder) ? ' Die <b>Talbahnen</b> aus dem Ort fahren schon – oben baust du dein Skigebiet.' : ''), btn: 'Los geht\'s' },
   { text: '🚡 Gäste brauchen zuerst einen <b>Lift</b>. Öffne <b>Lifte</b> und wähle den <b>Sessellift</b>.', hl: '#toolbar .tb[data-cat=lift]', done: () => UI.tool && UI.tool.kind === 'lift' },
@@ -9,7 +20,11 @@ const TUT_STEPS = [
     return UI.isTouch() ? '👆 Tippe ' + at + ' – dort entsteht die Talstation. Dann tippe weiter oben am Hang für die <b>Bergstation</b>. (Ziehen verschiebt die Karte.)'
       : '👆 Setze die Maus ' + at + ' und ziehe den Hang hinauf. Dort entsteht die Bergstation.';
   }, done: () => UI.tool && UI.tool.kind === 'lift' && UI.tool.plan && UI.tool.plan.ok },
-  { text: '✅ Prima! Mit den runden Punkten kannst du Tal- und Bergstation noch verschieben. Tippe dann auf <b>✓ Bauen</b>.', hl: '#hint .ok', done: (G) => G.lifts.some((l) => !l.feeder) },
+  // live: Text folgt dem Plan, solange er verschoben wird (Tutorial.check)
+  { text: (G) => {
+    const k = firstLiftTight(G, UI.tool && UI.tool.kind === 'lift' && UI.tool.plan);
+    return k ? '💰 <b>Moment, das wird knapp!</b> ' + k.text : '✅ Prima! Mit den runden Punkten kannst du Tal- und Bergstation noch verschieben. Tippe dann auf <b>✓ Bauen</b>.';
+  }, live: true, hl: '#hint .ok', done: (G) => G.lifts.some((l) => !l.feeder) },
   { text: '⛷️ Jetzt eine <b>Piste</b>: Öffne <b>Wege</b> und wähle <b>Piste</b>.', hl: '#toolbar .tb[data-cat=path]', done: () => UI.tool && UI.tool.kind === 'path' },
   { text: (G) => '📍 Tippe den ersten Punkt an die <b>Bergstation</b> (grüner Kreis), dann weitere Punkte den Hang hinunter bis ' + (G.lifts.some((l) => l.feeder) ? 'zur <b>Talstation deines Lifts</b>' : 'ins <b>Tal</b>') + '. Punkte docken an Liften und Pisten an. Je flacher, desto leichter (blau).', done: () => UI.tool && UI.tool.kind === 'path' && UI.tool.plan && UI.tool.plan.ok },
   { text: '🎨 Die Punkte lassen sich verschieben, und unten stellst du die Breite ein. Dann <b>✓ Bauen</b>.', hl: '#hint .ok', done: (G) => G.paths.some((p) => p.type === 'piste') },
@@ -31,7 +46,7 @@ const SANDBOX_STEPS = [
 const tutSteps = (G) => (isSandbox(G) ? SANDBOX_STEPS : TUT_STEPS);
 
 const Tutorial = {
-  flags: {},
+  flags: {}, txt: '',
   start(G, restart) {
     if (restart) G.tutorial = 0;
     this.flags = {};
@@ -43,7 +58,7 @@ const Tutorial = {
     const s = tutSteps(G)[G.tutorial];
     if (!s) { G.tutorial = -1; $('#tut').hidden = true; return; }
     if (s.done && s.done(G)) { G.tutorial++; this.show(G); }
-    else if ($('#tut').hidden) this.show(G);
+    else if ($('#tut').hidden || (s.live && s.text(G) !== this.txt)) this.show(G);
   },
   show(G) {
     document.querySelectorAll('.tut-hl').forEach((e) => e.classList.remove('tut-hl'));
@@ -51,7 +66,8 @@ const Tutorial = {
     const steps = tutSteps(G), s = steps[G.tutorial];
     const box = $('#tut');
     if (!s) { box.hidden = true; G.tutorial = -1; return; }
-    box.innerHTML = '<img class="tut-fig" src="img/schorsch.svg" alt="Schorsch"><div class="tut-step">' + (G.tutorial + 1) + '/' + steps.length + '</div><div>' + (typeof s.text === 'function' ? s.text(G) : s.text) + '</div>';
+    this.txt = typeof s.text === 'function' ? s.text(G) : s.text;
+    box.innerHTML = '<img class="tut-fig" src="img/schorsch.svg" alt="Schorsch"><div class="tut-step">' + (G.tutorial + 1) + '/' + steps.length + '</div><div>' + this.txt + '</div>';
     const row = el('div', 'btnrow');
     if (s.btn) row.appendChild(btn(s.btn, () => { G.tutorial++; this.show(G); }, 'primary'));
     row.appendChild(btn('Überspringen', () => { Track.tut(G, true); G.tutorial = -1; box.hidden = true; document.querySelectorAll('.tut-hl').forEach((e) => e.classList.remove('tut-hl')); }));

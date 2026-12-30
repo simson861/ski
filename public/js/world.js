@@ -7,6 +7,7 @@ function newToday() {
     costLift: 0, costMaint: 0, costStaff: 0, costSnow: 0, costGroom: 0, costInterest: 0, costLight: 0, costEvents: 0, costVillage: 0, costGoods: 0,
     build: 0, guests: 0, satSum: 0, satN: 0, stranded: 0, falls: 0, waitSum: 0, waitN: 0, freeRuns: 0, tourers: 0, xc: 0, rodler: 0,
     cmp: { hard: 0, hunger: 0, queue: 0, bumpy: 0, price: 0, snow: 0, stuck: 0, cold: 0, boring: 0, crowd: 0, free: 0, apres: 0, help: 0 },
+    cmpN: {}, // betroffene Gäste je Beschwerde (gripe in sim.js)
   };
 }
 
@@ -77,7 +78,7 @@ function clearDecorAtLifts(G) {
   if (G.decor.length !== n) G.decorGrid = null;
 }
 const DECOR_LIFT_PAD = 16;
-// Wohnhäuser echter Karten (OSM) können einer neuen Liftstation oder einem Gebäude weichen: Sie werden abgelöst und
+// Wohnhäuser echter Karten (OSM) können einer neuen Liftstation, einem Gebäude oder einer Piste weichen: Sie werden abgelöst und
 // abgerissen (housePrice). Kirchen und besondere Gebäude (mark, teil) bleiben Hindernisse. Abgerissene Häuser stehen in
 // G.razed (Lage auf dm, die Häuser kommen immer gleich aus den Kartendaten) und fehlen nach dem Laden wieder.
 function razable(o) { return !!o && o.real === true && o.kind === 'haus'; }
@@ -553,7 +554,7 @@ function planPath(G, type, ctrl, width, editOf) {
     const d = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
     len += d;
     const dh = pts[k].y - pts[k + 1].y;
-    if (dh < -5 && !flat && !hike) { res.uphill = true; res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
+    if (dh < -5 && !flat && !hike) { res.uphill = true; res.upAt = k; res.err = 'Zwischendurch geht es bergauf. Setze die Punkte so, dass es durchgehend bergab geht.'; return res; }
     sl.push(Math.abs(dh) / d);
     if (dh < 0) res.climb = (res.climb || 0) - dh;
   }
@@ -599,9 +600,16 @@ function planPath(G, type, ctrl, width, editOf) {
   // Hindernisse
   let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
   for (const p of pts) { bx0 = Math.min(bx0, p.x); bx1 = Math.max(bx1, p.x); bz0 = Math.min(bz0, p.z); bz1 = Math.max(bz1, p.z); }
+  const houses = [];
   for (const o of obstacles(G, null, { x: (bx0 + bx1) / 2, z: (bz0 + bz1) / 2, r: Math.hypot(bx1 - bx0, bz1 - bz0) / 2 + width })) {
     if (o.ref.kind === 'lift') continue;
     if (o.ref.kind === 'building' && BUILDINGS[o.ref.type].onPiste) continue;
+    // Wohnhäuser weichen einer Piste, wenn sie so weit hineinragen wie sonst ein eigenes Gebäude stören würde. Schmale Wege
+    // führen besser daran vorbei
+    if (CURMAP && type === 'piste' && razable(o.ref)) {
+      if (pts.some((p) => pointInRect(o, p.x, p.z, Math.max(2, width * 0.3)))) houses.push(o.ref);
+      continue;
+    }
     for (let k = 0; k < pts.length; k += 2) {
       // echte Häuser (OSM) nur direkt auf der Linie, eigene Gebäude mit Abstand
       if (pointInRect(o, pts[k].x, pts[k].z, o.ref.real ? 2 : width * 0.3)) { res.err = (o.ref.real ? 'Ein Haus' : 'Ein Gebäude') + ' steht im Weg.'; return res; }
@@ -622,6 +630,8 @@ function planPath(G, type, ctrl, width, editOf) {
   let cost = (def.attraction ? def.base + def.perM * len : len * width * def.perM2) + res.gal.length * GALLERY_COST + bridgeCost(res.bridges, width);
   if (editOf) cost = Math.max(0, cost - (editOf.cost || 0) * 0.85) + 1500;
   res.cost = Math.round(cost + res.trees.length * TREE_CLEAR);
+  res.houses = houses;
+  for (const d of houses) res.cost += housePrice(d);
   res.ok = true;
   return res;
 }
@@ -711,6 +721,8 @@ function buildPath(G, plan, editOf) {
   p.cannon = new Float32Array(n);
   if (oldG) for (let k = 0; k < n; k++) { const q = Math.min(oldG.length - 1, Math.round(k * oldG.length / n)); p.groom[k] = oldG[q]; p.cannon[k] = oldC[q]; }
   for (const t of plan.trees) cutTree(G, t);
+  razeHouses(G, plan.houses);
+  for (const d of plan.houses || []) refreshLiftsNear(G, d.x, d.z, Math.max(d.w, d.d)); // Stützen wie nach dem Laden
   pay(G, plan.cost, 'build');
   return p;
 }
@@ -732,9 +744,9 @@ function planLift(G, type, a, b, editOf, opts) {
   if (opts.express && res.days) { res.cost = Math.round(res.cost * (1 + EXPRESS)); res.days = buildDays(res.days, true); }
   if (def.minStars && !isSandbox(G) && G.reputation * 5 < def.minStars - 0.05) { res.err = def.name + ' gibt es erst ab ' + String(def.minStars).replace('.', ',') + ' Sternen Bewertung.'; return res; }
   if (len < def.minLen) { res.err = 'Zu kurz (mind. ' + def.minLen + ' m).'; return res; }
-  if (len > def.maxLen) { res.err = 'Zu lang für einen ' + def.name + ' (max. ' + fmtNum(def.maxLen) + ' m).'; return res; }
-  if (res.rise < 8) { res.err = 'Der Lift muss bergauf führen.'; return res; }
-  if (res.rise / len > (def.maxSlope || (def.ground ? 0.6 : 1.2))) { res.err = 'Zu steil für diese Anlage.'; return res; }
+  if (len > def.maxLen) { res.why = 'lang'; res.err = 'Zu lang: ' + def.name + ' schafft höchstens ' + fmtNum(def.maxLen) + ' m.'; return res; }
+  if (res.rise < 8) { res.why = 'flach'; res.err = 'Der Lift muss bergauf führen.'; return res; }
+  if (res.rise / len > (def.maxSlope || (def.ground ? 0.6 : 1.2))) { res.why = 'steil'; res.err = 'Zu steil für diese Anlage.'; return res; }
   for (const p of [a, b]) {
     if (!inPlay(p.x, p.z)) { res.err = 'Außerhalb des Skigebiets.'; return res; }
     if (!isOwned(G, p.x, p.z)) { res.err = 'Dieses Gelände gehört dir noch nicht. Kaufe es unter „Land“.'; return res; }
@@ -799,7 +811,7 @@ function planLiftChain(G, type, P, editOf, opts) {
   for (const r of secs) if (r.houses) r.houses = r.houses.filter((d) => { if (seen.has(d)) { r.cost -= housePrice(d); return false; } seen.add(d); return true; });
   const bad = secs.findIndex((r) => !r.ok);
   const res = {
-    ok: bad < 0, err: bad < 0 ? '' : (ROMAN[bad] ? 'Abschnitt ' + ROMAN[bad] + ': ' : '') + secs[bad].err, type, opts,
+    ok: bad < 0, err: bad < 0 ? '' : (ROMAN[bad] ? 'Abschnitt ' + ROMAN[bad] + ': ' : '') + secs[bad].err, why: bad < 0 ? undefined : secs[bad].why, type, opts,
     a: { ...P[0] }, b: { ...P[P.length - 1] }, sections: secs,
     len: secs.reduce((s, r) => s + r.len, 0), rise: secs.reduce((s, r) => s + r.rise, 0), cost: secs.reduce((s, r) => s + r.cost, 0),
     instant: secs[0].instant, inValley: secs[0].inValley, houses: [...seen],
@@ -1212,6 +1224,46 @@ function planBuildingX(G, type, x, z, rot, moveOf, express) {
   const r = planBuilding(G, type, x, z, rot, moveOf);
   if (express && r.days && r.ok) { r.express = true; r.cost = Math.round(r.cost * (1 + EXPRESS)); r.days = buildDays(r.days, true); }
   return r;
+}
+// Schneekanonen oder Flutlicht für eine ganze Piste: von oben nach unten so wenige Anlagen wie möglich, bis jeder Punkt in
+// Reichweite einer vorhandenen oder geplanten Anlage liegt (b.radius der Stufe, 5 % Reserve). Sie stehen am Pistenrand, möglichst
+// auf derselben Seite. Flutlicht nimmt auch die Liftstationen am Anfang und Ende mit: Ohne Licht dort fährt nachts kein Lift.
+// Rückgabe { plans, cost, gap, night } – night: Lifte, die danach nachts fahren; gap: Meter Piste, für die sich kein Platz fand (fremdes Gelände, Hindernis).
+function planAlong(G, p, type) {
+  const def = BUILDINGS[type], P = p.pts, n = P.length, R = 0.95;
+  const have = G.buildings.filter((b) => b.type === type).map((b) => ({ x: b.x, z: b.z, r: bDef(b).radius * R }));
+  const plans = [], res = { plans, cost: 0, gap: 0 };
+  const inReach = (q) => have.some((c) => Math.hypot(q.x - c.x, q.z - c.z) <= c.r);
+  let side = 1;
+  // Anlage neben Pistenpunkt j, die q erreicht
+  const at = (j, q) => {
+    const a = P[Math.max(0, j - 1)], c = P[Math.min(n - 1, j + 1)], L = Math.hypot(c.x - a.x, c.z - a.z) || 1, ux = (c.x - a.x) / L, uz = (c.z - a.z) / L;
+    for (const s of [side, -side]) for (const off of [p.width / 2 + 3, p.width / 2 + 8, p.width / 2 - 2]) {
+      const x = P[j].x - uz * off * s, z = P[j].z + ux * off * s;
+      if (Math.hypot(q.x - x, q.z - z) > def.radius * R || plans.some((b) => Math.hypot(b.x - x, b.z - z) < 10)) continue;
+      if (G.paths.some((o) => o !== p && distToPath(o, x, z)[0] < o.width / 2)) continue; // nicht mitten auf eine Nachbarpiste
+      // zur Piste gedreht: die Kanone zeigt entlang ihrer x-Achse, der Lichtkasten entlang z
+      const dx = uz * s, dz = -ux * s, pl = planBuilding(G, type, x, z, type === 'flutlicht' ? Math.atan2(-dx, dz) : Math.atan2(dz, dx));
+      if (pl.ok) { side = s; return pl; }
+    }
+    return null;
+  };
+  const add = (pl) => { plans.push(pl); res.cost += pl.cost; have.push({ x: pl.x, z: pl.z, r: def.radius * R }); };
+  // Punkt i versorgen: so weit unten wie möglich, damit die Anlage möglichst viel der übrigen Strecke mitnimmt
+  const cover = (i, q) => {
+    let j = i; while (j + 1 < n && Math.hypot(P[j + 1].x - q.x, P[j + 1].z - q.z) < def.radius * R) j++;
+    for (; j >= 0; j--) {
+      if (Math.hypot(P[j].x - q.x, P[j].z - q.z) > def.radius * R + 40) break;
+      const pl = at(j, q); if (pl) { add(pl); return true; }
+    }
+    return false;
+  };
+  for (let i = 0; i < n; i++) if (!inReach(P[i]) && !cover(i, P[i]) && i) res.gap += Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z);
+  if (type === 'flutlicht') for (const l of G.lifts) for (const [i, s] of [[0, l.b], [n - 1, l.a]]) {
+    if (Math.hypot(P[i].x - s.x, P[i].z - s.z) < 80 && !inReach(s)) cover(i, s);
+  }
+  if (type === 'flutlicht') res.night = G.lifts.filter((l) => inReach(l.a) && inReach(l.b));
+  return res;
 }
 function placeBuilding(G, plan, moveOf) {
   const def = BUILDINGS[plan.type];

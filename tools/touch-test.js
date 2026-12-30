@@ -207,6 +207,8 @@ const PATH_NAME = { wander: 'Wanderweg', piste: 'Piste' };
       await gesture([[[60, 250], [60, 330]]]); await settle();
       const st2 = await page.evaluate(() => { const t = UI.tool; return { a: [Math.round(t.a.x), Math.round(t.a.z)], b: [Math.round(t.b.x), Math.round(t.b.z)], c: { x: S3.cam.x, z: S3.cam.z } }; });
       check('Baumodus: 1 Finger verschiebt die Karte', camShift(c1, st2.c) > 20 && JSON.stringify(st2.a) === JSON.stringify(st.a) && JSON.stringify(st2.b) === JSON.stringify(st.b), 'Karte ' + camShift(c1, st2.c).toFixed(0) + ' m, Stationen unverändert');
+      // Karte zurückholen: Bei flüssiger Bildrate trägt der Schwung sie weit weg, die Station läge außerhalb des Bilds
+      await page.evaluate((c) => { Input.stopMotion(); Object.assign(S3.cam, c, { follow: null }); S3.cam.y = th(S3.G, c.x, c.z); S3.syncCamera(); }, c1); await page.waitForTimeout(150);
       // auf dem Griff der Bergstation starten: verschiebt die Station
       const Bs = await page.evaluate(() => { const t = UI.tool, s = S3.toScreen(t.b.x, th(S3.G, t.b.x, t.b.z), t.b.z); return { x: s.x, y: s.y }; });
       const c2 = await cam();

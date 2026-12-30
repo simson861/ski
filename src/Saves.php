@@ -63,9 +63,13 @@ final class Saves
 
     /**
      * Speichern. $base = zuletzt bekannte Revision des Geräts (null = noch keine), 'force' = überschreiben.
+     * $sent = Prüfsummen (SHA-256) der Stände, die dieses Gerät zuletzt hochgeladen hat: Ging nur die Antwort verloren
+     * (App geschlossen, Funkloch), kennt das Gerät seine eigene Revision nicht. Liegt genau so ein Stand auf dem Platz,
+     * hat kein anderes Gerät dazwischen gespeichert – dann ist es kein Konflikt.
+     * @param list<string> $sent
      * @return array{ok: bool, rev: int, updated_at: string}
      */
-    public static function store(int $uid, int $slot, string $data, int|string|null $base, string $version, string $info = ''): array
+    public static function store(int $uid, int $slot, string $data, int|string|null $base, string $version, string $info = '', array $sent = []): array
     {
         $pdo = Db::pdo();
         // Komprimieren vor der Schreibsperre: die Sperre gilt für alle Spieler, sie soll nur so kurz wie nötig gehalten werden
@@ -77,7 +81,7 @@ final class Saves
             $st = $pdo->prepare('SELECT rev, updated_at FROM save_slots WHERE user_id = ? AND slot = ?');
             $st->execute([$uid, $slot]);
             $cur = $st->fetch() ?: null;
-            if ($cur && $base !== 'force' && (int) $base !== (int) $cur['rev']) {
+            if ($cur && $base !== 'force' && (int) $base !== (int) $cur['rev'] && !self::isOwn($pdo, $uid, $slot, $sent)) {
                 $pdo->exec('ROLLBACK');
                 return ['ok' => false, 'rev' => (int) $cur['rev'], 'updated_at' => $cur['updated_at']];
             }
@@ -114,6 +118,18 @@ final class Saves
             $pdo->exec('ROLLBACK');
             throw $e;
         }
+    }
+
+    /** Stammt der gespeicherte Stand von diesem Gerät? (nur bei abweichender Revision gefragt, also selten) */
+    private static function isOwn(\PDO $pdo, int $uid, int $slot, array $sent): bool
+    {
+        if ($sent === []) {
+            return false;
+        }
+        $st = $pdo->prepare('SELECT data FROM save_slots WHERE user_id = ? AND slot = ?');
+        $st->execute([$uid, $slot]);
+        $data = gzdecode((string) $st->fetchColumn());
+        return $data !== false && in_array(hash('sha256', $data), $sent, true);
     }
 
     /** Platz löschen (die Sicherungen bleiben erhalten). Mit $base nur, wenn der Stand noch dieser Revision entspricht. */

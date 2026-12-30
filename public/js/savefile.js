@@ -109,6 +109,7 @@ const SaveFile = {
   },
   async export() {
     const G = Game.G; if (!G) return;
+    Track.ev('funktion', { name: 'export' });
     Game.save();
     try {
       const blob = await this.pack(serialize(G)), name = this.fileName(G);
@@ -154,6 +155,7 @@ const SaveFile = {
         if (Game.G && !Game.demo) Game.save();
         Slots.write(n, str);
         Cloud.queue(n, true); // auch auf den Server (ersetzt dort ggf. den alten Stand dieses Platzes)
+        Track.ev('funktion', { name: 'import' });
         Game.load(n);
       } catch (e) {
         Game.loading(false);

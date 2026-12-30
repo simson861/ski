@@ -12,7 +12,7 @@
 //   --gpu            sichtbares Chromium mit echter Grafikkarte. Ohne --gpu läuft Software-WebGL: Dreiecke und
 //                    Draw-Calls stimmen, die Zeiten sagen nichts über echte Geräte.
 //   --out DATEI      Zieldatei (Standard tools/bench/<Datum-Uhrzeit>.json)
-//   --q a,b          Grafikstufen (Standard niedrig,mittel,hoch,ultra)
+//   --q a,b          Grafikstufen (Standard minimal,niedrig,mittel,hoch,ultra)
 //   --t MINUTEN      Uhrzeit fürs Licht, z. B. 1150 für Nacht
 //   --sommer         dasselbe Gebiet im Sommer zeichnen (mehr Fels und Wiese, andere Shader-Zweige)
 //   --ab 1           alt und neu (ohne/mit Bergschatten) im selben Lauf abwechselnd messen
@@ -76,7 +76,7 @@ function compare(fa, fb) {
 
 async function measure() {
   const gpu = flag('gpu');
-  const quals = opt('q', 'niedrig,mittel,hoch,ultra').split(',');
+  const quals = opt('q', 'minimal,niedrig,mittel,hoch,ultra').split(',');
   // mit echter Grafikkarte groß und dicht messen: erst dann überwiegt die Arbeit je Bildpunkt die Schwankungen
   const [w, h] = opt('size', gpu ? '1920x1080' : '1280x720').split('x').map(Number), dpr = +opt('dpr', gpu ? 2 : 1);
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);

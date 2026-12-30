@@ -60,6 +60,15 @@ const { loadPlaywright, startServer, BROWSER_ARGS, reporter, login, startGame, w
     await page.evaluate(() => UI.closeSheet());
     await page.evaluate(() => { Game.G.speed = 4; Game.G.weather = 'schnee'; });
     await page.waitForTimeout(1500);
+    // Abenddämmerung neben einem Weihnachtsmarkt (bis 3.10.0 brach dort jedes Bild ab: „setting 'opacity'“)
+    await page.evaluate(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), G = Game.G;
+      G.speed = 0; Xmas.force = 4; S3.syncAll(); S3.focus(VILLAGE.x, VILLAGE.z, 350);
+      for (let i = 0; i < 40 && !(Xmas.st && Xmas.st.sites.some((s) => s.near)); i++) { Game.lastInput = performance.now(); await wait(100); }
+      S3.nightList = null;
+      for (let t = 1000; t < 1100; t += 10) { G.time = t; Game.lastInput = performance.now(); await wait(60); }
+      Xmas.force = null; G.time = 700; G.speed = 4;
+    });
     await collect('Spiel');
     await page.evaluate(() => Photo.open());
     await page.waitForTimeout(300);

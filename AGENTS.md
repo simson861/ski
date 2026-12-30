@@ -18,8 +18,8 @@ Pistengaudi: 3D ski-resort builder. PHP 8.4 server (no packages) + plain browser
 ## Verify before pushing (CI runs the first three)
 - `NODE_PATH=<dir with eslint@9 + globals> node tools/js-check.js` – concatenated lint of all game JS (catches `no-undef`, duplicate globals, files missing from `app.html`/`sw.js`). No lint config file exists; rules live in the script.
 - `php tests/run.php` (one script, no filter; append new checks before `// aufräumen`).
-- `node tools/sim-test.js` (~20 s, headless sim on 4 resorts incl. Montafon water rules). New persistent save fields → add to its `dropped` list; fixed sim bug → add a scenario that reproduces it. `SIM_DIR=…` runs it against a modified copy (use to prove a test catches a reverted fix).
-- Browser tools need Playwright (here only in the npx cache: `NODE_PATH=$HOME/.npm/_npx/*/node_modules`): `touch-test.js`, `context-test.js`, `csp-test.js`, `camera-test.js`. Known: camera-test "W 1 s halten: gleichmäßig" fails under software WebGL even on clean `main`.
+- `node tools/sim-test.js` (~30 s, headless sim on several resorts incl. Montafon water rules; independent parts run in worker threads). New persistent save fields → add to its `dropped` list; fixed sim bug → add a scenario that reproduces it. `SIM_DIR=…` runs it against a modified copy (use to prove a test catches a reverted fix).
+- Browser tools need Playwright (here only in the npx cache: `NODE_PATH=$HOME/.npm/_npx/*/node_modules`): `touch-test.js`, `context-test.js`, `csp-test.js`, `camera-test.js`, `ipad-test.js`, `cloud-test.js`, `track-test.js`. Set `PG_GPU=1` (visible Chromium on the real graphics card): each takes under 75 s and they can run at the same time. Known: under software WebGL the motion checks of camera-test ("W 1 s halten: gleichmäßig") and touch-test ("Wischen: Schwung mit Abbremsen") fail even on clean `main`.
 - In Playwright tools use `waitFor(page, fn, arg, opts)` from `tools/testlib.js`, never `page.waitForFunction` (its polling uses eval → blocked by the CSP).
 
 ## Graphics / performance work

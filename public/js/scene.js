@@ -3,6 +3,7 @@
 
 let TEX = 2048;               // Kantenlänge der Geländetextur (S3.splatRes: 4096 ab „Hoch“, sonst 2048)
 const QUAL = {
+  minimal: { name: 'Minimal', coarse: 0, close: 0, dpr: 0.75, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.35, lod: 700, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 26, sparkle: false, powder: false, tex: 2048, far: 0.6, rib: 0.35 },
   niedrig: { name: 'Niedrig', coarse: 0, close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
   mittel:  { name: 'Mittel', coarse: 0, close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, fill: 2, fillM: 0, fillFar: 1000, treePx: 12, sparkle: false, powder: true, tex: 2048 },
   hoch:    { name: 'Hoch', coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, fill: 6, fillM: 2, fillFar: 1500, treePx: 12, sparkle: false, powder: true, tex: 4096 },
@@ -13,6 +14,9 @@ const CARRIER_S = CARRIER_SCALE;
 const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // coarse: ab dieser Entfernung (m) zeichnen Geländekacheln des feinen Netzes (mesh 2) nur jeden zweiten Punkt – in der
 // Ferne wären die Dreiecke nur wenige Bildpunkte groß, und der Gelände-Shader liefe an ihren Kanten vielfach doppelt
+// rib: Pistenbänder lassen Reihen weg, wo das Band dadurch höchstens so viele Meter abweicht (S3.ribbonRows); ohne Angabe
+// alle Reihen. In riesigen Gebieten (200 Pisten) sind die Bänder sonst der größte Teil aller Dreiecke
+// far: Faktor für die Reichweiten der Lift- und Figurenmodelle (LIFT_LOD, FIG_LOD), nur auf „Minimal“ unter 1
 // close: Reichweite der Nahstufe (Nahmodelle von Fahrzeugen und Figuren) in Metern zur Kamera; 0 = keine Nahstufe
 // fill/fillM: Füllbäume je Baum im Wald (Desktop/Handy, S3.fillN): nur gezeichnet, machen das Kronendach dicht. Ihre
 // Fernbilder entstehen je Baum-Region in Zeitscheiben bis fillFar Metern (S3.fillStep), ab 55 % davon nur jeder zweite;
@@ -277,6 +281,7 @@ const S3 = {
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this.lowMem = this.isMobile() && Date.now() - (+Store.get('gipfelglueck-lowmem') || 0) < LOWMEM_DAYS * 864e5;
+    this.lowMem2 = this.lowMem && Date.now() - (+Store.get('gipfelglueck-lowmem2') || 0) < LOWMEM_DAYS * 864e5;
     const saved = this.lowMem ? 'auto' : Store.get('gipfelglueck-quality');
     this.autoQ = !saved || saved === 'auto';
     this.setQuality(QUAL[saved] ? saved : Game.autoStart(), true);
@@ -285,9 +290,10 @@ const S3 = {
   // iPads melden sich seit iPadOS 13 wie ein Mac („Macintosh“) – nur die Zahl der Berührpunkte verrät sie. Ohne das
   // liefen sie auf „Hoch“ mit 4096er-Geländetextur und stürzten auf großen Karten wegen Speichermangel ab.
   isMobile() { return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); },
-  defaultQuality() { return this.lowMem ? 'niedrig' : this.isMobile() ? 'mittel' : 'hoch'; },
+  defaultQuality() { return this.lowMem ? (this.lowMem2 ? 'minimal' : 'niedrig') : this.isMobile() ? 'mittel' : 'hoch'; },
   // Speicher war zu knapp (Absturz oder Grafik verloren, siehe Game): die nächsten Tage sparsam starten
-  setLowMem() { if (this.isMobile()) Store.set('gipfelglueck-lowmem', String(Date.now())); },
+  // more: Auch sparsam reichte es nicht (Grafik mehrmals kurz hintereinander verloren) – dann mit „Minimal“ starten
+  setLowMem(more) { if (this.isMobile()) { Store.set('gipfelglueck-lowmem', String(Date.now())); if (more) Store.set('gipfelglueck-lowmem2', String(Date.now())); } },
   // Kantenlänge der Geländetextur: 4096 ab „Hoch“ (Straßen und Wege doppelt so scharf), am Handy immer 2048 (Speicher).
   // Auto-Grafik nimmt die Größe der Gerätestufe, damit die Textur beim Nachregeln nicht ständig neu aufgebaut wird
   splatRes() {
@@ -317,7 +323,7 @@ const S3 = {
   setQuality(q, initial, auto) {
     const prev = this.quality;
     this.quality = q; this.Q = QUAL[q];
-    if (!auto && !initial) { Store.set('gipfelglueck-quality', q); this.autoQ = false; this.lowMem = false; Store.set('gipfelglueck-lowmem', '0'); }
+    if (!auto && !initial) { Store.set('gipfelglueck-quality', q); this.autoQ = false; this.lowMem = this.lowMem2 = false; Store.set('gipfelglueck-lowmem', '0'); Store.set('gipfelglueck-lowmem2', '0'); }
     const Q = this.Q;
     this.dprCur = this.maxDpr();
     this.renderer.setPixelRatio(this.dprCur);
@@ -328,6 +334,10 @@ const S3 = {
     this.sun.shadow.radius = q === 'ultra' ? 3 : 1;
     this.resize();
     if (this.G && prev && prev !== q) {
+      if (QUAL[prev].mesh === Q.mesh && QUAL[prev].std === Q.std && QUAL[prev].rib !== Q.rib) {
+        for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = ''; // Bänder mit mehr oder weniger Reihen
+        this.syncAll();
+      }
       if (QUAL[prev].mesh !== Q.mesh || QUAL[prev].std !== Q.std) {
         this.root.remove(this.terrain); this.buildTerrainMesh();
         this.buildPanorama(); this.buildClouds();
@@ -2398,7 +2408,7 @@ const S3 = {
       if (def.carrier === 'kombi') add('car-' + t + 'gondola' + col, () => this.carModels(t, 'gondola', col, false));
     }
     // 4. Nahstufen (Fahrzeuge der vorhandenen Lifte, Figuren): am Handy weiter erst bei Bedarf, das spart dort Speicher
-    if (!mobile && this.quality !== 'niedrig') {
+    if (!mobile && this.Q.close) {
       for (const l of G.lifts || []) {
         if (l.removed || !LIFTS[l.type] || LIFTS[l.type].carrier === 'belt') continue;
         const ex = (l.opts && l.opts.extras) || [], col = liftCol(G, l), hood = ex.includes('hood'), heat = ex.includes('heat');
@@ -2571,7 +2581,7 @@ const S3 = {
   // Ist der ganze Lift weit weg (alle Stationen und Stützen in der einfachen Stufe), zeigt die zusammengeführte Fernversion.
   updateLiftLod(force) {
     if (!force && (this.lodTick || 0) % 10) return;
-    const cp = this.camera.position, D2 = LIFT_LOD.pylon * LIFT_LOD.pylon, S = LIFT_LOD.station;
+    const cp = this.camera.position, fk = this.photo ? 1 : this.Q.far || 1, D2 = (LIFT_LOD.pylon * fk) ** 2, S = LIFT_LOD.station * fk;
     for (const o of this.objs.values()) {
       const P = o.group.userData.pylons; if (!P) continue;
       const F = o.group.userData.lodFar;
@@ -4112,11 +4122,12 @@ const S3 = {
         }
       }
     }
-    const idx = [];
-    for (let r = 0; r < R - 1; r++) for (let c = 0; c < CC - 1; c++) {
+    const idx = [], keep = this.Q.rib ? this.ribbonRows(rows, pos, CC, this.Q.rib) : null, RN = keep ? keep.length : R;
+    for (let i = 0; i < RN - 1; i++) for (let c = 0; c < CC - 1; c++) {
+      const r = keep ? keep[i] : i, r2 = keep ? keep[i + 1] : i + 1;
       // Schneebank: Böschungsdreiecke nur, wo es eine Böschung gibt; zwischen Kante und ihrer Kopie nie (immer entartet)
-      if (sk && (c === sk - 1 || c === CC - 1 - sk || (c < sk && !bk.kl[r] && !bk.kl[r + 1]) || (c > CC - 1 - sk && !bk.kr[r] && !bk.kr[r + 1]))) continue;
-      const a = r * CC + c, b = a + 1, d = a + CC, f = d + 1; idx.push(a, b, d, b, f, d);
+      if (sk && (c === sk - 1 || c === CC - 1 - sk || (c < sk && !bk.kl[r] && !bk.kl[r2]) || (c > CC - 1 - sk && !bk.kr[r] && !bk.kr[r2]))) continue;
+      const a = r * CC + c, b = a + 1, d = r2 * CC + c, f = d + 1; idx.push(a, b, d, b, f, d);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -4128,6 +4139,31 @@ const S3 = {
     m.userData.rib = { p, rowK: rows.map((q) => q.k), us, sk };
     this.colorRibbon(m);
     return m;
+  },
+  // Reihen des Bandes, die nötig sind, damit kein Punkt um mehr als eps Meter von der Verbindung seiner Nachbarreihen abweicht
+  // (höchstens 28 m Abstand, damit Farben und Einmündungen erkennbar bleiben). Die Eckpunkte bleiben alle, nur die
+  // Dreiecke werden weniger: Höhen, Farben und die Schneebank rechnen unverändert weiter.
+  ribbonRows(rows, pos, CC, eps) {
+    const R = rows.length, keep = [0], e2 = eps * eps;
+    const fits = (a, b) => {
+      const L = rows[b].s - rows[a].s || 1;
+      for (let r = a + 1; r < b; r++) {
+        const t = (rows[r].s - rows[a].s) / L;
+        for (let c = 0; c < CC; c++) {
+          const i = (r * CC + c) * 3, p = (a * CC + c) * 3, q = (b * CC + c) * 3;
+          let d = 0; for (let k = 0; k < 3; k++) { const v = pos[p + k] + (pos[q + k] - pos[p + k]) * t - pos[i + k]; d += v * v; }
+          if (d > e2) return false;
+        }
+      }
+      return true;
+    };
+    let a = 0;
+    while (a < R - 1) {
+      let b = a + 1;
+      while (b + 1 < R && rows[b + 1].s - rows[a].s <= 28 && fits(a, b + 1)) b++;
+      keep.push(b); a = b;
+    }
+    return keep;
   },
   // ---------- Schneebank ----------
   // Je Reihe des Bandes: Höhe der Ebene an linker/rechter Kante (yl/yr), Anhebung dort (al/ar, Obergrenze quer linear
@@ -4533,7 +4569,7 @@ const S3 = {
     // Nahstufe (Fahrzeuge und Figuren): Reichweite aus der Grafikstufe, im Fotomodus und beim Selbstfahren überall; auf „Niedrig“ nie
     const closeR = !this.Q.close ? 0 : this.photo || this.ride ? Infinity : this.Q.close;
     const fn = closeR ? FIG_LOD.near * (this.photo ? 2 : 1) : 0;
-    this.figNear2 = fn * fn; this.figMid2 = this.photo ? Infinity : FIG_LOD.mid * FIG_LOD.mid;
+    this.figNear2 = fn * fn; this.figMid2 = this.photo ? Infinity : (FIG_LOD.mid * (this.Q.far || 1)) ** 2;
     const winter = G.season === 'winter';
     // Lifte
     for (const l of G.lifts) {
@@ -4551,7 +4587,7 @@ const S3 = {
       if (!cars) continue;
       const cnt = { main: 0, gondola: 0 }, far = { main: 0, gondola: 0 }, cls = { main: 0, gondola: 0 };
       const slope = Math.atan2(l.g.by - l.g.ay, l.g.len);
-      const cp = this.camera.position, N2 = LIFT_LOD.near * LIFT_LOD.near, F2 = LIFT_LOD.far * LIFT_LOD.far, C2 = closeR * closeR;
+      const cp = this.camera.position, fk = this.Q.far || 1, N2 = (LIFT_LOD.near * fk) ** 2, F2 = (LIFT_LOD.far * fk) ** 2, C2 = closeR * closeR;
       for (const c of l.cars) {
         const kind = c.kind || 'main';
         const set = cars[kind]; if (!set) continue;
@@ -5383,7 +5419,7 @@ const S3 = {
       const rain = G.weather === 'regen' || G.weather === 'gewitter', storm = G.weather === 'sturm';
       // Stärke: Neuschnee des Tages (10–45 cm), Sturm dicht, Regen und Gewitter fest
       const amt = rain ? (G.weather === 'gewitter' ? 1 : 0.75) : storm ? 1 : clamp(0.35 + (G.newSnow || 15) / 45 * 0.65, 0.35, 1);
-      const lowQ = this.quality === 'niedrig' ? 0.55 : 1;
+      const lowQ = !this.Q.close ? 0.55 : 1;
       this.flakeT += dt;
       // Wind aus Westen mit Böen; Sturm treibt den Schnee fast waagrecht
       const gust = 1 + 0.45 * Math.sin(this.flakeT * 0.7) * Math.sin(this.flakeT * 0.23 + 1);

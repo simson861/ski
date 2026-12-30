@@ -453,10 +453,10 @@ const UI = {
           if (sn[sn.length - 1]) ends.push('Ende: ' + escapeHtml(sn[sn.length - 1]));
           if (!d.flat && inValley(G, p.pts[p.pts.length - 1].x, p.pts[p.pts.length - 1].z)) ends.push('endet im Tal ✅');
           if (ends.length) s += '<br><small>🔗 ' + ends.join(' · ') + '</small>';
+          s += this.housesHtml(p);
         } else if (p) {
           s += '⚠️ ' + escapeHtml(p.err);
-          // Starthilfe im freien Bauen, bis die erste Piste steht (planPath: uphill = geht bergauf oder fällt zu wenig)
-          if (p.uphill && t.type === 'piste' && isSandbox(G) && !G.paths.some((q) => q.type === 'piste')) s += '<br><small>💡 Nimm die Punkte mit ↶ zurück und fang <b>oben am Berg</b> an, am besten an einer Bergstation. Dann nur noch bergab.</small>';
+          if (p.uphill) s += '<br><small>💡 ' + this.slopeTip(t, p) + '</small>';
         }
         s += '<br><small class="tipline">Strecke antippen: Punkt einfügen · daneben: verlängern · Punkt antippen: auswählen/entfernen · ziehen: verschieben</small>';
         if (p && p.pts && p.pts.length > 2) {
@@ -527,7 +527,11 @@ const UI = {
         if (p.ok && d.spa) s += '<br><small class="more">♨️ Bei Regen, Sturm und Nebel bleiben ' + Math.round(d.damp * 100) + ' % der sonst fehlenden Gäste trotzdem da; wer nach dem Skitag friert, geht bis ca. ' + VALLEY_BAR + ' m zu Fuß herüber.</small>';
         if (p.ok && d.fly) s += '<br><small>🪂 Die Rampe zeigt von selbst talwärts. ' + (spotOnRoute(G, t.type, p.x, p.z) ? '✅ Wanderer kommen vorbei und fliegen Tandem.' : '⚠️ Abseits der Wege: Die Schau-Flieger locken trotzdem Gäste, Tandemflüge gibt es aber nur, wenn Wanderer vorbeikommen.') + ' Gelandet wird neben der nächsten Talstation.</small>';
         if (d.course) s += '<br><small class="tipline">🏁 Die Strecke ist ' + COURSE_LEN + ' m lang und liegt auf einem geraden Pistenstück: Start oben, Ziel unten. Tippe woanders auf die Piste, um sie zu versetzen.</small>';
-        else s += '<br><small class="tipline">Gebäude ziehen zum Verschieben' + (d.fly ? '' : ', Pfeile zum Drehen') + '.</small>';
+        else if (t.suggest && t.series) {
+          const pi = G.byId.get(t.series.pid);
+          s += '<br><small class="tipline">⏩ stellt alle auf, die auf <b>' + escapeHtml(pi ? pi.name : '') + '</b> noch fehlen – vorher siehst du Anzahl und Preis.</small>';
+          if (pi) ok('⏩ Ganze Piste', () => this.alongDlg(pi, t.type), 'sec');
+        } else s += '<br><small class="tipline">Gebäude ziehen zum Verschieben' + (d.fly ? '' : ', Pfeile zum Drehen') + '.</small>';
         if (p.ok && (p.days || t.express)) this.expressChip(t, ex, () => this.replanBuilding());
         if (!d.course && !d.fly) {
           ok('↺', () => { t.rot -= Math.PI / 12; this.replanBuilding(); }, 'sec');
@@ -567,7 +571,7 @@ const UI = {
   smallScreen() { return !!(window.matchMedia && window.matchMedia(SMALL_SCREEN).matches); },
 
   // Bau-Menü für Lifte: Kennzahlen, Höhenprofil mit Stationen und Stützen, Mittelstationen
-  // Wohnhäuser, die dem Bau weichen (planLift/planBuilding: p.houses), mit ihrem Anteil an den Kosten
+  // Wohnhäuser, die dem Bau weichen (planLift/planBuilding/planPath: p.houses), mit ihrem Anteil an den Kosten
   housesHtml(p) {
     const n = p.houses ? p.houses.length : 0;
     if (!n) return '';
@@ -578,8 +582,11 @@ const UI = {
     let s = d.icon + ' <b>' + d.name + '</b> <small class="more">(' + MAKERS[d.maker] + ')</small>';
     if (P.length > 2) s += ' · <b>' + (P.length - 1) + ' Abschnitte</b>';
     if (p.ok) s += '<span class="csum"> · ' + fmtNum(p.len) + ' m · ↑ ' + fmtNum(p.rise) + ' Hm · <b' + (canAfford(G, p.cost) ? '' : ' class="negt"') + '>' + fmtMoney(p.cost) + '</b></span>';
-    if (!p.ok) s += '<br>⚠️ ' + escapeHtml(p.err);
+    if (!p.ok) s += '<br>⚠️ ' + escapeHtml(p.err) + this.liftTip(t, p);
     else s += this.housesHtml(p);
+    // erster Lift der Karriere: bleibt danach genug für Piste und Hütte? Im Tutorial sagt das Schorsch (Schritt mit live)
+    const tight = firstLiftTight(G, p);
+    if (tight && !(tutSteps(G)[G.tutorial] || {}).live) s += '<br><small class="warnt">💰 ' + tight.text + '</small>';
     // Höhenprofil entlang aller Abschnitte, Seil über die Stützen
     const pr = [], cable = [], marks = [];
     let base = 0;
@@ -615,6 +622,29 @@ const UI = {
     }
     if (p.ok && canAfford(G, p.cost)) ok('✓ ' + (t.editOf ? 'Ändern' : 'Bauen'), () => this.confirm());
     this.liftHead = s;
+  },
+  // Tipp zu einer Strecke, die bergauf geht (planPath: upAt = Stelle) oder zu wenig fällt
+  slopeTip(t, p) {
+    if (t.type === 'piste' && !this.G.paths.some((q) => q.type === 'piste')) return 'Nimm die Punkte mit ↶ zurück und fang <b>oben am Berg</b> an, am besten an einer Bergstation. Dann nur noch bergab.';
+    if (p.upAt === undefined) return 'Fang weiter oben am Hang an oder führ das Ende weiter hinunter.';
+    // zwischen welchen gesetzten Punkten liegt der Anstieg? (Nummern wie im Höhenprofil: in der Reihenfolge des Tippens)
+    const at = t.ctrl.map(([x, z], i) => { let k = 0, b = Infinity; p.pts.forEach((q, j) => { const d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < b) { b = d; k = j; } }); return { i, k }; }).sort((a, b) => a.k - b.k);
+    const n = at.findIndex((a) => a.k > p.upAt), a = at[Math.max(0, n - 1)], b = at[n < 0 ? at.length - 1 : n];
+    const nr = [a.i + 1, b.i + 1].sort((u, v) => u - v);
+    return (nr[0] === nr[1] ? 'Der Anstieg liegt bei <b>Punkt ' + nr[0] + '</b>.' : 'Der Anstieg liegt zwischen <b>Punkt ' + nr[0] + ' und ' + nr[1] + '</b>.') + ' Zieh einen Punkt zur Seite oder füge dort einen ein, damit die Strecke außen herum führt.';
+  },
+  // Tipp zu einem Lift, der so nicht geht (planLift: why)
+  liftTip(t, p) {
+    const d = LIFTS[t.type], tip = (s) => '<br><small>💡 ' + s + '</small>';
+    if (p.why === 'flach') return tip('Die Bergstation muss mindestens 8 m höher liegen. Zieh sie weiter den Hang hinauf.');
+    if (p.why === 'steil') return tip((d.ground ? 'Sesselbahnen und Kabinenbahnen schaffen steilere Hänge.' : 'Lass die Bahn schräg zum Hang laufen oder setz die Stationen weiter auseinander.'));
+    if (p.why !== 'lang') return '';
+    const out = [], G = this.G, L = Math.max(...(p.sections || [p]).map((r) => r.len));
+    if (!t.editOf && (t.mids || []).length < 3) out.push('Mit <b>＋ Mittelstation</b> teilst du sie auf, dann zählt jeder Abschnitt für sich.');
+    // günstigste Bahn, die diese Länge schafft und schon zu haben ist
+    const o = Object.values(LIFTS).filter((q) => q.maxLen >= L && q.minLen <= L && (!q.minStars || isSandbox(G) || G.reputation * 5 >= q.minStars - 0.05)).sort((a, b) => liftCost(a, L, []) - liftCost(b, L, []))[0];
+    if (o) out.push((out.length ? 'Oder nimm: <b>' : 'Nimm zum Beispiel: <b>') + o.name + '</b> (bis ' + fmtNum(o.maxLen) + ' m).');
+    return out.length ? tip(out.join(' ')) : '';
   },
   // neue Mittelstation in die Mitte des längsten Abschnitts
   addMid() {
@@ -1021,6 +1051,36 @@ const UI = {
     this.updateHud(true);
     Tutorial.check(G);
   },
+  // „Ganze Piste beschneien/beleuchten“: Anzahl, Preis und laufende Kosten zeigen, dann alle auf einmal aufstellen (planAlong)
+  alongBtns(row, p) {
+    if (p.type !== 'piste') return;
+    row.appendChild(btn('❄️ Beschneien', () => this.alongDlg(p, 'kanone')));
+    row.appendChild(btn('💡 Beleuchten', () => this.alongDlg(p, 'flutlicht')));
+  },
+  async alongDlg(p, type) {
+    const G = this.G, d = BUILDINGS[type], snow = type === 'kanone', name = escapeHtml(p.name);
+    const word = (n) => (n === 1 ? 'eine ' + (snow ? 'Schneekanone' : 'Flutlichtanlage') : n + ' ' + (snow ? 'Schneekanonen' : 'Flutlichtanlagen'));
+    const r = planAlong(G, p, type), all = r.plans.length;
+    const gap = r.gap >= 10 ? '<br><br>⚠️ Auf etwa ' + fmtNum(r.gap) + ' m ist kein Platz: Das Gelände gehört dir nicht, oder dort steht schon etwas.' : '';
+    if (!all) { this.toast(gap ? '⚠️ An <b>' + name + '</b> ist kein Platz für weitere ' + (snow ? 'Schneekanonen' : 'Flutlichtanlagen') + '.' : '✅ <b>' + name + '</b> ist schon ganz ' + (snow ? 'beschneit' : 'beleuchtet') + '.', gap ? 'warn' : 'info'); return; }
+    // reicht das Geld nicht für alle, so viele wie möglich (von oben nach unten)
+    let n = 0, cost = 0; while (n < all && canAfford(G, cost + r.plans[n].cost)) cost += r.plans[n++].cost;
+    if (!n) { this.deny('Für <b>' + name + '</b> fehlen ' + word(all) + ' (' + fmtMoney(r.cost) + '). Dein Geld reicht nicht einmal für die erste.', 'gebaeude', 'geld', type); return; }
+    const guns = snow ? G.buildings.filter((b) => b.type === type).reduce((s, b) => s + (bDef(b).power || 1), 0) + n : 0, water = WATER_STREAM + waterCap(G);
+    const text = 'Auf <b>' + name + '</b> ' + (all === 1 ? 'fehlt ' : 'fehlen ') + '<b>' + word(all) + '</b>, zusammen <b>' + fmtMoney(r.cost) + '</b>' + (r.plans.some((q) => q.trees.length) ? ' (mit Rodung)' : '') + '.' +
+      (n < all ? '<br><br>💰 Dein Geld reicht für <b>' + n + '</b> davon (' + fmtMoney(cost) + '). Gebaut wird von oben nach unten, den Rest kannst du später ergänzen.' : '') +
+      '<br><br><small>Unterhalt ' + fmtMoney(d.maint * n) + ' pro Tag' + (snow ? ', dazu 150 € je Kanone und Frostnacht' : '') + '. ' + (snow ? '' : r.night.length ? '🌙 Nachts fährt dann: <b>' + r.night.map((l) => escapeHtml(l.name)).join(', ') + '</b>.' : '⚠️ Damit nachts Gäste kommen, muss auch ein Lift an beiden Stationen im Licht stehen. Beleuchte dafür die Piste, die von seiner Bergstation zu seiner Talstation führt.') + '</small>' +
+      (snow && guns * WATER_GUN > water ? '<br><br>💧 Dein Wasser reicht nur für ' + Math.floor(water / WATER_GUN) + ' Kanonen pro Nacht. Ein ' + (waterCap(G) ? 'größerer ' : '') + 'Speicherteich hilft.' : '') + gap;
+    if (!(await this.confirmDlg(snow ? '❄️ Ganze Piste beschneien' : '💡 Ganze Piste beleuchten', text, '✓ ' + n + ' bauen · ' + fmtMoney(cost)))) return;
+    if (this.G !== G || !G.paths.includes(p) || !canAfford(G, cost)) return;
+    let b = null; for (const q of r.plans.slice(0, n)) b = placeBuilding(G, q);
+    Track.bau('neu', b, cost, { anzahl: n });
+    if (this.tool) this.cancelTool();
+    this.spot(...this.objMid(p));
+    this.afterBuild(b.x, b.z, cost, false);
+    this.toast((snow ? '❄️ ' : '💡 ') + '<b>' + name + '</b>: ' + word(n) + (b.build ? ' im Bau, fertig in ' + b.build.days + ' ' + (b.build.days === 1 ? 'Tag' : 'Tagen') + '.' : ' aufgestellt.'), 'good');
+    this.refreshSheet(); this.updateHud(true); Tutorial.check(G);
+  },
   // Serienbau (Schneekanonen, Flutlicht): Vorschlag für die nächste Anlage – im 1,5-fachen der Reichweite weiter entlang
   // der nächsten Piste, auf derselben Seite und mit demselben Abstand zur Pistenmitte wie die eben gebaute b. Die Richtung
   // folgt der Serie (sonst zuerst talwärts); Stellen, an denen schon eine gleiche Anlage steht, werden übersprungen.
@@ -1234,6 +1294,7 @@ const UI = {
       if (Ride.can(o)) row.appendChild(btn((G.season === 'summer' ? '🚵' : '⛷️') + ' Selbst fahren', () => Ride.start(o), 'primary view-ok'));
       row.appendChild(btn(o.open ? '⏸ Sperren' : '▶ Öffnen', () => { o.open = !o.open; this.refreshSheet(); }));
       row.appendChild(btn('✥ Punkte bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), snaps: o.ctrl.map(() => ''), editOf: o }); this.replan(); }));
+      this.alongBtns(row, o);
     } else {
       if ((o.level || 1) < maxLevel(o.type) && !o.build) {
         const nx = BLEVELS[o.type][(o.level || 1) - 1];
@@ -1523,18 +1584,19 @@ const UI = {
       s1.appendChild(el('p', 'muted small', 'Zusätzlich kannst du mit <b>Exportieren</b> eine Sicherungsdatei erzeugen und sie mit <b>Laden</b> wieder einspielen.'));
       const q = el('div', 'btnrow');
       const on = (k) => (k === 'auto' ? S3.autoQ : !S3.autoQ && S3.quality === k);
-      for (const k of ['auto', 'niedrig', 'mittel', 'hoch', 'ultra']) {
+      for (const k of ['auto', 'minimal', 'niedrig', 'mittel', 'hoch', 'ultra']) {
         const n = k === 'auto' ? 'Auto' : QUAL[k].name;
         q.appendChild(btn((on(k) ? '● ' : '') + n, () => {
           if (k === 'auto') { Store.set('gipfelglueck-quality', 'auto'); Store.del(AUTOQ_KEY); S3.autoQ = true; Game.aq = null; S3.syncSplatRes(); }
           else S3.setQuality(k);
+          Track.ev('technik', { art: 'wahl', grafik: k });
           this.refreshSheet();
         }, on(k) ? 'primary' : ''));
       }
       const s2 = sec('🖥️ Grafikqualität' + (S3.autoQ ? ' <small class="muted">(aktuell: ' + QUAL[S3.quality].name + ')</small>' : '')); s2.appendChild(q);
-      s2.appendChild(el('p', 'muted small', 'Ultra: weiche Schatten, glitzernder Schnee, weite Sicht – nur für starke Geräte. Auto senkt die Stufe, wenn das Spiel ruckelt.'));
+      s2.appendChild(el('p', 'muted small', 'Ultra: weiche Schatten, glitzernder Schnee, weite Sicht – nur für starke Geräte. Minimal: gröberes Bild mit weniger Bäumen, für schwache Handys und riesige Gebiete. Auto senkt die Stufe, wenn das Spiel ruckelt.'));
       const rs = el('div', 'btnrow');
-      rs.appendChild(btn(Game.saver ? '🔋 Akku sparen an' : '🔋 Akku sparen aus', () => { Game.setSaver(!Game.saver); this.refreshSheet(); }, Game.saver ? 'primary' : ''));
+      rs.appendChild(btn(Game.saver ? '🔋 Akku sparen an' : '🔋 Akku sparen aus', () => { Game.setSaver(!Game.saver); Track.ev('technik', { art: 'sparen', an: Game.saver }); this.refreshSheet(); }, Game.saver ? 'primary' : ''));
       s2.appendChild(rs);
       s2.appendChild(el('p', 'muted small', 'Akku sparen: Solange du die Ansicht nicht bewegst, wird das Bild nur halb so oft gezeichnet. Das Handy bleibt kühler und der Akku hält länger, Gäste und Lifte bewegen sich dafür etwas weniger flüssig. Die Grafik selbst bleibt gleich.'));
       const r3 = el('div', 'btnrow');
@@ -1616,12 +1678,16 @@ const UI = {
     const MAXL = 600000, kb = el('section', 'box');
     kb.innerHTML = '<h3>🏦 Kredit</h3><div class="loan"><div><span class="muted small">Offen</span><b>' + fmtMoney(G.loan) + '</b></div><div><span class="muted small">Zinsen pro Tag</span><b>' + fmtMoney(Math.round(G.loan * 0.0012)) + '</b></div><div><span class="muted small">Noch möglich</span><b>' + fmtMoney(MAXL - G.loan) + '</b></div></div>' +
       bar(G.loan / MAXL, G.loan > MAXL * 0.66 ? '#ff3b30' : G.loan > MAXL * 0.33 ? '#ff9f0a' : '#2f74e0') + '<p class="muted small">0,12 % Zinsen pro Tag · höchstens ' + fmtMoney(MAXL) + '</p>';
-    const lr = el('div', 'btnrow');
-    const b1 = btn('+ 50.000 € leihen', () => { if (G.loan >= MAXL) return; G.loan += 50000; G.money += 50000; Track.geld('kredit', 50000); this.refreshSheet(); this.updateHud(true); });
-    const b2 = btn('50.000 € tilgen', () => { if (G.loan < 50000 || G.money < 50000) return; G.loan -= 50000; G.money -= 50000; Track.geld('tilgung', 50000); this.refreshSheet(); this.updateHud(true); });
-    b1.disabled = G.loan >= MAXL; b2.disabled = G.loan < 50000 || G.money < 50000;
+    // Betrag wählen, dann leihen oder tilgen; reicht der Rahmen (oder der offene Rest) nicht, gilt der kleinere Betrag
+    const step = this.loanStep || 50000, tabs = el('div', 'tabs pfilter slim'), lr = el('div', 'btnrow');
+    for (const v of [50000, 100000, 200000, 400000]) { const b = el('button', v === step ? 'on' : '', v / 1000 + ' T€'); b.title = fmtMoney(v); b.onclick = () => { this.loanStep = v; this.refreshSheet(); }; tabs.appendChild(b); }
+    kb.appendChild(tabs);
+    const up = () => Math.min(step, MAXL - G.loan), down = () => Math.min(step, G.loan);
+    const b1 = btn('+ ' + fmtMoney(up() || step) + ' leihen', () => { const v = up(); if (v <= 0) return; G.loan += v; G.money += v; Track.geld('kredit', v); this.refreshSheet(); this.updateHud(true); });
+    const b2 = btn(fmtMoney(down() || step) + ' tilgen', () => { const v = down(); if (v <= 0 || G.money < v) return; G.loan -= v; G.money -= v; Track.geld('tilgung', v); this.refreshSheet(); this.updateHud(true); });
+    b1.disabled = up() <= 0; b2.disabled = down() <= 0 || G.money < down();
     lr.append(b1, b2);
-    if (G.loan > 50000 && G.money >= G.loan) lr.appendChild(btn('Alles tilgen', () => { if (G.money < G.loan) return; const t = G.loan; G.money -= G.loan; G.loan = 0; Track.geld('tilgung', t); this.refreshSheet(); this.updateHud(true); }));
+    if (G.loan > step && G.money >= G.loan) lr.appendChild(btn('Alles tilgen', () => { if (G.money < G.loan) return; const t = G.loan; G.money -= G.loan; G.loan = 0; Track.geld('tilgung', t); this.refreshSheet(); this.updateHud(true); }));
     kb.appendChild(lr); c.appendChild(kb);
   },
 
@@ -1922,6 +1988,7 @@ const UI = {
       row.appendChild(btn('📍 Zeigen', () => { S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); this.selectObj(p); }, 'view-ok'));
       row.appendChild(btn('✥ Bearbeiten', () => { this.closeSheet(); this.setTool({ kind: 'path', type: p.type, width: p.width, ctrl: p.ctrl.map((q) => [...q]), snaps: p.ctrl.map(() => ''), editOf: p }); this.replan(); S3.focus(p.pts[Math.floor(n / 2)].x, p.pts[Math.floor(n / 2)].z, clamp(p.len * 0.9, 300, 1800)); }));
       row.appendChild(btn(p.open ? '⏸ Sperren' : '▶ Öffnen', () => { p.open = !p.open; buildNav(G); updatePathStatus(G); S3.renderSplat(); this.refreshSheet(); }));
+      this.alongBtns(row, p);
       card.querySelector('.pbody').appendChild(row);
       // Tipp auf die Kopfzeile klappt die Karte auf oder zu
       card.querySelector('.ph').onclick = () => { if (openSet.has(p.id)) openSet.delete(p.id); else openSet.add(p.id); card.classList.toggle('open', openSet.has(p.id)); };
@@ -2291,9 +2358,10 @@ const UI = {
     this.cat = null; $('#tray').hidden = true;
     this.openCat(go.cat);
   },
+  take(c) { const G = this.G, m = G.money; if (!claim(G, c)) return false; Track.praemie(G, c, G.money - m); return true; },
   claimOne(c) {
     const G = this.G, m0 = G.money, p0 = G.prestige || 0;
-    if (!claim(G, c)) return;
+    if (!this.take(c)) return;
     if (c.k === 'chapter') { this.afterClaim(m0); this.chapterDlg([c.id]); return; }
     Sound.play('fanfare');
     if (c.k === 'goal') { const g = GOALS.find((q) => q.id === c.id); this.toast('🎁 Abgeholt: <b>' + escapeHtml(g.text) + '</b>' + (g.reward ? ' · +' + fmtMoney(g.reward) : ''), 'good'); }
@@ -2308,7 +2376,7 @@ const UI = {
     for (let k = 0; k < 30; k++) {
       const cl = claimable(G); if (!cl.length) break;
       let any = false;
-      for (const c of cl) if (claim(G, c)) { any = true; n++; if (c.k === 'chapter') chs.push(c.id); }
+      for (const c of cl) if (this.take(c)) { any = true; n++; if (c.k === 'chapter') chs.push(c.id); }
       if (!any) break;
     }
     if (!n) return;
