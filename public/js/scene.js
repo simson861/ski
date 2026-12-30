@@ -10,7 +10,7 @@ const QUAL = {
   ultra:   { name: 'Ultra', fol: 340, coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, haus: 2400, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
-const HANGHAUS = new Set(['knopf_f', 'tor_f', 'licht_f', 'buehne_f', 'schlossh_f', 'bang_f']); // stecken tief im Hang: Die feste Nullhöhe gilt, auch wenn der Boden bergseits viel höher liegt
+const HANGHAUS = new Set(['knopf_f', 'tor_f', 'licht_f', 'buehne_f', 'schlossh_f', 'bang_f', 'iw8_f']); // stecken tief im Hang: Die feste Nullhöhe gilt, auch wenn der Boden bergseits viel höher liegt
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
 const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // coarse: ab dieser Entfernung (m) zeichnen Geländekacheln des feinen Netzes (mesh 2) nur jeden zweiten Punkt – in der
@@ -3048,7 +3048,7 @@ const S3 = {
       for (const d of s.items) {
         const ux = Math.cos(d.rot), uz = Math.sin(d.rot); let y = -Infinity;
         for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = i * d.w / 4, b = k * d.d / 4; y = Math.max(y, this.surfH(d.x + ux * a - uz * b, d.z + uz * a + ux * b)); }
-        if (d.y0 && y < d.y0 + (d.fh.startsWith('wild') || HANGHAUS.has(d.fh) ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
+        if (d.y0 && y < d.y0 + (HANGHAUS.has(d.fh) ? 10.5 : d.fh.startsWith('wild') ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
         if (!(Math.abs(y - d.fy) < 0.02)) { d.fy = y; neu = true; }
       }
       if (!neu) continue;

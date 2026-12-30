@@ -4,7 +4,7 @@
 //
 // Eintrag: at = Mitten der Häuser (Karte „donautal“), die zusammen ein Haus bilden (das Kataster teilt manche). Dann
 //   w Wandfarbe, so [Höhe, Farbe] Sockel, r Umrahmung der Fenster (0 = keine), s Fensterläden, fc Rahmenfarbe, bk Balkenfarbe,
-//   gf Gefachfarbe, dg Farbe der Gaubenfront, nt Tor einer Garage daneben, rc Dachfarbe, alle auch Garagen,
+//   gf Gefachfarbe, dg Farbe der Gaubenfront, nt Tor einer Garage daneben, rc Dachfarbe zu sd, dc Dachfarbe wie im Luftbild (blass) statt der erfassten, alle auch Garagen,
 //   sd = [[längs, quer, Länge, Tiefe, Traufe −, Traufe +, First, quer?] …] Satteldächer statt der amtlichen Form (wo sie nicht stimmt)
 //   N, O, S, W = Seite des Hauses (die Wand, deren Außenseite am ehesten dorthin zeigt); fehlt eine, bekommt sie die üblichen Fenster, 0 = glatte Wand:
 //     f: Fensterreihen [Brüstung, Breite, Höhe, Lage, Extras]   Lage: Zahl = so viele gleichmäßig, sonst Anteile der Hausbreite von links
@@ -206,6 +206,40 @@ const FASSADEN = {
   bw6: { at: [[5708, 5291]], w: 0xf5f4f0, rc: 0x5d6871, r: 0 },
   bw7: { at: [[5731, 5249]], w: 0xf5f4f0, rc: 0x41464c, r: 0, dg: 0xf5f4f0 },
   bw8: { at: [[5793, 5302]], w: 0xf4f4f1, rc: 0x4d565e, r: 0, dg: 0xf4f4f1 },
+  // ---- Ifflinger Weg, unterer Teil: weiß unter Ziegeln, Wohngeschoss mit Balkon zum Tal
+  il1: { at: [[5752, 5452]], w: 0xf4f3ef, r: 0, S: { f: [[3.4, 1.3, 1.2, [0.3, 0.7]], [0.8, 1.2, 1, [0.7]]], t: [['b', 0.42, 1, 2.1, 0x5a3a28, { g: 1 }]] } },
+  il2: { at: [[5779, 5454]], w: 0xf4f3ef, r: 0, S: { f: [[3.2, 2.2, 2, [0.14, 0.42]], [3.7, 1.4, 1.2, [0.7, 0.88]], [0.9, 1.2, 0.9, [0.7, 0.88]]], t: [['b', 0.2, 1.4, 2.1, 0x5a3a28, { g: 1 }]], b: [[0, 0.58, 2.9, 1.5, 0x4a2e24]] } },
+  il3: { at: [[5807, 5458]], w: 0xf4f3ef, r: 0, S: { f: [[3.6, 1.7, 1.3, 5, { k: 2 }], [0.6, 2.4, 1.9, [0.3]], [0.9, 1.2, 1, [0.72, 0.88]]], w: [[0.2, 2.7, 0.08, 0.52, 0x8f8a80]] } },
+  il4: { at: [[5834, 5460]], w: 0xf4f3ef, r: 0, S: { f: [[3.2, 2.4, 2, [0.14, 0.4]], [3.7, 1.2, 1.2, [0.68, 0.88]], [0.9, 1.1, 1, [0.14, 0.4, 0.9]]], t: [['b', 0.68, 1, 2.1, 0x4a3a30, { g: 1 }]], b: [[0, 0.58, 2.9, 1.5, 0x4a2e24]] } },
+  il5: { at: [[5856, 5456]], w: 0xf4f3ef, r: 0, S: { f: [[3.2, 2.4, 2, [0.14, 0.42]], [3.7, 1.3, 1.2, [0.72, 0.9]], [0.9, 1.2, 0.9, [0.2, 0.75]]], b: [[0, 0.6, 2.9, 1.5, 0x4a2e24]] } },
+  il6: { at: [[5883, 5464]], w: 0xf4f3ef, r: 0, S: { f: [[3.4, 2.2, 2, [0.14, 0.42]], [3.9, 1.3, 1.2, [0.78]]], t: [['b', 0.76, 2.6, 2.1, 0x5a2f28]], b: [[0, 0.62, 3.1, 1.6, 0x8d8a86, { m: 0 }]] } },
+  il7: { at: [[5906, 5454]], w: 0xf4f3ef, r: 0, S: { f: [[3.2, 2.4, 2, [0.12, 0.34]], [3.7, 1.7, 1.2, [0.62, 0.85]], [0.8, 1.5, 1.1, [0.15, 0.4, 0.65]]], b: [[0, 0.48, 2.9, 1.5, 0x4a2e24]] } },
+  il8: { at: [[5896, 5434]], w: 0xf4f3ef, r: 0, dg: 0xf4f3ef, S: { f: [[3.4, 1.4, 1.2, [0.2, 0.38]], [3.4, 1.8, 1.5, [0.8]], [0.8, 1.5, 1.2, [0.2, 0.38, 0.8]]] } },
+  il9: { at: [[5935, 5436]], w: 0xf4f3ef, r: 0, S: { f: [[3.2, 1.6, 1.3, [0.48]], [0.8, 1.1, 1, [0.3, 0.6]]], b: [[0.05, 0.4, 2.8, 1.4, 0x4a2e24]] } },
+  ir2: { at: [[5811, 5489]], w: 0xf4f3ef, r: 0, S: { f: [[3.8, 1.3, 1.2, [0.12, 0.34, 0.54, 0.7], { k: 2 }], [1.1, 1.2, 1, [0.12, 0.34, 0.54, 0.7], { k: 2 }]] } },
+  ir3: { at: [[5836, 5491]], w: 0xf4f3ef, r: 0, S: { f: [[3.4, 2.6, 2, [0.12]], [3.9, 2.4, 1.3, [0.42]], [3.9, 1.6, 1.2, [0.66]], [1, 1.5, 1.2, [0.4, 0.66]], [0.6, 2.2, 1.9, [0.12]]], b: [[0, 0.24, 3.1, 1.3, 0xe6e3dc, { m: 0 }]] } },
+  ir4: { at: [[5855, 5493]], w: 0xf4f3ef, r: 0, sd: [[1, -0.9, 13.4, 11.2, 5.1, 5.1, 8.1], [-7.7, 0.4, 4.2, 9, 5, 4.8, 7.2]], S: { f: [[3.1, 2.2, 1.5, [0.2]], [2.9, 3.4, 2, [0.48]], [0.8, 1.2, 1, [0.2, 0.48]]], b: [[0.32, 0.72, 2.6, 1.7, 0xdfe8dc, { m: 0, da: 2.3, dc: 0xcfe0d2, sc: 0xe8e8e4 }]] }, N: { f: [[1.4, 1.2, 1.1, 4]] } },
+  ir5: { at: [[5885, 5495]], w: 0xf4f3ef, r: 0, dg: 0xf4f3ef, S: { f: [[3.4, 2.2, 2, [0.1, 0.28, 0.44]], [3.8, 1.6, 1.2, [0.62]], [1, 1.5, 1.1, [0.62]], [0.6, 2.2, 1.9, [0.15, 0.38]]], b: [[0, 0.54, 3.1, 1.5, 0xc9b7a6]] } },
+  ir6: { at: [[5913, 5497]], w: 0xf4f3ef, r: 0, S: { f: [[3.4, 2.2, 2, [0.12, 0.38]], [3.9, 1.2, 1.2, [0.66, 0.88]], [1.1, 1.2, 1, [0.12, 0.38, 0.66, 0.88]]], b: [[0, 0.54, 3.1, 1.5, 0x4a2e24]] } },
+  ir7: { at: [[5934, 5503]], w: 0xf4f3ef, r: 0, S: { f: [[3.2, 2.2, 2, [0.14, 0.36]], [3.7, 1.2, 1.2, [0.62]], [0.9, 1.2, 1, [0.14, 0.36, 0.62]]], b: [[0, 0.5, 2.9, 1.5, 0x7a4a38]] } },
+  // ---- Ifflinger Weg, oberer Teil und Kehre
+  io1: { at: [[5396, 5403]], w: 0xf4f3ef, r: 0, S: { f: [[0.8, 1.2, 1.1, [0.3, 0.7], { k: 2 }], [3.7, 0.8, 0.9, [0.5], { fc: 0xf4f2ec }]], w: [[2.9, 99, 0, 1, 0x43291f, 14]] } },
+  io2: { at: [[5384, 5384]], w: 0xf4f3ef, r: 0, dg: 0x7a4630, S: { f: [[0.9, 1.2, 1.1, [0.2, 0.5]], [3.2, 1.6, 1.3, [0.3]]] }, O: { f: [[3.2, 1.4, 1.4, [0.3, 0.48]], [0.9, 1.6, 1.3, [0.3, 0.7]]], b: [[0.05, 0.95, 2.6, 1.3, 0x5b2a22]] } },
+  io3: { at: [[5374, 5405]], w: 0xf6f6f3, dc: 0x6d82ab, r: 0, S: { f: [[3.3, 1.6, 1.8, [0.5]], [0.5, 1.6, 1.9, [0.5]]] } },
+  io4: { at: [[5405, 5367], [5397, 5358]], w: 0xf5e9c9, r: 0, S: { f: [[3.6, 1.6, 1.9, [0.5], { k: 2 }], [0.9, 1, 1.2, [0.2]], [0.6, 0.8, 1.8, [0.42, 0.54]], [0.9, 1.5, 1.3, [0.78]]], b: [[0.3, 0.7, 3.2, 1.2, 0x6b2a22]] } },
+  io5: { at: [[5366, 5451]], w: 0xf4f3ef, r: 0, S: { f: [[3.4, 1.5, 1.4, [0.2, 0.5, 0.8]], [0.8, 1.4, 1.2, [0.2, 0.5, 0.8]]], b: [[0.04, 0.96, 2.8, 1.2, 0x9a5a2c]] } },
+  io6: { at: [[5391, 5484]], w: 0xf4f3ef, r: 0, S: { f: [[3.4, 1.3, 1.2, 4], [0.8, 1.2, 1.1, 4]] } },
+  io7: { at: [[5365, 5259]], w: 0xf4f3ef, r: 0, S: { f: [[3.3, 2.2, 2, [0.2]], [3.4, 1.2, 1, [0.68]]], t: [['b', 0.62, 2.5, 2.1, 0x6a2a26], ['b', 0.84, 2.5, 2.1, 0x6a2a26]], b: [[0, 0.99, 2.8, 1.5, 0x4a3a34]] } },
+  io8: { at: [[5395, 5253]], w: 0xf4f3ef, r: 0, S: { f: [[3.3, 2.2, 2, [0.15, 0.36]], [3.7, 1.4, 1.2, [0.65, 0.88]], [0.9, 1.3, 1.1, [0.2, 0.5, 0.8]]], b: [[0, 0.5, 2.9, 1.5, 0x5a4a42]] } },
+  io9: { at: [[5340, 5283]], w: 0xf4f3ef, r: 0, O: { f: [[3.2, 1.8, 1.4, [0.2, 0.5, 0.8]], [0.8, 1.4, 1.1, [0.3, 0.7]]], b: [[0.05, 0.6, 2.7, 1.3, 0x4a2e24]] } },
+  io10: { at: [[5341, 5305]], w: 0xf4f3ef, r: 0, S: { f: [[3.2, 1.8, 1.9, [0.3, 0.65]], [0.8, 1.5, 1.2, [0.3, 0.7]]], b: [[0.1, 0.9, 2.8, 1.4, 0xd5d3cd, { m: 0 }]] } },
+  io11: { at: [[5344, 5329]], w: 0xf4f3ef, r: 0, S: { f: [[0.8, 1.5, 1.2, [0.4, 0.7]]] } },
+  // Garagen dort: braune Tore zur Straße
+  ig1: { at: [[5411, 5488]], w: 0xf4f3ef, r: 0, alle: 1, S: { t: [['b', 0.5, 2.6, 2.05, 0x4a3026]] } },
+  ig2: { at: [[5421, 5488]], w: 0xf4f3ef, r: 0, alle: 1, S: { t: [['b', 0.45, 2.2, 1.6, 0x4a3026]] } },
+  ig3: { at: [[5438.9, 5491.7]], w: 0xf4f3ef, r: 0, alle: 1, S: { t: [['b', 0.5, 2.6, 2.05, 0x4a3026]] } },
+  ig4: { at: [[5458, 5489]], w: 0xf4f3ef, r: 0, alle: 1, S: { t: [['b', 0.5, 2.6, 2.05, 0x4a3026]] } },
+  ig5: { at: [[5469, 5482]], w: 0xf4f3ef, r: 0, alle: 1, S: { t: [['b', 0.27, 2.5, 2.05, 0x1f2022], ['b', 0.73, 2.5, 2.05, 0x1f2022]] } },
 };
 const FASSADE_AT = new Map(); // je Karte: umgerechnete Mitten
 
@@ -225,7 +259,7 @@ function fassadeAn(G, id, D, og, boden) {
   const A = og[0], sides = {}, raus = [];
   for (const o of og) {
     o.fa = { id, D, k: new Map() }; o.fo0 = o.fo0 || o.fo;
-    o.fo = D.sd ? { wc: 0, T: D.sd.map((q) => fassadeSattel(o, q, D.rc)) } : o.fo0;
+    o.fo = D.sd ? { wc: 0, T: D.sd.map((q) => fassadeSattel(o, q, D.rc)) } : D.dc ? { ...o.fo0, T: o.fo0.T.map((T) => ({ ...T, rc: D.dc })) } : o.fo0;
   }
   // die vier Seiten: Außennormale n, Richtung r nach rechts (von außen gesehen)
   let best = 0, bd = -2; for (let k = 0; k < 4; k++) { const a = A.rot + k * Math.PI / 2; if (-Math.sin(a) > bd) { bd = -Math.sin(a); best = a; } }

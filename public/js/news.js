@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.22.0', items: [
+    '🏘️ Der Ifflinger Weg in Fridingen ist nach Luftaufnahmen neu gebaut: das Terrassenhaus am Hang mit seinen gestuften Wohnungen und acht weitere Häuser in ihrer echten Form, dazu Fassaden, Balkone und Garagen der ganzen Straße',
+    '🏐 Die Sporthalle in Fridingen hat jetzt ihre richtige Form: helles Dach mit Lichtbändern und Solarfeld, dunkle Dachkante, Eingangsvorbau und daneben die vieleckige kleine Halle',
+    '🎉 Auch die alte Festhalle stimmt: Giebel mit den hohen Fenstern, Anbauten und der dunkle Turm',
+  ] },
   { v: '3.21.0', items: [
     '⚽ Der Sportplatz an der Donau in Fridingen ist da: Hauptplatz und Trainingsplatz mit allen Linien, Tore, Flutlicht, Ballfangnetz, Bande, Sitzblöcke und Unterstände, daneben das Sportheim in seiner echten Form',
     '🏡 Der Barbaraweg in Fridingen ist nach Luftaufnahmen neu gebaut: das Holzhaus mit Glasfront, Naturbecken, Holzdeck und Garage unter Kiesdach, dazu neun Häuser und Garagen ringsum',
