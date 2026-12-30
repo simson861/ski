@@ -10,7 +10,7 @@ const QUAL = {
   ultra:   { name: 'Ultra', fol: 340, coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, haus: 2400, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
-const HANGHAUS = new Set(['knopf_f', 'tor_f', 'licht_f', 'buehne_f', 'schlossh_f']); // stecken tief im Hang: Die feste Nullhöhe gilt, auch wenn der Boden bergseits viel höher liegt
+const HANGHAUS = new Set(['knopf_f', 'tor_f', 'licht_f', 'buehne_f', 'schlossh_f', 'bang_f']); // stecken tief im Hang: Die feste Nullhöhe gilt, auch wenn der Boden bergseits viel höher liegt
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
 const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // coarse: ab dieser Entfernung (m) zeichnen Geländekacheln des feinen Netzes (mesh 2) nur jeden zweiten Punkt – in der
@@ -6230,7 +6230,7 @@ const S3 = {
     this.bgEnd = performance.now() + BG_MS; // ab hier teilen sich alle Nachlader die Zeit (bgUntil)
     if (this.cutPending && this.G) this.syncCuts(); // Böschungen in Portionen fertig bauen
     if (!this.G) { this.bgEnd = 0; return; }
-    if (this.tnLost) { FX.bakeTiles(); this.buildNoiseTex(); FX.bakeErosion(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); }
+    if (this.tnLost) { FX.bakeTiles(); this.buildNoiseTex(); FX.bakeErosion(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); this.sportNeu(); }
     // neuer Tag: Pistenbänder neu einfärben (Schneehöhe, Präparierung); die Bodentextur nur, wenn sich die Tiefschneespuren geändert haben
     if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; if (this.trackSig() !== this.tracksSig) this.tracksDirty = true; else this.ribbonsDirty = true; }
     this.onSeason();
@@ -6242,7 +6242,7 @@ const S3 = {
     if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }
     this.updateLiftLod();
     this.updateTownDetail();
-    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.gruenStep(); this.kleinStep(); this.autoStep();
+    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.gruenStep(); this.kleinStep(); this.sportStep(); this.autoStep();
     this.bgEnd = 0;
     this.updateLighting(dt);
     this.updateShadowCasters();

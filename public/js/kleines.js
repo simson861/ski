@@ -38,6 +38,8 @@ const KLEIN = {
   // Zusatz bei bildstock: k größere Kapelle, offen nach Osten
   bildstock: [[7117,6763], [5939,4640], [7015,6064], [6016,3955], [6798,6059], [7003,6069], [7446,4343], [5386,7161.5,'k']],
   // Zusatz bei stein: e trauernder Engel, sonst Gedenkstein
+  // Barbaraweg: helle Felsbrocken am Straßenrand vor den Gärten (Zusatz: Größe)
+  brocken: [[5731.8,5317.5,0.5], [5733.6,5320,0.45], [5735.6,5322.2,0.6], [5738,5324.6,0.5], [5740.6,5326.6,0.45], [5743.5,5328,0.6], [5746.6,5328.8,0.5], [5750,5329.2,0.45], [5753.4,5329.2,0.55], [5757,5328.8,0.5], [5760.6,5328.2,0.45], [5764,5327.4,0.5], [5767.4,5326.6,0.45], [5770.8,5325.9,0.5], [5742.2,5322.4,0.8], [5752.4,5322.6,0.75], [5782,5321.6,0.5], [5785.6,5320.2,0.5], [5788.8,5318.2,0.55], [5791.4,5315.6,0.5], [5767.8,5285.6,0.5], [5770.6,5286.2,0.55], [5773.4,5285.4,0.5], [5776,5284,0.5], [5764.8,5262.6,0.5], [5766.6,5266,0.5], [5768.8,5269.2,0.5]],
   stein: [[9050,5438], [7113,6761,'e'], [9049,5517], [8628,4640], [4937,5276], [5463,4726], [7916,4479]],
 };
 // Großes. hoch: 110-kV-Leitung (Gittermasten), mittel: 20-kV-Leitungen (Betonmasten), bahn: Fachwerkbrücken [x0, z0, x1, z1, Bogenhöhe]
@@ -188,6 +190,7 @@ const KLEIN_BAU = {
     for (let i = 0; i <= 16; i++) k.bx(0.03, 0.95, 0.03, -2.4 + i * 0.3, 0, 0.9, 0x2d3032); for (const y of [0.15, 0.92]) k.bx(4.8, 0.04, 0.04, 0, y, 0.9, 0x2d3032); for (let i = 0; i < 9; i++) k.geo(new THREE.IcosahedronGeometry(0.2, 0), [0xc83a5a, 0xf0ece4, 0x4b7a3a, 0xe0a030][i % 4], MT.PLAIN, -1.9 + i * 0.47, 0.3, 0.45, 0, 0, 0);
     k.bx(3.2, 0.07, 0.35, -1, 0.45, 2.3, 0x9a7044, MT.BOARD); for (const x of [-2.2, 0.2]) k.bx(0.12, 0.45, 0.3, x, 0, 2.3, 0x8b8578);
   },
+  brocken(k, h, a = 0.5) { k.fels(a, 0, a * 0.35, 0, 0.72, 0xc9c1ab); k.fels(a * 0.7, a * 1.5, a * 0.2, (h - 0.5) * 0.6, 0.7, 0xbab29c); },
   stein(k, h, art) {
     if (art === 'e') { // Engel, die Hände vor dem Gesicht
       const c = 0xc9c3b2; k.bx(0.95, 0.2, 0.7, 0, 0, 0, 0xa8a18f, MT.STONE); k.cy(0.26, 0.42, 1.25, 9, 0, 0.18, 0, c); k.cy(0.2, 0.27, 0.45, 9, 0, 1.38, 0, c); k.geo(new THREE.SphereGeometry(0.18, 9, 7), c, MT.PLAIN, 0, 1.98, 0.02, 0, 0, 0); k.bx(0.34, 0.3, 0.12, 0, 1.75, -0.14, 0xb0a894);
@@ -292,7 +295,7 @@ Object.assign(S3, {
   // wo keine Bäume gezeichnet werden: Bahnbrücken, Wehr, Turm und Bühne (buildTrees)
   kleinMarken(mark) {
     if (!this.kleinPrep()) return; const um = CURMAP.id === 'donautal' ? (q) => q : friUm, li = (a, b, r) => { a = um(a); b = um(b); const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5); for (let i = 0; i <= n; i++) mark(lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n), r); };
-    for (const [a, b, c, d] of KLEIN_FERN.bahn) li([a, b], [c, d], 5); li([6699, 4871], [6738, 4917], 3); li([6728, 4906], [6756, 4887], 5); li([6741, 4866], [6753, 4886], 5); li([6937, 4247], [6938, 4248], 7); li([6825, 5986], [6826, 5987], 5); li([7256, 5909], [7268, 5907], 8); li([7252, 5923], [7274, 5919], 7); li([6573, 6902], [6582, 6897], 4); li([7959, 4817], [7963, 4820], 4); li([5879, 6085], [5890, 6093], 4); li([5917, 6111], [5947, 6093], 9); li([5922, 6119], [5944, 6106], 9); li([5883, 6123], [5891, 6121], 3);
+    for (const [a, b, c, d] of KLEIN_FERN.bahn) li([a, b], [c, d], 5); li([6699, 4871], [6738, 4917], 3); li([6728, 4906], [6756, 4887], 5); li([6741, 4866], [6753, 4886], 5); li([6937, 4247], [6938, 4248], 7); li([6825, 5986], [6826, 5987], 5); li([7256, 5909], [7268, 5907], 8); li([7252, 5923], [7274, 5919], 7); li([6573, 6902], [6582, 6897], 4); li([7959, 4817], [7963, 4820], 4); li([5879, 6085], [5890, 6093], 4); this.sportMarken(mark); li([5917, 6111], [5947, 6093], 9); li([5922, 6119], [5944, 6106], 9); li([5883, 6123], [5891, 6121], 3);
   },
   // Lage eines Gegenstands: neben der Fahrbahn, Vorderseite zur Straße oder talwärts
   kleinOrt(e) {
@@ -362,6 +365,7 @@ Object.assign(S3, {
     }
     const t = um([6937.7, 4247.2]); if (drin(t) && frei(t[0], t[1])) kleinTurm(k.an(t[0], th(G, t[0], t[1]), t[1], 0.08));
     { const p = um([6741, 4897]); if (drin(p) && frei(p[0], p[1])) kleinWehr(k, um, G); const q = um([7265, 5905]); if (drin(q) && frei(q[0], q[1])) kleinBuehne(k, um, G, this); }
+    this.sportBau(k, dr, grp);
     if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); }
     if (dr.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(dr, 3)); grp.add(new THREE.LineSegments(g, this.kleinDraht || (this.kleinDraht = new THREE.LineBasicMaterial({ color: 0x4a4f52, transparent: true, opacity: 0.55, depthWrite: false })))); }
     grp.updateMatrixWorld(true); grp.traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true;

@@ -225,6 +225,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/formen.js` | Ortshäuser in ihrer echten Form (Grundriss, Dach, Gauben, Kamine, Solarfelder) aus `M.formen` |
 | `js/boden.js` | Boden und Grün der Orte nach dem Luftbild: Asphalt, Pflaster, Höfe, Rasen, Hecken, Bäume, Brücken, geparkte Autos (`data/maps/<id>.boden`) |
 | `js/fassaden.js` | Fassaden echter Häuser (Fenster, Läden, Tore, Fachwerk, Farben) auf den Formen aus `formen.js` |
+| `js/sportplatz.js` | Sportplatz in Fridingen: Rasen mit Linien als Bild auf dem Gelände, Tore, Flutlicht, Netz, Bande, Unterstände |
 | `js/kleines.js` | Kleinteile echter Orte: Wegkreuze, Bänke, Laternen, Haltestellen, Strommasten, Bahnbrücken, Donauwehr, Aussichtsturm |
 | `js/beuron.js` | Kloster und Ort Beuron, Jägerhaus, Ziegelhütte, Burg Wildenstein, Ruine Kallenberg |
 | `js/fx.js` | Farbabstimmung, räumliche Wolken, Texturen für Fels, Nadeln und Erosion, Filmeffekte am Computer |

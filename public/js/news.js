@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.21.0', items: [
+    '⚽ Der Sportplatz an der Donau in Fridingen ist da: Hauptplatz und Trainingsplatz mit allen Linien, Tore, Flutlicht, Ballfangnetz, Bande, Sitzblöcke und Unterstände, daneben das Sportheim in seiner echten Form',
+    '🏡 Der Barbaraweg in Fridingen ist nach Luftaufnahmen neu gebaut: das Holzhaus mit Glasfront, Naturbecken, Holzdeck und Garage unter Kiesdach, dazu neun Häuser und Garagen ringsum',
+    '🌲 Neu nachgebaut: das Haus am Waldrand im Bangelt und die Schreinerei mit den Solarreihen auf dem Dach',
+    '🏀 Das rote Spielfeld an der Schule hat jetzt Wurfkreise, Basketballkörbe und seinen Geräteschuppen aus Holz',
+  ] },
   { v: '3.20.0', items: [
     '🏔️ Der Berggasthof am Knopfmacherfelsen steht jetzt in seiner echten Form oben an der Kante: mit Terrassen, Glasfronten, gemauertem Kamin, Pergolen und Spielplatz',
     '⛪ Neu gebaut: die Mattheiser Kapelle mit Rautenfachwerk, Sonnenuhr und grünem Türmchen und die offene Ölbergkapelle neben der Kirche in Fridingen',

@@ -45,6 +45,7 @@ function load(seed, part) {
     performance: { now: () => 0 },
   };
   const kl = path.join(DIR, 'kleines.js'); ctx.__klein = part === 'boden' && fs.existsSync(kl) ? fs.readFileSync(kl, 'utf8').match(/const (?:ALTFRID|KLEIN) = [\s\S]*?(?=\/\/ Straßenlaternen)/)[0] + ';({ KLEIN, KLEIN_FERN })' : ''; // nur die Ortslisten, nicht das Zeichnen
+  const sp = path.join(DIR, 'sportplatz.js'); ctx.__sport = part === 'boden' && fs.existsSync(sp) ? fs.readFileSync(sp, 'utf8').match(/const SPORT = (\{[\s\S]*?\n\});/)[1] : '';
   if (part === 'boden') { ctx.S3 = {}; ctx.__boden = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_CLIFF + '.boden'))); } // nur der Leser der Datei, nicht das Zeichnen
   vm.createContext(ctx);
   vm.runInContext(src, ctx, { filename: 'spiel.js' });
@@ -930,6 +931,11 @@ const HARNESS = String.raw`(() => {
       const K = eval('(() => {' + __klein.replace(';({', '; return ({') + '})()'), P = Object.values(K.KLEIN).flat(); b.klein = P.length;
       b.kleinWeg = P.filter((p) => !(p[0] > 0 && p[1] > 0 && p[0] < M.world && p[1] < M.world && Number.isFinite(th(G, p[0], p[1])))).length + K.KLEIN_FERN.weg.filter(([x, z]) => !G.decor.some((d) => Math.hypot(d.x - x, d.z - z) < 3)).length;
     }
+    if (__sport) { // Sportplatz: eben, kein lebender Baum und kein Haus auf dem Rasen
+      const P = eval('(' + __sport + ')'), [ux, uz] = P.u, auf = (x, z, r) => { const dx = x - P.m[0], dz = z - P.m[1]; return Math.abs(dx * ux + dz * uz) < P.B / 2 + r && Math.abs(dx * uz - dz * ux) < P.L / 2 + r; }, at = (a, c) => th(G, P.m[0] + ux * a + uz * c, P.m[1] + uz * a - ux * c), H = [];
+      for (let a = -32; a <= 32; a += 8) for (let c = -48; c <= 48; c += 8) H.push(at(a, c));
+      b.sportHub = Math.max(...H) - Math.min(...H); b.sport = G.decor.filter((d) => d.kind !== 'teil' && auf(d.x, d.z, 2)).length; for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k] && auf(G.trees[k * 4], G.trees[k * 4 + 1], 1)) b.sport++;
+    }
     b.stelle = [[6518, 5838], [6361, 5760], [6470, 5795]].map(([x, z]) => Maps.bodenAt(M, x, z));
     b.brueck = M.brueck.length; for (const q of M.brueck) { let w = 0; for (let i = 0; i <= 40; i++) for (const s of [-1, 0, 1]) { const x = (q[0] + (q[2] - q[0]) * i / 40) / 10, z = (q[1] + (q[3] - q[1]) * i / 40) / 10, l = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1, o = s * (q[4] / 20 + 2); if (Maps.bodenAt(M, x - (q[3] - q[1]) / l * o, z + (q[2] - q[0]) / l * o) === 8) w = 1; } if (!w) b.lose++; }
   }
@@ -1014,6 +1020,7 @@ check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' B�
 check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
 { const B = R.boden;
   if (B && B.fassade) check(!B.fassade.length, 'Fassaden: jeder Eintrag findet sein Haus', B.fassade.length ? 'ohne Haus: ' + B.fassade.join(', ') : 'alle zugeordnet');
+  if (B && B.sportHub != null) check(B.sport === 0 && B.sportHub < 2.5, 'Sportplatz: Rasen eben, ohne Haus und ohne lebenden Baum', B.sport + ' im Weg, Höhenunterschied ' + B.sportHub.toFixed(2) + ' m');
   if (B && B.klein) check(B.kleinWeg === 0, 'Kleinteile: alle auf der Karte, ersetzte Häuser vorhanden', B.klein + ' Stück, daneben ' + B.kleinWeg);
   check('Boden der Orte: jede Kachel lesbar, nur bekannte Beläge', B.n > 900 && B.bad === 0 && B.art[1] > 0 && B.art[2] > 0 && B.art[5] > 0, B.n + ' Kacheln, fehlerhaft ' + B.bad);
   check('Boden der Orte: Pflaster in der Altstadt, Donau an ihrem Platz', (B.stelle[0] === 2 || B.stelle[0] === 7), 'Klassen ' + B.stelle.join(', '));

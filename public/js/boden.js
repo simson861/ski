@@ -284,7 +284,7 @@ Object.assign(S3, {
     const nh = T.h.length, n = nh + T.b.length, B = J.B, winter = this.G.season === 'winter';
     for (; J.i < n; J.i++) {
       const q = J.i < nh ? T.h[J.i] : T.b[J.i - nh], x = q[0], z = q[1], h1 = hash01(Math.round(x * 2), Math.round(z * 2), 71), h2 = hash01(Math.round(x * 2), Math.round(z * 2), 72);
-      if (this.ortFrei && !this.ortFrei(x, z)) continue;
+      if ((this.ortFrei && !this.ortFrei(x, z)) || !sportFrei(x, z)) continue;
       const F = winter ? (h1 < (J.i < nh ? 0.55 : 0.3) ? ORT.heckeWinter[0] : ORT.heckeWinter[1]) : ORT.hecke[Math.floor(h1 * ORT.hecke.length)];
       if (winter && J.i >= nh && F === ORT.heckeWinter[1] && q[2] < 1) continue; // kleine kahle Sträucher verschwinden im Schnee
       if (J.i < nh) this.heckeBau(B, q, F, h2); else this.buschBau(B, q, F, h1, h2);
