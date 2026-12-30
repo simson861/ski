@@ -10,6 +10,7 @@ const QUAL = {
   ultra:   { name: 'Ultra', fol: 340, coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, haus: 2400, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
+const HANGHAUS = new Set(['knopf_f', 'tor_f', 'licht_f', 'buehne_f', 'schlossh_f']); // stecken tief im Hang: Die feste Nullhöhe gilt, auch wenn der Boden bergseits viel höher liegt
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
 const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // coarse: ab dieser Entfernung (m) zeichnen Geländekacheln des feinen Netzes (mesh 2) nur jeden zweiten Punkt – in der
@@ -1670,10 +1671,11 @@ const S3 = {
     // hält sie für Schnee und lässt sie mit ihm ausapern, sonst blieben weiße Striche auf aperem Boden). Schmaler als ein Bildpunkt:
     // so viel blasser, wie er schmaler ist (sonst wären sie aus der Ferne breite Striche).
     if (M.tracks && M.tracks.length) {
-      const tw = TRACK_W * k, a = Math.min(1, tw), path = () => { x.beginPath(); for (const t of M.tracks) { x.moveTo(t[1] * k, t[2] * k); for (let i = 3; i + 1 < t.length; i += 2) x.lineTo(t[i] * k, t[i + 1] * k); } };
+      const tw = TRACK_W * k, a = Math.min(1, tw), fest = this.wegFest(), path = (q) => { x.beginPath(); for (const t of M.tracks) { if ((t[0] === 1 && fest) !== !!q) continue; x.moveTo(t[1] * k, t[2] * k); for (let i = 3; i + 1 < t.length; i += 2) x.lineTo(t[i] * k, t[i + 1] * k); } };
       x.lineWidth = Math.max(1, tw); x.strokeStyle = winter ? `rgba(222,227,238,${(0.6 * a).toFixed(3)})` : `rgba(184,174,146,${(0.85 * a).toFixed(3)})`;
       path(); x.stroke();
       if (!winter && tw >= 2.4) { x.lineWidth = tw * 0.25; x.strokeStyle = 'rgba(112,140,72,0.55)'; path(); x.stroke(); }
+      if (fest) { x.lineWidth = Math.max(1, tw * 1.05); x.strokeStyle = winter ? `rgba(222,227,238,${(0.6 * a).toFixed(3)})` : `rgba(158,155,146,${(0.95 * a).toFixed(3)})`; path(1); x.stroke(); }
     }
     // Schutthalden: heller Kalkschutt mit weichem Rand, dunklere Streifen zum Tal; im Winter verschneit
     if (!winter) for (const P of HALDEN[M.id] || []) {
@@ -3046,7 +3048,7 @@ const S3 = {
       for (const d of s.items) {
         const ux = Math.cos(d.rot), uz = Math.sin(d.rot); let y = -Infinity;
         for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = i * d.w / 4, b = k * d.d / 4; y = Math.max(y, this.surfH(d.x + ux * a - uz * b, d.z + uz * a + ux * b)); }
-        if (d.y0 && y < d.y0 + (d.fh.startsWith('wild') ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
+        if (d.y0 && y < d.y0 + (d.fh.startsWith('wild') || HANGHAUS.has(d.fh) ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
         if (!(Math.abs(y - d.fy) < 0.02)) { d.fy = y; neu = true; }
       }
       if (!neu) continue;
@@ -4199,6 +4201,8 @@ const S3 = {
   ROAD_LIFT: [0.08, 0.1, 0.12, 0.14, 0.16],
   roadR() { return !CURMAP || this.lowMem || !this.Q.close ? 0 : Math.min(this.Q.coarse || 1000, 1200); },
   roadKind(k) { return k === 'tertiary' ? 2 : k === 'secondary' ? 3 : k === 'primary' || k === 'trunk' || k === 'motorway' ? 4 : 1; },
+  // Feldwege der Güte 1 sind rund um Fridingen asphaltiert (OSM surface), sonst Schotter mit Grasnarbe
+  wegFest() { return !!CURMAP && (CURMAP.id === 'donautal' || CURMAP.id === 'fridingen'); },
   buildRoads() {
     this.dropRoads();
     const M = CURMAP; if (!M) return; // Kachellisten auch auf „Niedrig“: ein Wechsel der Stufe braucht sie
@@ -4216,7 +4220,7 @@ const S3 = {
       }
     };
     for (const r of M.roads) add(r.p, this.roadKind(r.k), r.w / 2);
-    for (const t of M.tracks || []) { const p = []; for (let i = 1; i + 1 < t.length; i += 2) p.push([t[i], t[i + 1]]); add(p, 0, TRACK_W / 2); }
+    for (const t of M.tracks || []) { const p = []; for (let i = 1; i + 1 < t.length; i += 2) p.push([t[i], t[i + 1]]); add(p, t[0] === 1 && this.wegFest() ? 1 : 0, TRACK_W / 2); }
     this.roadT = tiles.map((list, i) => ({ list, x: ((i % RT) + 0.5) * TS, z: (Math.floor(i / RT) + 0.5) * TS, half: TS * 0.71, mesh: null, key: '' }));
     this.roadGroup = new THREE.Group(); this.root.add(this.roadGroup);
     this.roadVer = (this.roadVer || 0) + 1;

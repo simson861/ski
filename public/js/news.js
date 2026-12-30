@@ -3,6 +3,15 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.20.0', items: [
+    '🏔️ Der Berggasthof am Knopfmacherfelsen steht jetzt in seiner echten Form oben an der Kante: mit Terrassen, Glasfronten, gemauertem Kamin, Pergolen und Spielplatz',
+    '⛪ Neu gebaut: die Mattheiser Kapelle mit Rautenfachwerk, Sonnenuhr und grünem Türmchen und die offene Ölbergkapelle neben der Kirche in Fridingen',
+    '🎭 Die Naturbühne hat ihren richtigen Platz am Hang: gebogene Sitzreihen, Torhaus, Spielfläche auf Bruchsteinmauern und das lange Haus für Licht und Ton',
+    '🏰 Auf den Höhen liegen die Reste zweier Burgen: die Mauern des Alten Schlosses und die überwachsenen Wälle von Altfridingen',
+    '💧 An der Donauversickerung steht der Pavillon mit Gründach, runder Lattenwand und Schautafeln, am nördlichen Ortseingang die Tankstelle',
+    '🏡 Die Wohnhäuser rund um die Altstadt sehen echter aus: Haustüren und Garagen zeigen zur Straße, Terrassen und breite Fenster zum Garten, dazu Rollläden und Markisen',
+    '🚲 Asphaltierte Feldwege rund um Fridingen sind jetzt auch im Spiel asphaltiert',
+  ] },
   { v: '3.19.0', items: [
     '🏘️ Die Altstadt von Fridingen Haus für Haus: Rund 60 Gebäude haben jetzt ihre echten Fassaden mit Fachwerk, Fensterläden, Toren, Balkonen und den richtigen Farben',
     '📐 Der Boden in Fridingen und Mühlheim stimmt jetzt auf den Meter, nach der amtlichen Laservermessung: Gassen, Hänge und Ufer liegen so hoch wie in Wirklichkeit',

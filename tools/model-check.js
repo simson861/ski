@@ -191,7 +191,7 @@ const harness = `
   }
   check('Akja', [makeAkja()], 'akja'); check('Motorschlitten', [makeSnowmobile()], 'motorschlitten'); check('Geländewagen', [makeRescueCar()], 'gelaendewagen');
   for (let k = 0; k < TREE_KINDS; k++) for (const w of [false, true]) check('Füllbaum ' + k + (w ? ' Winter' : ' Sommer'), [makeTreeFill(k, w)], 'baumFuell', false);
-  for (const id in STADT) { const m = STADT[id](), f = fridFern(id); check('Haus ' + id, [m.body, m.roof, m.win], id === 'hinteres_m' || id === 'pilger_o' ? 'hausGross' : 'hausEcht', false); check('Haus ' + id + ' fern', [f.body, f.roof, f.win], 'hausFern', false); }
+  for (const id in STADT) { const m = STADT[id](), f = fridFern(id); check('Haus ' + id, [m.body, m.roof, m.win], ['hinteres_m', 'pilger_o', 'knopf_f'].includes(id) ? 'hausGross' : 'hausEcht', false); check('Haus ' + id + ' fern', [f.body, f.roof, f.win], 'hausFern', false); }
   check('Laubbusch', [makeShrub()], 'busch', false);
   check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
   // Stationen: nur Dreiecksgrenze (Schilder, Säulen und Laternen stehen absichtlich frei)

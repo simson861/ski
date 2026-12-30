@@ -44,7 +44,7 @@ function load(seed, part) {
     btoa: (x) => Buffer.from(x, 'binary').toString('base64'), atob: (x) => Buffer.from(x, 'base64').toString('binary'),
     performance: { now: () => 0 },
   };
-  const kl = path.join(DIR, 'kleines.js'); ctx.__klein = part === 'boden' && fs.existsSync(kl) ? fs.readFileSync(kl, 'utf8').match(/const KLEIN = \{[\s\S]*?(?=\/\/ Straßenlaternen)/)[0] + ';({ KLEIN, KLEIN_FERN })' : ''; // nur die Ortslisten, nicht das Zeichnen
+  const kl = path.join(DIR, 'kleines.js'); ctx.__klein = part === 'boden' && fs.existsSync(kl) ? fs.readFileSync(kl, 'utf8').match(/const (?:ALTFRID|KLEIN) = [\s\S]*?(?=\/\/ Straßenlaternen)/)[0] + ';({ KLEIN, KLEIN_FERN })' : ''; // nur die Ortslisten, nicht das Zeichnen
   if (part === 'boden') { ctx.S3 = {}; ctx.__boden = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_CLIFF + '.boden'))); } // nur der Leser der Datei, nicht das Zeichnen
   vm.createContext(ctx);
   vm.runInContext(src, ctx, { filename: 'spiel.js' });

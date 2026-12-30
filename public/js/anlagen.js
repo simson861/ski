@@ -58,6 +58,35 @@ const anPult = (h, a, b) => { h.e = [a, b]; h.f = Math.max(a, b); h.v = (b > a ?
 const anSt = (h, n, x0, x1, z, y0, y1, c, w = 0.24) => { for (const x of beN(n, x0, x1)) anQ(h, x - w / 2, x + w / 2, y0, y1, z - w / 2, z + w / 2, c, MT.PLAIN, h.B, false); };
 // Platz als niedriges Podest mit Farbe
 function anPl(h, x0, x1, z0, z1, y, c, rand = AN.beton) { anQ(h, x0, x1, -h.tief, y, z0, z1, rand, MT.PLAIN, h.B, false); anP(h, x0, x1, z0, z1, y, c); }
+// Vieleck um u nach außen versetzt (Reihenfolge wie beMauer: Nord → West → Süd → Ost)
+function anVer(P, u) {
+  const n = P.length, N = P.map((a, i) => { const b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
+  return P.map((p, i) => { const a = N[(i + n - 1) % n], b = N[i], d = u / Math.max(0.35, 1 + a[0] * b[0] + a[1] * b[1]); return [p[0] + (a[0] + b[0]) * d, p[1] + (a[1] + b[1]) * d]; });
+}
+// Körper über einem Vieleck: Wände bis zur Dachfläche Y (Zahl oder Funktion von x, z), darauf eine Dachplatte mit Kante
+function anVk(h, P, y0, Y, c, o = {}) {
+  const y = typeof Y === 'number' ? () => Y : Y, n = P.length, B = h.B; B.mt(o.m ?? MT.PLASTER);
+  for (let i = 0; i < n; i++) { if (o.nur && !o.nur.includes(i)) continue; const a = P[i], b = P[(i + 1) % n]; h.fl(B, [h.w3(a[0], y0, a[1]), h.w3(b[0], y0, b[1]), h.w3(b[0], y(...b), b[1]), h.w3(a[0], y(...a), a[1])], c); }
+  if (o.dach == null) { B.mt(MT.PLAIN); return P; }
+  const Q = anVer(P, o.u ?? 0.3), t = o.t ?? 0.35, br = o.br ?? 0x8296a3; B.mt(MT.PLAIN);
+  for (let i = 0; i < n; i++) { const a = Q[i], b = Q[(i + 1) % n]; h.fl(B, [h.w3(a[0], y(...a) - 0.1, a[1]), h.w3(b[0], y(...b) - 0.1, b[1]), h.w3(b[0], y(...b) + t, b[1]), h.w3(a[0], y(...a) + t, a[1])], br); }
+  if ((o.u ?? 0.3) > 0.4) h.fl(B, Q.slice().reverse().map(([x, z]) => h.w3(x, y(x, z) - 0.1, z)), o.un ?? br);
+  h.R.mt(o.dm ?? MT.PLATZ); h.fl(h.R, Q.map(([x, z]) => h.w3(x, y(x, z) + t, z)), o.dach); h.R.mt(MT.PLAIN); return P;
+}
+// Bruchsteinmauerwerk als Quader: unregelmäßige Steine auf dunkler Fuge (nur für kleine, auffällige Bauteile wie den Kamin)
+function anBruch(h, x0, x1, y0, y1, z0, z1, F = [0xb9b2a4, 0xa39c8f, 0xcac4b7, 0x938a7c], g = 0.5) {
+  anQ(h, x0, x1, y0, y1, z0, z1, 0x877e70, MT.PLASTER); const B = h.B; B.mt(MT.PLAIN); let n = 1;
+  for (const [a, b] of [[[x0, z1], [x1, z1]], [[x1, z0], [x0, z0]], [[x1, z1], [x1, z0]], [[x0, z0], [x0, z1]]]) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, P = (u, y) => h.w3(a[0] + ux * u - uz * 0.03, y, a[1] + uz * u + ux * 0.03);
+    for (let y = Math.max(y0, 0); y < y1 - 0.1; ) { const hh = Math.min(g * (0.7 + (n * 29 % 13) / 20), y1 - y); for (let u = 0; u < L - 0.05; ) { n++; let w = g * (0.8 + (n * 17 % 11) / 9); if (L - u - w < 0.2) w = L - u; const j = (n * 7 % 5) * 0.012; h.fl(B, [P(u + 0.03, y + 0.03 + j), P(u + w - 0.03, y + 0.03), P(u + w - 0.04, y + hh - 0.02 - j), P(u + 0.04 + j, y + hh - 0.02)], F[n * 13 % 7 % F.length]); u += w; } y += hh; }
+  }
+}
+// Findling: kantiger Block aus wenigen Flächen
+const anFind = (h, x, y, z, r, i, c) => { const p = h.w3(x, y, z), k = (i * 37 % 11) / 11; h.B.mt(MT.PLAIN).cyl(r * (0.45 + k * 0.25), r, r * (1 + k * 0.5), 5, p[0], p[1], p[2], c ?? [0xa9a59b, 0x97938a, 0xb7b2a6][i % 3], (k - 0.5) * 0.5, (k - 0.4) * 0.6, i * 1.7); };
+// Sonnenschirm, offen oder geschlossen
+const anSchirm = (h, x, y, z, c, zu) => { const p = h.w3(x, y, z); h.B.mt(MT.PLAIN).cyl(0.04, 0.04, 2.7, 5, p[0], p[1], p[2], 0xd0d0cc); if (zu) h.B.cone(0.22, 1.9, 6, p[0], p[1] + 1, p[2], c); else h.B.cone(1.8, 0.6, 8, p[0], p[1] + 2.2, p[2], c); };
+// Tisch mit vier Stühlen
+const anTisch = (h, x, y, z, c = 0x9b9b98) => { anQ(h, x - 0.6, x + 0.6, y + 0.7, y + 0.76, z - 0.4, z + 0.4, c); anQ(h, x - 0.05, x + 0.05, y, y + 0.7, z - 0.05, z + 0.05, 0x6a6a68, MT.PLAIN, h.B, false); for (const [a, b] of [[-0.35, -0.7], [0.35, -0.7], [-0.35, 0.7], [0.35, 0.7]]) { anQ(h, x + a - 0.2, x + a + 0.2, y + 0.4, y + 0.46, z + b - 0.2, z + b + 0.2, 0x3b3d40); anQ(h, x + a - 0.2, x + a + 0.2, y + 0.4, y + 0.85, z + b * 1.28 - 0.03, z + b * 1.28 + 0.03, 0x3b3d40); } };
 // Tennisfeld: Mitte, Länge entlang x; Linien und Netz
 function anTennis(h, cx, cz, y, c) {
   const l = 11.9, w = 5.5, L = (a, b, d, e) => anP(h, cx + a, cx + b, cz + d, cz + e, y + 0.05, 0xf2f0ea); if (c != null) anP(h, cx - l - 1.5, cx + l + 1.5, cz - w - 1.5, cz + w + 1.5, y + 0.02, c);
@@ -299,6 +328,119 @@ const ANLAGEN = {
     beF(t, 2, [-2.2, 0, 2.2], 3.6, 0.95, 1.25, { ...fe, s: gr }); beF(t, 2, [-2.2, -1.1], 1.1, 0.95, 1.3, fe); beF(t, 2, [-0.8, 0.8], 6.5, 0.8, 1, { ...fe, s: gr }); t.to(2, 2, 1.1, 2.2, 0x5a4232, { y: 0.6 }); { const p = t.w3(6.2, 0, -2); B.box(2, 0.6, 1.6, p[0], -0.1, p[2], 0x9a9a96); t.ka(B, 2, 2, 3, 1.9, 0.12, 0, 1.2, 0x6b4a34); }
     for (const s of [0, 2]) for (const y of [1.1, 3.6]) beF(h, s, [-6, -2, 2, 6].map((u) => (s ? u * 0.8 : u)), y, 1, 1.25, { ...fe, s: gr }); beF(h, 2, [-1.6, 1.6], 6.8, 0.9, 1.1, { ...fe, s: gr }); beF(h, 3, [0], 8.2, 0.8, 0.9, fe); h.kamin(-1, 0.5); return h.fertig();
   },
+  // ---------- Berggasthof am Knopfmacherfelsen, Mattheiser Kapelle, Tankstelle, Naturbühne ----------
+  // Berggasthof: geschwungenes Obergeschoss mit blaugrauer Schalung über der verglasten Gaststube, Kamin aus Bruchstein vor der weißen
+  // Nordwand, dahinter verwinkelte Flügel; Terrasse mit Laternenpfosten und Glasdach über einer Böschung aus Felsblöcken (Osten = +x)
+  knopf_f() {
+    const h = an('knopf_f', 5), B = h.B, K = (...l) => l.map((p) => h.P(...p)), w = 0xf2f1ec, bl = 0x7f97a6, br = 0xa6bcc9, hg = 0x9aa2a6, dg = 0x6b6e6e, gn = 0x8c9a72, kf = 0xf4f4f1;
+    const fw = (a, b, y, n, x = 1, hh = 1.2, o = {}) => { const t = beWand(h, a, b, 9), l = t.x - 0.9; beF(t, 0, beN(n, -l + l / n, l - l / n), y, x, hh, { at: 0, k: null, f: kf, r: 1, si: 0, ...o }); return t; };
+    // Obergeschoss: Bogen nach Osten
+    const U = K([7941.3, 4821.6], [7933.2, 4821], [7930.4, 4826], [7927.2, 4834.2], [7936, 4841.8], [7939.5, 4836.6], [7941.4, 4832], [7942.1, 4827]), Y = (x) => 8 + (x - 10) * 0.09;
+    anVk(h, U, -5, Y, w, { nur: [0, 1, 2, 3] }); anVk(h, U, 3.6, Y, bl, { nur: [4, 5, 6, 7], m: MT.BOARD, dach: hg, u: 0.55, br, t: 0.4 });
+    for (const [i, n] of [[4, 1], [5, 1], [6, 1], [7, 2]]) fw(U[i], U[(i + 1) % 8], 4.55, n, 1.3, 1.95, { n: 2 }); fw(U[2], U[3], 5.6, 2);
+    { const t = beWand(h, U[0], U[1], 9), l = 2.6; t.text(0, -l, 5.9, 'BERGHAUS', 0.62, 0x6e6257, 0); }
+    // Gaststube: Glasfront unter vorspringendem Dach mit hellblauer Blende, gelbe Markisen
+    const V = K([7937.4, 4844], [7942, 4838.6], [7944.7, 4833.6], [7946.1, 4828], [7946.3, 4822]), D = K([7938.4, 4844.9], [7943.2, 4839.3], [7946, 4834], [7947.5, 4828], [7947.7, 4822]), I = [U[4], U[5], U[6], U[7], U[0]];
+    for (let i = 0; i < 4; i++) {
+      const t = beWand(h, V[i], V[i + 1], 3.6), l = t.x, a = D[i], b = D[i + 1], p = I[i], q = I[i + 1], W = (e, y) => h.w3(e[0], y, e[1]); t.wf(B, 0, [[-l, -5], [l, -5], [l, 0.25], [-l, 0.25]], 0, 0xb9b7b0, 0); anB(t, 0, -l, l, 0.25, 3.1, 3, { f: kf, at: 0 }); t.wf(B, 0, [[-l, 2.45], [l, 2.45], [l, 2.6], [-l, 2.6]], 0.13, kf, 0); for (const u of [-l, -l / 3, l / 3]) t.ka(B, 0, u + 0.16, -0.2, 0.32, 3.7, 0, 0.24, kf, 0);
+      h.R.mt(MT.PLATZ); h.fl(h.R, [W(a, 4.05), W(b, 4.05), W(q, 4.75), W(p, 4.75)], dg); h.R.mt(MT.PLAIN); B.mt(MT.PLAIN); h.fl(B, [W(a, 3.5), W(b, 3.5), W(b, 4.35), W(a, 4.35)], 0xa3bac8); h.fl(B, [W(b, 4.35), W(b, 4.05), W(a, 4.05), W(a, 4.35)], 0xa3bac8); h.fl(B, [W(a, 3.5), W(p, 3.5), W(q, 3.5), W(b, 3.5)], 0xdfe5e8);
+      if (i < 3) { const c = beWand(h, a, b, 3), m = c.x - 0.2; B.mt(MT.PLAIN); for (const z of [0, 1]) { const Q = [c.w3(-m, 3.35, 0.02), c.w3(m, 3.35, 0.02), c.w3(m, 2.75, 2.1), c.w3(-m, 2.75, 2.1)]; h.fl(B, z ? Q : Q.reverse(), 0xe9b93c); } }
+    }
+    // Eingang im Norden: Fensterband mit blauen Pfosten, runde weiße Ecke
+    const E = K([7944.6, 4818.4], [7940, 4818.2], [7931.4, 4818], [7931.4, 4821.4], [7941.3, 4822], [7947.4, 4822.4], [7947.3, 4820.6], [7946.4, 4819.2]); anVk(h, E, -5, 3.35, w, { dach: 0x85898b, u: 0.45, t: 0.5, br });
+    { const t = beWand(h, E[1], E[2], 3.4), l = t.x - 0.2; B.mt(MT.PLAIN); t.wf(B, 0, [[-l, 0], [l, 0], [l, 3.2], [-l, 3.2]], 0.03, 0xcfd3d4, 0); anB(t, 0, -l, l, 0.9, 2.1, 8, { f: bl, at: 0, r: 2 }); t.to(0, 0.6, 1.7, 2.6, 0x35302b, { at: 0, gl: 1 }); for (let i = 0; i <= 8; i++) t.ka(B, 0, -l + i * l / 4, 0, 0.18, 3.2, 0, 0.16, bl, 0); }
+    { const t = beWand(h, E[4], E[5], 3.4); anB(t, 0, -2.6, 2.6, 0.2, 2.7, 3, { f: bl, at: 0 }); }
+    anBruch(h, 8.6, 11, 3.4, 9.9, -23.8, -22); { const p = h.w3(...((q) => [q[0], 9.8, q[1]])(h.P(7941.3, 4820.6))); B.cyl(0.22, 0.22, 0.7, 6, p[0], p[1], p[2], 0x6d6a66); const q = h.w3(...((q) => [q[0], 3.4, q[1]])(h.P(7945, 4823.4))); B.cyl(0.24, 0.24, 3.4, 6, q[0], q[1], q[2], 0x8d8a85); }
+    // Flügel im Westen und Süden
+    const F = (P, H, c, o = {}) => anVk(h, P, -5, H, o.w ?? w, { br, t: 0.3, ...o, dach: c }), H1 = (x, z) => 8.9 - 0.12 * ((x + 7.5) * 0.65 + (z + 6.5) * 0.76);
+    const W = F(K([7927, 4834.2], [7921.3, 4839.6], [7930, 4849.6], [7936, 4841.9]), H1, 0x777b7c, { u: 0.5 }); fw(W[2], W[3], 5.35, 4); fw(W[1], W[2], 6.4, 2, 1, 1); fw(W[0], W[1], 6.5, 2, 1, 1.1);
+    const N = F(K([7930, 4826], [7922.3, 4823.8], [7919.8, 4831], [7926.6, 4834.2]), 5.3, 0x8f979b); fw(N[0], N[1], 3, 2, 1.2, 1.1); fw(N[1], N[2], 3.6, 2, 1.1, 1);
+    const O = F(K([7914.8, 4829.3], [7912.5, 4834.2], [7920.5, 4838], [7926.3, 4834.3]), 5.7, 0x8f979b); fw(O[0], O[1], 3.9, 1); { const t = beWand(h, O[3], O[0], 6); t.to(0, 1.5, 2.6, 2.3, bl, { at: 0, y: 2.1 }); beF(t, 0, [-3.2], 3.4, 1.2, 1.1, { at: 0, k: null, f: kf, r: 1 }); }
+    const P1 = F(K([7912.5, 4834.2], [7908.8, 4844.3], [7917.8, 4847.3], [7921.3, 4838.4]), 6, dg); fw(P1[0], P1[1], 4.2, 3, 1.1, 1.1); const P2 = F(K([7909, 4844.6], [7903.6, 4855.2], [7912, 4859.2], [7917, 4848]), 7, 0x464544, { w: bl, m: MT.BOARD }); fw(P2[0], P2[1], 5, 4, 1.1, 1.2); fw(P2[1], P2[2], 4, 3, 1.1, 1.2);
+    F(K([7921.4, 4839], [7917.8, 4847.3], [7926.8, 4846]), 7, hg); const P3 = F(K([7926.6, 4845.6], [7916, 4853], [7925, 4862.3], [7934.6, 4854.4], [7930, 4849.6]), 6.2, 0x74777a); fw(P3[1], P3[2], 3.6, 4, 1.2, 1.4);
+    // neue Bauten mit begrünten Dächern, Dachterrasse und Becken
+    const C = F(K([7936, 4843.6], [7930, 4849.8], [7935.2, 4853.8], [7939.8, 4848.6]), 4.9, gn, { br: 0x5b5f62 }); const G = F(K([7942, 4841.4], [7937.8, 4845.8], [7946.2, 4853.8], [7950.6, 4847.6]), 3.7, gn, { br: 0x5b5f62, u: 0.6 }); { const t = beWand(h, G[2], G[3], 3.7); anB(t, 0, -t.x + 0.2, t.x - 0.2, 0.1, 3, 4, { f: 0x4c5054, at: 0 }); const q = beWand(h, G[3], G[0], 3.7); anB(q, 0, -q.x + 0.3, q.x - 0.3, 0.1, 3, 5, { f: 0x4c5054, at: 0 }); }
+    for (const [x, z] of [[7941.7, 4845.5], [7946, 4848.3]]) { const p = h.P(x, z); anQ(h, p[0] - 0.6, p[0] + 0.6, 3.9, 4.4, p[1] - 0.6, p[1] + 0.6, 0xe6ebec); } { const p = h.P(7934.6, 4848.6); anQ(h, p[0] - 0.5, p[0] + 0.5, 5.1, 5.6, p[1] - 0.5, p[1] + 0.5, 0xe6ebec); }
+    const L = F(K([7934.6, 4854.6], [7925, 4862.8], [7932.5, 4869.8], [7942, 4860.4]), 5.2, gn, { br: 0x5b5f62 }), T = F(K([7942, 4857.4], [7932.5, 4869.8], [7937.3, 4871.6], [7947.2, 4861]), 3, 0xcfccc4, { br: 0x5b5f62 }); fw(L[1], L[2], 1.2, 3, 2, 2.2, { n: 3 }); { const t = beWand(h, T[2], T[3], 3); anB(t, 0, -t.x + 0.3, t.x - 0.3, 0.1, 2.5, 6, { f: 0x4c5054, at: 0 }); for (const [a, b] of [[T[1], T[2]], [T[2], T[3]], [T[3], T[0]]]) { const g = beWand(h, a, b, 5); g.ka(B, 0, 0, 4.25, g.x * 2, 0.07, -0.05, 0.05, 0x55595c, 0); for (let i = 0; i <= 5; i++) g.ka(B, 0, lerp(-g.x, g.x, i / 5), 3.3, 0.06, 1, -0.04, 0.03, 0x55595c, 0); } }
+    { const p = K([7926.5, 4863.4], [7923.6, 4865.8], [7927.6, 4870.2], [7930.4, 4867.6]); anVk(h, p, -5, 0.15, 0xc9c6bf, { m: MT.PLAIN, dach: 0x59b9d6, u: 0.05, t: 0.02, br: 0xd6d3cc }); anVk(h, anVer(p, 1.6), -5, 0, 0xb5a58c, { m: MT.PLAIN, dach: 0xb39a78, u: 0, t: 0.02, br: 0xb39a78 }); }
+    // Terrasse, Rasen, Felsböschung
+    const TR = K([7957, 4815.8], [7930.6, 4815.2], [7930.6, 4822], [7937, 4846], [7950.5, 4854], [7955.6, 4840], [7959, 4826]); anVk(h, TR, -6, -0.1, 0xa29f97, { m: MT.CONCRETE, dach: 0xc4c1b8, u: 0, t: 0.05, br: 0xa29f97 }); h.R.mt(MT.PLATZ); h.fl(h.R, K([7950.2, 4832], [7947.4, 4839.6], [7952.4, 4844.4], [7955.4, 4838.5], [7957.2, 4832.2]).map((p) => h.w3(p[0], 0.02, p[1])), 0x6f8f45); h.R.mt(MT.PLAIN);
+    { const l = K([7959.6, 4825], [7958, 4832], [7956.4, 4839.5], [7953.6, 4847.5], [7951, 4855]); let n = 0; for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) { const x = lerp(l[i][0], l[i + 1][0], k / 6), z = lerp(l[i][1], l[i + 1][1], k / 6); anFind(h, x - 0.3, -0.75, z, 0.8, n++); anFind(h, x + 0.7, -1.7, z + 0.6, 1, n++); if (k % 2) anFind(h, x + 1.7, -2.9, z, 1.1, n++); } }
+    // Zaun: weiße Laternenpfosten mit Holzbohlen, Treppe zum Parkplatz
+    const za = (a, b, n) => { for (let i = 0; i <= n; i++) { const x = lerp(a[0], b[0], i / n), z = lerp(a[1], b[1], i / n), p = h.w3(x, 0, z); anQ(h, x - 0.15, x + 0.15, -0.2, 1.35, z - 0.15, z + 0.15, 0xf1f1ee); B.cyl(0.2, 0.13, 0.32, 6, p[0], 1.35, p[2], 0xf7f6ee); B.cone(0.26, 0.2, 6, p[0], 1.67, p[2], 0xf1f1ee); } const t = beWand(h, a, b, 2); B.mt(MT.BOARD); for (const y of [0.3, 0.8]) t.ka(B, 0, 0, y, t.x * 2, 0.24, -0.04, 0.04, 0x9a6b3c, 0); B.mt(MT.PLAIN); };
+    za(...K([7953.4, 4815.9], [7931, 4815.4]), 6); za(...K([7958.8, 4825.6], [7957, 4816]), 3); for (let i = 0; i < 9; i++) { const p = h.P(7955.2, 4815.6 - i * 0.36); anQ(h, p[0] - 1.2, p[0] + 1.2, -6, -0.05 - i * 0.33, p[1] - 0.36, p[1], 0xb4b0a7, MT.PLAIN); }
+    // Glasdächer: schwarzer Stahl, weißes Tuch
+    const st = 0x2f3336, gd = (P, y0, y1, tu) => { const Q = K(...P), m = Q.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]), y = (i) => (i === 0 || i === 3 ? y1 : y0); for (let i = 0; i < 4; i++) { const p = Q[i], q = Q[(i + 1) % 4]; anQ(h, p[0] - 0.09, p[0] + 0.09, -0.1, y(i), p[1] - 0.09, p[1] + 0.09, st, MT.PLAIN, B, false); B.mt(MT.PLAIN); B.tube([h.w3(p[0], y(i), p[1]), h.w3(q[0], y((i + 1) % 4), q[1])], 0.11, st, 4); B.tube([h.w3((p[0] + q[0]) / 2, (y(i) + y((i + 1) % 4)) / 2, (p[1] + q[1]) / 2), h.w3(m[0], (y0 + y1) / 2, m[1])], 0.07, st, 4); } h.R.mt(MT.PLATZ); h.fl(h.R, Q.map((p, i) => h.w3(p[0], y(i) - 0.02, p[1])), tu); h.R.mt(MT.PLAIN); B.mt(MT.PLAIN); h.fl(B, Q.map((p, i) => h.w3(p[0], y(i) - 0.06, p[1])).reverse(), 0xe6e4dc); };
+    gd([[7955.8, 4818.4], [7948.4, 4817.8], [7947.8, 4824.4], [7955.2, 4825.4]], 3.2, 3, 0xf3f2ee); gd([[7957.8, 4825.8], [7948, 4824.8], [7947.4, 4830.6], [7956.8, 4831.8]], 3.2, 3, 0xf3f2ee); gd([[7950, 4831.4], [7947, 4830.4], [7943.8, 4838.2], [7946.8, 4839.8]], 3.3, 2.9, 0xece4d2); gd([[7944, 4838.6], [7942.3, 4840.8], [7950.6, 4846.8], [7952, 4844.4]], 3.4, 3, 0xf0eee8);
+    for (const x of [7937, 7943.5]) { const p = h.P(x, 4816.6); anSchirm(h, p[0], -0.05, p[1], 0x2b2c30, 1); } for (const [x, z] of [[7951, 4820], [7954, 4821.6], [7951, 4823], [7950.6, 4827.4], [7953.6, 4828.6], [7955.4, 4830], [7948.4, 4832.4], [7947, 4836], [7935, 4816.7], [7940.2, 4816.7], [7951.8, 4849]]) { const p = h.P(x, z); anTisch(h, p[0], -0.05, p[1]); } return h.fertig();
+  },
+  // Mattheiser Kapelle: Rautenfachwerk im Südgiebel, Vorhalle mit Rundbogen unter lang gezogenem Dach nach Westen, Dachreiter mit
+  // grünem Helm; daneben Bildstock, Bänke und Steinsäule (+x = Osten, +z = Süden)
+  matth_f() {
+    const h = an('matth_f', 3), B = h.B, w = 0xeeebe2, zi = 0x9c6a56, st = 0xcdbf9f, dk = 0x3a2c22, a = h.teil(0.8, -0.45, 7.3, 5.6, 2.5, 5.6, 0, true); a.rc = zi; a.wand([[99, w]]); a.dach(MT.BIBER, { o: 0.45, g: 0.4, br: 0x5a4632 });
+    a.ba(3, [-2.8, 2.62], [2.8, 2.62], 0.2, 0x5a5148); for (let i = -6; i <= 6; i++) for (const q of [-1, 1]) { let u = i * 0.8, y = 2.62; const u0 = u, y0 = y, hw = (v) => 2.72 * (5.55 - v) / 2.95; let e = null, b = null; for (; y < 5.4; y += 0.05, u += q * 0.045) if (Math.abs(u) <= hw(y)) { b ??= [u, y]; e = [u, y]; } if (b && e && e[1] - b[1] > 0.3) a.ba(3, b, e, 0.13, 0x6a6258, 0.06); }
+    for (const [u, y] of [[0, 3.5], [-0.8, 3.5], [0.8, 3.5], [0, 4.4]]) a.ka(B, 3, u, y - 0.12, 0.24, 0.24, 0, 0.08, 0x2a2622); beF(a, 3, [-0.4, 0.2, 1.7], 1, 0.36, 0.7, { b: 1, n: 1, r: 1, k: st, kb: 0.08, si: 0 }); a.ka(B, 3, 0.9, 0.8, 0.3, 1.1, 0, 0.05, 0xb4705c); beF(a, 0, [-0.6, 1.4], 1.05, 0.45, 0.8, { b: 1, n: 1, r: 1, k: st, kb: 0.1, si: 0 }); beF(a, 1, [-2.4], 1.05, 0.45, 0.75, { b: 1, n: 1, r: 1, k: st, kb: 0.1, si: 0 });
+    // Vorhalle
+    const Y = (x) => 2.45 + (x + 3.2) * 0.56, P = [[0.6, -0.4], [-3.2, -0.4], [-3.2, 4.6], [0.6, 4.6]]; anVk(h, P, -3, Y, w, { dach: zi, dm: MT.BIBER, u: 0.6, t: 0.14, br: dk, un: 0x4a382a });
+    { const t = beWand(h, P[1], P[2], 2.5), v = beWand(h, P[2], P[3], 4); B.mt(MT.PLAIN); t.to(0, 0.5, 1.8, 2.2, 0x2b2621, { b: 1, k: st, at: 0 }); for (const [q, u] of [[t, 2.2], [t, -2.2], [v, -1.65]]) for (let i = 0; i < 7; i++) q.ka(B, 0, u + (i % 2 ? 0.08 : 0) * Math.sign(-u), i * 0.34, i % 2 ? 0.42 : 0.6, 0.31, 0, 0.04, i % 3 ? st : 0xb9ab8b, 0); t.ka(B, 0, -1.3, 1.2, 0.35, 0.6, 0, 0.12, 0x6a4a30, 0);
+      v.ka(B, 0, 0.1, 1.75, 0.5, 0.6, 0, 0.04, 0xb4644e, 0); for (let i = 0; i < 9; i++) { const g = Math.PI * i / 8; v.ka(B, 0, 0.1 - Math.cos(g) * 0.95, 2.1 - Math.sin(g) * 0.85, 0.14, 0.18, 0, 0.03, 0xb4644e, 0); } B.tube([v.w3(0.1, 2.35, 0.02), v.w3(0.35, 1.5, 0.7)], 0.02, 0x4a4238, 4); beF(v, 0, [1.25], 1, 0.36, 0.7, { b: 1, n: 1, r: 1, k: st, kb: 0.08, si: 0, at: 0 }); anQ(h, -4.6, -3.2, -2, 0.06, 0, 4.4, 0xb9b2a4); }
+    // Dachreiter
+    anQ(h, 0.3, 1.3, 4.7, 6.5, 1.3, 2.3, 0x40342c, MT.BOARD); for (const [x, z, q] of [[0.29, 1.8, 0], [1.31, 1.8, 0], [0.8, 2.31, 1]]) anQ(h, x - (q ? 0.16 : 0.02), x + (q ? 0.16 : 0.02), 5.75, 6.07, z - (q ? 0.02 : 0.16), z + (q ? 0.02 : 0.16), 0x14110e);
+    { const g = 0x5f9a86, R = [[0.95, 6.45], [0.62, 6.85], [0.34, 7.45], [0.14, 8.2], [0.04, 8.9]]; B.mt(MT.PLAIN); for (let i = 0; i < 4; i++) for (const [e, f] of [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]) { const W = (p, r) => h.w3(0.8 + p[0] * r[0], r[1], 1.8 + p[1] * r[0]); h.fl(B, [W(e, R[i]), W(f, R[i]), W(f, R[i + 1]), W(e, R[i + 1])], g); } h.fl(B, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map((p) => h.w3(0.8 + p[0] * 0.95, 6.45, 1.8 + p[1] * 0.95)), 0x4a6a5e); const p = h.w3(0.8, 0, 1.8); B.sphere(0.13, p[0], 8.95, p[2], FH.gold, 1, 6); B.box(0.05, 0.8, 0.05, p[0], 9, p[2], FH.gold); B.box(0.42, 0.05, 0.05, p[0], 9.45, p[2], FH.gold); }
+    // Bildstock, Bänke, Steinsäule
+    { const b = h.T(7598, 5972, 0.2, 1.9, 2.1, 2, 2.95); b.rc = zi; b.wand([[99, w]]); b.dach(MT.BIBER, { o: 0.35, g: 0.35, br: dk }); b.to(0, 0, 0.75, 1.2, 0x4a4238, { b: 1, y: 0.7, k: st }); b.ka(B, 0, 0, 0.75, 0.34, 0.8, 0.1, 0.2, 0xb89a78); beF(b, 3, [0], 1.1, 0.3, 0.6, { b: 1, n: 1, r: 1, k: st, kb: 0.08, si: 0 }); }
+    for (const x of [-4.9, -2.1]) { const y = x < -4 ? -0.65 : -0.45; anQ(h, x - 1.25, x + 1.25, y + 0.42, y + 0.5, 5.5, 5.95, 0x8a6238, MT.BOARD); for (const q of [-0.9, 0.9]) anQ(h, x + q - 0.2, x + q + 0.2, -2, y + 0.42, 5.55, 5.9, 0xa9a294); } { const p = h.w3(5.7, 0, 2.6); B.mt(MT.PLASTER).cyl(0.42, 0.52, 3.6, 9, p[0], -1.5, p[2], 0xc9c2b2); B.mt(MT.PLAIN).cyl(0.58, 0.58, 0.14, 9, p[0], 2.1, p[2], 0xb5ad9c); anQ(h, 5.5, 5.9, 1.45, 1.95, 3.02, 3.09, 0x3a332b); }
+    return h.fertig();
+  },
+  // Tankstelle an der Straße nach Norden: weißes Flachdach auf Stützen über den Zapfsäulen, dahinter Laden und Werkstatt (Wand 1 = Straße)
+  tank_f() {
+    const h = an('tank_f', 4), B = h.B, w = 0xefece4, gl = { k: null, f: 0xe9e9e6 }; anQ(h, -4.9, 7.1, 4.35, 5, -6.9, 0.5, 0xf4f4f2); anP(h, -4.8, 7, -6.8, 0.4, 5.02, 0xf2f3f2); for (const x of [-0.9, 3.1]) anQ(h, x - 0.03, x + 0.03, 5.02, 5.06, -6.8, 0.4, 0xb9bcbd); anQ(h, -4.8, 7, 5.02, 5.06, -3.2, -3.1, 0xb9bcbd);
+    for (const x of [-2.6, 4.8]) anQ(h, x - 0.17, x + 0.17, -2, 4.4, -3.4, -3.05, 0xdfe1e2, MT.PLAIN, B, false); anQ(h, -3.4, 5.6, -1, 0.16, -3.85, -2.6, 0xb5b3ad); for (const x of [-0.6, 2.8]) { anQ(h, x - 0.5, x + 0.5, 0.16, 1.9, -3.5, -2.95, 0xf1f1ee); for (const z of [-3.52, -2.93]) anQ(h, x - 0.36, x + 0.36, 1.2, 1.65, z - 0.01, z + 0.01, 0x26343c); anQ(h, x - 0.5, x + 0.5, 1.9, 2.1, -3.55, -2.9, 0x3d6d9a); for (const q of [-0.42, 0.42]) anQ(h, x + q - 0.05, x + q + 0.05, 0.5, 1.5, -3.6, -2.85, 0x22262a); }
+    for (const [x, z] of [[-3.2, -5.4], [1.1, -5.4], [5.4, -5.4], [-3.2, -1], [1.1, -1], [5.4, -1]]) anQ(h, x - 0.35, x + 0.35, 4.3, 4.35, z - 0.35, z + 0.35, 0xfff8e2);
+    const k = h.teil(1.2, 4.4, 7, 6, 4.5, 6.8); k.rc = 0x8f6252; k.wand([[99, w]]); k.dach(MT.BIBER, { o: 0.4, g: 0.25, br: 0x6e5a48 }); anB(k, 1, -2.9, 0.9, 0.5, 2.1, 3, { f: 0xdfe1e2 }); k.to(1, 2.1, 1.1, 2.3, 0x8d9aa2, { gl: 1, m: MT.PLAIN }); k.ka(B, 1, 0, 2.8, 6.6, 0.55, 0, 0.12, 0x3d6d9a); k.kamin(-1.6, 1, 0.7, 1.2, 0xb9a596);
+    const g = mhWand(h.teil(-6.8, 3.2, 7.6, 6.2, 5, 5)); g.wand([[99, w]]); anFl(g, 0xa8483e, { o: 0.35, br: 0x8d3a32, hh: 0.4 }); for (const u of [-1.9, 1.7]) { g.to(1, u, 3, 3.1, 0xc9cfd2, { m: MT.METAL }); g.ka(B, 1, u, 1.4, 2.6, 0.5, 0.1, 0.13, 0x33424a); } beF(g, 1, [-1.9, 1.7], 3.7, 1.4, 0.7, gl); beF(g, 2, [0], 1.4, 1.4, 1.1, gl); beF(g, 3, [-1.4, 1.4], 1.4, 1.2, 1.1, gl);
+    { const p = h.P(6761, 5212.4); anQ(h, p[0] - 0.12, p[0] + 0.12, -1.5, 5.2, p[1] - 0.8, p[1] + 0.8, 0xf1f1ee); for (const q of [-1, 1]) { anQ(h, p[0] + q * 0.13 - 0.01, p[0] + q * 0.13 + 0.01, 4.2, 5, p[1] - 0.65, p[1] + 0.65, 0x3d6d9a); for (const y of [1.7, 2.45, 3.2]) anQ(h, p[0] + q * 0.13 - 0.01, p[0] + q * 0.13 + 0.01, y, y + 0.5, p[1] - 0.6, p[1] + 0.6, 0x20262a); } } return h.fertig();
+  },
+  // Ölbergkapelle neben der Kirche: offener Bau in Apricot mit violettbraunen Leisten, zwei runde Schrifttafeln im Giebel (Wand 3 = Westen)
+  oel_f() {
+    const h = an('oel_f', 2), B = h.B, c = 0xe8a877, ro = 0xb5605a, vi = 0x6d4a50; h.rc = 0x9a6a5c; anQ(h, -0.4, 2.5, -2, 2.75, -1.8, 1.8, c, MT.PLASTER); anQ(h, -0.42, -0.39, 0.7, 2.5, -1.15, 1.15, 0x2a3440); anQ(h, -0.45, -0.4, 0.62, 0.7, -1.25, 1.25, ro); for (const z of [-0.45, 0.3]) anQ(h, -0.47, -0.42, 0.95, 1.7, z - 0.12, z + 0.12, 0xb89a78);
+    for (const q of [-1, 1]) { anQ(h, -2.5, -1.8, -2, 2.75, q * 1.45 - 0.35, q * 1.45 + 0.35, c, MT.PLASTER); anQ(h, -2.56, -1.74, 2.2, 2.75, q * 1.45 - 0.41, q * 1.45 + 0.41, ro); anQ(h, -2.54, -1.76, -2, 0.35, q * 1.45 - 0.39, q * 1.45 + 0.39, 0xa9a095); for (const z of [-0.2, 0, 0.2]) anQ(h, -2.6, -2.56, 2.25, 2.7, q * 1.45 + z - 0.05, q * 1.45 + z + 0.05, 0xf0c9a2); anQ(h, -1.8, -0.4, -2, 0.5, q * 1.6 - 0.15, q * 1.6 + 0.15, c, MT.PLASTER); }
+    anQ(h, -2.5, -0.4, -2, 0.25, -1.1, 1.1, 0xb9a08a); for (const [x, y] of [[-3.1, -0.02], [-2.8, 0.12]]) anQ(h, x, -2.4, -1.5, y, -1.35, 1.35, 0xb5b1a9); anQ(h, -1.5, -0.9, 0.62, 0.7, -0.75, 0.75, 0x5a3a2e); for (const z of [-0.65, 0.65]) anQ(h, -1.4, -1, 0.2, 0.62, z - 0.05, z + 0.05, 0x5a3a2e);
+    B.mt(MT.PLASTER); for (const s of [2, 3]) h.fl(B, [[-1.8, 2.7], [1.8, 2.7], [0, 4.35]].map(([u, y]) => h.p(s, u, y, 0)), c); B.mt(MT.PLAIN); h.wf(B, 3, [[-1.85, 2.7], [1.85, 2.7], [1.85, 2.95], [-1.85, 2.95]], 0.06, ro); h.ka(B, 3, 0, 2.9, 0.14, 1.4, 0, 0.1, vi); h.fl(B, [h.w3(-2.5, 2.7, 1.8), h.w3(-2.5, 2.7, -1.8), h.w3(-0.4, 2.7, -1.8), h.w3(-0.4, 2.7, 1.8)], 0x8a5a4a);
+    for (const u of [-0.62, 0.62]) for (const [r, k, o] of [[0.36, ro, 0.08], [0.3, 0x7f9aa6, 0.11]]) h.wf(B, 3, Array.from({ length: 12 }, (_, i) => [u + Math.cos(i * Math.PI / 6) * r, 3.35 + Math.sin(i * Math.PI / 6) * r]), o, k); h.dach(MT.BIBER, { o: 0.55, g: 0.45, br: vi }); return h.fertig();
+  },
+  // ---------- Naturbühne ----------
+  // Torbau über dem Tälchen: Bruchstein, Rundblick nach Westen, darüber auskragendes Fachwerk unter breitem Schindeldach (Wand 0 = Westen, außen)
+  tor_f() {
+    const h = an('tor_f', 4), B = h.B, bk = 0x43281f, st = 0xb1aca1; h.rc = 0xa08a72; anQ(h, -h.x + 0.3, h.x - 0.3, -4, 3.4, -h.z + 0.5, h.z - 0.5, 0x8f887b, MT.PLASTER); for (const q of [1, -1]) beBruch(h, [-h.x + 0.3, q * (h.z - 0.5)], [h.x - 0.3, q * (h.z - 0.5)], -1.4, [[0, 3.3], [1, 3.3]], 0.62, -q); B.mt(MT.BOARD); h.fl(B, [h.w3(-h.x, 3.3, -h.z), h.w3(h.x, 3.3, -h.z), h.w3(h.x, 3.3, h.z), h.w3(-h.x, 3.3, h.z)], bk);
+    const o = mhWand(h.teil(0, 0, h.x * 2, h.z * 2, h.e[0], h.f)); o.tief = -3.3; o.wand([[99, 0xeeebe3]]); for (const s of [0, 1]) o.fa(s, 3.3, h.e[0], 'v/v\\v/', bk, { r: 1, k: 8, d: 0 }); for (const s of [2, 3]) o.fa(s, 3.3, h.e[0], 'v/', bk, { r: 1 }); h.dach(MT.DACH, { o: 1, g: 0.7, br: 0x3a2a20 });
+    for (const s of [0, 1]) for (const u of [-3.3, 0, 3.3]) { o.ka(B, s, u, 4.25, 1.15, 1.05, 0.02, 0.08, 0x4d352a); for (const q of [-0.28, 0.28]) o.ka(B, s, u + q, 4.32, 0.05, 0.9, 0.08, 0.1, 0x2e1f18); }
+    const W = beTeil(h, 0, 0, 0, h.x * 2, h.z * 2 - 1, 3.4, 3.4); for (const s of [0, 1]) { W.wf(B, s, [[-2.1, -1], [0.1, -1], [0.1, 2.35], [-2.1, 2.35]], 0.07, 0x15120f); W.ka(B, s, -1, 2.35, 2.5, 0.3, 0, 0.1, 0x8f887a); } for (const q of [-1, 1]) { const b = beTeil(h, -1 + q * 1.62, h.z - 0.3, q * 0.35, 1.05, 0.09, 1, 1); anQ(b, -0.52, 0.52, -0.1, 2.3, -0.05, 0.05, 0x8f8a80, MT.BOARD); } W.ka(B, 0, 0.9, 1, 0.8, 0.8, 0, 0.06, 0x7a2f28); W.ka(B, 0, -2.6, 2.4, 0.28, 0.45, 0.1, 0.38, 0xd9d6c4);
+    for (let i = 0; i < 7; i++) anQ(h, -2, 0, -3, i * 0.24 - 0.2, -h.z - 0.1 - i * 0.4, -h.z + 0.3 - i * 0.4, 0xa39b8d); return h.fertig();
+  },
+  // Langes schmales Haus für Licht und Ton über den Sitzreihen (Wand 0 = Süden, zu den Reihen)
+  licht_f() {
+    const h = an('licht_f', 4), B = h.B, bk = 0x43281f; anPult(h, 3.1, 2.7); mhWand(h); h.wand([[1.3, 0xeeebe3], [99, 0x5a4232, MT.BOARD]]); anPu(h, 0x6e655a, { o: 0.7, g: 0.5, br: 0x3a2a20 }); for (let i = 0; i <= 8; i++) h.ka(B, 0, lerp(-h.x + 0.1, h.x - 0.1, i / 8), 0, 0.18, 2.65, 0, 0.08, bk); for (let i = 0; i < 8; i++) h.ba(0, [lerp(-h.x + 0.1, h.x - 0.1, i / 8), 0.05], [lerp(-h.x + 0.1, h.x - 0.1, (i + 0.55) / 8), 1.25], 0.14, bk, 0.05); h.ka(B, 0, 0, 1.22, h.x * 2, 0.16, 0, 0.09, bk); for (let i = 1; i < 7; i++) h.ka(B, 0, lerp(-h.x, h.x, (i + 0.5) / 8), 1.5, 1.5, 0.85, 0.02, 0.05, 0x17140f); h.to(3, 0, 0.9, 2, 0x4a3424); return h.fertig();
+  },
+  // Spielfläche: Bretterscheune mit Balustrade, offener Unterstand, Stützmauern mit Efeu und Stufen (−z = Norden, zu den Sitzreihen)
+  buehne_f() {
+    const h = an('buehne_f', 5), B = h.B, ho = 0x7a5b40, st = 0xb1aca1, gr = 0x47643a, a = h.teil(4, 1.6, 6, 4.4, 5.7, 7.9); a.tief = 3; a.rc = 0xa08a72; a.wand([[2.9, 0x9a9387, MT.STONE], [99, ho, MT.BOARD]]); a.dach(MT.DACH, { o: 0.7, g: 0.6, br: 0x3a2a20 }); a.to(1, 0.6, 2.2, 2.2, 0x5b4634, { y: 3, t: 1 }); a.to(3, 0, 1, 2, 0x5b4634, { y: 3 }); beF(a, 1, [-2.1], 4.1, 0.7, 0.8, { k: null, f: 0x4a3424 });
+    anQ(h, 0.8, 7, 2.8, 3, -3, -0.6, 0x8a6b4c, MT.BOARD); for (const x of [1, 4, 6.8]) anQ(h, x - 0.1, x + 0.1, -3, 2.8, -2.95, -2.75, ho); anQ(h, 0.8, 7, 3.85, 3.97, -3, -2.86, 0x9a7a58); for (let i = 0; i <= 20; i++) { const x = 0.9 + i * 0.3; anQ(h, x - 0.06, x + 0.06, 3, 3.85, -2.98, -2.88, 0x9a7a58, MT.PLAIN, B, false); }
+    // Unterstand und Mauern
+    for (const x of [-6.4, -3.6, -0.8]) for (const [z, y] of [[-0.4, 2.5], [2.2, 2]]) anQ(h, x - 0.1, x + 0.1, -3, y, z - 0.1, z + 0.1, ho); { const Q = [[-7, 2.55, -1], [-0.2, 2.55, -1], [-0.2, 1.95, 2.8], [-7, 1.95, 2.8]].map((p) => h.w3(...p)); h.R.mt(MT.DACH); h.fl(h.R, Q.slice().reverse().map((p) => [p[0], p[1] + 0.12, p[2]]), 0xa08a72); h.R.mt(MT.PLAIN); B.mt(MT.BOARD); h.fl(B, Q, 0x5b4634); B.mt(MT.PLAIN); } anQ(h, -6.5, -0.7, -3, 2, 2.1, 2.3, 0x6a4f38, MT.BOARD);
+    beMauerwerk(h, [8.6, -3.2], [1.4, -3.4], -5, [[0, 1.25], [0.5, 1.15], [1, 0.9]], 0.6, 0x8b8474, { top: gr, b: 0.5, b1: -4.8 }); beMauerwerk(h, [1.2, -4.4], [-8, -4.6], -5, [[0, 0.35], [0.4, 0.2], [0.7, 0.4], [1, 0]], 0.6, 0x8b8474, { top: gr, b: 0.5, b1: -4.8 }); beMauerwerk(h, [-1, 3.6], [-8.4, 3.2], -5, [[0, 1.7], [0.6, 1.3], [1, 0.9]], 0.6, 0x8b8474, { top: gr, b: 0.5, b1: -4.8 });
+    anQ(h, -8, 1.2, -5, 0.02, -4.2, 3, 0x9b8a70, MT.PLASTER); beBruch(h, [-8, -4.6], [-8, 3.2], -4.8, [[0, 0], [1, 0]], 0.5, -1); beBruch(h, [-8, -4.6], [-8, 3.2], -4.8, [[0, 0], [1, 0]], 0.5, 1); for (let i = 0; i < 12; i++) anQ(h, -0.2, 0.9, -3, 0.25 + i * 0.25, -4 + i * 0.3, -3.65 + i * 0.3, 0xa39b8d); return h.fertig();
+  },
+  // weißes Häuschen mit roter Rundbogentür am Rand der Spielfläche (Wand 1 = Nordosten)
+  hut_f() { const h = an('hut_f', 4), B = h.B; h.rc = 0xa08a72; h.wand([[99, 0xefece4]]); h.dach(MT.DACH, { o: 0.45, g: 0.4, br: 0x4a382a }); h.to(1, 0.4, 1, 2.05, 0x9a2c30, { b: 1, k: 0xd9d2c4 }); for (let i = 0; i < 3; i++) h.ka(B, 1, 0.4, 0.35 + i * 0.5, 0.7, 0.08, 0.1, 0.14, 0xe0c9b0); h.ka(B, 1, -1.9, 1, 0.8, 0.9, 0, 0.06, 0x5b4634); return h.fertig(); },
+  // ---------- Reste zweier Burgen ----------
+  // Burgstall auf der Schlosshalde: die 6 m hohe Westmauer, der Bergfried aus kleinen Quadern, eine Ecke des Palas (+x = Osten)
+  schlossh_f() {
+    const h = an('schlossh_f', 9), st = 0x736c5f, M = (a, b, kr, d = 1.4, g = 0.85) => beMauerwerk(h, h.P(...a), h.P(...b), -9, kr, d, st, { top: 0x48522e, b: g, b1: g > 0.7 ? -7 : -0.8 });
+    M([7620.4, 6147], [7619, 6158], [[0, 0.4], [0.15, 1.6], [0.5, 2.4], [0.75, 1.9], [1, 2.6]]); M([7619, 6158], [7619.2, 6169], [[0, 2.6], [0.3, 2.9], [0.55, 2.2], [0.8, 2.5], [1, 1.7]]); M([7619.2, 6169], [7620.6, 6178], [[0, 1.7], [0.4, 1.9], [0.7, 0.9], [1, 0.1]]);
+    const q = [[7625, 6157], [7624.6, 6164.4], [7632, 6164.8], [7632.4, 6157.4]], K = [[[0, 1.2], [0.4, 2.1], [0.8, 1.6], [1, 1.9]], [[0, 1.9], [0.3, 1.2], [0.6, 0.5], [1, 0.9]], [[0, 0.9], [0.5, 0.4], [1, 0.2]], [[0, 0.2], [0.3, 0.9], [0.7, 0.6], [1, 1.2]]]; for (let i = 0; i < 4; i++) M(q[i], q[(i + 1) % 4], K[i], 1.6, 0.42);
+    M([7634, 6148.4], [7627, 6148], [[0, 1.5], [0.3, 1], [0.6, 0.5], [1, 0]], 1.1, 0.6); M([7634.4, 6153], [7634, 6148.4], [[0, 0], [0.5, 0.7], [1, 1.5]], 1.1, 0.6); for (let i = 0; i < 16; i++) anFind(h, (i * 53 % 19) - 8, -0.35, (i * 31 % 23) - 11, 0.5 + (i % 4) * 0.15, i, i % 3 ? 0x9b937f : 0x7d7f5c); return h.fertig();
+  },
   // ---------- Ruine Maria Hilf auf dem Welschenberg ----------
   // Wallfahrtskirche von 1751, seit 1811 Ruine: Mauerpfeiler des Langhauses, im alten Chor die Kapelle mit rosa Zwiebelturm (+z = Süden)
   hilf_f() {
@@ -336,5 +478,8 @@ const ANLAGEN_FERN = (() => {
     barba_f: { d: P, rc: 0x3a527e, w: 0xb46a35, L: 13.4, T: 9.4, cx: 2.4, cz: -4.2, e: 7, f: 7.4, m: B }, barbb_f: { d: P, rc: 0x767d84, w: 0xc65a6c }, barbc_f: { d: P, rc: 0x868d94, w: 0xf5f4f0 }, barbd_f: { d: P, rc: 0x5d666e, w: 0xc8602a, m: B }, barbe_f: { d: P, rc: 0x757069, w: 0xb06238, m: B }, barbf_f: { d: P, rc: 0x55483f, w: 0xf4f5f3, L: 19.4, T: 10.6, e: 7.4, f: 9 }, barbg_f: { d: P, rc: 0x8a8a4a, w: 0xb08070, L: 13, T: 11, e: 5.4, f: 5.5 },
     hilf_f: { leer: 1 },
     kreuz_f: { of: 1, d: P, rc: 0x5a4f50, w: 0xe6e1d6, e: 5.4, f: 6.4, q: [[-6.9, 5.5, 4.6, 4.4, 11.3, 11.4]] }, bergg_f: { d: MT.ROOF_R, w: 0xf3f0e8, L: 15, T: 18, cx: -6.6, cz: 4.4, e: 5.4, f: 10.6, q: [[7, 6, 13, 20, 3.5, 3.6], [2.2, -12, 23, 14.6, 3.6, 3.7]] }, bergh_f: { d: MT.ROOF_R, w: 0xe9cf98 },
+    matth_f: { of: 1, d: MT.ROOF_R, w: 0xeeebe2, L: 5.6, T: 7.3, cx: 0.8, cz: -0.4, e: 3.4, f: 4.6, q: [[-1.3, 2.1, 3.8, 5, 2.9, 3.6]] }, tank_f: { of: 1, d: P, rc: 0xf2f3f2, w: 0xf4f4f2, L: 12, T: 7.4, cx: 1.1, cz: -3.2, e: 4.9, f: 5, tief: -4.3, q: [[1.2, 4.4, 7, 6, 4.5, 5.4], [-6.8, 3.2, 7.6, 6.2, 5, 5.1]] }, oel_f: { of: 1, d: MT.ROOF_R, w: 0xe8a877 },
+    tor_f: { of: 1, d: P, rc: 0x6e6050, w: 0xc9c2b4, T: 4.4 }, licht_f: { of: 1, d: P, rc: 0x6e655a, w: 0xb9b0a2 }, buehne_f: { of: 1, d: P, rc: 0x6e6050, w: 0x7a5b40, L: 6, T: 4.4, cx: 4, cz: 1.6, e: 5.7, f: 7.7 }, hut_f: { of: 1, d: P, rc: 0x6e6050, w: 0xefece4 }, schlossh_f: { leer: 1 },
+    knopf_f: { of: 1, d: P, rc: 0x8d9598, w: 0xe9ebe8, L: 14, T: 21, cx: 4, cz: -11, e: 7.4, f: 7.8, q: [[-12, 2, 20, 26, 6.2, 6.3], [4.5, 20, 17, 15, 5, 5.1], [12.5, 4, 11, 11, 3.9, 4], [15, -9, 3, 24, 4, 4.1]] },
   };
 })();

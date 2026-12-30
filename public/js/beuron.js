@@ -704,9 +704,17 @@ const BEURON_ORT = {
 function beTeil(h, cx, cz, rot, L, T, e, f, v = 0) { const t = h.teil(0, 0, L, T, e, f, v), c = Math.cos(rot), s = Math.sin(rot); t.w3 = (x, y, z) => h.w3(cx + c * x - s * z, y, cz + s * x + c * z); return t; }
 // Bruchsteinmauer von a nach b, Dicke d (nach rechts, von a aus gesehen), Krone [[Anteil 0…1, Höhe]…]
 function beMauerwerk(h, a, b, y0, kr, d, c, o = {}) {
-  const B = h.B, L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, P = (t, y, k) => h.w3(a[0] + ux * t * L - uz * k, y, a[1] + uz * t * L + ux * k); B.mt(o.m ?? MT.STONE);
+  const B = h.B, L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, P = (t, y, k) => h.w3(a[0] + ux * t * L - uz * k, y, a[1] + uz * t * L + ux * k); B.mt(o.b ? MT.PLASTER : o.m ?? MT.STONE);
   for (let i = 0; i < kr.length - 1; i++) { const [t0, h0] = kr[i], [t1, h1] = kr[i + 1]; h.fl(B, [P(t0, y0, 0), P(t0, h0, 0), P(t1, h1, 0), P(t1, y0, 0)], c); h.fl(B, [P(t1, y0, d), P(t1, h1, d), P(t0, h0, d), P(t0, y0, d)], c); h.fl(B, [P(t0, h0, 0), P(t0, h0, d), P(t1, h1, d), P(t1, h1, 0)], o.top ?? 0x9d957f); }
   for (const [t, k] of [[0, 1], [1, -1]]) { const y = kr[t ? kr.length - 1 : 0][1], Q = [P(t, y0, 0), P(t, y0, d), P(t, y, d), P(t, y, 0)]; h.fl(B, k > 0 ? Q : Q.reverse(), c); } B.mt(MT.PLAIN);
+  if (o.b) { const c = [a[0] - uz * d, a[1] + ux * d], e = [b[0] - uz * d, b[1] + ux * d]; beBruch(h, a, b, o.b1 ?? y0, kr, o.b, 1); beBruch(h, c, e, o.b1 ?? y0, kr, o.b, -1); }
+}
+// Bruchstein auf einer Fläche: unregelmäßige Steine der Größe g zwischen a und b von y0 bis zur Krone kr (wie beMauerwerk), k = Seite (1 oder −1), t = Abstand
+const BE_STEIN = [0xb3ac9e, 0x9f988b, 0xc4beb1, 0x8f8779, 0xaaa28f];
+function beBruch(h, a, b, y0, kr, g, k = 1, t = 0.03, F = BE_STEIN) {
+  const B = h.B, L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, P = (u, y) => h.w3(a[0] + ux * u + uz * t * k, y, a[1] + uz * u - ux * t * k), H = (u) => { const q = u / L; for (let i = 1; i < kr.length; i++) if (q <= kr[i][0] || i === kr.length - 1) return lerp(kr[i - 1][1], kr[i][1], clamp((q - kr[i - 1][0]) / (kr[i][0] - kr[i - 1][0]), 0, 1)); }, top = Math.max(...kr.map((q) => q[1]));
+  B.mt(MT.PLAIN); let n = Math.round(Math.abs(a[0] * 7 + a[1] * 3)) + 1;
+  for (let y = y0; y < top - 0.1; ) { const hh = g * (0.6 + (n * 29 % 13) / 22); for (let u = 0; u < L - 0.05; ) { n++; let w = g * (0.8 + (n * 17 % 11) / 8); if (L - u - w < g * 0.4) w = L - u; const j = (n * 7 % 5) * g * 0.03, e = Math.min(H(u + 0.05), H(u + w - 0.05)); if (y + hh * 0.5 < e) { const o = Math.min(y + hh, e + 0.05), Q = [P(u + 0.03, y + 0.03 + j), P(u + w - 0.03, y + 0.03), P(u + w - 0.03 - j, o - 0.02), P(u + 0.03 + j, o - 0.02 - j)]; h.fl(B, k > 0 ? Q.reverse() : Q, F[n * 13 % 7 % F.length]); } u += w; } y += hh; }
 }
 const BW = { w: 0xf4f1ea, k: 0xcfc8b8, holz: 0x54382a, fl: 0xc9beaa };
 // Schießscharte

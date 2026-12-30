@@ -221,7 +221,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/models.js` | Low-Poly-Modelle aus Grundkörpern (Gebäude, Stationen, Sessel, Gondeln, Bäume, Figuren) |
 | `js/fridingen.js` | Häuser von Fridingen an der Donau, nach Fotos modelliert (`FRIDINGEN`), dazu einfache Fernmodelle |
 | `js/muehlheim.js` | Häuser von Mühlheim an der Donau und Schloss Bronnen |
-| `js/anlagen.js` | Fridingen außerhalb der Altstadt: Schulzentrum, Freibad, Werke, Ruine Maria Hilf |
+| `js/anlagen.js` | Fridingen außerhalb der Altstadt: Schulzentrum, Freibad, Werke, Berggasthof, Kapellen, Naturbühne, Tankstelle, Burgreste |
 | `js/formen.js` | Ortshäuser in ihrer echten Form (Grundriss, Dach, Gauben, Kamine, Solarfelder) aus `M.formen` |
 | `js/boden.js` | Boden und Grün der Orte nach dem Luftbild: Asphalt, Pflaster, Höfe, Rasen, Hecken, Bäume, Brücken, geparkte Autos (`data/maps/<id>.boden`) |
 | `js/fassaden.js` | Fassaden echter Häuser (Fenster, Läden, Tore, Fachwerk, Farben) auf den Formen aus `formen.js` |

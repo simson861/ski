@@ -5,15 +5,26 @@
 // Kleines steht in Kacheln von 256 m und entsteht nur in der Nähe der Kamera (kleinStep, Reichweite wie die Hecken), Großes ist immer da (KLEIN_FERN).
 // Ein Eintrag: [x, z, Zusatz] in Metern der Karte „donautal“ (für „fridingen“ rechnet friUm um).
 
+// Altfridingen: Randwall um die Südseite der Kuppe (Zugang im östlichen Drittel), drei Türme im Südosten, Schutthügel der Häuser
+const ALTFRID = (() => {
+  const L = [], z = [[5362, 4752], [5378, 4768], [5402, 4780], [5430, 4786], [5458, 4784], [5484, 4772], [5503, 4752], [5513, 4728], [5514, 4704]];
+  for (let i = 0; i < z.length - 1; i++) { const [a, b] = z[i], [c, d] = z[i + 1], n = Math.round(Math.hypot(c - a, d - b) / 5.5); for (let k = 0; k < n; k++) { const x = a + (c - a) * k / n, y = b + (d - b) * k / n; if (Math.hypot(x - 5471, y - 4779) > 5) L.push([+x.toFixed(1), +y.toFixed(1), (i + k) % 5 === 2 ? 'm' : 'w']); } }
+  for (const p of [[5460, 4781], [5496, 4760], [5512, 4732], [5402, 4742], [5418, 4752], [5436, 4760], [5426, 4736], [5446, 4744], [5466, 4752], [5452, 4726], [5470, 4732], [5486, 4738], [5440, 4708], [5462, 4708], [5482, 4714]]) L.push([...p, 't']);
+  for (const p of [[5496, 4676], [5486, 4666], [5474, 4657], [5448, 4694], [5456, 4692]]) L.push([...p, 'm']); return L;
+})();
 const KLEIN = {
   // Freibad: Planschbecken, Spielgerät im Sand, Sonnenschirme am Kiosk (Zusatz: Farbe)
   plansch: [[5884.7,6088.8]], spiel: [[5886.7,6122.4]],
-  schirm: [[5962,6118,0xf3f1ea], [5969.5,6120,0xf3f1ea], [5973.5,6118,0xf3f1ea], [5971,6124.5,0xf3f1ea], [5967,6126.5,0xf3f1ea], [5963.5,6124,0xd9694a], [5960,6128.5,0xf3f1ea], [5957.5,6131,0xf3f1ea], [5955.5,6132.8,0xd9694a]],
+  schirm: [[7955.6,4820,0x2a4f9a], [7953.4,4842.6,0x2a4f9a], [7951.4,4849,0x2a4f9a], [5962,6118,0xf3f1ea], [5969.5,6120,0xf3f1ea], [5973.5,6118,0xf3f1ea], [5971,6124.5,0xf3f1ea], [5967,6126.5,0xf3f1ea], [5963.5,6124,0xd9694a], [5960,6128.5,0xf3f1ea], [5957.5,6131,0xf3f1ea], [5955.5,6132.8,0xd9694a]],
+  // Info-Pavillon an der Donauversickerung, Spielplatz am Berggasthof
+  pavillon: [[6577.6,6899.2]], kletter: [[7961,4818.5]],
+  // Altfridingen: w überwachsener Randwall, t Schutthügel eines Turms oder Hauses, m Mauerbrocken
+  wall: ALTFRID,
   // Zusatz bei bank: Blickrichtung (Azimut), sonst talwärts
   bank: [[9039,5446], [6797,6017], [6699,6090], [9036,5437], [7753,6131], [7217,6380], [7049,6082], [6941,6268], [7018,6065], [5544,7117], [5416,3747], [7854,6197], [7495,6011], [7993,5809], [8029,4796], [8022,4792], [8011,4784], [7924,4437], [7945,4391], [7756,6134], [7793,5474], [6907,5826], [6132,5458], [6052,5342], [6203,5652], [5269,4846], [6653,5819], [6655,5818], [6653,5815], [6577,6900], [7146,6113], [7598,5970], [6524,5802], [6315,6948], [6266,6948], [6857,6597], [6204,6185], [6264,6064], [6270,6057], [6313,5962], [6464,5701], [6520,5655], [6591,5576], [5328,4034], [6032,3967], [5664,3905], [5541,7113], [7712,5179], [6167,6249], [6233,6121], [6841,4550], [6835,4549], [6238,6940], [6230,6943], [6233,6943], [6235,6947], [6237,6947], [6243,6947], [6029,6714], [6651,5467], [5995,3948], [7120,6763], [6272,6948], [5548,7118], [6793,6062], [6656,5680], [7968,4814], [6658,5684], [7122,6100], [6817,5992], [7004,6069], [7962,4829], [7135,6764], [7131,6762], [6182,5826], [6186,5821], [5554,6537], [4990,6454], [5315,4862], [4972,5964], [6960,3361], [5502,8052], [5692,7852], [6873,4558], [6873,4557]],
   tisch: [[5771,7485], [7912,4452], [7924,4445], [7908,4443], [7916,4438], [8666,4722], [9039,5441], [6357,5878], [6355,5881], [5555,7293], [5623,7817]],
   eimer: [[7910,4447], [7919,4434], [7606,5978], [6831,4546], [6844,4548], [6245,6947], [6659,5687], [6658,5681], [6228,2667], [6885,3322], [6607,4691], [5684,7859]],
-  tafel: [[6582,6896], [6653,5822], [5446,7168], [7927,4793], [9081,4624], [9264,4773], [6846,4579], [6033,6421], [9051,5447], [9036,5442], [8976,5017], [5484,4718], [4933,5274], [7947,4427], [5042,6534]],
+  tafel: [[6653,5822], [5446,7168], [7927,4793], [9081,4624], [9264,4773], [6846,4579], [6033,6421], [9051,5447], [9036,5442], [8976,5017], [5484,4718], [4933,5274], [7947,4427], [5042,6534]],
   weiser: [[9261,4784], [8073,5977], [5977,7724], [5201,4187], [9015,4757], [8825,4705], [9530,4587], [9066,4633], [9281,4510], [8899,4735], [6825,5923], [8739,4750], [8876,4718], [6863,6590], [6777,6546], [6775,6243], [7051,6080], [7930,4779], [5447,7164], [5477,7145], [8976,5076], [6400,5811], [6731,4826], [5633,3910], [6719,6088], [8369,5232], [7927,4760], [7797,4743], [7770,6130], [6853,6592], [6399,5812], [6729,4824], [6128,5779], [6797,4937], [6797,4933], [4750,5792]],
   // Zusatz bei bus: 1 = mit Wartehäuschen
   bus: [[6063,5636,0], [5380,5431,0], [5716,5068,0], [6543,5753,0], [5419,5417,0], [5392,7187,0], [5406,7170,0], [5961,5796,0], [5957,5781,1], [6493,5819,0], [6489,5809,0], [6627,5689,0], [6626,5676,0], [6778,5169,1], [6801,5152,1], [6831,4550,1], [7940,4760,0]],
@@ -25,7 +36,7 @@ const KLEIN = {
   // Zusatz bei kreuz: h Holzkreuz mit Schindeldach, b großes Holzkreuz, w weißes Gipfelkreuz, k dunkles Kruzifix im Ort, s Sandstein auf Sockel, g Granit, m weißer Stein
   kreuz: [[6705,6090,'h'], [5546,7114,'b'], [6201,5654,'g'], [5502,8054,'m'], [5539,7634,'s'], [6434,4387,'g'], [5188,4191,'s'], [6938,6266,'m'], [6799,6569,'s'], [6236,6941,'m'], [6030,6717,'s'], [6759,5251,'m'], [7114,4798,'w'], [6678,5645,'k'], [6189,4806,'m'], [6183,5823,'s'], [5552,6530,'s'], [5121,6533,'g'], [5003,6456,'s'], [4966,5981,'m'], [6964,3364,'s'], [5352,6288,'g']],
   // Zusatz bei bildstock: k größere Kapelle, offen nach Osten
-  bildstock: [[7117,6763], [5939,4640], [7611,5973], [7596,5971], [7015,6064], [6016,3955], [6798,6059], [7003,6069], [7446,4343], [5386,7161.5,'k']],
+  bildstock: [[7117,6763], [5939,4640], [7015,6064], [6016,3955], [6798,6059], [7003,6069], [7446,4343], [5386,7161.5,'k']],
   // Zusatz bei stein: e trauernder Engel, sonst Gedenkstein
   stein: [[9050,5438], [7113,6761,'e'], [9049,5517], [8628,4640], [4937,5276], [5463,4726], [7916,4479]],
 };
@@ -70,9 +81,28 @@ class Klein {
 const _kv = new THREE.Vector3();
 
 // Gegenstände: (k, h Zufall 0…1, Zusatz)
-const KL_FEST = { plansch: -0.67, spiel: 0.28, schirm: 0.55 }; // feste Drehung statt Ausrichtung zur Straße
+const KL_FEST = { plansch: -0.67, spiel: 0.28, schirm: 0.55, pavillon: 4.155, kletter: 0 }; // feste Drehung statt Ausrichtung zur Straße
 const kleinSchirm = (k, x, z, r, c, y = 0) => { k.cy(0.035, 0.035, 2.3, 6, x, y, z, 0xd8d8d4); k.geo(new THREE.ConeGeometry(r, 0.55, 8), c, MT.PLAIN, x, y + 2.45, z, 0, 0, 0); };
 const KLEIN_BAU = {
+  wall(k, h, art) { // Zahl der Steine nach Zufall, halb im Boden
+    const mo = [0x465029, 0x4f5732, 0x3f4826][Math.floor(h * 3) % 3], S = (n, r, y) => { for (let i = 0; i < n; i++) { const a = (h * 9 + i * 2.4) % 6.28, q = r * (0.35 + ((h * 31 + i * 7) % 5) / 8), s = 0.4 + ((h * 17 + i * 3) % 4) * 0.14; k.bx(s * 1.3, s * 0.8, s, Math.cos(a) * q * (art === 'w' ? 1.6 : 1), y - (art === 't' ? q * 0.3 : 0), Math.sin(a) * q * (art === 'w' ? 0.4 : 1), i % 3 ? 0xa39c8c : 0x8d8a72, MT.PLAIN, 0.3 * Math.sin(i * 3), a, 0.25 * Math.cos(i * 5)); } };
+    if (art === 't') { k.cy(1.6, 4.2, 1.9, 9, 0, -0.7, 0, mo); S(9, 2.6, 0.95); } else if (art === 'm') { k.bx(3, 2, 0.9, 0, -0.7, 0, 0xaea695, MT.STONE, 0, 0, 0.04); k.bx(1.4, 1, 0.85, -0.6, 1.2, 0, 0xaea695, MT.STONE, 0, 0, -0.06); S(5, 1.8, 0); } else { k.geo(new THREE.CylinderGeometry(1.7, 1.8, 6.6, 7), mo, MT.PLAIN, 0, -0.75, 0, 0, 0, Math.PI / 2); S(7, 1.9, 0.6); }
+  },
+  pavillon(k) { // Gründach auf Stahlpfosten, am runden Ende Holzlatten mit Bank, Korb voller Steine, Schautafeln; Vorderseite zum Radweg
+    const st = 0x46545e, F = (u) => { const s = new THREE.Shape(), R = 1.9 + u, x0 = -2.2, x1 = 3.4 + u; s.moveTo(x0, -R); s.lineTo(x1 - 0.9, -R); s.lineTo(x1, -R + 1.1); s.lineTo(x1, R - 1.1); s.lineTo(x1 - 0.9, R); s.lineTo(x0, R); for (let i = 1; i < 10; i++) { const a = Math.PI / 2 + Math.PI * i / 10; s.lineTo(x0 + Math.cos(a) * R, Math.sin(a) * R); } return s; };
+    const pl = (u, t, y, c, m) => k.geo(new THREE.ExtrudeGeometry(F(u), { depth: t, bevelEnabled: false }), c, m, 0, y, 0, -Math.PI / 2, 0, 0); pl(1.5, 0.5, -0.46, 0xcdbd9c, MT.PLAIN); pl(0.1, 0.36, 2.75, st, MT.PLAIN); pl(-0.12, 0.06, 2.71, 0xcaa468, MT.BOARD); pl(-0.15, 0.1, 3.08, 0x77903f, MT.LAUB);
+    for (const [x, z] of [[-2.2, 1.75], [-2.2, -1.75], [2.5, 1.75], [2.5, -1.75], [3.35, 0.7], [3.35, -0.7]]) k.bx(0.2, 2.8, 0.14, x, 0, z, st);
+    for (let i = 0; i <= 26; i++) { const a = Math.PI / 2 + Math.PI * i / 26; k.bx(0.05, 2.7, 0.14, -2.2 + Math.cos(a) * 1.8, 0.03, Math.sin(a) * 1.8, i % 3 ? 0xb9854f : 0xa87440, MT.PLAIN, 0, -a); } for (const y of [0.5, 1.4, 2.3]) for (let i = 0; i < 8; i++) { const a = Math.PI / 2 + Math.PI * i / 8, b = a + Math.PI / 8; k.st([-2.2 + Math.cos(a) * 1.7, y, Math.sin(a) * 1.7], [-2.2 + Math.cos(b) * 1.7, y, Math.sin(b) * 1.7], 0.03, st); }
+    for (let i = 0; i < 8; i++) { const a = Math.PI / 2 + Math.PI * (i + 0.5) / 8; k.bx(0.5, 0.07, 0.62, -2.2 + Math.cos(a) * 1.35, 0.43, Math.sin(a) * 1.35, 0xb07c46, MT.BOARD, 0, -a); }
+    k.cy(0.42, 0.42, 2.45, 12, -1.2, 0, 0, 0xb3a68a, MT.PLASTER); for (let i = 0; i < 40; i++) { const a = i * 2.4, y = 0.1 + i * 0.058; k.bx(0.2, 0.13, 0.1, -1.2 + Math.cos(a) * 0.4, y, Math.sin(a) * 0.4, i % 3 ? 0xcdc2a8 : 0x94886e, MT.PLAIN, 0, -a + Math.PI / 2); } for (const y of [0.6, 1.2, 1.8, 2.4]) k.cy(0.44, 0.44, 0.03, 12, -1.2, y, 0, 0x6a7074);
+    for (const [x, z, r] of [[0.3, 0.9, 0.1], [1.5, -0.7, 0.9], [2.4, 0.4, -1.2]]) { k.bx(0.85, 1.15, 0.08, x, 0, z, 0x5a64a8, MT.PLAIN, 0, r); k.bx(0.85, 0.85, 0.08, x, 1.15, z, 0xeef1f4, MT.PLAIN, 0, r); k.bx(0.86, 0.26, 0.09, x, 1.2, z, 0x2f55a4, MT.PLAIN, 0, r); }
+    for (let i = 0; i < 6; i++) k.bx(0.05, 1, 0.05, -4 + i * 1.6, 0, -2.7, 0x50585c); for (const y of [0.55, 0.97]) k.bx(8.1, 0.05, 0.05, 0, y, -2.7, 0x50585c);
+  },
+  kletter(k) { // Sandplatz mit Holzturm, gelber Rutsche und Schaukel
+    const o = 0x8a6a48; k.bx(6.4, 0.7, 6.6, 0, -0.6, 0, 0xcbb189, MT.PLATZ); for (const x of [-1.9, -0.6]) for (const z of [-1.5, -0.2]) k.bx(0.13, 3, 0.13, x, 0, z, o, MT.BOARD); k.bx(1.45, 0.1, 1.45, -1.25, 1.3, -0.85, o, MT.BOARD); k.da(1.8, 1.7, 0.8, 2.6, 0x7a7268, MT.BOARD, 0.07, -0.85); for (const x of [-1.9, -0.6]) k.bx(0.05, 0.55, 1.3, x, 1.45, -0.85, o, MT.BOARD);
+    for (let i = 0; i < 6; i++) k.bx(0.6, 0.06, 0.42, -1.25, 1.22 - i * 0.2, 0.05 + i * 0.36, 0xeab42a, MT.PLAIN, 0.42); for (const q of [-0.3, 0.3]) k.bx(0.05, 0.2, 2.4, -1.25 + q, 0.72, 0.95, 0xeab42a, MT.PLAIN, 0.5);
+    for (const x of [0.4, 2.6]) for (const q of [-0.7, 0.7]) k.st([x, 0, 1.2 + q], [x, 2.4, 1.2], 0.07, o); k.st([0.2, 2.4, 1.2], [2.8, 2.4, 1.2], 0.07, o); for (const q of [-0.2, 0.2]) k.st([1.5 + q, 0.5, 1.2], [1.5 + q, 2.4, 1.2], 0.015, 0x5a5a5a); k.bx(0.5, 0.05, 0.22, 1.5, 0.45, 1.2, 0x2b2b2b);
+  },
   schirm(k, h, c) { if (S3.G.season === 'winter') return; kleinSchirm(k, 0, 0, 1.7, c); k.cy(0.55, 0.55, 0.05, 8, 0, 0.7, 0, 0xe8e6e0); for (const x of [-0.95, 0.95]) k.bx(0.4, 0.45, 1.1, x, 0, 0, 0xe8e6e0); },
   plansch(k) { // gepflasterte Terrasse, rundes Becken mit Überlauf ins eckige, Findlinge, gelbe Schirme
     const wa = S3.G.season === 'winter' ? 0xe9eef2 : 0x7fcfe4; k.bx(16, 0.7, 9, 0, -0.45, 0, 0xb9ada2); k.bx(6.4, 0.3, 4.9, 3.3, 0.2, -0.8, 0xe6e9ea); k.bx(5.8, 0.05, 4.3, 3.3, 0.48, -0.8, wa); k.cy(1.95, 1.95, 0.62, 20, -2.3, 0.2, -0.4, 0xaab2b6, MT.METAL); k.cy(1.75, 1.75, 0.05, 20, -2.3, 0.8, -0.4, wa); k.bx(1.5, 0.12, 1.1, -0.4, 0.68, -0.6, wa);
@@ -229,7 +259,9 @@ function kleinWehr(k, um, G) {
 }
 // Naturbühne Steintäle: Sitzreihen aus Bohlen auf Steinstufen im Halbrund vor der Bühne
 function kleinBuehne(k, um, G, S) {
-  for (let r = 0; r < 9; r++) for (let i = -3; i <= 3; i++) { const R = 11 + r * 1.75, w = i * 0.155, p = um([7286 - Math.cos(w) * R, 5905 - Math.sin(w) * R]), y = S.groundH(p[0], p[1]); k.an(p[0], y, p[1], Math.PI / 2 + w * -1); k.bx(R * 0.155 - 0.12, 0.75, 0.5, 0, -0.4, 0, 0xaaa18d, MT.STONE); k.bx(R * 0.155 - 0.2, 0.07, 0.42, 0, 0.36, 0, 0x8a6a45, MT.BOARD); }
+  // 14 leicht gebogene Reihen am Nordhang: Trockenmauer, darauf graue Bretter mit Lehne; Blick nach Süden zur Spielfläche
+  const g = [0, 13].map((r) => [-6, -2, 2, 6].reduce((s, x) => { const p = um([7262.4 + x - r * 0.18, 5904 + r * 0.92 - x * 0.2]); return s + S.groundH(p[0], p[1]) / 4; }, 0));
+  for (let r = 0; r < 14; r++) for (let i = -2; i <= 2; i++) { const x = i * 3.3, q = um([7262.4 + x - r * 0.18, 5904 + r * 0.92 - x * 0.2 - i * i * 0.12]), y = lerp(g[0], g[1], r / 13); k.an(q[0], y, q[1], 0.2 + i * 0.07); k.bx(3.36, 2.6, 0.75, 0, -2.5, -0.2, r % 3 ? 0x9a9582 : 0x8b8c6a, MT.STONE); k.bx(3.3, 0.06, 0.36, 0, 0.42, 0.05, 0x8d9296); k.bx(3.3, 0.24, 0.05, 0, 0.6, -0.18, 0x7d8387); for (const u of [-1.3, 0, 1.3]) k.bx(0.08, 0.75, 0.08, u, 0.05, -0.15, 0x5f6569); }
 }
 const kleinWeg = (d) => !!CURMAP && (CURMAP.id === 'donautal' || CURMAP.id === 'fridingen') && d.w < 14 && KLEIN_FERN.weg.some((q) => { const p = CURMAP.id === 'donautal' ? q : friUm(q); return Math.hypot(p[0] - d.x, p[1] - d.z) < 4; });
 
@@ -260,7 +292,7 @@ Object.assign(S3, {
   // wo keine Bäume gezeichnet werden: Bahnbrücken, Wehr, Turm und Bühne (buildTrees)
   kleinMarken(mark) {
     if (!this.kleinPrep()) return; const um = CURMAP.id === 'donautal' ? (q) => q : friUm, li = (a, b, r) => { a = um(a); b = um(b); const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5); for (let i = 0; i <= n; i++) mark(lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n), r); };
-    for (const [a, b, c, d] of KLEIN_FERN.bahn) li([a, b], [c, d], 5); li([6699, 4871], [6738, 4917], 3); li([6728, 4906], [6756, 4887], 5); li([6741, 4866], [6753, 4886], 5); li([6937, 4247], [6938, 4248], 7); li([6825, 5986], [6826, 5987], 5); li([7258, 5905], [7284, 5905], 8); li([5879, 6085], [5890, 6093], 4); li([5917, 6111], [5947, 6093], 9); li([5922, 6119], [5944, 6106], 9); li([5883, 6123], [5891, 6121], 3);
+    for (const [a, b, c, d] of KLEIN_FERN.bahn) li([a, b], [c, d], 5); li([6699, 4871], [6738, 4917], 3); li([6728, 4906], [6756, 4887], 5); li([6741, 4866], [6753, 4886], 5); li([6937, 4247], [6938, 4248], 7); li([6825, 5986], [6826, 5987], 5); li([7256, 5909], [7268, 5907], 8); li([7252, 5923], [7274, 5919], 7); li([6573, 6902], [6582, 6897], 4); li([7959, 4817], [7963, 4820], 4); li([5879, 6085], [5890, 6093], 4); li([5917, 6111], [5947, 6093], 9); li([5922, 6119], [5944, 6106], 9); li([5883, 6123], [5891, 6121], 3);
   },
   // Lage eines Gegenstands: neben der Fahrbahn, Vorderseite zur Straße oder talwärts
   kleinOrt(e) {
@@ -301,7 +333,7 @@ Object.assign(S3, {
     const g = best.g, T = best.T, until = this.bgUntil(2.5); if (!g.job || g.job.key !== key) g.job = { key, i: 0, k: new Klein() };
     for (const J = g.job; J.i < T.length; J.i++) {
       if (J.i && performance.now() > until) return;
-      const e = T[J.i], [x, z, ry] = this.kleinOrt(e), h = hash01(Math.round(x), Math.round(z), 91); if (!this.kleinFrei(x, z, e[0] === 'laterne' ? 0.3 : 0.1) || inLake(x, z)) continue;
+      const e = T[J.i], [x, z, ry] = this.kleinOrt(e), h = hash01(Math.round(x), Math.round(z), 91); if (!this.kleinFrei(x, z, e[0] === 'laterne' ? 0.3 : 0.1) || (e[0] !== 'pavillon' && inLake(x, z))) continue;
       J.k.an(x, this.groundH(x, z) - 0.03, z, ry); KLEIN_BAU[e[0]](J.k, h, e[3]);
     }
     if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new THREE.Group()); g.key = key; g.job = null;

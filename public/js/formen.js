@@ -48,8 +48,20 @@ function formHaus(Z, o, y0, ST, kern, detail) {
   const ziegel = kern ? MT.BIBER : MT.DACH;
   const shut = (FD && FD.s) || [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620, 0x6b7a3a, 0x7a5a3a][(hh >>> 6) % 6], fc = (FD && FD.fc) || [0xf4f2ec, 0xf4f2ec, 0x6b4a30, 0xf4f2ec][(hh >>> 14) & 3], laeden = FD ? !!FD.s : o.w * o.d < 420 && ((hh >>> 9) % 10) < (kern ? 6 : 3);
   let tuer = null, balkon = null;
+  // Wo Haustür, Terrasse und Garagentore sitzen: die Tür zur Straße hin, die Terrasse nach Süden oder Westen und von der Straße weg.
+  // Angenommen, wo kein Foto die Fassade zeigt. Schlüssel einer Wand: Teil·10000 + Fläche·100 + Kante
+  const wohn = !kern && !FD && o.w * o.d < 420, sg = Maps.roadSeg(CURMAP, X, S, 26); let rx = 0, rz = 0, tw = -1, te = -1, tb = -9, tt = 0.2;
+  if (sg) { const t = distSeg(X, S, sg[0], sg[1], sg[2], sg[3])[1], a = sg[0] + (sg[2] - sg[0]) * t - X, b = sg[1] + (sg[3] - sg[1]) * t - S, l = Math.hypot(a, b) || 1; rx = a / l; rz = b / l; }
+  const teil = fo.T.map((T, ti) => { const lo = Math.min(...T.F.map((F) => Math.min(...F.Q.map((q) => q[1])))); return A[ti] < 48 && lo < 3.9 && (ti !== haupt || A[ti] < 40); });
+  const waende = (fn) => fo.T.forEach((T, ti) => T.F.forEach((F, fi) => F.Q.forEach((a, i) => { if (F.e[i] !== 1) return; const b = F.Q[(i + 1) % F.Q.length], L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L > 2.2) fn(T, ti, ti * 10000 + fi * 100 + i, L, Math.min(a[1], b[1]), (b[2] - a[2]) / L, -(b[0] - a[0]) / L, Math.abs(a[1] - b[1])); })));
+  waende((T, ti, k, L, mn, nx, nz, dy) => {
+    if (teil[ti]) { if (mn > 2 && L > 2.6 && L < 7.5 && dy < 1.2) { const p = nx * rx + nz * rz; if (T.tp === undefined || p > T.tp + 0.01) { T.tp = p; T.tk = k; } } return; }
+    const p = (ti === haupt ? 1 : 0) + Math.min(L, 8) / 8 + (nx * rx + nz * rz) * 1.6; if (mn > 2.3 && p > tb + 0.01) { tb = p; tw = k; }
+  });
+  if (wohn) waende((T, ti, k, L, mn, nx, nz) => { if (teil[ti] || k === tw || L < 4.5 || mn < 2.3) return; const p = nz - nx * 0.5 - (nx * rx + nz * rz) * 0.6; if (p > tt + 0.01) { tt = p; te = k; } });
+  const rollo = wohn && !laeden && (hh >>> 5) % 10 < 8, rw = [0xe2dfd8, 0xc9c5bb, 0xa9a59c][(hh >>> 7) % 3];
   fo.T.forEach((T, ti) => {
-    const lo = Math.min(...T.F.map((F) => Math.min(...F.Q.map((q) => q[1])))), neben = A[ti] < 48 && lo < 3.9 && (ti !== haupt || A[ti] < 40), rc = formDach(T.rc), halle = A[ti] > 420;
+    const neben = teil[ti], rc = formDach(T.rc), halle = A[ti] > 420;
     const Es = T.F.map((F) => formEbene(F.Q));
     // ---- Dachflächen mit Überstand
     T.F.forEach((F, fi) => {
@@ -83,7 +95,7 @@ function formHaus(Z, o, y0, ST, kern, detail) {
         const k = F.e[i]; if (k !== 1 && k !== 2) continue;
         const a = Q[i], b = Q[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L < 0.1) continue;
         const tx = (b[0] - a[0]) / L, tz = (b[2] - a[2]) / L, nn = [tz, 0, -tx], mn = Math.min(a[1], b[1]), P = (t, y, off = 0) => [X + b[0] - tx * t + tz * off, Y + y, S + b[2] - tz * t - tx * off]; // t von links (außen gesehen) nach rechts
-        const e = FA && FA.k.get(ti * 10000 + fi * 100 + i);
+        const wk = ti * 10000 + fi * 100 + i, e = FA && FA.k.get(wk);
         if (e) { fassadeWand({ B, R, W, tri, quad, qN, tN: Z.tri, wand: Z.wand }, e, P, nn, detail); if (e.s.D !== undefined) continue; }
         const gb = Z.boden ? Z.boden(X + (a[0] + b[0]) / 2 + nn[0] * 0.5, S + (a[2] + b[2]) / 2 + nn[2] * 0.5) - Y : 0; // Boden vor dieser Wand: am Hang liegt er bergseits höher als die Nullhöhe
         const split = um === MT.FACH && !neben && mn > 4.6, ys = split ? 3.3 : -0.6; Z.wand(true); if (!e) {
@@ -91,12 +103,12 @@ function formHaus(Z, o, y0, ST, kern, detail) {
         quad(B, P(0, ys), P(L, ys), P(L, a[1]), P(0, b[1]), nn, neben ? wc : uc, neben ? MT.PLASTER : um); } Z.wand(false);
         if (k !== 1) continue;
         if (neben) { // Garage: Tor auf der Schmalseite, sonst glatte Wände
-          if (mn > 2 && L > 2.6 && L < 7.5 && Math.abs(a[1] - b[1]) < 1.2 && !T.tor) { T.tor = true; const c = L / 2, w = Math.min(2.6, L - 0.6) / 2; const g0 = clamp(gb, 0, Math.max(0, mn - 2.2)); quad(B, P(c - w, g0, 0.06), P(c + w, g0, 0.06), P(c + w, g0 + 2.1, 0.06), P(c - w, g0 + 2.1, 0.06), nn, (FD && FD.nt) || [0xe4e4e0, 0x7a5a3e, 0x8f979c, 0x5f4a3a][(hh >>> 12) & 3], MT.BOARD); T.tor = L; }
+          if (T.tk === wk) { const c = L / 2, w = Math.min(2.6, L - 0.6) / 2; const g0 = clamp(gb, 0, Math.max(0, mn - 2.2)); quad(B, P(c - w, g0, 0.06), P(c + w, g0, 0.06), P(c + w, g0 + 2.1, 0.06), P(c - w, g0 + 2.1, 0.06), nn, (FD && FD.nt) || [0xe4e4e0, 0x7a5a3e, 0x8f979c, 0x5f4a3a][(hh >>> 12) & 3], MT.BOARD); }
           continue;
         }
         // Fenster je Geschoss, nur wo die Wand hoch genug ist (am Giebel wird die Reihe nach oben schmaler)
         const fh = halle ? 3.6 : 2.75, top = Math.max(a[1], b[1]), g = (a[1] - b[1]) / L, wh = halle ? 1.3 : 1.2;
-        const g0 = mn - gb > 2.3 ? Math.max(0, gb) : 0; if (!FD && (!tuer || (ti === haupt && L > tuer.L && mn > 2.3))) if (L > 2.2 && mn > 2.3) tuer = { L, P, nn, mn, g0 };
+        const g0 = mn - gb > 2.3 ? Math.max(0, gb) : 0; if (!FD && wk === tw) tuer = { L, P, nn, mn, g0 };
         for (let f = 0, y = 1.15; y + wh + 0.35 < top; f++, y += fh) {
           if (y < gb + 0.5) continue; // im Hang
           let t0 = 0.75, t1 = L - 0.75; const y2 = y + wh + 0.45; // Wandhöhe an t: b[1] + g·t
@@ -106,12 +118,21 @@ function formHaus(Z, o, y0, ST, kern, detail) {
           const m = Math.max(1, Math.round((t1 - t0) / (halle ? 3.4 : 2.7))), hf = halle ? 0.9 : 0.5, u2 = split && y > ys;
           const a0 = t0 < 0.76 ? 0 : t0 + 0.09, a1 = t1 > L - 0.76 ? L : t1 - 0.09; // über die ganze Wand, sonst zeichnet sich das Stück als Rechteck ab
           Z.wand(true); qN(B, P(a0, y - 0.03, 0.07), P(a1, y - 0.03, 0.07), P(a1, y + wh + 0.03, 0.07), P(a0, y + wh + 0.03, 0.07), nn, u2 || !split ? uc : wc, u2 || !split ? um : MT.PLASTER); Z.wand(false);
-          if (f && !balkon && !halle && !kern && nn[2] > 0.5 && L > 5 && mn > 4.8 && (hh >>> 19) % 5 < 2) balkon = { P, nn, L, y, tx, tz };
+          if (f && !balkon && !halle && !kern && nn[2] > 0.5 && L > 5 && mn > 4.8 && (hh >>> 19) % 5 < 2) balkon = { P, nn, L, y, tx, tz, f };
           const re = (G, c, yy, h2, hw, off, cl, mt) => qN(G, P(c - hw, yy, off), P(c + hw, yy, off), P(c + hw, yy + h2, off), P(c - hw, yy + h2, off), nn, cl, mt);
           for (let q = 0; q < m; q++) {
-            const c = t0 + (q + 0.5) * (t1 - t0) / m; if (y < (tuer ? tuer.g0 : 0) + 2 && tuer && tuer.P === P && Math.abs(c - L / 2) < 1.35) continue;
-            re(B, c, y - 0.1, wh + 0.2, hf + 0.1, 0.14, fc, 0); re(W, c, y, wh, hf, 0.18, PAL.glassD, 0); re(B, c, y, wh, 0.03, 0.22, fc, 0);
-            if (laeden) for (const s of [-1, 1]) re(B, c + s * (hf + 0.36), y - 0.05, wh + 0.1, 0.24, 0.15, shut, MT.BOARD);
+            const c = t0 + (q + 0.5) * (t1 - t0) / m, zu = (k) => hash01(wk + f * 31 + q * 7, hh % 9973, k); let w2 = hf, y1 = y, h2 = wh; if (y < (tuer ? tuer.g0 : 0) + 2 && tuer && tuer.P === P && Math.abs(c - L / 2) < 1.35) continue;
+            let tuere = false;
+            if (wohn) { // Terrassen- und Balkontür, breite Fenster zum Garten, kleine Fenster von Bad und Treppenhaus im Norden
+              const z = zu(1), br = (t1 - t0) / m / 2 - 0.2;
+              if ((wk === te && y - 1.15 < gb + 0.5 && q === (m >> 1)) || (balkon && balkon.P === P && f === balkon.f && q === (m >> 1))) { w2 = Math.min(1.05, br); y1 = y - 0.95; h2 = wh + 0.95; tuere = true; }
+              else if (nn[2] < -0.5) { if (z < 0.2 && m > 1) continue; if (z < 0.55) { w2 = 0.32; y1 = y + 0.5; h2 = 0.7; } }
+              else if (nn[2] > 0.5 ? z < 0.45 : z < 0.2) w2 = Math.min(0.85, br); else if (z > 0.86) { w2 = 0.36; y1 = y + 0.2; h2 = 1; }
+            }
+            re(B, c, y1 - 0.1, h2 + 0.2, w2 + 0.1, 0.14, fc, 0); re(W, c, y1, h2, w2, 0.18, PAL.glassD, 0); if (w2 > 0.4) re(B, c, y1, h2, 0.03, 0.22, fc, 0);
+            if (laeden && w2 > 0.4 && w2 < 0.7) for (const s of [-1, 1]) re(B, c + s * (w2 + 0.36), y1 - 0.05, h2 + 0.1, 0.24, 0.15, shut, MT.BOARD);
+            else if (rollo && zu(2) < 0.34) { const l = h2 * [0.22, 0.35, 0.6, 1][Math.floor(zu(3) * 4)]; re(B, c, y1 + h2 - l, l + 0.06, w2 + 0.03, 0.235, rw, MT.PLAIN); }
+            if (tuere && wk === te && (hh >>> 22) % 4 === 0) { const mc = [0xd9793a, 0xd8c9a0, 0xb8483a, 0x8a9a6a][(hh >>> 11) & 3], u = w2 + 0.7; qN(B, P(c - u, y1 + h2 - 0.2, 2), P(c + u, y1 + h2 - 0.2, 2), P(c + u, y1 + h2 + 0.35, 0.1), P(c - u, y1 + h2 + 0.35, 0.1), [nn[0] * 0.27, 0.96, nn[2] * 0.27], mc, (hh >>> 13) % 4 ? MT.PLAIN : MT.MARKISE); qN(B, P(c + u, y1 + h2 - 0.22, 2), P(c - u, y1 + h2 - 0.22, 2), P(c - u, y1 + h2 + 0.33, 0.1), P(c + u, y1 + h2 + 0.33, 0.1), [0, -1, 0], mc, MT.PLAIN); qN(B, P(c - u, y1 + h2 - 0.42, 2), P(c + u, y1 + h2 - 0.42, 2), P(c + u, y1 + h2 - 0.2, 2), P(c - u, y1 + h2 - 0.2, 2), nn, mc, MT.PLAIN); }
           }
         }
       }
