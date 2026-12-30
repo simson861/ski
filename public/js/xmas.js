@@ -533,11 +533,12 @@ const Xmas = {
     bulbs.onBeforeCompile = (sh) => {
       sh.uniforms.uXT = U.t;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTw; uniform float uXT;\n' + XMAS_TW).replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= xmasTw(aTw, uXT);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.55;'); // Lichtschein (FX)
     };
-    bulbs.customProgramCacheKey = () => 'xmasL';
+    bulbs.customProgramCacheKey = () => 'xmasL2';
     // Lichtschein: Punkte in Metergröße, additiv; unter drei Bildpunkten nicht kleiner, dafür schwächer (kein Flimmern)
-    const halo = (amp) => new THREE.ShaderMaterial({
-      uniforms: { uXT: U.t, uPx: U.px, uFogN: U.fogN, uFogF: U.fogF, uAmp: { value: amp } }, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+    const halo = (amp) => glowBlend(new THREE.ShaderMaterial({
+      uniforms: { uXT: U.t, uPx: U.px, uFogN: U.fogN, uFogF: U.fogF, uAmp: { value: amp } }, transparent: true, depthWrite: false,
       vertexShader: 'attribute vec3 aCol; attribute float aSize; attribute float aTw; uniform float uXT, uPx, uAmp, uFogN, uFogF; varying vec3 vC;\n' + XMAS_TW + `
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -553,11 +554,11 @@ const Xmas = {
           float a = pow(max(0.0, 1.0 - d), 2.2) + 0.7 * pow(max(0.0, 1.0 - d * 3.0), 2.0);
           gl_FragColor = vec4(vC * a, 1.0);
         }`,
-    });
+    }));
     return (this.M = {
-      near: lit(S3.matBodyM, true, 'bldM4x'), far: lit(S3.matBody, false, 'bld4x'), bulbs, halo: halo(0.6), aura: halo(0.2),
+      near: lit(S3.matBodyM, true, 'bldM5x'), far: lit(S3.matBody, false, 'bld5x'), bulbs, halo: halo(0.6), aura: halo(0.2),
       wire: new THREE.LineBasicMaterial({ color: 0x1b1f1b }),
-      pool: new THREE.MeshBasicMaterial({ map: S3.lightPoolTex, color: 0xffd9a8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }),
+      pool: glowBlend(new THREE.MeshBasicMaterial({ map: S3.lightPoolTex, color: 0xffd9a8, transparent: true, depthWrite: false, opacity: 0, fog: false })),
     });
   },
 

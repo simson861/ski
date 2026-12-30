@@ -49,7 +49,7 @@ const Photo = {
     S3.cam.follow = o && o.kind === 'guest' ? o.s : null;
   },
   async shot() {
-    S3.renderer.render(S3.scene, S3.camera);
+    FX.draw();
     const src = S3.renderer.domElement;
     const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
     const x = c.getContext('2d');

@@ -116,9 +116,9 @@ final class Track
             'von' => 'Anzahl Saisonaufgaben', 'siegel' => 'neue Gütesiegel',
         ]],
         'technik' => ['Technische Auffälligkeit', [
-            'art' => 'kontext (WebGL-Grafik verloren) | neuladen (danach neu geladen, weil es mehrmals kurz hintereinander geschah) | absturz (Start nach unerwartetem Ende) | konflikt (Spielstand auf zwei Geräten; bis 3.10.0 auch nach einer verlorenen Antwort des Servers) | bildzeit | grafik (automatisch umgestellt; bis 3.10.0 auch von Hand) | wahl (Grafikstufe von Hand gewählt) | sparen („Akku sparen“ umgeschaltet)',
+            'art' => 'kontext (WebGL-Grafik verloren) | neuladen (danach neu geladen, weil es mehrmals kurz hintereinander geschah) | absturz (Start nach unerwartetem Ende) | konflikt (Spielstand auf zwei Geräten; bis 3.10.0 auch nach einer verlorenen Antwort des Servers) | bildzeit | grafik (automatisch umgestellt; bis 3.10.0 auch von Hand) | wahl (Grafikstufe von Hand gewählt) | sparen („Akku sparen“ umgeschaltet) | film (ab 3.12.0: „Filmeffekte“ umgeschaltet)',
             'ms' => 'mittlere Bildzeit in ms (bildzeit)', 'n' => 'Anzahl gemessener Bilder', 'grafik' => 'Grafikstufe (wahl: auch auto)', 'auto' => 'Grafikstufe automatisch (true/false)',
-            'an' => 'sparen: eingeschaltet (true/false)', 'sichtbar' => 'kontext: Spiel war zu sehen (true/false)', 'nr' => 'kontext: wievielter Verlust in dieser Sitzung',
+            'an' => 'sparen und film: eingeschaltet (true/false)', 'sichtbar' => 'kontext: Spiel war zu sehen (true/false)', 'nr' => 'kontext: wievielter Verlust in dieser Sitzung',
             'dpr' => 'kontext: Pixel je Bildpunkt', 'tex' => 'kontext: Anzahl Texturen', 'splat' => 'kontext: Kantenlänge der Geländetextur', 'geo' => 'kontext: Anzahl Geometrien',
             'geomb' => 'kontext: Geometrie auf der Grafikkarte in MB', 'heap' => 'kontext: JavaScript-Speicher in MB (nur Chrome)', 'ram' => 'kontext: Arbeitsspeicher in GB, stark gerundet (nur Chrome)',
         ]],

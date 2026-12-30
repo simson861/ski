@@ -266,7 +266,7 @@ const Show = {
       });
     } else {
       // Fackelabfahrt: eine lange Lichterkette schwingt die Piste hinunter und beginnt oben wieder
-      const N = 40, SP = 9, V = 12, mat = new THREE.SpriteMaterial({ map: S3.glowTex, color: 0xffa040, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+      const N = 40, SP = 9, V = 12, mat = glowBlend(new THREE.SpriteMaterial({ map: S3.glowTex, color: 0xffa040, depthWrite: false, transparent: true, fog: false }));
       c.mats.push(mat);
       const tor = []; for (let i = 0; i < N; i++) { const sp = new THREE.Sprite(mat); sp.scale.set(9, 9, 1); sp.visible = false; c.grp.add(sp); tor.push(sp); }
       // die Kette erscheint höchstens 700 m oberhalb des Ziels und ist nach wenigen Sekunden im Bild

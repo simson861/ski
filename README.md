@@ -215,6 +215,7 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/nav.js` | Wegenetz der Gäste: Wegpunkte, Abzweigungen, Liftzustiege, Wege ins Tal |
 | `js/sim.js` | Tagesablauf, Saisons, Wetter, Wirtschaft, Attraktivität, Gäste-KI, Lifte, Events |
 | `js/models.js` | Low-Poly-Modelle aus Grundkörpern (Gebäude, Stationen, Sessel, Gondeln, Bäume, Figuren) |
+| `js/fx.js` | Farbabstimmung, räumliche Wolken, Texturen für Fels, Nadeln und Erosion, Filmeffekte am Computer |
 | `js/scene.js` | three.js-Szene: Gelände mit Textur, Wald, Objekte, Figuren, Licht, Himmel, Wetter, Partikel, Kamera, Bauvorschau |
 | `js/sound.js` | Klänge und Umgebungsgeräusche über WebAudio (ohne Audiodateien) |
 | `js/input.js` | Touch, Maus und Tastatur |

@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.12.0', items: [
+    '🏔️ Schönere Berge: Fels zeigt Pfeiler, Risse und Bänder, auf denen Schnee liegt, und in die Hänge haben sich Rinnen und Grate gegraben. Ferne Gipfel verblassen im blauen Dunst',
+    '☁️ Echte Wolken am Himmel: Sie haben Tiefe, werden von der Sonne beleuchtet und ziehen mit dem Wind. Ab Grafikstufe „Mittel“, auch am Handy',
+    '🌲 Aus der Nähe haben Bäume Zweige und Laub, und der Schnee liegt auf den Ästen',
+    '🌅 Neues Licht: wärmere Farben, weichere Schatten und klare Mondnächte. Lack, Glas und Blech spiegeln den Himmel, im Wasser spiegeln sich die Berge',
+    '🎬 Filmeffekte am Computer: Lichtstrahlen im Morgendunst, Schatten in Ecken und unter Bäumen, leuchtende Fenster und Lampen, Bewegungsunschärfe beim Selbstfahren. Ab Grafikstufe „Hoch“ (Lichtschein schon ab „Mittel“), abschaltbar im Menü unter „Grafikqualität“',
+  ] },
   { v: '3.11.0', items: [
     '❄️ Ganze Piste beschneien oder beleuchten: Im Infoblatt einer Piste und im Reiter „Pisten“ stellst du mit einem Knopf alle fehlenden Schneekanonen oder Flutlichter auf. Vorher siehst du, wie viele es werden, was sie kosten und was sie im Betrieb brauchen',
     '🏚️ Häuser weichen auch Pisten: Steht auf einer echten Karte ein Wohnhaus im Weg, kaufst du es mit ab und lässt es abreißen, wie schon bei Liften und Gebäuden. Der Bauhinweis nennt den Preis. Kirchen und besondere Gebäude bleiben stehen',

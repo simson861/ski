@@ -3,11 +3,11 @@
 
 let TEX = 2048;               // Kantenlänge der Geländetextur (S3.splatRes: 4096 ab „Hoch“, sonst 2048)
 const QUAL = {
-  minimal: { name: 'Minimal', coarse: 0, close: 0, dpr: 0.75, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.35, lod: 700, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 26, sparkle: false, powder: false, tex: 2048, far: 0.6, rib: 0.35 },
-  niedrig: { name: 'Niedrig', coarse: 0, close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
-  mittel:  { name: 'Mittel', coarse: 0, close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, fill: 2, fillM: 0, fillFar: 1000, treePx: 12, sparkle: false, powder: true, tex: 2048 },
-  hoch:    { name: 'Hoch', coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, fill: 6, fillM: 2, fillFar: 1500, treePx: 12, sparkle: false, powder: true, tex: 4096 },
-  ultra:   { name: 'Ultra', coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
+  minimal: { name: 'Minimal', fol: 0, coarse: 0, close: 0, dpr: 0.75, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.35, lod: 700, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 26, sparkle: false, powder: false, tex: 2048, far: 0.6, rib: 0.35 },
+  niedrig: { name: 'Niedrig', fol: 0, coarse: 0, close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
+  mittel:  { name: 'Mittel', fol: 160, coarse: 0, close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, fill: 2, fillM: 0, fillFar: 1000, treePx: 12, sparkle: false, powder: true, tex: 2048 },
+  hoch:    { name: 'Hoch', fol: 260, coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, fill: 6, fillM: 2, fillFar: 1500, treePx: 12, sparkle: false, powder: true, tex: 4096 },
+  ultra:   { name: 'Ultra', fol: 340, coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
@@ -59,10 +59,13 @@ const TERR_NOISE = `
   float tNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
   float tFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * tNoise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }`;
-// Wasser: Wellen als Normale aus zwei ziehenden Rauschmustern, Spiegelung des Himmels nach Fresnel und Sonnenglitzern.
-// Braucht TERR_NOISE. Gerechnet wird nur auf Wasserflächen (Gelände: Wassermaske in uTnTex.ba, Fantasieberg: See).
-const WATER_GLSL = `
-  uniform float uTime; uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uSunCol;
+// Wasser: Wellen als Normale (zwei Wellenzüge, ein ziehendes Rauschmuster, aus der Nähe feines Kräuseln), Spiegelung nach
+// Fresnel und Sonnenglitzern. Braucht TERR_NOISE. Gerechnet wird nur auf Wasserflächen (Gelände: Wassermaske in uTnTex.ba,
+// Fantasieberg: See). refl: Farbkarte für die Spiegelung der Umgebung (waterRefl), steps: Schritte des Strahls.
+const WATER_GLSL = (refl, steps) => `
+  uniform float uTime; uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uSunCol; uniform sampler2D uHt; uniform vec3 uHtUV; // uHtUV: Maßstab und Versatz der Höhenkarte, Bezugshöhe
+  float gWatG = 0.0; // Glitzern (für den Lichtschein)
+  ${SKY_ENV_GLSL}
   // Schneeflecken auf Eis: drei gegeneinander gedrehte Oktaven (einfaches Wert-Rauschen wirkt sonst kästchenartig)
   float iceSnow(vec2 q) {
     vec2 q2 = mat2(0.8, -0.6, 0.6, 0.8) * q, q3 = mat2(0.28, 0.96, -0.96, 0.28) * q;
@@ -76,21 +79,46 @@ const WATER_GLSL = `
     vec2 d1 = vec2(0.80, 0.60), d2 = vec2(-0.45, 0.89);
     g += d1 * 0.24 * cos(dot(d1, p) * 0.37 + uTime * 1.2 + w);
     g += d2 * 0.18 * cos(dot(d2, p) * 0.57 + uTime * 1.5 + w * 1.3);
-    vec2 q = mod(p, 4096.0) * 0.16 + uTime * vec2(0.21, 0.13);
+    vec2 q = p * 0.16 + uTime * vec2(0.21, 0.13);
     float n0 = tNoise(q);
     g += vec2(tNoise(q + vec2(0.25, 0.0)) - n0, tNoise(q + vec2(0.0, 0.25)) - n0) * 1.3;
+    if (far < 0.2) { // Kräuseln (Wellen um 1,5 m), Böenflecken lassen es stellenweise verschwinden
+      vec2 k = p * 0.7 + uTime * vec2(-0.5, 0.34); float n1 = tNoise(k), gust = smoothstep(0.3, 0.7, tNoise(p * 0.02 + uTime * 0.05));
+      g += vec2(tNoise(k + vec2(0.3, 0.0)) - n1, tNoise(k + vec2(0.0, 0.3)) - n1) * 1.1 * gust * (1.0 - far * 5.0);
+    }
     g *= 0.18 * (1.0 - far);
     return normalize(vec3(-g.x, 1.0, -g.y));
   }
-  // Licht der Wasseroberfläche (linear): base * (1 - Fresnel) + Himmel * Fresnel + Glitzern; lit: Bergschatten
+  // Berge und Wald im Wasser: Der gespiegelte Strahl läuft in größer werdenden Schritten über das Höhenfeld; wo das Gelände
+  // höher liegt als er, zeigt das Wasser dessen Farbe aus der Bodentextur. a: wie sicher getroffen (weiche Kante).
+  // Ein echter zweiter Bilddurchgang (Planar Reflection) würde die ganze Landschaft doppelt zeichnen.
+  vec4 waterRefl(vec3 p, vec3 r) {
+    float c = 0.0, t = 22.0; vec2 hit = p.xz, uv;
+    r.y = max(r.y, 0.03);
+    for (int i = 0; i < ${steps}; i++) {
+      vec3 q = p + r * t;
+      if (q.x < 0.0 || q.z < 0.0 || q.x > uWorld || q.z > uWorld) break;
+      float k = smoothstep(-0.03 * t, 0.05 * t, textureLod(uHt, q.xz * uHtUV.x + uHtUV.y, 0.0).r + uHtUV.z - q.y);
+      if (k > c) { c = k; hit = q.xz; }
+      if (c > 0.97) break;
+      t *= ${(Math.pow(200, 1 / (steps - 1))).toFixed(3)};
+    }
+    if (c < 0.01) return vec4(0.0);
+    uv = hit / uWorld;
+    vec3 col = sRGBTransferEOTF(textureLod(${refl}, uv, 3.0)).rgb;
+    col = mix(col, uForestCol, smoothstep(0.1, 0.6, textureLod(uForest, uv, 0.0).r) * 0.85);
+    return vec4(col * (uSunCol * 0.5 + uSkyHor * uSkyHor * 0.35), c);
+  }
+  // Licht der Wasseroberfläche (linear): base * (1 - Fresnel) + Spiegelung * Fresnel + Glitzern; lit: Bergschatten
   vec3 waterLight(vec3 base, vec3 wp, vec3 n, vec3 cam, vec3 sunDir, float lit, float gloss) {
     vec3 v = normalize(cam - wp), r = reflect(-v, n);
     float f = 0.025 + 0.975 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-    vec3 sky = mix(uSkyHor, uSkyTop, pow(clamp(r.y, 0.0, 1.0), 0.55));
-    sky *= sky; // Himmelsfarben sind Bildschirmwerte: grob in lineare Werte
+    vec3 env = envSky(r, uSkyTop, uSkyHor);
+    if (f * gloss > 0.02) { vec4 m = waterRefl(wp, r); env = mix(env, m.rgb, m.a * 0.92); lit *= 1.0 - m.a; }
     float rs = max(dot(r, sunDir), 0.0);
     float g = (pow(rs, 900.0) * 5.0 + pow(rs, 40.0) * 0.18) * lit;
-    return mix(base, sky, f * gloss) + uSunCol * g * gloss;
+    gWatG = min(1.0, pow(rs, 900.0) * lit * 2.0) * gloss;
+    return mix(base, env, f * gloss) + uSunCol * g * gloss;
   }`;
 // Baum-Wind: Wipfel schwanken (quadratisch mit der Höhe), Phase je Baum aus der Instanzposition
 // Schneehöhe nach Höhe aus der Tabelle der Simulation (G.snowTab, SNOW_STEP m je Stufe, linear dazwischen)
@@ -123,31 +151,31 @@ const SNOW_GLSL = `
     g = mix(g, mix(vec3(0.15, 0.145, 0.13), vec3(0.24, 0.23, 0.21), n2), smoothstep(0.5, 0.9, sl) * 0.8); // steil: graues Geröll
     return mix(g, vec3(0.06, 0.07, 0.05), smoothstep(0.1, 0.6, fd) * 0.7);
   }`;
-// Relief der Bodendetail-Textur (detailTex, Kachel 9 m) als echte Steigung: Höhenunterschied geteilt durch den Abstand
-// in Metern. three.js nimmt den Höhenunterschied je Bildpunkt – so wird das Relief mit der Entfernung stärker statt
-// schwächer, und aus mittlerer Entfernung wirkt der Schnee wie ein Raster. Der Abstand ist mindestens 1,5 Texel: Aus der
-// Nähe zeigt die Ableitung der linearen Filterung sonst jedes Texel als Facette. TERR_BUMP_M: Meter je Texturwert 1.
-const TERR_BUMP_M = 0.12;
+// Relief des Bodens: Das Detail (Kachel 9 m) kommt als fertige Steigung aus detailNormals (Normal Map).
+const TERR_BUMP_M = 0.12; // Meter je Texturwert 1 der Detailtextur
 const TERR_BUMP_PARS = `#ifdef USE_BUMPMAP
-  uniform sampler2D bumpMap; uniform float bumpScale;
-  vec2 dHdxy_fwd() {
-    vec2 dx = dFdx(vBumpMapUv), dy = dFdy(vBumpMapUv);
-    float lx = max(length(dx), 1e-7), ly = max(length(dy), 1e-7);
-    dx *= max(1.0, 1.5 / 256.0 / lx); dy *= max(1.0, 1.5 / 256.0 / ly);
-    float h0 = texture2D(bumpMap, vBumpMapUv).x;
-    vec2 d = vec2(texture2D(bumpMap, vBumpMapUv + dx).x - h0, texture2D(bumpMap, vBumpMapUv + dy).x - h0);
-    // Steigung je Meter, auf die Bildpunktrichtung umgerechnet (perturbNormalArb erwartet die Änderung über einen Bildpunkt
-    // bei normierten Richtungen, also genau die Steigung)
-    return bumpScale * ${TERR_BUMP_M.toFixed(3)} / 9.0 * vec2(d.x / max(length(dx), 1e-7), d.y / max(length(dy), 1e-7));
-  }
-  vec3 perturbNormalArb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
-    vec3 vSigmaX = normalize(dFdx(surf_pos.xyz)), vSigmaY = normalize(dFdy(surf_pos.xyz)), vN = surf_norm;
-    vec3 R1 = cross(vSigmaY, vN), R2 = cross(vN, vSigmaX);
-    float fDet = dot(vSigmaX, R1) * faceDirection;
-    vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
-    return normalize(abs(fDet) * surf_norm - vGrad);
-  }
+  uniform sampler2D bumpMap; uniform float bumpScale; uniform sampler2D uDetN;
 #endif`;
+// Fels aus der Normal Map (FX.bakeTiles), auf die zwei Ebenen gelegt, zu denen die Fläche am besten passt (kein Verzerren in
+// Falllinie). dx, dy: Änderung der Lage je Bildpunkt (die Ebene kann von Bildpunkt zu Bildpunkt wechseln). Ergebnis: x Höhe
+// (Risse dunkel), y weiche Flecken; g: Steigung als Weltvektor
+const ROCK_GLSL = `
+  uniform sampler2D uRockTex;
+  vec2 rockTex(vec3 p, vec3 n, float sc, vec3 dx, vec3 dy, inout vec3 g, float k) {
+    vec3 a = abs(n); int m = a.x > a.y ? (a.x > a.z ? 0 : 2) : (a.y > a.z ? 1 : 2), s = a.x < a.y ? (a.x < a.z ? 0 : 2) : (a.y < a.z ? 1 : 2), o = 3 - m - s;
+    p *= sc; dx *= sc; dy *= sc;
+    vec2 w = vec2(m == 0 ? a.x : m == 1 ? a.y : a.z, o == 0 ? a.x : o == 1 ? a.y : a.z);
+    w = clamp((w - 0.5773) / 0.4227, 0.0, 1.0); w = w * w + vec2(1e-4, 0.0); w /= w.x + w.y;
+    vec4 t = textureGrad(uRockTex, m == 0 ? p.zy : m == 1 ? p.xz : p.xy, m == 0 ? dx.zy : m == 1 ? dx.xz : dx.xy, m == 0 ? dy.zy : m == 1 ? dy.xz : dy.xy);
+    vec2 r = t.ba * w.x, q = (t.rg * 2.0 - 1.0) * w.x * k;
+    g += m == 0 ? vec3(0.0, q.yx) : m == 1 ? vec3(q.x, 0.0, q.y) : vec3(q, 0.0);
+    if (w.y > 0.02) {
+      t = textureGrad(uRockTex, o == 0 ? p.zy : o == 1 ? p.xz : p.xy, o == 0 ? dx.zy : o == 1 ? dx.xz : dx.xy, o == 0 ? dy.zy : o == 1 ? dy.xz : dy.xy);
+      r += t.ba * w.y; q = (t.rg * 2.0 - 1.0) * w.y * k;
+      g += o == 0 ? vec3(0.0, q.yx) : o == 1 ? vec3(q.x, 0.0, q.y) : vec3(q, 0.0);
+    }
+    return r;
+  }`;
 const SUN_LIGHT = (xz) => `#include <lights_fragment_begin>
   gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;`;
 
@@ -220,11 +248,12 @@ const S3 = {
 
   init(canvas) {
     this.canvas = canvas;
+    FX.post = !this.isMobile(); // Computer: Nachbearbeitung erlaubt (fx.js)
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     r.shadowMap.autoUpdate = Bench.on; // wann die Schattenkarte neu gezeichnet wird, bestimmt shadowTick (Benchmark: immer)
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.08;
-    this.renderer = r;
+    r.toneMapping = THREE.CustomToneMapping; r.toneMappingExposure = 1.08; // ACES mit Farbkurve (fx.js)
+    this.renderer = r; FX.init(this);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 2, 24000);
     this.scene.fog = new THREE.Fog(0xcfe2f3, 2000, 9000);
@@ -238,19 +267,35 @@ const S3 = {
     this.matBody = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.matRoof = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: 0xffffff });
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
+    // Leuchtkraft in den Alpha-Kanal (1 − Leuchten): daraus macht FX den Lichtschein; ohne Nachbearbeitung wirkungslos
+    this.matWin.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1.0 - min(emissive.r * 0.75, 0.95);'); };
+    this.matWin.customProgramCacheKey = () => 'win';
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true }); // Felsen
     // Bäume: Schnee je Eckpunkt (aSnow × uTreeSnow) und Wind (Wipfel schwanken, je Baum versetzt)
-    this.treeSnowU = { uTreeSnow: { value: 1 }, uWindT: { value: 0 }, uWindA: { value: 0.1 }, uTreeTab: { value: new Float32Array(SNOW_N) } };
+    this.treeSnowU = { uTreeSnow: { value: 1 }, uWindT: { value: 0 }, uWindA: { value: 0.1 }, uTreeTab: { value: new Float32Array(SNOW_N) }, uFolTex: { value: null }, uFolR: { value: 0 }, uFolL: { value: new THREE.Color(0, 0, 0) } }; // uFolR: bis zu dieser Entfernung Nadeln und Laub (0 = aus); uFolL: Streulicht für die Schattenseite
     this.matTreeV = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.matTreeV.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.treeSnowU);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + TREE_VERT_HEAD + 'attribute float aSnow; varying float vTSnow;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TREE_SNOW + '\nvTSnow = smoothstep(0.3, 0.85, aSnow * treeSnowF) * 0.88;\n' + TREE_WIND);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTSnow;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96) * (0.82 + 0.18 * vColor.g / max(0.001, max(vColor.r, max(vColor.g, vColor.b)))), vTSnow);');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + TREE_VERT_HEAD + 'attribute float aSnow; attribute vec3 aFol; varying float vTSnow; varying vec3 vFol; varying float vFolK; uniform float uFolR;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TREE_SNOW + '\nvTSnow = smoothstep(0.3, 0.85, aSnow * treeSnowF) * 0.88;\n' + TREE_WIND)
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvFol = aFol; vFolK = aFol.z < -0.5 ? 0.0 : 1.0 - smoothstep(uFolR * 0.4, uFolR + 0.001, length(mvPosition.xyz));');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTSnow; varying vec3 vFol; varying float vFolK; uniform sampler2D uFolTex; uniform vec3 uFolL;')
+        // Aus der Nähe: einzelne Zweige und Blattbüschel aus einer Textur (FX.bakeTiles), Schnee liegt auf den Zweigen statt
+        // als Verlauf; am Computer franst der Rand der Etagen aus (discard, am Handy würde das die Tiefenprüfung bremsen)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float tS = vTSnow; vec2 fDx = dFdx(vFol.xy) * 0.625, fDy = dFdy(vFol.xy) * 0.625;
+        if (vFolK > 0.004) {
+          vec4 fT = textureGrad(uFolTex, vFol.xy * 0.625, fDx, fDy); float leaf = step(1.5, vFol.z), b = mix(fT.r, fT.b, leaf);
+          ${FX.post ? 'if (leaf < 0.5 && vFol.z > 0.78 + 0.24 * fT.g + 0.3 * (1.0 - vFolK)) discard;' : ''}
+          diffuseColor.rgb *= mix(1.0, mix(0.45 + 1.25 * b, 0.5 + 1.0 * b, leaf), vFolK);
+          tS = mix(tS, smoothstep(0.3, 0.6, tS * 0.72 + b * 0.32 + (fT.a - 0.5) * 0.5) * smoothstep(0.02, 0.25, tS) * 0.95, vFolK);
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96) * (0.82 + 0.18 * vColor.g / max(0.001, max(vColor.r, max(vColor.g, vColor.b)))), tS);`)
+        // Nadeln und Blätter lassen Licht durch, und der Boden wirft welches zurück: Aus der Nähe ist die Schattenseite nicht schwarz
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += uFolL * BRDF_Lambert(diffuseColor.rgb) * vFolK;');
     };
-    this.matTreeV.customProgramCacheKey = () => 'treeV';
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null }, uFloor: { value: 0.45 }, uConifer: { value: 1 }, uKalk: { value: 0 }, uBounce: { value: new THREE.Color(0, 0, 0) } };
+    this.matTreeV.customProgramCacheKey = () => 'treeV3';
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null }, uFloor: { value: 0.45 }, uConifer: { value: 1 }, uKalk: { value: 0 }, uBounce: { value: new THREE.Color(0, 0, 0) }, uErTex: { value: null }, uRockTex: { value: null }, uDetN: { value: null }, uHt: { value: null }, uHtUV: { value: new THREE.Vector3(1, 0, 0) } };
     this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
     this.makeSky();
@@ -331,8 +376,8 @@ const S3 = {
     const ms = Q.shadow || 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
     this.renderer.shadowMap.needsUpdate = true; // gleich im nächsten Bild neu zeichnen (siehe shadowTick)
-    this.sun.shadow.radius = q === 'ultra' ? 3 : 1;
     this.resize();
+    if (prev && prev !== q) FX.reset();
     if (this.G && prev && prev !== q) {
       if (QUAL[prev].mesh === Q.mesh && QUAL[prev].std === Q.std && QUAL[prev].rib !== Q.rib) {
         for (const o of this.objs.values()) if (o.group.userData.ribbon) o.sig = ''; // Bänder mit mehr oder weniger Reihen
@@ -366,6 +411,7 @@ const S3 = {
     this.resetSunMask();
     this.buildNoiseTex();
     this.buildTerrain();
+    FX.bakeTiles(); FX.bakeErosion(); FX.warm();
     this.buildBaseColors();
     this.renderSplat();
     this.buildTrees();
@@ -433,7 +479,7 @@ const S3 = {
     this.splatTex.flipY = false;
     this.splatTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     // Bodendetail (Kachel 9 m): Relief für das Bump, dazu Helligkeit, Blumen und Steinchen für die Farbe aus der Nähe
-    this.bumpTex = this.detailTex(this.G.season === 'winter');
+    this.bumpTex = this.detailTex(this.G.season === 'winter'); this.terrU.uDetN.value = this.detailNormals(this.G.season === 'winter');
     this.buildTerrainMesh();
   },
   // kachelbare Detailtextur je Jahreszeit, 256 × 256:
@@ -476,6 +522,22 @@ const S3 = {
     t.needsUpdate = true;
     this._det[key] = t;
     return t;
+  },
+  // Normalen zur Detailtextur (Normal Map): Steigung des Reliefs in x und z, −1…1. Ein Texturzugriff statt der drei, die das
+  // Relief aus Höhenunterschieden brauchte, und die Mipmaps mitteln Steigungen richtig: In der Ferne wird der Boden von
+  // selbst glatt, statt zu flimmern. TERR_BUMP_M: Meter je Texturwert 1.
+  detailNormals(winter) {
+    const key = winter ? 'nw' : 'ns', h = this.detailTex(winter).image.data;
+    if (this._det[key]) return this._det[key];
+    const N = 256, D = new Uint8Array(N * N * 2), k = TERR_BUMP_M / 255 / (2 * 9 / N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const at = (i, j) => h[(((j + N) % N) * N + ((i + N) % N)) * 4], o = (y * N + x) * 2;
+      D[o] = 127.5 + 127.5 * clamp((at(x + 1, y) - at(x - 1, y)) * k, -1, 1); D[o + 1] = 127.5 + 127.5 * clamp((at(x, y + 1) - at(x, y - 1)) * k, -1, 1);
+    }
+    const t = new THREE.DataTexture(D, N, N, THREE.RGFormat);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+    t.anisotropy = FX.post ? 4 : 1; t.needsUpdate = true;
+    return (this._det[key] = t);
   },
   // Höhe für das Darstellungsnetz: bikubisch geglättet + feine Details
   meshHeight(x, z, H = this.G.H) {
@@ -666,7 +728,7 @@ const S3 = {
   // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
   // merged: zusammengeführte Teile – Modellkoordinaten kommen aus aLp/aLn statt position/normal
   patchBuildings(mat, merged) {
-    const U = { uWinter: this.terrU.uWinter, uSnowTab: this.snowU.uSnowTab };
+    const U = { uWinter: this.terrU.uWinter, uSnowTab: this.snowU.uSnowTab, uSkyTop: this.waterU.uSkyTop, uSkyHor: this.waterU.uSkyHor };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       // Dachschnee nach der Schneelage in der Höhe des Gebäudes (Weltposition: zusammengeführte Teile liegen schon in Welt)
@@ -674,7 +736,8 @@ const S3 = {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; ' + (merged ? 'vLp = aLp; vLn = aLn;' : 'vLp = position; vLn = normal;'))
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWy = (modelMatrix * vec4(transformed, 1.0)).y;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; varying float vWy;
+        varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; varying float vWy; uniform vec3 uSkyTop; uniform vec3 uSkyHor;
+        ${SKY_ENV_GLSL}
         ${SNOW_TAB_GLSL('uSnowTab', 'bSnowAt')}
         float bHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
         float bNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -807,6 +870,8 @@ const S3 = {
           // Relief nur, solange seine Periode viele Bildpunkte groß ist (voll ab 16, weg bei 5): Das Licht hängt an der
           // Ableitung (dFdx) – Kanten von ein, zwei Bildpunkten treffen die Bildpunkte je nach Lage anders, das gibt Moiré
           bH *= 1.0 - smoothstep(0.06, 0.2, bA);
+          // Umgebungsverdeckung am Fuß der Wände: dicht über dem Boden kommt weniger Himmelslicht an (und Spritzwasser macht dunkel)
+          if ((bm <= 4 || bm == 8 || bm == 18 || bm == 19) && an.y < 0.4) k *= 0.76 + 0.24 * smoothstep(-0.2, 1.5, vLp.y);
           diffuseColor.rgb *= k * bT;
           if (bm == 12) bGl = k;
         }`)
@@ -823,17 +888,27 @@ const S3 = {
           float bFr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.64, 0.84) * bGl, 0.25 + 0.6 * bFr);
         }`)
-        // Glanzlicht für Lack (13) und Glas (12): im Verhältnis zum schon gedämpften direkten Licht (Berg- und
-        // Wolkenschatten aus patchSun, Schattenkarte), sonst bliebe es im Schatten hell. Lambert kennt kein directSpecular.
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        #if NUM_DIR_LIGHTS > 0
-        if (bm == 12 || bm == 13) {
-          float bS = pow(max(dot(normal, normalize(directionalLights[0].direction + normalize(vViewPosition))), 0.0), bm == 12 ? 90.0 : 40.0) * (bm == 12 ? 0.5 : 0.25);
-          reflectedLight.directDiffuse += reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(0.002)) * bS;
+        // Lack (13: Klarlack über der Farbe), Glas (12) und Blech (6): scharfes Glanzlicht der Sonne (GGX, im Verhältnis zum schon
+        // gedämpften direkten Licht – Berg- und Wolkenschatten aus patchSun, Schattenkarte –, sonst bliebe es im Schatten hell)
+        // und der Himmel als Spiegelbild, stärker bei flachem Blick (Fresnel). Lambert kennt kein directSpecular.
+        .replace('#include <opaque_fragment>', `float bGlint = 0.0;
+        if (bm == 6 || bm == 12 || bm == 13) {
+          vec3 bV = normalize(vViewPosition); float nv = max(dot(normal, bV), 0.0), fr = pow(1.0 - nv, 5.0);
+          float cF = bm == 6 ? 0.1 + 0.4 * fr : 0.045 + 0.85 * fr; // Blech ist rau: schwächer
+          vec3 bEnv = envSky(transpose(mat3(viewMatrix)) * reflect(-bV, normal), uSkyTop, uSkyHor);
+          if (bm == 12) cF *= bGl;
+          outgoingLight = outgoingLight * (1.0 - cF) + bEnv * cF;
+          #if NUM_DIR_LIGHTS > 0
+            float a2 = bm == 6 ? 0.05 : bm == 12 ? 0.0004 : 0.002, nh = max(dot(normal, normalize(directionalLights[0].direction + bV)), 0.0), dd = nh * nh * (a2 - 1.0) + 1.0;
+            float bS = min(a2 / (3.1416 * dd * dd), 60.0) * cF * 0.6;
+            vec3 bD = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(0.002));
+            outgoingLight += bD * bS; bGlint = min(bS * dot(bD, vec3(0.05)), 0.8);
+          #endif
         }
-        #endif`);
+        #include <opaque_fragment>
+        gl_FragColor.a = min(gl_FragColor.a, 1.0 - bGlint);`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM4' : 'bld4');
+    mat.customProgramCacheKey = () => (merged ? 'bldM5' : 'bld5');
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
@@ -912,7 +987,7 @@ const S3 = {
   // Gelände-Shader: Fels an steilen Hängen pixelgenau, Schichtung, Reliefnormalen, Schneeglitzern (Ultra)
   patchTerrain(mat, o = {}) {
     this.sparkleU = this.sparkleU || { uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uAmt: { value: 1 } };
-    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: this.forestTex || null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null }, uFloor: { value: 0.45 }, uConifer: { value: 1 }, uKalk: { value: 0 }, uBounce: { value: new THREE.Color(0, 0, 0) } };
+    this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: this.forestTex || null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null }, uFloor: { value: 0.45 }, uConifer: { value: 1 }, uKalk: { value: 0 }, uBounce: { value: new THREE.Color(0, 0, 0) }, uErTex: { value: null }, uRockTex: { value: null }, uDetN: { value: null }, uHt: { value: null }, uHtUV: { value: new THREE.Vector3(1, 0, 0) } };
     const forest = !!o.forest;
     if (!this.contourU) {
       const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
@@ -920,7 +995,7 @@ const S3 = {
     }
     const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU, ...this.snowU } : o.snow ? { ...this.snowU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? 1 } };
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
-    const sparkle = !!o.sparkle, snow = !!o.snow, drift = !!o.drift && !!o.forest, cliff = !!o.cliff;
+    const sparkle = !!o.sparkle, snow = !!o.snow, drift = !!o.drift && !!o.forest, cliff = !!o.cliff, ero = forest && !cliff;
     mat.onBeforeCompile = (sh) => {
       const sunOn = forest && !this.legacy; // legacy: Shader wie vor den Bergschatten (nur für den A/B-Vergleich im Benchmark)
       const snowOn = (forest || snow) && !this.legacy; // Schneedecke nach der Simulation (Gelände und Panorama)
@@ -933,10 +1008,8 @@ const S3 = {
         ${sunOn ? SUN_FRAG : 'float gSunL = 1.0;'}
         uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockTint; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform vec3 uForestCol; uniform float uFloor; uniform float uConifer; uniform float uKalk; uniform vec3 uBounce; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         ${TERR_NOISE}
-        ${sunOn ? 'uniform sampler2D uTnTex;' + WATER_GLSL : ''}${snowOn ? SNOW_GLSL : ''}
-        // dreiseitige Projektion: an steilen Wänden kein Verzerren in Falllinie
-        float tTri(vec3 p, vec3 n, float sc) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
-          return tFbm(p.zy * sc) * w.x + tFbm(p.xz * sc) * w.y + tFbm(p.xy * sc + 31.0) * w.z; }
+        ${sunOn ? 'uniform sampler2D uTnTex;' : ''}${ero ? 'uniform sampler2D uErTex;' : ''}${snowOn ? SNOW_GLSL : ''}
+        ${ROCK_GLSL}
         // Kalkfels (Donautal, Dolomiten; uKalk aus der Felsaufhellung der Karte): warmes Hellgrau, dunkle Regen- und
         // Algenstreifen in Falllinie, helle frische Abbrüche, feine waagrechte Bänke, Moos und Gras auf Absätzen. Die
         // Streifen sind Rauschen quer zur Wand eng (rund 3,5 m) und in der Höhe weit (rund 45 m), je Wandrichtung eins
@@ -960,22 +1033,27 @@ const S3 = {
           return mix(c, mix(vec3(0.085, 0.11, 0.045), vec3(0.11, 0.1, 0.08), winter), veg * 0.75);
         }`)
         .replace('#include <bumpmap_pars_fragment>', TERR_BUMP_PARS)
+        .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (sunOn ? WATER_GLSL('map', FX.post ? 11 : 7) : '')) // nach der Bodentextur: das Wasser spiegelt sie
         .replace('#include <map_fragment>', `${forest ? `#ifdef USE_MAP
           diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv)); // Geländetextur liegt ohne Farbraum vor (buildTerrain)
         #endif` : '#include <map_fragment>'}
-        float tSlope = 1.0 - clamp(vWn.y, 0.0, 1.0);
         vec2 tp = vWp.xz;
+        ${ero ? `// Erosionsrelief (FX.bakeErosion): Rinnen und Grate als zusätzliche Steigung. Fels, Schnee und Licht richten sich nach
+        // dem Hang samt Rinnen; auf ebenen und eingeebneten Flächen (Täler, Bauplätze) wirkt es nicht
+        vec4 er = texture2D(uErTex, tp / uWorld);
+        float eW = smoothstep(0.01, 0.06, 1.0 - vWn.y), eR = (er.b - 0.5) * eW; vec2 eS = (er.rg * 2.0 - 1.0) * eW * (1.0 - 0.35 * uWinter); // Schnee füllt die Rinnen teilweise
+        vec3 eN = normalize(vWn - vWn.y * vec3(eS.x, 0.0, eS.y));` : 'float eR = 0.0; vec3 eN = vWn;'}
+        float tSlope = 1.0 - clamp(eN.y, 0.0, 1.0);
         ${sunOn ? `// Rauschen des Spielgeländes aus der vorberechneten Textur (buildNoiseTex): r = tFbm(tp * 0.009), g = zwei gedrehte Oktaven (32 und 12 m)
         vec4 tnv = texture2D(uTnTex, tp / uWorld);
         float tn = tnv.r, tn5 = tnv.g, wat = ${cliff ? '0.0' : 'tnv.b'}, riv = ${cliff ? '0.0' : 'tnv.a'}; // Felswände nie Wasser` : `float tn = tFbm(tp * 0.009), tn5 = tNoise(tp * 0.05), wat = 0.0, riv = 0.0;`}
         float tDist = length(uCam - vWp);
         float tFar = smoothstep(500.0, 2200.0, tDist);
-        // ab hier Fels aus der Rauschtextur statt aus dem dreiseitigen Rauschen (das kostet je Bildpunkt bis zu 96 Hash-Aufrufe)
-        float tFarR = smoothstep(350.0, 1300.0, tDist);
+        float tNearR = 1.0 - smoothstep(250.0, 750.0, tDist); // feine Felslage (Kachel 26 m) nur aus der Nähe, die grobe (130 m) immer
         float tLo = uRockLo - (1.0 - uWinter) * 0.1 - smoothstep(2400.0, 3200.0, vWp.y) * 0.05;
-        // Früh aussteigen: die Rauschanteile heben die Steilheit um höchstens 0,141 (tFbm ≤ 0,9375) – liegt
-        // tSlope + 0,15 unter tLo (oder ist Fels abgeschaltet), ist rockAmt exakt 0. Dann entfallen das teure
-        // dreiseitige Rauschen, die Schneeabsätze und die Felsfarbe; das Ergebnis bleibt pixelgleich.
+        // Früh aussteigen: die Rauschanteile heben die Steilheit um höchstens 0,16 (tFbm ≤ 0,9375) – liegt
+        // tSlope + 0,16 unter tLo (oder ist Fels abgeschaltet), ist rockAmt exakt 0. Dann entfallen Felstextur,
+        // Schneeabsätze und Felsfarbe; das Ergebnis bleibt pixelgleich.
         ${forest ? `
         // Bodendetail aus der Nähe (detailTex): zwei Maßstäbe (9 m und rund 40 m) gegen sichtbares Raster, Blumen im Sommer
         vec4 gd = vec4(0.5, 0.5, 0.0, 0.0); float gNear = 1.0 - smoothstep(60.0, 320.0, tDist);
@@ -992,29 +1070,41 @@ const S3 = {
           }
         }
         #endif` : 'vec4 gd = vec4(0.5, 0.5, 0.0, 0.0); float gNear = 0.0;'}
-        float tn2 = 0.0, rockAmt = 0.0, ledge = 0.0, tWall = ${cliff ? '1.0' : '0.0'}; // tWall: Felswand (cliffMat)
-        if (uRockOn > 0.5 && (tWall > 0.5 || tSlope + 0.15 >= tLo)) {
-          // Fels in der Ferne: grobes und feines Rauschen der Textur, leicht nach Höhe geschichtet (Bänke)
-          float rFar = 0.35 + tn * 0.3 + (tn5 - 0.5) * 0.3 + sin(vWp.y * 0.21 + tn * 9.0) * 0.05;
-          tn2 = tFarR < 1.0 ? mix(tTri(vWp, vWn, 0.045), rFar, tFarR) : rFar;
-          rockAmt = max(tWall, smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.22 + (tn2 - 0.5) * 0.1)) * uRockOn;
-          vec3 rockCol = mix(vec3(0.085, 0.09, 0.1), vec3(0.25, 0.25, 0.26), clamp(tn2 * 1.15 - 0.16, 0.0, 1.0)) * uRockTint; // uRockTint: heller Kalk (Karte)
+        vec3 rG = vec3(0.0); float tn2 = 0.0, rockAmt = 0.0, ledge = 0.0, tWall = ${cliff ? '1.0' : '0.0'}; // tWall: Felswand (cliffMat)
+        if (uRockOn > 0.5 && (tWall > 0.5 || tSlope + 0.16 >= tLo)) {
+          vec3 pdx = dFdx(vWp), pdy = dFdy(vWp);
+          // drei Größen, je Bildpunkt höchstens zwei: 26 m aus der Nähe, 130 m, ab 750 m zunehmend 610 m (sonst sähe man die Kachel)
+          float tFarR = smoothstep(750.0, 2600.0, tDist), lb = 1.0 + 0.8 * smoothstep(250.0, 900.0, tDist); // lb: feine Risse der mittleren Lage verlieren sich mit der Entfernung
+          vec2 r1 = rockTex(vWp + tn * 14.0, eN, 1.0 / 130.0, pdx * lb, pdy * lb, rG, (0.8 - 0.55 * tFarR) * mix(0.55, 1.25, smoothstep(0.35, 0.65, tn * 0.55 + tn5 * 0.45))), r2 = r1;
+          if (tNearR > 0.0) {
+            // glatte Platten und raue Zonen wechseln mit den großen Formen (überall gleich stark sähe es aus wie zerknittertes Leder)
+            float rgh = tNearR * mix(0.18, 1.0, smoothstep(0.42, 0.62, r1.y * 0.45 + tn5 * 0.35 + tn * 0.2));
+            rG *= 1.0 + 0.35 * tNearR; r2 = rockTex(vWp + 9.0, eN, 1.0 / 26.0, pdx, pdy, rG, rgh); r2 = mix(r1, r2, rgh);
+          }
+          else if (tFarR > 0.0) { r2 = rockTex(vWp + tn * 25.0, eN, 1.0 / 610.0, pdx, pdy, rG, 0.9 * tFarR); r1 = mix(r1, r2, tFarR * 0.8); r2 = mix(r1, r2, tFarR); }
+          tn2 = mix(r1.x * 0.5 + r2.x * 0.5, 0.52, tFarR * 0.45);
+          rockAmt = max(tWall, smoothstep(tLo, tLo + 0.045, tSlope + (tn - 0.5) * 0.18 + (r1.x - 0.5) * 0.09 + (r2.y - 0.5) * 0.06)) * uRockOn;
+          vec3 rockCol = mix(vec3(0.05, 0.053, 0.06), vec3(0.27, 0.268, 0.27), clamp(tn2 * 1.3 - 0.12, 0.0, 1.0)); // Risse dunkel, Flächen hell
+          rockCol *= mix(vec3(0.9, 0.97, 1.08), vec3(1.12, 1.0, 0.84), smoothstep(0.35, 0.65, r1.y * 0.6 + tn5 * 0.4)); // kühl- bis warmgraue Zonen
+          rockCol = mix(rockCol, rockCol * vec3(0.8, 0.92, 0.55), smoothstep(0.52, 0.68, r2.y) * 0.4 * (1.0 - uWinter)) * uRockTint; // Flechten; uRockTint: heller Kalk (Karte)
           if (uKalk > 0.0 && rockAmt > 0.0) rockCol = mix(rockCol, kalkRock(vWp, vWn, clamp(tn2 * 1.2 - 0.12, 0.0, 1.0), tn, tn5, tDist, tSlope, uWinter), uKalk);
-          // Schnee in Rinnen und auf flacheren Absätzen
+          // Schnee in Rinnen und auf Absätzen: wo der Fels samt Relief flacher liegt
           if (uWinter > 0.0) {
-            float lFar = tn * 0.6 + tn5 * 0.4;
-            ledge = uWinter * smoothstep(0.5, 0.64 + tFar * 0.1, mix(tFarR < 1.0 ? mix(tTri(vWp + 50.0, vWn, 0.022), lFar, tFarR) : lFar, tn, tFar * 0.6) + (1.0 - tSlope) * 0.3 - 0.12); // im Sommer 0
+            float lf = tn * 0.35 + tn5 * 0.25 + r1.y * 0.4 - eR * 0.35 - clamp(rG.y, -0.8, 0.8) * 0.28;
+            ledge = uWinter * smoothstep(0.5, 0.6 + tFar * 0.1, lf + (1.0 - tSlope) * 0.3 - 0.12); // im Sommer 0
           }
           rockCol = mix(rockCol, vec3(0.88, 0.91, 0.97), ledge * 0.7);
           diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockAmt);
         }
         // Geröllband am Fuß des Felses: aufgerissen vom Rauschen, im Winter unter Schnee
-        if (uRockOn > 0.5 && uWinter < 0.5 && tSlope + 0.15 >= tLo) {
+        if (uRockOn > 0.5 && uWinter < 0.5 && tSlope + 0.16 >= tLo) {
           float scr = smoothstep(tLo - 0.07, tLo - 0.015, tSlope + (tn5 - 0.5) * 0.12 + (tn - 0.5) * 0.08) * (1.0 - rockAmt) * smoothstep(0.45, 0.65, tn5 + (tn - 0.5) * 0.3);
           vec3 scc = mix(vec3(0.16, 0.15, 0.13), vec3(0.32, 0.31, 0.28), tn5) * uRockTint * (0.85 + 0.4 * gd.a * gNear); // aus der Nähe einzelne Steine
           diffuseColor.rgb = mix(diffuseColor.rgb, scc, scr * 0.6);
         }
         diffuseColor.rgb *= 1.0 + (tn5 - 0.5) * 0.06 * (1.0 - rockAmt);
+        ${ero ? `// Rinnen: weniger Himmelslicht, im Sommer feuchter und grüner; Grate trockener und heller
+        diffuseColor.rgb *= mix(mix(vec3(0.95, 1.0, 1.0), vec3(1.07, 1.0, 0.98), 0.5 + eR) * (1.0 + eR * 0.4), vec3(1.0 + eR * 0.14), uWinter);` : ''}
         ${forest ? `
         vec2 fTex = texture2D(uForest, vWp.xz / uWorld).rg;
         float fDen = fTex.r;
@@ -1030,10 +1120,10 @@ const S3 = {
           diffuseColor.rgb = mix(diffuseColor.rgb, flC, fl * uFloor);
         }` : ''}
         ${snowOn ? `${forest ? '' : 'float fDen = 0.0; vec2 fTex = vec2(0.0, 0.5);'}
-        float sCatch = fTex.g; // Schneefang (reliefShade): Mulden und Lee mehr, Kuppen, Luv und Steilflanken weniger
+        float sCatch = clamp(fTex.g - eR * 0.7, 0.0, 1.0); // Schneefang (reliefShade, Rinnen des Erosionsreliefs): Mulden und Lee mehr, Kuppen, Luv und Steilflanken weniger
         // Schneedecke: Winter – wo die Simulation wenig Schnee hat, schaut der Boden durch (Südhänge, Kuppen, tiefe Lagen
         // zuerst); Sommer – Restschnee oberhalb der Schneegrenze, an Nordhängen länger
-        float sAsp = dot(normalize(vWn.xz + vec2(1e-4)), uSunXZ) * clamp(tSlope * 3.5, 0.0, 1.0); // > 0: der Sonne zugewandt
+        float sAsp = dot(normalize(eN.xz + vec2(1e-4)), uSunXZ) * clamp(tSlope * 3.5, 0.0, 1.0); // > 0: der Sonne zugewandt
         if (uWinter > 0.5) {
           float sDepth = snowDepthAt(vWp.y);
           // tief verschneit (sicher deckend, auch an Südhängen): nichts zu rechnen
@@ -1082,16 +1172,16 @@ const S3 = {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.33), l20 * 0.42);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.13, 0.2), l100 * 0.85);
         }` : ''}
-        float tBump = rockAmt * tn2 * 4.5 * (1.0 - ledge * 0.7) * (1.0 - tFar);
+        float rBump = rockAmt * (1.0 - ledge * 0.75) * uRelief;
         ${sunOn ? `
         // Gewässer: Seen frieren im Winter zu (Eis mit Schneeflecken), fließendes Wasser bleibt offen
-        wat *= 1.0 - smoothstep(0.03, 0.1, tSlope); // Bäche am steilen Hang: kein Wasserspiegel (bleibt bei Tal-Flüssen und Seen)
+        wat *= 1.0 - smoothstep(0.03, 0.1, 1.0 - clamp(vWn.y, 0.0, 1.0)); // Bäche am steilen Hang: kein Wasserspiegel (bleibt bei Tal-Flüssen und Seen)
         // riv: Fluss im Tal ~1 (bleibt offen), Bergbach ~0,5 (im Winter zugeschneit), See 0 (friert zu)
         float rOpen = smoothstep(0.65, 0.85, riv), rMtn = smoothstep(0.2, 0.4, riv) * (1.0 - rOpen);
         wat *= 1.0 - uWinter * rMtn;
         float wIce = wat * uWinter * (1.0 - rOpen), wOpen = wat - wIce, wSnow = 0.0;
         if (wat > 0.003) {
-          tBump *= 1.0 - wat;
+          rBump *= 1.0 - wat;
           if (wIce > 0.003) {
             wSnow = iceSnow(mod(tp, 4096.0)); // mod: kleine Zahlen für das Rauschen (Seen über 4 km Breite gibt es nicht)
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.33, 0.47, 0.58), vec3(0.86, 0.9, 0.95), wSnow), wIce);
@@ -1099,13 +1189,28 @@ const S3 = {
           // am Rand der Maske Flachwasser: heller und grünlicher (Kies scheint durch), spiegelt weniger
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.025, 0.07, 0.09), vec3(0.08, 0.15, 0.13), 1.0 - smoothstep(0.35, 0.95, wat)), wOpen);
         }` : ''}`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        #ifdef USE_BUMPMAP
-          normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(tBump), dFdy(tBump)) * uRelief, faceDirection);
-        #endif`);
+        // Bodendetail als Normal Map in zwei Maßstäben (Kachel 9 m und 41 m: Grasbüschel, Korn; Buckel, Schneeverwehungen) und das
+        // Erosionsrelief als Steigung in x und z, dazu das Relief des Felses – alles auf die Geländenormale gelegt
+        .replace('#include <normal_fragment_maps>', `vec3 nG = rG * rBump;
+        ${ero ? 'nG += vec3(eS.x, 0.0, eS.y) * max(vWn.y, 0.0);' : ''}
+        ${forest ? `#ifdef USE_BUMPMAP
+        if (tDist < 1200.0) {
+          // Die große Lage liegt gedreht zur kleinen und schwankt mit dem Rauschen, sonst zeigt sich im Streiflicht ihre Wiederholung
+          const mat2 gR = mat2(0.809, 0.588, -0.588, 0.809);
+          vec2 g2 = (texture2D(uDetN, gR * vBumpMapUv * 0.22 + 0.31).rg * 2.0 - 1.0) * gR;
+          vec2 gs = (texture2D(uDetN, vBumpMapUv).rg * 2.0 - 1.0) * bumpScale + g2 * (1.0 - smoothstep(250.0, 900.0, tDist)) * clamp((tn5 + tn - 0.7) * 1.6, 0.1, 0.8);
+          nG += vec3(gs.x, 0.0, gs.y) * (max(vWn.y, 0.0) * (1.0 - smoothstep(700.0, 1200.0, tDist)) * (1.0 - wat) * (1.0 - rockAmt * 0.7));
+        }
+        #endif` : ''}
+        nG = mat3(viewMatrix) * nG; normal = normalize(normal - nG + normal * dot(nG, normal) * 0.5);`)
+        // Rauheit (nur Standard-Material, „Hoch“/„Ultra“): trockene Wiese und Neuschnee matt, nasser und alter Schnee glänzt, Fels dazwischen
+        .replace('#include <roughnessmap_fragment>', snowOn ? 'float roughnessFactor = mix(mix(0.96, mix(0.84, 0.5, clamp(uSnowWet + uSnowAge * 0.35, 0.0, 1.0)), uWinter), 0.8, rockAmt);' : '#include <roughnessmap_fragment>');
       // Streulicht: Felswände sehen außer dem bläulichen Himmel auch das besonnte Gelände und die Wände gegenüber (uBounce,
       // updateLighting). Ohne das wurden Wände im Schatten fast schwarzblau, Kalk erscheint dort in Wirklichkeit hellgrau.
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // Himmel und Hänge ringsum sind nicht überall gleich hell: ein schwaches Seitenlicht quer zur Sonne zeichnet Rinnen und Buckel
+        // auch im Schatten nach
+        reflectedLight.indirectDiffuse *= 1.0 + 0.45 * dot(normal, mat3(viewMatrix) * normalize(vec3(uSun.z - uSun.x * 0.6, 0.15, -uSun.x - uSun.z * 0.6)));
         reflectedLight.indirectDiffuse += uBounce * BRDF_Lambert(diffuseColor.rgb) * rockAmt * smoothstep(0.35, 0.85, tSlope);`);
       if (sunOn) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', SUN_LIGHT('vWp.xz'))
         .replace('#include <opaque_fragment>', `if (wat > 0.003) {
@@ -1114,7 +1219,8 @@ const S3 = {
             vec3 wn = iced ? vec3(0.0, 1.0, 0.0) : waterNormal(vWp.xz, wFar);
             outgoingLight = mix(outgoingLight, waterLight(outgoingLight, vWp, wn, uCam, uSun, gSunL, iced ? 0.35 * (1.0 - wSnow) : 0.55 + 0.45 * smoothstep(0.35, 0.95, wat)), wat);
           }
-          #include <opaque_fragment>`);
+          #include <opaque_fragment>
+          gl_FragColor.a = 1.0 - gWatG * wat;`);
       if (sparkle) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
           float bright = dot(diffuseColor.rgb, vec3(0.333));
           vec3 cell = floor(vWp * 1.7 + floor(uCam * 0.05));
@@ -1125,7 +1231,7 @@ const S3 = {
           gl_FragColor.rgb += vec3(sp * (0.6 + glint * 2.5));
           #include <dithering_fragment>`);
     };
-    mat.customProgramCacheKey = () => 'terr2' + (sparkle ? 's' : '') + (forest ? 'f' : '') + (snow ? 'n' : '') + (drift ? 'd' : '') + (cliff ? 'c' : '') + (this.legacy ? 'L' : '');
+    mat.customProgramCacheKey = () => 'terr8' + (sparkle ? 's' : '') + (forest ? 'f' : '') + (snow ? 'n' : '') + (drift ? 'd' : '') + (cliff ? 'c' : '') + (this.legacy ? 'L' : '');
     mat.needsUpdate = true;
   },
   updateTerrain() {
@@ -2189,9 +2295,10 @@ const S3 = {
   // Bergpanorama rund um das Gebiet
   buildPanorama() {
     const G = this.G, nz = makeNoise(G.seed + 600), nz2 = makeNoise(G.seed + 601);
-    let NA = 420, radii = [3000, 3350, 3750, 4200, 4700, 5300, 6000, 6800, 7700, 8800, 10000, 11500, 13500, 16500];
-    // Fantasieberg auf „Hoch“/„Ultra“: doppelt so viele Punkte je Ring und Zwischenringe bis 7,7 km (rund 20 000 Dreiecke mehr)
-    if (!CURMAP && this.Q.mesh > 1) { NA = 840; radii = radii.flatMap((r, i) => (i < 8 ? [r, (r + radii[i + 1]) / 2] : [r])); }
+    // Fantasieberg: Ringe in gleichmäßig wachsendem Abstand, Punkte darauf ungefähr so dicht wie die Ringe (sonst ziehen sich
+    // Berge zu Streifen auseinander, die aussehen wie Vorhänge). „Hoch“/„Ultra“ rund 35 000 Dreiecke, sonst 11 000
+    const fine = this.Q.mesh > 1;
+    let NA = fine ? 440 : 250, radii = Array.from({ length: fine ? 41 : 23 }, (_, i, n = fine ? 40 : 22) => 3000 * Math.pow(5.5, i / n));
     const nz3 = makeNoise(G.seed + 602), rid = (a, b) => { const q = 1 - Math.abs(nz3.n2(a, b) * 2 - 1); return q * q; };
     const cx = WORLD / 2, cz = WORLD / 2;
     const pos = [], col = [], idx = [];
@@ -2202,11 +2309,11 @@ const S3 = {
       const ridge = Math.abs(Math.sin(a * 3.3 + nz.fbm(r / 3000, a, 2) * 2));
       let h = 980 + smoothstep(3300, 7500, r) * (1400 + nz.fbm(a * 4 + 9, r / 2500, 5) * 2300 + ridge * 400);
       h *= 1 - Math.pow(south, 6) * smoothstep(9000, 3000, r) * 0.9 * (1 - smoothstep(5000, 9000, r) * 0.3);
-      h += (nz2.fbm(a * 20, r / 600, 3) - 0.5) * 260 * smoothstep(3500, 6000, r);
+      const X = ca * r / 1000 + 40, Z = sa * r / 1000 + 40; // km
+      h += (nz2.fbm(X * 1.9, Z * 1.9, 3) - 0.5) * 420 * smoothstep(3500, 6000, r);
       // Grate und Rinnen
       const big = smoothstep(3400, 6500, r) * (1 - Math.pow(south, 4) * 0.8);
-      h += (rid(a * 26, r / 900) * 420 + rid(a * 70 + 3, r / 380) * 140 - 230) * big;
-      void ca;
+      h += (rid(X * 0.62, Z * 0.62) * 620 + rid(X * 1.7 + 3, Z * 1.7) * 230 - 350) * big;
       return Math.max(BASE_ALT - 3, h);
     };
     this.panoHAt = CURMAP ? null : hAt; // für den Horizont der Bergschatten außerhalb des Geländes
@@ -2265,7 +2372,7 @@ const S3 = {
     if (!this.panoMat || this.panoMat.userData.q !== this.quality) {
       this.panoMat = this.Q.std ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
       this.panoMat.userData.q = this.quality;
-      this.patchTerrain(this.panoMat, { rockLo: 0.2, relief: 0, snow: true });
+      this.patchTerrain(this.panoMat, { rockLo: 0.2, relief: 0.2, snow: true });
     }
     this.pano = new THREE.Mesh(g, this.panoMat);
     this.pano.receiveShadow = false;
@@ -2282,10 +2389,10 @@ const S3 = {
     // Sommer: offenes Wasser mit Wellen, Spiegelung und Glitzern; Winter: Eis mit Schneeflecken
     const mat = new THREE.MeshLambertMaterial({ color: winter ? 0xffffff : 0x0b2a38 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.waterU, { uCam: this.sparkleU.uCam, uSun: this.sparkleU.uSun, uLk: { value: new THREE.Vector2(LAKE.x, LAKE.z) }, uLkR: { value: LAKE.r + 12 } });
+      Object.assign(sh.uniforms, this.waterU, { uHt: this.terrU.uHt, uHtUV: this.terrU.uHtUV, uWorld: this.terrU.uWorld, uForest: this.terrU.uForest, uForestCol: this.terrU.uForestCol, uRefMap: { value: this.splatTex }, uCam: this.sparkleU.uCam, uSun: this.sparkleU.uSun, uLk: { value: new THREE.Vector2(LAKE.x, LAKE.z) }, uLkR: { value: LAKE.r + 12 } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvLkP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP; uniform vec3 uCam; uniform vec3 uSun; uniform vec2 uLk; uniform float uLkR; float gLkSnow = 0.0;' + TERR_NOISE + WATER_GLSL)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkP; uniform vec3 uCam; uniform vec3 uSun; uniform vec2 uLk; uniform float uLkR; float gLkSnow = 0.0; uniform sampler2D uRefMap; uniform sampler2D uForest; uniform vec3 uForestCol; uniform float uWorld;' + TERR_NOISE + WATER_GLSL('uRefMap', FX.post ? 11 : 7))
         // Uferlinie unregelmäßig (Rand mit Rauschen ausgefranst), Flachwasser am Ufer heller, zur Mitte tiefer
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 lq = (vLkP.xz - uLk) * vec2(1.0, 1.25) / uLkR; float lr = length(lq);
@@ -2295,9 +2402,9 @@ const S3 = {
           : 'diffuseColor.rgb = mix(vec3(0.07, 0.15, 0.14), diffuseColor.rgb, smoothstep(0.95, 0.6, lr));'))
         .replace('#include <opaque_fragment>', (winter
           ? 'outgoingLight = waterLight(outgoingLight, vLkP, vec3(0.0, 1.0, 0.0), uCam, uSun, gSunL, 0.35 * (1.0 - gLkSnow));'
-          : 'outgoingLight = waterLight(outgoingLight, vLkP, waterNormal(vLkP.xz - uLk, smoothstep(500.0, 2000.0, length(uCam - vLkP))), uCam, uSun, gSunL, 0.6 + 0.4 * smoothstep(0.97, 0.75, lr));') + '\n#include <opaque_fragment>');
+          : 'outgoingLight = waterLight(outgoingLight, vLkP, waterNormal(vLkP.xz - uLk, smoothstep(500.0, 2000.0, length(uCam - vLkP))), uCam, uSun, gSunL, 0.6 + 0.4 * smoothstep(0.97, 0.75, lr));') + '\n#include <opaque_fragment>\ngl_FragColor.a = 1.0 - gWatG;');
     };
-    mat.customProgramCacheKey = () => 'lake2' + (winter ? 'w' : 's');
+    mat.customProgramCacheKey = () => 'lake3' + (winter ? 'w' : 's');
     this.waterMat = this.patchSun(mat, true);
     this.lake = new THREE.Mesh(g, mat);
     this.lake.position.set(LAKE.x, BASE_ALT - 1.6, LAKE.z); this.lake.receiveShadow = true;
@@ -2638,7 +2745,7 @@ const S3 = {
     if (!lights) return;
     for (const [lx, ly, lz, sz] of lights) {
       if (!sz) continue;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false }));
+      const sp = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: this.glowTex, depthWrite: false, transparent: true, opacity: 0, fog: false })));
       const k = sz * 0.45; // kleine, warme Lichtpunkte statt großer Flecken
       sp.position.set(lx, ly, lz); sp.scale.set(k, k, 1); sp.userData.glow = true;
       grp.add(sp);
@@ -3067,7 +3174,7 @@ const S3 = {
       grp.add(w);
     }
     if (b.type === 'flutlicht' && !b.build) {
-      const d = new THREE.Mesh(this.drapedDisc(b.x, b.z, bDef(b).radius), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
+      const d = new THREE.Mesh(this.drapedDisc(b.x, b.z, bDef(b).radius), glowBlend(new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, depthWrite: false, opacity: 0, fog: false })));
       d.userData.pool = true; d.renderOrder = 2;
       grp.userData.poolMesh = d; this.root.add(d);
     }
@@ -3541,7 +3648,7 @@ const S3 = {
     for (const lod of lods) grp.add(lod);
     // nachts Lichtschein unter dem Stationsdach
     if (['modern', 'large', 'tram'].includes(LIFTS[l.type].station)) for (const e of mid ? [l.b] : [l.a, l.b]) {
-      const d = new THREE.Mesh(this.drapedDisc(e.x, e.z, 20), new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
+      const d = new THREE.Mesh(this.drapedDisc(e.x, e.z, 20), glowBlend(new THREE.MeshBasicMaterial({ map: this.lightPoolTex, transparent: true, depthWrite: false, opacity: 0, fog: false })));
       d.userData.stationPool = true; d.renderOrder = 2; grp.add(d);
     }
     // Stützen in Gruppen zu vier: nah mit allen Details, aus der Ferne vereinfacht (siehe updateLiftLod)
@@ -4473,6 +4580,7 @@ const S3 = {
     if (this.terrU) this.terrU.uWinter.value = winter ? 1 : 0;
     // Bodendetail der Jahreszeit (dieselbe Textur-Art, der Shader bleibt)
     if (this.terrainMat) this.terrainMat.bumpMap = this.bumpTex = this.detailTex(winter);
+    this.terrU.uDetN.value = this.detailNormals(winter);
     if (this.cliffMat) this.cliffMat.bumpMap = this.bumpTex;
   },
 
@@ -4514,7 +4622,7 @@ const S3 = {
     this.air = { canopy, lines, trolley: inst(makeTrolley(), 48) };
     this.headlights = [];
     for (let i = 0; i < 12; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false }));
+      const sp = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: this.glowTex, depthWrite: false, transparent: true, opacity: 0, fog: false })));
       sp.scale.set(14, 14, 1); this.root.add(sp); this.headlights.push(sp);
     }
   },
@@ -4946,6 +5054,9 @@ const S3 = {
       uSunMask: { value: tex }, uSunW: { value: new THREE.Vector4() }, uSunB: { value: 1 }, uSunUV: { value: new THREE.Vector2(1, 0) },
       uCloudTex: { value: ct }, uCloud: { value: new THREE.Vector4(0, 0, 0.6, 0) },
     };
+    // Höhe der Schattengrenze je Punkt (unter ihr liegt die Luft im Bergschatten): für die Lichtstrahlen im Dunst (FX, nur Computer)
+    this.shTex = null; this.shW = new THREE.Vector4();
+    if (FX.post) { this.shTex = new THREE.DataTexture(new Uint16Array(N * N * 4), N, N, THREE.RGBAFormat, THREE.HalfFloatType); this.shTex.magFilter = this.shTex.minFilter = THREE.LinearFilter; }
     this.sm = { data, tex, slot: [null, null, null, null], job: null, S: new Float32Array(N * N), cloudT: 0 };
   },
   resetSunMask() { const M = this.sm; M.slot.fill(null); M.job = null; M.out = null; this.sunU.uSunUV.value.set((HN - 1) / (HN * WORLD), 0.5 / HN); },
@@ -4954,7 +5065,7 @@ const S3 = {
   // uHaze: x Talhöhe, y Zuschlag im Tal, z Abschlag in der Höhe, w Stärke des Sonnenschimmers
   hazeShader(sh) {
     if (sh.vertexShader.includes('uHazeSun') || !sh.vertexShader.includes('#include <fog_vertex>')) return;
-    this.hazeU = this.hazeU || { uHaze: { value: new THREE.Vector4(BASE_ALT, 0.5, 0.3, 0.6) }, uHazeSun: { value: new THREE.Vector3(0, 1, 0) }, uHazeCol: { value: new THREE.Color(1, 1, 1) } };
+    this.hazeU = this.hazeU || { uHaze: { value: new THREE.Vector4(BASE_ALT, 0.5, 0.3, 0.6) }, uHazeSun: { value: new THREE.Vector3(0, 1, 0) }, uHazeCol: { value: new THREE.Color(1, 1, 1) }, uHazeB: { value: new THREE.Color(1, 1, 1) }, uHazeMax: { value: 1 } }; // uHazeB: Färbung der nahen Luft gegenüber dem Horizont, uHazeMax: Deckung weit draußen
     Object.assign(sh.uniforms, this.hazeU);
     sh.vertexShader = sh.vertexShader.replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nuniform vec4 uHaze; uniform vec3 uHazeSun; varying float vHazeS;')
       .replace('#include <fog_vertex>', `#include <fog_vertex>
@@ -4964,9 +5075,12 @@ const S3 = {
           vFogDepth += min(vFogDepth * (uHaze.y * (1.0 - smoothstep(uHaze.x, uHaze.x + 700.0, hY)) - uHaze.z * smoothstep(uHaze.x + 1100.0, uHaze.x + 2300.0, hY)), 1200.0);
           vHazeS = pow(max(dot(normalize(hD), uHazeSun), 0.0), 6.0) * uHaze.w; }
         #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nuniform vec3 uHazeCol; varying float vHazeS;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nuniform vec3 uHazeCol; uniform vec3 uHazeB; uniform float uHazeMax; varying float vHazeS;')
+      // Streuung nach Wellenlänge: Blau wird auf dem Weg am stärksten gestreut, Rot am wenigsten. Mittlere Entfernungen werden
+      // dadurch blauer (die Luft davor leuchtet blau, dunkle Hänge am deutlichsten), erst weit draußen alles hell wie der Horizont
       .replace('#include <fog_fragment>', `#ifdef USE_FOG
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uHazeCol, vHazeS), smoothstep(fogNear, fogFar, vFogDepth));
+          float hzF = smoothstep(fogNear, fogFar, vFogDepth) * uHazeMax, hzR = 1.0 - hzF;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uHazeCol, vHazeS) * mix(vec3(1.0), uHazeB, hzR), hzF * (1.0 + hzR * vec3(-0.1, 0.05, 0.22)));
         #else
           #include <fog_fragment>
         #endif`);
@@ -5050,7 +5164,7 @@ const S3 = {
   },
   // bis zu `lines` Rasterzeilen rechnen; true, wenn die Maske fertig ist
   sunJobRun(J, lines) {
-    const N = HN, H = J.H || (J.H = this.visH()), S = this.sm.S, D = this.sm.data, { mx, dir, slope, drop, pen, ch } = J;
+    const N = HN, H = J.H || (J.H = this.visH()), S = this.sm.S, D = this.sm.data, E = this.shTex && this.shTex.image.data, { mx, dir, slope, drop, pen, ch } = J;
     const st = mx ? N : 1, sl = mx ? 1 : N; // Schritt entlang der Zeile (b) und zwischen den Zeilen (a) im Feld
     for (; lines > 0 && J.left > 0; lines--, J.left--, J.a -= dir) {
       const a = J.a, base = a * sl, up = (a + dir) * sl, firstLine = a === J.a0, side = J.side[a];
@@ -5064,12 +5178,13 @@ const S3 = {
           else { const b0 = Math.min(N - 2, Math.floor(bb)), f = bb - b0, s0 = S[up + b0 * st]; sin = s0 + (S[up + (b0 + 1) * st] - s0) * f - drop; }
         }
         S[idx] = sin > h ? sin : h;
+        if (E) E[idx * 4 + ch] = THREE.DataUtils.toHalfFloat(sin > h - 120 ? sin : h - 120);
         const sh = (sin - h - pen * 0.15) / pen;
         D[idx * 4 + ch] = sh <= 0 ? 255 : sh >= 1 ? 0 : 255 - sh * 255;
       }
     }
     if (J.left > 0) return false;
-    this.sm.slot[ch] = J.key; this.sm.tex.needsUpdate = true;
+    this.sm.slot[ch] = J.key; this.sm.tex.needsUpdate = true; if (E) this.shTex.needsUpdate = true;
     return true;
   },
   // pro Bild: die zwei Masken um die Uhrzeit t bereitstellen, Gewichte setzen, die nächste Maske vorbereiten
@@ -5096,7 +5211,7 @@ const S3 = {
     };
     const cA = need(k, -1), cB = need(k + 1, cA);
     const w = [0, 0, 0, 0]; w[cA] += (1 - f) * amt; w[cB] += f * amt;
-    U.uSunW.value.set(w[0], w[1], w[2], w[3]); U.uSunB.value = 1 - amt;
+    U.uSunW.value.set(w[0], w[1], w[2], w[3]); U.uSunB.value = 1 - amt; this.shW.copy(U.uSunW.value).divideScalar(amt);
     // nächste Maske im Hintergrund vorbereiten, solange die Zeit läuft
     if (!M.job && G.speed > 0 && !M.slot.includes((k + 2) + ver)) {
       const ch = [0, 1, 2, 3].find((c) => c !== cA && c !== cB);
@@ -5130,21 +5245,31 @@ const S3 = {
     const geo = new THREE.SphereGeometry(1, 24, 16);
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(0x5d9be0) }, hor: { value: new THREE.Color(0xdcecfa) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xfff3d0) }, sunAmt: { value: 1 } },
+      uniforms: { top: { value: new THREE.Color(0x5d9be0) }, hor: { value: new THREE.Color(0xdcecfa) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xfff3d0) }, sunAmt: { value: 1 }, dusk: { value: 0 }, ...FX.skyU },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }',
       // Verlauf Horizont → Zenit, Sonnenscheibe und Hof; dazu Dunst zur Sonne hin (am Horizont am stärksten, bei tiefer
       // Sonne das Abendglühen), ein heller Dunststreifen knapp über dem Horizont und feines Rauschen gegen Farbstufen
-      fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; uniform float dusk; uniform sampler2D uCl; uniform float uClOn; uniform vec2 uClRes; varying vec3 vDir;
         void main(){
           vec3 d = normalize(vDir);
           float h = clamp(d.y, 0.0, 1.0);
-          vec3 c = mix(hor, top, pow(h, 0.55));
+          // Luftweg: am Horizont lang (hell, entsättigt), im Zenit kurz und dunkler blau
+          vec3 c = mix(hor, top, 1.0 - exp(-h * 3.6)) * (1.0 - 0.16 * h);
           if (d.y < 0.0) c = hor;
-          float s = max(dot(d, normalize(sunDir)), 0.0), low = (1.0 - h) * (1.0 - h);
-          c += sunCol * (pow(s, 600.0) * 2.0 + pow(s, 12.0) * 0.25 + s * s * s * low * 0.32) * sunAmt;
-          c = mix(c, hor * 1.05 + 0.015, exp(-h * 24.0) * 0.35 * step(0.0, d.y));
+          float mu = dot(d, normalize(sunDir)), s = max(mu, 0.0), low = (1.0 - h) * (1.0 - h);
+          // Dämmerung: gegenüber der Sonne der rosa Gürtel über dem blaugrauen Erdschatten
+          if (dusk > 0.0) { float op = dusk * smoothstep(0.1, -0.8, mu); c = mix(c, mix(vec3(0.42, 0.46, 0.62), vec3(0.86, 0.6, 0.64), smoothstep(0.02, 0.14, h)), op * 0.6 * exp(-h * 5.0)); }
+          float disc = smoothstep(0.99975, 0.99988, s); // Sonnenscheibe (gut 1°), dazu Hof und Schein
+          c += sunCol * (disc * 1.6 + pow(s, 600.0) * 0.7 + pow(s, 60.0) * 0.16 + pow(s, 10.0) * 0.18 + s * s * s * low * 0.32) * sunAmt;
+                    float glow = min(1.0, (disc + pow(s, 600.0) * 0.35) * sunAmt);
+          // räumliche Wolken aus dem kleinen Bild (FX.clouds), vier versetzte Zugriffe glätten die groben Bildpunkte
+          if (uClOn > 0.5 && d.y > 0.0) {
+            vec2 q = gl_FragCoord.xy / uClRes, e = 0.5 / vec2(textureSize(uCl, 0));
+            vec4 w = (texture2D(uCl, q + e) + texture2D(uCl, q - e) + texture2D(uCl, q + vec2(e.x, -e.y)) + texture2D(uCl, q + vec2(-e.x, e.y))) * 0.25;
+            c = min(c, 1.0) * (1.0 - w.a) + w.rgb; glow *= (1.0 - w.a) * (1.0 - w.a);
+          }
           c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-          gl_FragColor = vec4(c, 1.0);
+          gl_FragColor = vec4(c, 1.0 - glow);
         }`,
     });
     this.sky = new THREE.Mesh(geo, this.skyMat);
@@ -5226,7 +5351,7 @@ const S3 = {
       return { pts, list: [], cap };
     };
     this.pSoft = mk(THREE.NormalBlending);
-    this.pGlow = mk(THREE.AdditiveBlending);
+    this.pGlow = mk(THREE.AdditiveBlending); glowBlend(this.pGlow.pts.material, true); // Feuerwerk und Funken bekommen Lichtschein
   },
   emit(sys, p) { const s = sys === 'glow' ? this.pGlow : this.pSoft; if (s.list.length < s.cap) s.list.push(p); },
   puff(x, z, n = 12, size = 8, col = [1, 1, 1]) {
@@ -5356,24 +5481,28 @@ const S3 = {
     if (!W && !cloudy) { top = C(0x3f86e0); hor = C(0xcfe6fb); }
     top = mix(T.top, top, C(0x6a6fb0), ss * 0.6); hor = mix(T.hor, hor, C(0xf5b48c), ss * 0.8);
     top.lerp(C(0x070b22), clamp(n, 0, 1)); hor.lerp(C(0x1c2446), clamp(n, 0, 1));
-    this.skyMat.uniforms.top.value.copy(top); this.skyMat.uniforms.hor.value.copy(hor);
+    this.skyMat.uniforms.top.value.copy(top);
+    // Horizont in Bildschirmwerten wie die Nebelfarbe (three.js rechnet sie um): Sonst stehen ferne Berge heller als der Himmel davor
+    this.skyMat.uniforms.hor.value.copy(hor).convertLinearToSRGB();
     this.skyMat.uniforms.sunDir.value.copy(dir); this.skyMat.uniforms.sunCol.value.copy(sunCol);
-    this.skyMat.uniforms.sunAmt.value = (1 - n) * (cloudy ? 0.25 : 1);
+    this.skyMat.uniforms.sunAmt.value = (1 - n) * (cloudy ? 0.25 : 1); this.skyMat.uniforms.dusk.value = cloudy ? 0 : clamp(ss, 0, 1) * (1 - n * 0.7);
     this.stars.material.opacity = clamp((n - 0.4) * 1.6, 0, 1) * (cloudy ? 0.3 : 1);
     // Lichter
-    const sunI = (1 - n) * 3.1 * dim + n * 0.25;
+    const sunI = (1 - n) * 3.1 * dim + n * 0.36; // nachts der Mond
     this.sun.intensity = sunI;
-    if (n > 0.6) { this.sun.color.set(0x8aa2ff); dir.set(-0.3, 0.8, 0.5).normalize(); } else this.sun.color.copy(sunCol);
+    if (n > 0.6) { this.sun.color.set(0xa2b3ec); dir.set(-0.3, 0.8, 0.5).normalize(); } else this.sun.color.copy(sunCol);
     // Himmelslicht bläulich: Schatten im Schnee werden blau, die Sonne bleibt warm
-    this.hemi.intensity = (lerp(0.62, 0.32, n) + (1 - n) * clamp(1 - el / 0.32, 0, 1) * 0.4) * (cloudy ? 1.7 : 1);
-    mix(this.hemi.color, cloudy ? C(0xdfe7f2) : C(0x9cc4ff), C(0x3a4a8a), n);
+    this.hemi.intensity = (lerp(W ? 0.86 : 0.7, W ? 0.42 : 0.62, n) + (1 - n) * clamp(1 - el / 0.32, 0, 1) * (W ? 0.4 : 0.95)) * (cloudy ? 1.7 : 1);
+    mix(this.hemi.color, cloudy ? C(0xdfe7f2) : C(0xaecdfa), C(0x5c6b94), n);
     mix(this.hemi.groundColor, C(W ? 0xd3dceb : 0x7a8a60), C(0x1a1f35), n);
     // Streulicht für Felswände (patchTerrain): besonntes Gelände ringsum, im Winter vom Schnee deutlich mehr
     if (this.terrU && this.terrU.uBounce) this.terrU.uBounce.value.copy(this.sun.color).multiplyScalar((1 - n) * dim * 3.1 * clamp(el * 3, 0, 1) * (W ? 0.2 : 0.12)).multiply(W ? C(0xf4f6fa) : C(0xf0e8c0));
+    this.treeSnowU.uFolL.value.copy(this.sun.color).multiplyScalar((1 - n) * dim * clamp(el * 3, 0, 1) * (W ? 1.1 : 0.8));
     this.updateSunMask(t, n, dt || 0);
     this.updateSnowState();
     this.waterU.uTime.value += dt || 0;
     this.treeSnowU.uWindT.value += dt || 0;
+    this.treeSnowU.uFolR.value = this.Q.fol;
     this.treeSnowU.uWindA.value += ((G.wind > 60 ? 0.9 : G.wind > 30 ? 0.35 : 0.12) - this.treeSnowU.uWindA.value) * Math.min(1, (dt || 0) * 0.5);
     this.waterU.uSunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3);
     if (this.sparkleU) { this.sparkleU.uCam.value.copy(this.camera.position); this.sparkleU.uSun.value.copy(dir); this.sparkleU.uAmt.value = (1 - n) * (cloudy ? 0.25 : 1) * (W ? 1 : 0.15); }
@@ -5388,16 +5517,22 @@ const S3 = {
     this.sun.position.set(c.x + dir.x * 2500, c.y + dir.y * 2500, c.z + dir.z * 2500);
     this.sun.target.position.set(c.x, c.y, c.z);
     const sc = this.sun.shadow.camera;
+    // weicher Halbschatten: rund 0,6 m breit, unabhängig von der Auflösung der Schattenkarte (Radius in Punkten der Karte)
+    this.sun.shadow.radius = clamp(0.6 / (2 * R / this.sun.shadow.mapSize.x), 1, SHADOW_TAPS > 5 ? 3.5 : 1.6);
     if (sc.right !== R) { sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix(); }
     // Nebel
     const fogD = G.weather === 'nebel' ? 0.25 : G.weather === 'sturm' ? 0.38 : G.weather === 'schnee' ? 0.62 - clamp((G.newSnow || 15) / 45, 0, 1) * 0.22 : G.weather === 'regen' ? 0.55 : 1;
     this.scene.fog.color.copy(hor);
+    // Taldunst mit Lichtstrahlen (FX, nur Computer): morgens und abends deutlich, mittags keiner (dann entfällt der Durchgang); bei Föhn klar
+    this.mist = fogD < 1 ? 0 : Math.max(1 - smoothstep(470, 640, t), smoothstep(830, 990, t)) * (G.weather === 'foehn' ? 0.35 : G.weather === 'wolken' ? 0.8 : 1) * (W ? 1 : 0.75) * (1 - n * 0.75);
     if (this.hazeU) {
       // Dunst im Tal nur bei klarem Wetter (Nebel und Niederschlag haben ihre eigene Dichte), Schimmer nur am Tag
       const hz = this.hazeU, clear = fogD === 1 ? 1 : 0;
       hz.uHaze.value.set(CURMAP ? CURMAP.town.y : BASE_ALT, 0.3 * clear, 0.25 * clear, (1 - n) * (cloudy ? 0.15 : 0.4));
       hz.uHazeSun.value.copy(dir);
-      hz.uHazeCol.value.copy(hor).lerp(sunCol, 0.3);
+      hz.uHazeCol.value.copy(this.skyMat.uniforms.hor.value).lerp(sunCol, 0.3);
+      hz.uHazeMax.value = clear ? 0.86 : 1; // bei klarer Sicht bleiben die fernsten Berge als blasser Umriss stehen
+      hz.uHazeB.value.setRGB(1, 1, 1).lerp(C(0xb4d2f4), clear * (1 - n) * 0.8);
     }
     this.scene.fog.near = c.dist * 0.6 * fogD + 300 * fogD;
     this.scene.fog.far = (c.dist * 4 + 4500) * fogD;
@@ -5840,7 +5975,7 @@ const S3 = {
     this.bgEnd = performance.now() + BG_MS; // ab hier teilen sich alle Nachlader die Zeit (bgUntil)
     if (this.cutPending && this.G) this.syncCuts(); // Böschungen in Portionen fertig bauen
     if (!this.G) { this.bgEnd = 0; return; }
-    if (this.tnLost) { this.buildNoiseTex(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); }
+    if (this.tnLost) { FX.bakeTiles(); this.buildNoiseTex(); FX.bakeErosion(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); }
     // neuer Tag: Pistenbänder neu einfärben (Schneehöhe, Präparierung); die Bodentextur nur, wenn sich die Tiefschneespuren geändert haben
     if (this.tracksDay !== this.G.day) { this.tracksDay = this.G.day; if (this.trackSig() !== this.tracksSig) this.tracksDirty = true; else this.ribbonsDirty = true; }
     this.onSeason();
@@ -5864,7 +5999,8 @@ const S3 = {
       this.tracksDirty = this.ribbonsDirty = false;
     }
     this.shadowTick();
-    this.renderer.render(this.scene, this.camera);
+    this.lastDt = dt;
+    FX.draw();
   },
   // Schattenkarte nur neu zeichnen, wenn sich darin etwas geändert haben kann: bei bewegter Kamera (der Schattenbereich
   // folgt ihr), aus der Nähe (Figuren und Fahrzeuge werfen Schatten), im Zeitraffer, im Fotomodus und beim Selbstfahren

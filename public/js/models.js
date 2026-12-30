@@ -3125,13 +3125,14 @@ function lowHull(m) {
 // Arten: 0 Fichte, 1 Zirbe, 2 Lärche (im Winter kahl), 3 Laubbaum (Buche, Ahorn; im Winter kahl). Höhe rund 12–15 m bei Maßstab 1.
 const TREE_KINDS = 4;
 class TB {
-  constructor(seed) { this.p = []; this.n = []; this.c = []; this.s = []; this.r = mulberry32(seed); }
-  // Eckpunkt: Position, Normale (wird normiert), Farbe (Zahl), Helligkeit, Schnee
-  v(x, y, z, nx, ny, nz, col, k, snow) {
+  constructor(seed) { this.p = []; this.n = []; this.c = []; this.s = []; this.f = []; this.r = mulberry32(seed); }
+  // Eckpunkt: Position, Normale (wird normiert), Farbe (Zahl), Helligkeit, Schnee. fu, fv: Lage in der Nadeltextur in Metern
+  // (FX.bakeNeedle), ft: −1 keine (Stamm, kahle Äste), 0…1 Nadelzweig (1 = äußerer Rand), 2 Laub und Büschel
+  v(x, y, z, nx, ny, nz, col, k, snow, fu = 0, fv = 0, ft = -1) {
     const l = Math.hypot(nx, ny, nz) || 1;
     _col.set(col);
     this.p.push(x, y, z); this.n.push(nx / l, ny / l, nz / l);
-    this.c.push(_col.r * k, _col.g * k, _col.b * k); this.s.push(clamp(snow, 0, 1));
+    this.c.push(_col.r * k, _col.g * k, _col.b * k); this.s.push(clamp(snow, 0, 1)); this.f.push(fu, fv, ft);
   }
   // Stamm: offener Zylinder aus Dreiecken
   trunk(r0, r1, h, seg, col) {
@@ -3144,7 +3145,7 @@ class TB {
   // Zweigetage als Stern: Spitze am Stamm, außen abwechselnd hängende Zweigspitzen und Kerben (unregelmäßig)
   tier(yb, h, R, n, col, light, snow, droop = 0.32, notch = 0.68) {
     const rot = this.r() * Math.PI * 2, r = this.r, top = yb + h;
-    const ring = [];
+    const ring = [], L = Math.hypot(R, h), fo = yb * 3.7; // Nadeltextur: quer in Metern am Rand, längs vom Stamm nach außen, je Etage versetzt
     for (let i = 0; i < n * 2; i++) {
       const a = rot + i / (n * 2) * Math.PI * 2 + (r() - 0.5) * 0.25, tip = i % 2 === 0;
       const rr = R * (tip ? 0.82 + r() * 0.36 : notch * (0.85 + r() * 0.3));
@@ -3154,17 +3155,19 @@ class TB {
     for (let i = 0; i < ring.length; i++) {
       const A = ring[i], B = ring[(i + 1) % ring.length];
       // Spitze am Stamm: dunkel (von der Etage darüber beschattet), Schnee auf der Oberseite
-      this.v(0, top, 0, 0, 1, 0, col, light * 0.55, snow * 0.8);
-      for (const P of [B, A]) this.v(P.x, P.y, P.z, Math.cos(P.a), P.tip ? 0.25 : 0.75, Math.sin(P.a), col, light * (P.tip ? 1.12 + this.r() * 0.15 : 0.85), snow * (P.tip ? 0.0 : 0.3 + this.r() * 0.2));
+      const uA = i / ring.length * R * 6.283 + fo, uB = (i + 1) / ring.length * R * 6.283 + fo;
+      this.v(0, top, 0, 0, 1, 0, col, light * 0.55, snow * 0.8, (uA + uB) / 2, fo, 0);
+      for (const P of [B, A]) this.v(P.x, P.y, P.z, Math.cos(P.a), P.tip ? 0.25 : 0.75, Math.sin(P.a), col, light * (P.tip ? 1.12 + this.r() * 0.15 : 0.85), snow * (P.tip ? 0.0 : 0.3 + this.r() * 0.2), P === A ? uA : uB, fo + L * (P.tip ? 1.1 : 0.85), 1);
     }
   }
   // Büschel (Zirbe): verzerrter Ikosaeder, Normalen vom Kronenmittelpunkt aus
   blob(cx, cy, cz, rx, ry, rz, col, light, crownY) {
     const g = new THREE.IcosahedronGeometry(1, 0).toNonIndexed(), P = g.attributes.position.array;
     for (let i = 0; i < P.length; i += 3) {
+      const t = i - i % 9, ax = Math.abs(P[t] + P[t + 3] + P[t + 6]), ay = Math.abs(P[t + 1] + P[t + 4] + P[t + 7]), az = Math.abs(P[t + 2] + P[t + 5] + P[t + 8]); // Hauptrichtung der Fläche
       const j = 0.85 + this.r() * 0.3, x = cx + P[i] * rx * j, y = cy + P[i + 1] * ry * j, z = cz + P[i + 2] * rz * j;
       const ny = P[i + 1], out = Math.hypot(x, z) / 3.2, up = (y - crownY) / 4;
-      this.v(x, y, z, P[i] + x * 0.15, ny + 0.2, P[i + 2] + z * 0.15, col, light * clamp(0.62 + out * 0.22 + up * 0.25 + ny * 0.12, 0.45, 1.25), ny > 0.45 ? (ny - 0.45) * 1.6 : 0);
+      this.v(x, y, z, P[i] + x * 0.15, ny + 0.2, P[i + 2] + z * 0.15, col, light * clamp(0.62 + out * 0.22 + up * 0.25 + ny * 0.12, 0.45, 1.25), ny > 0.45 ? (ny - 0.45) * 1.6 : 0, ax > ay && ax > az ? z : x, ay > ax && ay > az ? z : y, 2);
     }
     g.dispose();
   }
@@ -3174,6 +3177,7 @@ class TB {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setAttribute('aSnow', new THREE.Float32BufferAttribute(this.s, 1));
+    g.setAttribute('aFol', new THREE.Float32BufferAttribute(this.f, 3));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
   }

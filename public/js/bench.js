@@ -125,18 +125,19 @@ const Bench = {
     info.autoReset = false;
     const now = () => performance.now();
     const add = (k, v) => { if (st.on) st[k] = (st[k] || 0) + v; };
-    // GPU-Zeit: die JS-Zeit von render() ist nur das Abschicken der Befehle. Was die Grafikkarte daran rechnet
+    // GPU-Zeit: die JS-Zeit des Zeichnens ist nur das Abschicken der Befehle. Was die Grafikkarte daran rechnet
     // (Shader, Füllrate), zeigt nur die Zeitabfrage – die Ergebnisse kommen einige Frames später (pollGpu).
     const gl = this.gl = R.getContext();
     const ext = this.gpuExt = (gl.getExtension && gl.getExtension('EXT_disjoint_timer_query_webgl2')) || null;
     this.gpuPending = [];
-    const origRender = R.render.bind(R);
-    R.render = (scene, cam) => {
+    // FX.draw zeichnet ein ganzes Bild: Szene samt Schattenpass, Wolken und Nachbearbeitung
+    const draw = FX.draw.bind(FX);
+    FX.draw = () => {
       info.reset(); st.fShadowCalls = 0; st.fShadowTris = 0;
       this.pollGpu();
       const q = ext && st.on && this.gpuPending.length < 200 ? gl.createQuery() : null;
       if (q) gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
-      const t = now(); origRender(scene, cam); const d = now() - t;
+      const t = now(); draw(); const d = now() - t;
       if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); this.gpuPending.push(q); }
       add('render', d);
       if (st.on) { st.renderT.push(d); st.stamps.push(t); }
@@ -166,12 +167,12 @@ const Bench = {
   // zeichnen, dann einen Pixel zurücklesen – das wartet, bis die Grafikkarte fertig ist. Ergebnis: ms je Bild
   // (Abschicken + Grafikkarte, ohne Warten auf den Bildschirm); bester aus sechs Durchgängen.
   gpuSync(n = 20) {
-    const R = S3.renderer, gl = this.gl, px = new Uint8Array(4), runs = [];
+    const gl = this.gl, px = new Uint8Array(4), runs = [];
     const read = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    R.render(S3.scene, S3.camera); read();
+    FX.draw(); read();
     for (let k = 0; k < 6; k++) {
       const t = performance.now();
-      for (let i = 0; i < n; i++) R.render(S3.scene, S3.camera);
+      for (let i = 0; i < n; i++) FX.draw();
       read();
       runs.push((performance.now() - t) / n);
     }
@@ -239,7 +240,7 @@ const Bench = {
         guests: G.skiers.length,
       };
       S3.clouds.forEach((c, i) => { c.position.x = clouds[i]; });
-      S3.renderer.render(S3.scene, S3.camera);
+      FX.draw();
       row.shot = S3.renderer.domElement.toDataURL('image/jpeg', 0.85);
       res.push(row);
       console.log('BENCH ' + JSON.stringify({ ...row, shot: undefined }));

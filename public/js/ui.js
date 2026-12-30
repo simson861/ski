@@ -1595,6 +1595,12 @@ const UI = {
       }
       const s2 = sec('🖥️ Grafikqualität' + (S3.autoQ ? ' <small class="muted">(aktuell: ' + QUAL[S3.quality].name + ')</small>' : '')); s2.appendChild(q);
       s2.appendChild(el('p', 'muted small', 'Ultra: weiche Schatten, glitzernder Schnee, weite Sicht – nur für starke Geräte. Minimal: gröberes Bild mit weniger Bäumen, für schwache Handys und riesige Gebiete. Auto senkt die Stufe, wenn das Spiel ruckelt.'));
+      if (FX.post) {
+        const rf = el('div', 'btnrow');
+        rf.appendChild(btn(FX.film ? '🎬 Filmeffekte an' : '🎬 Filmeffekte aus', () => { FX.setFilm(!FX.film); Track.ev('technik', { art: 'film', an: FX.film }); this.refreshSheet(); }, FX.film ? 'primary' : ''));
+        s2.appendChild(rf);
+        s2.appendChild(el('p', 'muted small', 'Filmeffekte: Lichtstrahlen im Morgendunst, Schatten in Ecken und unter Bäumen, leuchtende Fenster und Lampen, Bewegungsunschärfe beim Selbstfahren. Ab „Hoch“ (Lichtschein schon ab „Mittel“). Ausschalten, wenn das Bild ruckelt.'));
+      }
       const rs = el('div', 'btnrow');
       rs.appendChild(btn(Game.saver ? '🔋 Akku sparen an' : '🔋 Akku sparen aus', () => { Game.setSaver(!Game.saver); Track.ev('technik', { art: 'sparen', an: Game.saver }); this.refreshSheet(); }, Game.saver ? 'primary' : ''));
       s2.appendChild(rs);
