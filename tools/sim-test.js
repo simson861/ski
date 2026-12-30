@@ -17,6 +17,7 @@
 //     nach Liftschluss liegt niemand mehr, auch im Sommer
 //   - Aufgaben (Kapitel, Medaillen, Gästewunsch, Saisonaufträge ab Winter 2): erreicht ist nicht abgeholt, jede Prämie
 //     genau einmal, Kapitel lückenlos, Freischaltung durch Kapitel, Gütesiegel-Checkliste entscheidet wie die alte Fassung
+//   - Gastro-Ansicht: Abdeckung wie die Hüttensuche der Gäste, Bauvorschau wie das fertige Gebäude
 //   - gleicher Zufall → gleiches Ergebnis (Benchmark-Gebiet zweimal; sonst wären die Tests nicht wiederholbar)
 // Die Teile (PARTS) hängen nicht voneinander ab und laufen gleichzeitig in Threads, jeder mit eigenem Kontext und Zufall.
 // Aufruf: node tools/sim-test.js     Code 1, wenn eine Prüfung fehlschlägt.
@@ -172,7 +173,7 @@ const HARNESS = String.raw`(() => {
   const dropped = ['tgen', 'planted', 'prices', 'oldPrice', 'wq', 'history', 'seasonLog', 'goalsDone', 'log', 'eventsHeld', 'eventCool', 'nextEvent', 'tutorial', 'water', 'village', 'reputation', 'snowTab', 'prestige', 'seals', 'tasks', 'rival', 'trend', 'warm', 'goalsPaid', 'medals', 'stats', 'wish', 'liftColor', 'liftStyle', 'lastAt', 'razed'];
   for (const k of dropped) delete o[k];
   for (const l of o.lifts) { delete l.opts; delete l.age; delete l.feeder; delete l.prev; delete l.next; }
-  for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; }
+  for (const b of o.buildings) { delete b.level; delete b.age; delete b.ex; delete b.ez; delete b.mit; }
   if (o.today) { delete o.today.spa; delete o.today.zip; }
   for (const p of o.paths) { p.groom = []; p.cannon = []; }
   try { const G3 = deserialize(JSON.stringify(o)); R.old = { ok: true, run: runDays(G3, 1), reputation: G3.reputation, village: !!G3.village }; }
@@ -317,6 +318,43 @@ const HARNESS = String.raw`(() => {
   if (far) { far.build = null; buildNav(J); }
   const gi2 = gastroInfo(J);
   R.gastro = { off: gi.off.map((b) => b.type), seats: gi.seats, foodShare: +(fin / fds.length).toFixed(2), far: !!far, farReach: far ? gastroReachable(J, far) : null, seats2: gi2.seats, off2: gi2.off.length };
+
+  // 6b2) Gastro-Ansicht (3.13.0): Abdeckung stimmt mit der Hüttensuche der Gäste (foodDist) überein, volle Betriebe werden
+  //      erkannt, die Bauvorschau sagt dasselbe wie das fertige Gebäude, die Messwerte überstehen Speichern und Laden.
+  {
+    if (far) removeObject(J, far);
+    for (const b of J.buildings) { b.build = null; gastroFresh(b); }
+    for (const l of J.lifts) l.build = null;
+    buildNav(J);
+    const o = { diff: 0, nodes: 0 }, C = foodCover(J);
+    for (const { p, m, base, cls } of C.paths) for (let k = 0; k < cls.length; k++) { o.nodes++; if (C.A[m][base + k] !== J.nav.foodDist[m][base + k] || cls[k] === 2) o.diff++; }
+    // ein voller Betrieb: seine Umgebung wird violett, die Übersicht rät zu ihm
+    const b = C.huts[0]; J.time = 900; b.seenT = true; b.peakT = 1; b.fullT = 5000;
+    o.adv = (gastroAdvice(J)[0] || {}).o === b;
+    const same = serialize(J), L = deserialize(same), lb = L.buildings.find((q) => q.id === b.id); L.time = 700; // das Laden beginnt den Tag neu: die Werte gelten als gestern
+    o.saved = lb.fullY === 5000 && lb.mit === undefined && gastroLoad(L, lb).full; o.same = serialize(L) === same;
+    // nur noch dieser volle Betrieb: neue Hütten suchen, Vorschau mit dem Ergebnis nach dem Bau vergleichen
+    for (const q of C.huts.slice(1)) removeObject(J, q);
+    buildNav(J);
+    const before = foodCover(J); o.violet = before.len[2];
+    const np = J.paths.filter((p) => p.type === 'piste');
+    let best = null;
+    for (const p of np) for (let k = 5; k < p.pts.length; k += 12) for (const s of [-1, 1]) {
+      const x = p.pts[k].x + s * (p.width / 2 + 25), pl = planBuildingX(J, 'huette', x, p.pts[k].z, 0, null, false); if (!pl.ok) continue;
+      const v = foodPreview(J, 'huette', pl.x, pl.z); if (!best || v.gain > best.v.gain) best = { v, pl };
+      for (let q = 0; q < v.paths.length; q++) for (let i = 0; i < v.paths[q].cls.length; i++) if (v.paths[q].cls[i] !== 0 && before.paths[q].cls[i] === 0) o.worse = (o.worse || 0) + 1;
+    }
+    const nb = placeBuilding(J, best.pl); buildNav(J); const after = foodCover(J);
+    o.gain = Math.round(best.v.gain); o.real = Math.round(after.len[0] - before.len[0]);
+    o.preDiff = after.paths.reduce((n, q, i) => n + q.cls.reduce((c, v, k) => c + (v !== best.v.paths[i].cls[k] ? 1 : 0), 0), 0);
+    // versetzen: Vorschau ohne den Betrieb am alten Platz; stehen lassen bringt nichts, auch wenn er voll war
+    nb.seenT = true; nb.peakT = 1; nb.fullT = 5000;
+    const mv = foodPreview(J, 'huette', nb.x, nb.z, nb); o.move = mv.len.every((v, i) => Math.abs(v - after.len[i]) < 1) && Math.abs(mv.gain) < 1 && !mv.relief.length;
+    // direkt neben dem vollen Betrieb: entlastet ihn
+    o.relief = foodPreview(J, b.type, b.x, b.z).relief.includes(b);
+    o.offGain = far ? foodPreview(J, 'huette', far.x, far.z).gain : 0;
+    R.food = o;
+  }
 
   // 6c) Events (2.56.0): Berg-Konzert mit Star, Ort und Zeitfenster der Schau. Die Wartezeit zählte früher Tage über die
   //     Saison hinaus – ein Event der letzten Saisontage sperrte die ganze nächste Saison.
@@ -905,6 +943,12 @@ const GA = R.gastro;
 check('Gastronomie: im Vorführgebiet liegen alle Betriebe an einer Strecke', GA.off.length === 0, GA.off.length ? 'abseits: ' + GA.off.join(', ') : GA.seats + ' Tische');
 check('Gastronomie: von fast überall führt ein Weg zur nächsten Hütte', GA.foodShare >= 0.9, Math.round(GA.foodShare * 100) + ' % der Wegpunkte');
 check('Gastronomie: Hütte abseits zählt nicht', GA.far && GA.farReach === false && GA.seats2 === GA.seats && GA.off2 === 1, GA.far ? 'erreichbar ' + GA.farReach + ', Tische ' + GA.seats + ' → ' + GA.seats2 : 'kein Bauplatz abseits gefunden');
+const FO = R.food;
+check('Gastro-Ansicht: Abdeckung wie die Hüttensuche der Gäste', FO.nodes > 1000 && FO.diff === 0, FO.diff + ' Abweichungen bei ' + FO.nodes + ' Wegpunkten');
+check('Gastro-Ansicht: voller Betrieb wird erkannt und empfohlen', FO.violet > 0 && FO.adv, Math.round(FO.violet) + ' m Strecke an voller Hütte');
+check('Gastro-Ansicht: Messwerte überstehen Speichern und Laden', FO.saved && FO.same, 'geladen ' + FO.saved + ', identisch ' + FO.same);
+check('Gastro-Vorschau: wie nach dem Bau, nie schlechter als vorher', FO.gain > 0 && FO.gain === FO.real && FO.preDiff === 0 && !FO.worse, FO.gain + ' m versprochen, ' + FO.real + ' m gebaut, ' + FO.preDiff + ' Abweichungen');
+check('Gastro-Vorschau: Versetzen, Entlasten, abseits', FO.move && FO.relief && FO.offGain === 0, 'versetzt ' + FO.move + ', entlastet ' + FO.relief + ', abseits ' + FO.offGain + ' m');
 check('Gäste springen nicht über die Piste', R.jumps.bad === 0 && R.jumps.max < 8, R.jumps.bad + ' Sprünge > 8 m bei ' + R.jumps.n + ' Schritten, größter ' + R.jumps.max + ' m');
 const mw = R.move.winter, ms = R.move.summer;
 check('Bewegung: Loipe gebaut, Langläufer kommen', mw.loipe > 4000 && mw.xc > 0, mw.loipe + ' m Runde, ' + mw.xc + ' Langläufer');

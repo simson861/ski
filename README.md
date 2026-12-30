@@ -80,10 +80,10 @@ Ohne Docker geht es auch mit dem eingebauten PHP-Server: `php bin/console migrat
   - Die Attraktivität wird in Einzelfaktoren aufgeschlüsselt.
   - Engpässe werden angezeigt (Anreise, Liftkapazität).
   - Beschwerden der Gäste kommen mit Tipps.
-  - Reicht die Gastronomie? Tische (je eine Gästegruppe), Bedarf zur Mittagszeit, welche Hütten voll waren und welche abseits der Strecken liegen. Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. 50 m vorbeiführt; ab Mittag suchen hungrige Gäste den Weg zur nächsten Hütte.
+  - Reicht die Gastronomie? Oben stehen die drängendsten Stellen (volle Hütte ausbauen, Hütte fehlt, Betrieb abseits) mit Knopf zur Karte, darunter der Anteil der Strecken mit freiem Tisch in der Nähe, Tische (je eine Gästegruppe) und Bedarf zur Mittagszeit. Gäste kehren nur ein, wenn ihre Piste oder ihr Weg höchstens ca. 150 m vorbeiführt; ab Mittag suchen hungrige Gäste den Weg zur nächsten Hütte.
   - Die Tagesbilanz zeigt Einnahmen und Ausgaben.
   - Statistik pro Piste, dazu Warnungen bei Sackgassen.
-  - Ansichten für Schneehöhe, Präparierung, Talboden und Grundstücke.
+  - Ansichten für Schneehöhe, Präparierung, Gastronomie, Talboden und Grundstücke. Die Gastro-Ansicht färbt alle Strecken nach dem Weg zum nächsten freien Tisch (grün nah, gelb weit, violett Hütte voll, rot fehlt) und zeigt an jeder Hütte Belegung und abgewiesene Gäste. Beim Platzieren einer Hütte geht sie von selbst an und zeigt sofort, was der Bauplatz bringt.
 - **Tutorial** zum Einstieg, dazu die Modi **Karriere** und **Freies Bauen** (mit kurzer Starthilfe).
 - **Gästebuch** (nur angemeldet, Startbildschirm und Menü): kurze Einträge (bis 500 Zeichen) mit Lob, Ideen oder Fehlern; alle Angemeldeten sehen die letzten 200. Admins können Einträge löschen.
 - **Hall of Fame** (Startbildschirm und Menü → Spiel): eine Gesamtliste der Top 50 – je Spieler das beste Skigebiet aus Karriere-Spielen mit Pistenkilometern, Gebiet und höchstem Kontostand, Medaillen für Platz 1–3. Gezeigt wird der **Nickname**, den jeder Spieler beim ersten Öffnen nach der Anmeldung wählt (änderbar in der Hall of Fame und unter Menü → Spiel; Spieler ohne Nickname erscheinen mit Vorname und Anfangsbuchstabe); wer nicht erscheinen möchte, nimmt dort den Haken heraus. Mit 👀 siehst du dir das Skigebiet eines anderen Spielers an (sein bester Karriere-Spielstand auf diesem Gebiet): Es läuft wie ein normales Spiel, du kannst dich umschauen und alles antippen, aber es gibt keine Bauleiste und nichts wird gespeichert; „Zurück“ führt zum Startbildschirm.

@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.13.0', items: [
+    '🍲 Neue Ansicht „Gastronomie“ (Ansicht → Gastronomie): Alle Pisten und Wege sind danach gefärbt, wie weit es zum nächsten freien Tisch ist. Grün ist nah, gelb ein weiter Weg, bei Violett ist die Hütte in der Nähe mittags voll, bei Rot fehlt eine',
+    '🪧 An jeder Hütte steht dort, wie voll sie mittags war und wie viele Gäste sie abweisen musste. 🍽️ zeigt, auf welchen Strecken Gäste Riesenhunger bekamen',
+    '🏗️ Beim Platzieren einer Hütte geht die Ansicht von selbst an. Während du die Hütte verschiebst, färben sich die Strecken sofort um, und der Bauhinweis sagt, wie viele Kilometer sie neu versorgt und welche volle Hütte sie entlastet',
+    '📋 Die Gastro-Übersicht sagt dir zuerst, was am meisten hilft: welche Hütte du ausbauen solltest und wo eine fehlt, jeweils mit 📍 auf der Karte. Bisher zählte sie nur alle Tische zusammen, auch wenn die am falschen Hang standen',
+    '📏 Berichtigt: Gäste kehren ein, wenn ihre Strecke höchstens etwa 150 m an der Hütte vorbeiführt. In den Texten standen 50 m',
+  ] },
   { v: '3.12.0', items: [
     '🏔️ Schönere Berge: Fels zeigt Pfeiler, Risse und Bänder, auf denen Schnee liegt, und in die Hänge haben sich Rinnen und Grate gegraben. Ferne Gipfel verblassen im blauen Dunst',
     '☁️ Echte Wolken am Himmel: Sie haben Tiefe, werden von der Sonne beleuchtet und ziehen mit dem Wind. Ab Grafikstufe „Mittel“, auch am Handy',

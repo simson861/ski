@@ -98,7 +98,7 @@ function startDay(G, first, loaded) {
   for (const p of G.paths) if (p.type === 'rodel') { p.rodQ = []; p.rodNext = 0; }
   for (const l of G.lifts) { l.ridesToday = 0; l.broken = 0; l.waitSum = 0; l.waitN = 0; if (l.cars) { l.queue = []; for (const c of l.cars) c.riders = []; } }
   // Gastronomie: Werte von gestern merken (Auslastungsanzeige), dann neu zählen
-  for (const b of G.buildings) { b.peakY = b.peakT || 0; b.fullY = b.fullT || 0; b.peakT = 0; b.fullT = 0; b.inside = 0; b.visitsToday = 0; b.revenueToday = 0; b.nextStart = 0; }
+  for (const b of G.buildings) { b.peakY = b.peakT || 0; b.fullY = b.fullT || 0; b.seenY = !!b.seenT; b.peakT = 0; b.fullT = 0; b.seenT = false; b.inside = 0; b.visitsToday = 0; b.revenueToday = 0; b.nextStart = 0; }
   for (const p of G.paths) p.runsToday = 0;
   // Event des Tages
   G.activeEvent = null;
@@ -150,6 +150,7 @@ function progressBuild(G, days) {
     if (o.build.days <= 0) {
       const up = o.build.upgrade;
       o.build = null;
+      if (o.kind === 'building') gastroFresh(o); // neu eröffnet oder ausgebaut: alte Messwerte gelten nicht mehr
       const name = o.kind === 'lift' ? o.name : (o.name || bName(o));
       msg(G, '🏗️ Fertig: ' + name + (up ? ' wurde ausgebaut!' : ' ist eröffnet!'), 'good', { x: o.kind === 'lift' ? o.a.x : o.x, z: o.kind === 'lift' ? o.a.z : o.z });
       if (o.type === 'teich' && !up) G.water = Math.min(waterCap(G), (G.water || 0) + bDef(o).water * 0.6);
@@ -663,6 +664,32 @@ function liftOpCost(l) { const d = LIFTS[l.type]; return (d.op + d.opM * l.g.len
 // Bedarf: zur Spitzenzeit sitzen etwa 14 % der Gästegruppen eines Tages gleichzeitig beim Essen. Gemessen im Vorführgebiet
 // mit unbegrenzt vielen Tischen (13,7–14,6 %); die früheren 6 % stammten aus Tagen, an denen viele Gäste gar keine Hütte fanden.
 const GASTRO_PEAK = 0.14;
+// Wie voll war ein Betrieb mittags (nach 14 Uhr: heute, sonst gestern)? seen: schon einen Mittag lang offen; rej: abgewiesene
+// Gäste; full: voll, d. h. er hat mehr als nur eine Handvoll Gruppen abgewiesen (mindestens zwei und ein Viertel seiner Tische)
+function gastroLoad(G, b) {
+  const today = G.time >= 840, seen = !!(today ? b.seenT : b.seenY), cap = bDef(b).cap, k = G.plan ? G.plan.k : 1;
+  const peak = seen ? (today ? b.peakT : b.peakY) || 0 : 0, rej = seen ? Math.round((today ? b.fullT : b.fullY) || 0) : 0;
+  return { cap, seen, peak, rej, full: rej > 0 && rej >= Math.max(2 * k, cap * k / 4) };
+}
+// Messwerte verwerfen (versetzt, ausgebaut, neu eröffnet)
+function gastroFresh(b) { b.peakY = b.fullY = b.peakT = b.fullT = 0; b.seenY = b.seenT = false; }
+// Was hilft der Gastronomie am meisten? Meiste betroffene Gäste zuerst. k: 'voll' (Betrieb o war mittags voll; up: noch
+// ausbaubar), 'fehlt' (Strecke oder Lift o: dort bekamen Gäste Riesenhunger, und ein freier Tisch ist weit weg), 'abseits'
+function gastroAdvice(G, g = gastroInfo(G)) {
+  const C = foodCover(G), res = [];
+  if (!C) return res;
+  C.huts.forEach((b, h) => { if (C.load[h].full) res.push({ k: 'voll', o: b, n: C.load[h].rej, up: (b.level || 1) < maxLevel(b.type) }); });
+  const min = Math.max(2 * g.k, g.guests * 0.01);
+  for (const { o, n } of g.hAt) if (n >= min) {
+    let far = false;
+    if (o.kind === 'path') { const c = C.paths.find((q) => q.p === o); if (c) { let s = 0; for (const v of c.cls) if (v === 1 || v === 3) s++; far = s > c.cls.length / 2; } }
+    else { const t = G.nav.liftTop.get(o.id); for (const m in C.A) far = far || (t !== undefined && C.A[m][t] > FOOD_NEAR); }
+    if (far) res.push({ k: 'fehlt', o, n });
+  }
+  res.sort((a, b) => b.n - a.n);
+  for (const b of g.off) res.push({ k: 'abseits', o: b, n: 0 });
+  return res;
+}
 function gastroInfo(G) {
   const all = G.buildings.filter((b) => !b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres && !bShut(G, b));
   // Betriebe abseits aller Wege zählen nicht: dort kommt kein Gast vorbei
@@ -676,10 +703,10 @@ function gastroInfo(G) {
   const guests = today ? T.guests : last ? last.guests : 0;
   const full = src ? Math.round(src.gastroFull || 0) : null;
   const avg = src && src.gOccT ? src.gOccSum / src.gOccT : null, peak = src ? src.gOccPeak || 0 : null;
-  const per = list.map((b) => ({ b, cap: bDef(b).cap, peak: today ? b.peakT || 0 : b.peakY || 0, full: Math.round(today ? b.fullT || 0 : b.fullY || 0) })).sort((a, b) => b.full - a.full || b.peak - a.peak);
+  const per = list.map((b) => { const l = gastroLoad(G, b); return { b, cap: l.cap, seen: l.seen, peak: l.peak, full: l.rej, over: l.full }; }).sort((a, b) => b.full - a.full || b.peak - a.peak);
   // wo hatten Gäste Riesenhunger? (Pisten/Lifte, die es noch gibt, meiste zuerst)
   const hAt = src && src.hungerAt ? Object.entries(src.hungerAt).map(([id, n]) => ({ o: G.byId.get(+id), n })).filter((x) => x.o).sort((a, b) => b.n - a.n) : [];
-  return { list, off, hAt, hungry: hAt.reduce((s, x) => s + x.n, 0), k: G.plan ? G.plan.k : 1, seats, need, groups, full, share: full !== null && guests ? full / guests : 0, avg, peak, per, measured: !!src, today };
+  return { list, off, hAt, hungry: hAt.reduce((s, x) => s + x.n, 0), k: G.plan ? G.plan.k : 1, seats, need, groups, guests, full, share: full !== null && guests ? full / guests : 0, avg, peak, per, measured: !!src, today };
 }
 
 function endSeason(G) {
@@ -2125,7 +2152,7 @@ function step(G, dt) {
   // Gastronomie zur Mittagszeit (11:30–14:00): wie voll sind Hütten und Restaurants? (für die Auslastungsanzeige)
   if (G.time >= 690 && G.time < 840 && dm > 0) {
     let ins = 0, cap = 0;
-    for (const b of G.buildings) if (!b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres && !bShut(G, b)) { const c = bDef(b).cap; ins += b.inside; cap += c; b.peakT = Math.max(b.peakT || 0, b.inside / c); }
+    for (const b of G.buildings) if (!b.build && BUILDINGS[b.type].cat === 'gastro' && !BUILDINGS[b.type].apres && !bShut(G, b)) { const c = bDef(b).cap; ins += b.inside; cap += c; b.peakT = Math.max(b.peakT || 0, b.inside / c); b.seenT = true; }
     if (cap) { const T = G.today, o = ins / cap; T.gOccSum = (T.gOccSum || 0) + o * dm; T.gOccT = (T.gOccT || 0) + dm; T.gOccPeak = Math.max(T.gOccPeak || 0, o); }
   }
   for (const l of G.lifts) updateLift(G, l, dt, dm);
