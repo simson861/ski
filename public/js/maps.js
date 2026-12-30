@@ -109,8 +109,53 @@ const Maps = {
     for (const r of M.rivers) r.valley = nearTown(r);
     const lineV = (m, pts, w, v) => { for (let k = 0; k < pts.length - 1; k++) { const [ax, az] = pts[k], [bx, bz] = pts[k + 1], L = Math.hypot(bx - ax, bz - az), st = Math.max(1, Math.ceil(L / (cellM * 0.5))); for (let q = 0; q <= st; q++) { const x = ax + (bx - ax) * q / st, z = az + (bz - az) * q / st, rr = w / 2, i0 = Math.max(0, Math.floor((x - rr) / cellM)), i1 = Math.min(N - 1, Math.floor((x + rr) / cellM)), j0 = Math.max(0, Math.floor((z - rr) / cellM)), j1 = Math.min(N - 1, Math.floor((z + rr) / cellM)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (m[j * N + i] !== 1) m[j * N + i] = v; } } };
     for (const r of M.rivers) if (r.w >= 6) lineV(M.flow, r.p, r.w, r.valley ? 1 : 2);
-    this.cliffPrep(M);
+    if (M.fels) this.felsPrep(M); else this.cliffPrep(M); // echte Konturen ersetzen die geschätzten Wände
     return M;
+  },
+  // Felsen nach dem amtlichen Geländemodell (M.fels, tools/maps/build.js --konturen): je Rasterfeld mit Fels und einem Ring
+  // darum die Abweichung des echten Geländes vom 50-m-Raster in feinen Stufen. th() zählt sie dazu (felsRes), damit gelten die
+  // Konturen für Simulation und Grafik; das Raster selbst bleibt unverändert (Baumliste, Grundstückspreise, alte Spielstände).
+  // Ergebnis M.fels: cell (Feld → Anfang in v, −1 = kein Fels), r (Teile je Feldseite), v (Meter), cl (Klasse 1 Flusslauf, 2 Rand, 3 und 4 Fels),
+  // sag (Meter je Rasterpunkt, um die das grobe Netz unter die Felsen sinkt), near (Felder in der Nähe: dort zeichnet
+  // S3.meshHeight linear, damit die Ränder zusammenpassen)
+  felsPrep(M) {
+    const F = M.fels; if (F.cell) return;
+    const nc = M.hn - 1, bytes = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a; };
+    const code = bytes(F.c), D = bytes(F.d), cell = new Int32Array(nc * nc).fill(-1), r = new Uint8Array(nc * nc), cl = new Uint8Array(nc * nc), list = [];
+    let len = 0; for (let k = 0; k < nc * nc; k++) { const c = code[k >> 1] >> (k & 1) * 4 & 15; if (!c) continue; cl[k] = c; r[k] = FELS_R[c]; cell[k] = len; len += (r[k] + 1) ** 2; list.push(k); }
+    const v = new Float32Array(len), V = new Int32Array(33 * 33); let p = 0;
+    const bit = () => { const b = D[p >> 3] >> 7 - (p & 7) & 1; p++; return b; };
+    for (const k of list) {
+      const n = r[k] + 1, o0 = cell[k]; let mean = 4;
+      for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+        const o = b * n + a, L = a ? V[o - 1] : 0, U = b ? V[o - n] : 0, UL = a && b ? V[o - n - 1] : 0, pr = !a ? U : !b ? L : UL >= Math.max(L, U) ? Math.min(L, U) : UL <= Math.min(L, U) ? Math.max(L, U) : L + U - UL;
+        let rk = 0; while (rk < 12 && 1 << rk + 1 < mean) rk++;
+        let z = 0; while (z < 24 && bit()) z++;
+        for (let m = z === 24 ? (z = 0, 16) : rk; m > 0; m--) z = z << 1 | bit();
+        mean += (z * 1.4 + 0.6 - mean) * 0.125;
+        V[o] = pr + (z & 1 ? -(z + 1) / 2 : z / 2); v[o0 + o] = V[o] * F.q;
+      }
+    }
+    const G = (M.fels = { nc, cs: M.world / nc, cell, r, cl, v, list });
+    for (const k of list) felsEdge(G, k);
+    // Absenkung des groben Netzes: an Rasterpunkten im Inneren so viel, dass es überall unter dem Fels liegt
+    const hn = M.hn, sag = (G.sag = new Float32Array(hn * hn)), inn = new Uint8Array(hn * hn);
+    for (let j = 1; j < nc; j++) for (let i = 1; i < nc; i++) if (r[(j - 1) * nc + i - 1] && r[(j - 1) * nc + i] && r[j * nc + i - 1] && r[j * nc + i]) { inn[j * hn + i] = 1; sag[j * hn + i] = 2; }
+    for (let it = 0; it < 40; it++) {
+      let bad = 0;
+      for (const k of list) {
+        const i = k % nc, j = (k - i) / nc, g = j * hn + i, C = [g, g + 1, g + hn, g + hn + 1], q = r[k], st = Math.max(1, q >> 4), W = C.map((c) => inn[c]); if (!(W[0] || W[1] || W[2] || W[3])) continue;
+        for (let b = 0; b <= q; b += st) for (let a = 0; a <= q; a += st) {
+          const x = a / q, y = b / q, w = [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y], res = v[cell[k] + b * (q + 1) + a];
+          let s = 0, e = 0, e2 = 0; for (let m = 0; m < 4; m++) { s += w[m] * sag[C[m]]; e += w[m] * W[m]; e2 += w[m] * w[m] * W[m]; }
+          const need = Math.max(0, -res) + 1.8 * e - s; if (need <= 0.01 || e2 < 1e-4) continue;
+          bad++; for (let m = 0; m < 4; m++) if (W[m]) sag[C[m]] += Math.min(60, need * 1.05 * w[m] / e2);
+        }
+      }
+      if (!bad) break;
+    }
+    G.near = new Uint8Array(nc * nc);
+    for (const k of list) { const i = k % nc, j = (k - i) / nc; for (let b = Math.max(0, j - 1); b <= Math.min(nc - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(nc - 1, i + 1); a++) G.near[b * nc + a] = 1; }
   },
   // Felswände (M.cliffs aus OSM, Talseite rechts): Das 50-m-Raster zeigt sie nur als geglätteten Hang. Talseitig wird es
   // abgetragen (Wandfuß, darunter eine steile Schutthalde bis zum natürlichen Hangfuß), dazu die bergseitigen Ecken der

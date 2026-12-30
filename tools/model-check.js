@@ -29,14 +29,14 @@ const LIMITS = {
   stationTal: 6500, stationBerg: 5500, // makeTerminal (kuppelbare Bahnen), alle Stile
   station3S: 5000, // makeStation3S (Tal mit Anbau und Anstellgitter, Berg mit Stütze)
   baumFuell: 60,        // makeTreeFill je Art und Jahreszeit (Füllbäume im dichten Wald, bis zu einigen Hunderttausend Stück)
-  hausEcht: 4500, hausFern: 200, // FRIDINGEN (Häuser nach Fotos, je eines) und ihre Fernmodelle
+  hausEcht: 5000, hausGross: 8000, hausFern: 360, // STADT (Häuser nach Fotos in Fridingen und Mühlheim, je eines) und ihre Fernmodelle; hausGross: Hinteres Schloss
   busch: 40,            // makeShrub (Laubbusch am Waldsaum und Ufer)
 };
 const ctx = { console: { log: console.log, warn() {}, error: console.error }, Math, performance, setTimeout, LIMITS };
 ctx.self = ctx; ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(dir, 'vendor', 'three.min.js'), 'utf8'), ctx);
-const src = ['util', 'data', 'maps', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
+const src = ['util', 'data', 'maps', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen', 'muehlheim'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
 
 const harness = `
 ;(function () {
@@ -191,7 +191,7 @@ const harness = `
   }
   check('Akja', [makeAkja()], 'akja'); check('Motorschlitten', [makeSnowmobile()], 'motorschlitten'); check('Geländewagen', [makeRescueCar()], 'gelaendewagen');
   for (let k = 0; k < TREE_KINDS; k++) for (const w of [false, true]) check('Füllbaum ' + k + (w ? ' Winter' : ' Sommer'), [makeTreeFill(k, w)], 'baumFuell', false);
-  for (const id in FRIDINGEN) { const m = FRIDINGEN[id](), f = fridFern(id); check('Fridingen ' + id, [m.body, m.roof, m.win], 'hausEcht', false); check('Fridingen ' + id + ' fern', [f.body, f.roof, f.win], 'hausFern', false); }
+  for (const id in STADT) { const m = STADT[id](), f = fridFern(id); check('Haus ' + id, [m.body, m.roof, m.win], id === 'hinteres_m' ? 'hausGross' : 'hausEcht', false); check('Haus ' + id + ' fern', [f.body, f.roof, f.win], 'hausFern', false); }
   check('Laubbusch', [makeShrub()], 'busch', false);
   check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
   // Stationen: nur Dreiecksgrenze (Schilder, Säulen und Laternen stehen absichtlich frei)

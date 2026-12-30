@@ -32,6 +32,9 @@ const LANDMARKS = {
 };
 // Grundfläche der Modelle in Hauskoordinaten [Mitte x, Mitte z, Länge, Tiefe]: wird eingeebnet (Hof), sonst steckt das Haus im Hang
 const LANDMARK_FOOT = { antoni: [-3.25, 1.75, 28, 13.5], antoniGarage: [0, 0, 10.5, 8] };
+// Felsen nach dem Geländemodell (Maps.felsPrep): Teile je Rasterfeld und Klasse (wie in tools/maps/build.js); ab FELS_KAHL Neigung
+// (1 = 45°) steht kein Baum mehr
+const FELS_R = [0, 4, 8, 16, 32], FELS_KAHL = 1.25;
 // Echte Häuser von Fridingen, die ein eigenes Modell nach Fotos haben (FRIDINGEN in fridingen.js): Mitte x, z und Drehung des
 // Modells, Länge × Tiefe der Grundfläche, Trauf- und Firsthöhe über dem Boden (amtliches 3D-Gebäudemodell LoD2 des LGL),
 // dahinter die höchste Stelle (Turm), falls höher als der First. Koordinaten der Karte donautal; genVillage (townModels)
@@ -49,10 +52,33 @@ const FRIDINGEN_AT = {
   loewen: [6542.9, 5796.2, -0.1, 18.9, 11.5, 7.7, 15.1], anna: [6184.9, 5808.7, 0.25, 18.3, 15.3, 5.2, 10.1, 15.7],
   bahnhof: [6862.9, 4560.6, 0.16, 17.5, 9.8, 10.7, 13.8],
 };
+// Mühlheim an der Donau und Schloss Bronnen (MUEHLHEIM in muehlheim.js). Trauf- und Firsthöhe zählen hier vom höheren Boden am
+// Haus (Straßenseite), nicht wie im Gebäudemodell vom tiefsten Punkt: Die Oberstadt steht am Hang.
+const MUEHLHEIM_AT = {
+  rathaus_m: [3406.8, 5330.8, 0.56, 20.6, 7.6, 7.6, 13.1, 20.2], tor_m: [3334.4, 5451.7, 0.37, 7.3, 7.7, 9.8, 15.3, 17.1],
+  alttor_m: [3341.2, 5457.0, 0.36, 13.3, 21.1, 7.4, 12.6], berg14_m: [3354.1, 5456.5, 0.36, 15.2, 10.2, 13.6, 18],
+  haupt3_m: [3325.0, 5445.7, 0.42, 15.2, 9.1, 7.7, 13.1], vorderes_m: [3355.0, 5283.3, -0.852, 20.4, 20.4, 10.2, 19.2],
+  schloss2_m: [3360.8, 5266.2, -0.862, 13.1, 6.9, 5.6, 9.2], hinteres_m: [3417.8, 5181.7, -0.942, 34.4, 28.6, 11.4, 17.8, 21.7],
+  remise_m: [3407.3, 5236.1, -1.102, 33.3, 15.5, 6.8, 16.3], magdalena_m: [3294.9, 5379.4, -0.532, 36.9, 19.3, 8.3, 19.4, 32.4],
+  sebastian_m: [3501.9, 5261.3, 0.48, 12.5, 7.2, 4.7, 9.1, 15.9], gallus_m: [3627.1, 4049.3, -0.182, 19.9, 11, 6.2, 10.9, 16.7],
+  velts_m: [3610.1, 4040.4, -0.182, 11.5, 5.3, 5.8, 9.2], mesner_m: [3610.5, 4073.7, 1.52, 11.2, 9.3, 5.4, 10.8],
+  haupt31_m: [3391.7, 5303.8, -1.102, 14, 13.6, 9, 16.4], haupt29_m: [3379.4, 5323.7, -1.082, 9.3, 16.4, 6.8, 16],
+  haupt27_m: [3375.6, 5332.1, -1.092, 9.4, 16.4, 6.4, 15.6], haupt19_m: [3360.6, 5359.3, -1.082, 10.8, 15.3, 9.4, 16.9],
+  haupt17_m: [3355.2, 5369.7, -1.092, 13, 16.4, 8.8, 16.8], haupt14_m: [3401.5, 5342.6, -1.102, 10.3, 14.1, 7.2, 14],
+  haupt18_m: [3414.1, 5317.5, -1.172, 13.7, 12.3, 7.6, 15.6], hirsch_m: [3376.9, 5394.5, -1.102, 24.2, 18.6, 8.3, 15.5],
+  vogt_m: [3426.1, 5342.2, -1.322, 6.1, 6.6, 5.9, 9.3], haupt39_m: [3409.3, 5267.2, -1.142, 8, 14.2, 6.8, 12.7],
+  haupt41_m: [3413.7, 5259.6, -1.132, 9.6, 13, 10.7, 13.3], haupt37_m: [3406.8, 5275.0, -1.122, 9.2, 12, 7.2, 12.8],
+  kirch7_m: [3326.4, 5347.2, -1.002, 14.8, 12.2, 9.2, 13], kurze8_m: [3400.9, 5409.6, -1.142, 8.6, 9.8, 5.6, 9.9],
+  schloss8_m: [3382.0, 5285.5, 0.47, 15.6, 7.7, 12.4, 14.8], bahnhof_m: [3062.1, 4880.9, -0.842, 17.8, 10.1, 10.7, 13.8],
+  halden1_m: [3257.9, 5382.6, -0.782, 9, 8.8, 5.3, 9.6], halden3_m: [3262.5, 5376.9, -0.782, 5.7, 7.4, 4.6, 8.9],
+  halden5_m: [3267.6, 5372.5, -0.782, 8.1, 8.8, 5.2, 10.1], halden7_m: [3272.9, 5367.1, -0.782, 6.9, 8.6, 6.4, 9.6],
+  bronnen_m: [9231.0, 4760.2, 0.45, 11.2, 11, 9.4, 15], bronnenhaus_m: [9186.8, 4746.4, 0.24, 11.6, 6, 5.6, 9.6], bronnenkap_m: [9208.8, 4767.5, -0.6, 5.6, 4.4, 4.2, 6.8, 9.8],
+};
+const STADT_AT = { ...FRIDINGEN_AT, ...MUEHLHEIM_AT };
 // dieselben Häuser auf der älteren Karte „fridingen“ (andere Kartenmitte, siehe tools/maps/regions.js)
 const TOWN_MODELS = {
-  donautal: FRIDINGEN_AT,
-  fridingen: Object.fromEntries(Object.entries(FRIDINGEN_AT).map(([k, [x, z, ...r]]) => {
+  donautal: STADT_AT,
+  fridingen: Object.fromEntries(Object.entries(STADT_AT).map(([k, [x, z, ...r]]) => {
     const c = Math.cos(48.035 * Math.PI / 180) / Math.cos(48.015 * Math.PI / 180);
     return [k, [(x - 6400) * c - 0.02 * Math.cos(48.035 * Math.PI / 180) * 111320 + 4800, z - 6400 + 0.02 * 110574 + 4800, ...r]];
   })),

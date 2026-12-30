@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.15.0', items: [
+    '🪨 Echte Felsen im Donautal: Stiegelesfels, Laibfelsen, Knopfmacherfelsen, Schloss Bronnen und alle anderen Felsen zwischen Mühlheim und Beuron haben jetzt ihre wirkliche Form, nach der amtlichen Laservermessung des Landes. In der Skiarena Donautal und auf der Karte Fridingen',
+    '🏰 Mühlheim zum Wiedererkennen: 34 Häuser sind nach echten Fotos nachgebaut, darunter das Rathaus mit seinem Fachwerk, Vorderes und Hinteres Schloss, das Obere Tor, die Stadtkirche und die alte Friedhofskirche St. Gallus. Dazu kommt Schloss Bronnen auf seinem Felsen',
+    '📐 Auch die übrigen Häuser in und um Mühlheim haben jetzt ihre echte Höhe und Dachrichtung',
+    '🧗 Quer über eine Felswand lässt sich im Donautal keine Piste mehr bauen. Bestehende Pisten bleiben, dort weicht der Fels zurück',
+  ] },
   { v: '3.14.0', items: [
     '🏘️ Fridingen zum Wiedererkennen: 21 Häuser in der Skiarena Donautal sind nach echten Fotos nachgebaut, darunter das Ifflinger Schloss mit Treppengiebeln, das Rathaus, die Kirchen St. Martinus und St. Anna, das Scharf Eck, der Löwen, der Bahnhof und die Fachwerkhäuser der Altstadt',
     '📐 Alle anderen Häuser in Fridingen haben jetzt ihre echte Höhe, und ihre Dächer zeigen in die richtige Richtung. Statt Blockhäusern wie in den Alpen stehen im Donautal vor allem verputzte Häuser und Fachwerk',

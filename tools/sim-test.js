@@ -834,7 +834,8 @@ const HARNESS = String.raw`(() => {
   // Felswände: talseitig abgetragen, th springt an der Wand nach unten, bergseitig bleibt das natürliche Gelände. Die
   // Baumliste ist dieselbe wie ohne Felswände (gefällte Bäume speichern Indizes); Speichern und Laden ergibt dasselbe
   {
-    const raw = JSON.parse(__mapJsonC), MC = Maps.prepare(JSON.parse(__mapJsonC)); Maps.cache[MC.id] = MC;
+    // (ohne M.fels: so rechnen alle Karten, für die es kein feines Geländemodell gibt)
+    const raw = JSON.parse(__mapJsonC), MC = JSON.parse(__mapJsonC); delete MC.fels; Maps.prepare(MC); Maps.cache[MC.id] = MC;
     const Gc = newGame('sandbox', 11, { map: MC }), nat = (x, z) => Maps.hAt({ ...MC, H: MC.Hnat }, x, z);
     let jump = 0, upBad = 0, flip = 0, n = 0;
     for (const ln of MC.cl.lines) for (let s = 0; s <= ln.L; s += 10) {
@@ -858,7 +859,35 @@ const HARNESS = String.raw`(() => {
       const z = fh.find((d) => d.fh === 'zehnt1'), S1 = JSON.parse(serialize(Gc)); (S1.razed || (S1.razed = [])).push(z.keys[z.keys.length - 1]);
       const G1 = deserialize(JSON.stringify(S1)); o.razed = !G1.decor.some((d) => d.fh === 'zehnt1') && G1.decor.length === Gc.decor.length - 1;
     }
-    delete raw.cliffs; const M0 = Maps.prepare(raw); Maps.cache[M0.id] = M0;
+    // Felsen nach dem Geländemodell (Maps.felsPrep, felsSync): dieselbe Baumliste, keine Sprünge zwischen Feldern, das grobe
+    // Netz liegt darunter, Wege und Gebäude bekommen hergerichtetes Gelände, quer über eine Wand führt kein Weg
+    {
+      const MF = Maps.prepare(JSON.parse(__mapJsonC)); Maps.cache[MF.id] = MF;
+      const Gf = newGame('sandbox', 11, { map: MF }), F = MF.fels, f = R.fels = { cells: F.list.length, rock: 0, gap: 0, rand: 0, under: 1e9, kahl: 0, wall: 0, bau: null, weg: null, sperr: null };
+      const naht = (G) => { let g = 0; for (const k of F.list) { const i = k % F.nc, j = (k - i) / F.nc; for (let t = 1; t < 8; t++) { const x = i * F.cs, z = (j + t / 8) * F.cs, x2 = (i + t / 8) * F.cs, z2 = j * F.cs; g = Math.max(g, Math.abs(th(G, x - 1e-4, z) - th(G, x + 1e-4, z)), Math.abs(th(G, x2, z2 - 1e-4) - th(G, x2, z2 + 1e-4))); } } return g; };
+      f.gap = naht(Gf);
+      for (const k of F.list) {
+        const i = k % F.nc, j = (k - i) / F.nc, q = F.r[k], g = j * MF.hn + i, sg = F.sag; if (F.cl[k] > 2) f.rock++;
+        for (let b = 0; b <= q; b++) for (let a = 0; a <= q; a++) { const u = a / q, w = b / q, s = (sg[g] * (1 - u) + sg[g + 1] * u) * (1 - w) + (sg[g + MF.hn] * (1 - u) + sg[g + MF.hn + 1] * u) * w; f.under = Math.min(f.under, F.v[F.cell[k] + b * (q + 1) + a] + s); }
+      }
+      const tf = Array.from(Gf.trees); f.same = tf.length === trees.length && tf.every((v, i) => v === trees[i]);
+      for (let k = 0; k < Gf.treeCount; k++) if (Gf.treeAlive[k] && felsSteil(Gf.trees[k * 4], Gf.trees[k * 4 + 1]) > FELS_KAHL) f.kahl++;
+      { let lo = 1e9, hi = -1e9; for (let a = -60; a <= 60; a += 4) for (let b = -60; b <= 60; b += 4) { const y = th(Gf, 7860 + a, 6256 + b); lo = Math.min(lo, y); hi = Math.max(hi, y); } f.wall = Math.round(hi - lo); } // Stiegelesfels
+      let sd = 4242; const zz = () => { sd = sd * 16807 % 2147483647; return sd / 2147483647; };
+      const nah = F.list.filter((k) => F.cl[k] > 1);
+      for (let t = 0; t < 4000 && !(f.bau && f.weg && f.sperr); t++) {
+        const k = nah[Math.floor(zz() * nah.length)], x = (k % F.nc + zz()) * F.cs, z = (Math.floor(k / F.nc) + zz()) * F.cs, a = zz() * 6.283, L = 60 + zz() * 60;
+        if (!f.bau) { const pl = planBuilding(Gf, 'huette', x, z, a); if (pl.ok) { placeBuilding(Gf, pl); f.bau = { flach: 0 }; for (let u = -1; u <= 1; u++) for (let w = -1; w <= 1; w++) f.bau.flach = Math.max(f.bau.flach, Math.abs(th(Gf, x + u * 5, z + w * 5) - thRaw(Gf, x + u * 5, z + w * 5))); } }
+        const c = [[x - Math.cos(a) * L, z - Math.sin(a) * L], [x + Math.cos(a) * L, z + Math.sin(a) * L]];
+        const pl = planPath(Gf, 'piste', c, 16);
+        if (pl.err && /Felswand/.test(pl.err)) f.sperr = pl.err;
+        else if (pl.ok && !f.weg) { const p = buildPath(Gf, pl); f.weg = { ab: 0 }; for (const q of p.pts) f.weg.ab = Math.max(f.weg.ab, Math.abs(th(Gf, q.x, q.z) - thRaw(Gf, q.x, q.z)), Math.abs(q.y - thRaw(Gf, q.x, q.z))); }
+      }
+      f.gap2 = naht(Gf); f.rt = roundtrip(Gf);
+      const Gl = deserialize(serialize(Gf)); f.load = 0; for (const k of F.list) if (Gf.fels.mask && Gf.fels.mask.has(k)) for (let o = F.cell[k], e = o + (F.r[k] + 1) ** 2; o < e; o++) f.load = Math.max(f.load, Math.abs(Gl.fels.v[o] - Gf.fels.v[o]));
+      Maps.cache[MC.id] = MC;
+    }
+    delete raw.cliffs; delete raw.fels; const M0 = Maps.prepare(raw); Maps.cache[M0.id] = M0;
     const G0 = newGame('sandbox', 11, { map: M0 }), t0 = Array.from(G0.trees);
     R.cliff = { lines: MC.cl.lines.length, n, jump: Math.round(jump), flip, upBad, rt: rt.same, rtDiff: rt.diff, trees: trees.length / 4, sameTrees: trees.length === t0.length && trees.every((v, i) => v === t0[i]) };
   }
@@ -942,8 +971,16 @@ check('Felswände (' + MAP_CLIFF + '): Höhe springt an der Wand', FW.lines > 20
 check('Felswände: oberhalb natürliches Gelände', FW.upBad === 0, FW.upBad + ' Abweichungen');
 check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' Bäume');
 check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
+{ const F = R.fels;
+  check('Felsen nach dem Geländemodell: eingelesen, Stiegelesfels ragt auf', F.rock > 800 && F.wall > 60, F.rock + ' Felsfelder von ' + F.cells + ', Stiegelesfels ' + F.wall + ' m');
+  check('Felsen: kein Sprung zwischen Feldern, auch neben Bauten', F.gap < 0.02 && F.gap2 < 0.02, F.gap.toFixed(3) + ' m, mit Bauten ' + F.gap2.toFixed(3) + ' m');
+  check('Felsen: grobes Geländenetz liegt überall darunter', F.under > -0.05, 'kleinster Abstand ' + F.under.toFixed(2) + ' m');
+  check('Felsen: Baumliste unverändert, auf Fels steht keiner', F.same && F.kahl === 0, F.kahl + ' Bäume auf Fels');
+  check('Felsen: Hütte und Weg bekommen hergerichtetes Gelände', !!F.bau && F.bau.flach < 0.05 && !!F.weg && F.weg.ab < 0.05, 'Hütte ' + (F.bau ? F.bau.flach.toFixed(2) : '–') + ' m, Weg ' + (F.weg ? F.weg.ab.toFixed(2) : '–') + ' m');
+  check('Felsen: kein Weg quer über eine Wand', !!F.sperr, F.sperr || 'keine Sperre gefunden');
+  check('Felsen: Speichern und Laden identisch', F.rt.same && F.load < 0.02, F.rt.diff || 'Abweichung ' + F.load.toFixed(4) + ' m'); }
 { const F = R.fotos;
-  check('Häuser nach Fotos: alle stehen an ihrem Platz', F.want === F.n && F.n > 20 && F.church === 'kirche' && !F.over.length, F.n + ' von ' + F.want + ', überlappend: ' + list(F.over));
+  check('Häuser nach Fotos: alle stehen an ihrem Platz', F.want === F.n && F.n > 50 && F.church === 'kirche' && !F.over.length, F.n + ' von ' + F.want + ', überlappend: ' + list(F.over));
   check('Häuser nach Fotos: Liftseile kennen den Kirchturm', F.high > 38 && F.high < 48, 'höchste Stelle ' + F.high.toFixed(1) + ' m');
   check('Häuser nach Fotos: früher abgerissenes Haus bleibt weg', F.razed, F.razed ? 'weg' : 'wieder da');
   check('Amtliche Haushöhen eingelesen', F.heights > 1500, F.heights + ' Häuser'); }

@@ -3,7 +3,8 @@
 //          Wald, Gewässer, Straßen, Gebäude, Orte, Lifte – © OpenStreetMap-Mitwirkende (ODbL) über die Overpass-API.
 // Aufruf: node tools/maps/build.js [id ...]   ·   nur Felswände einer fertigen Karte neu: node tools/maps/build.js --felsen donautal
 //         nur Feldwege und Flurstücke fertiger Karten neu: node tools/maps/build.js --flur [id ...]
-//         nur amtliche Haushöhen (Fridingen, LoD2 des LGL Baden-Württemberg): node tools/maps/build.js --hoehen [id ...]
+//         nur amtliche Haushöhen (Mühlheim und Fridingen, LoD2 des LGL Baden-Württemberg): node tools/maps/build.js --hoehen [id ...]
+//         nur die echten Felsformen (M.fels, DGM1 des LGL, Regionen mit „dgm“): node tools/maps/build.js --konturen [id ...]
 //         nur Gipfel und Gipfelkreuze fertiger Karten neu: node tools/maps/build.js --gipfel [id ...]
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), https = require('https'), { execFileSync } = require('child_process');
@@ -428,6 +429,106 @@ async function refreshHeights(R) {
   const med = (l) => l.sort((a, b) => a - b)[l.length >> 1] / 10;
   console.log('▶', R.name, '· Haushöhen', M.houseH.length, 'von', M.buildings.length, '· Traufe', med(M.houseH.map((q) => q[1])), 'm · Dach', med(M.houseH.map((q) => q[2])), 'm (Median)');
 }
+// ---------- Felsen nach dem Geländemodell ----------
+// Echte Konturen der Felsen aus dem Digitalen Geländemodell DGM1 (1-m-Raster aus Laserbefliegung; Datenquelle: LGL,
+// www.lgl-bw.de, dl-de/by-2-0). R.dgm nennt die 2-km-Kacheln (UTM 32, wie bei lod2). Das 50-m-Raster M.heights bleibt,
+// wie es ist; M.fels beschreibt je Rasterfeld mit Fels (und einem Ring darum), wie weit das echte Gelände davon abweicht:
+//   q: Stufe in m, n: Zahl der Felder, c: base64, je Feld vier Bit im Raster (hn − 1)² (0 = keins, sonst Klasse mit
+//   FELS_R[k] Teilen je Feldseite), d: base64, je Feld (R + 1)² Werte, vorhergesagt aus den Nachbarn (wie JPEG-LS) und
+//   als Rice-Zahlen abgelegt. Lesen: Maps.felsRead (maps.js). Zum Rand hin laufen die Werte auf 0 aus.
+// Klassen: 1 Flusslauf (das alte Raster legt ihn in Engstellen 10–20 m zu hoch), 2 Ring um Fels, 3 und 4 Fels.
+const FELS_R = [0, 4, 8, 16, 32];
+function dgmSampler(list) {
+  const T = new Map();
+  const load = async (e, n) => {
+    const parts = {};
+    for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { const f = path.join(CACHE, 'dgm1_' + (e + a) + '_' + (n + b) + '.u16'); if (fs.existsSync(f)) parts[(e + a) + '_' + (n + b)] = new Uint16Array(new Uint8Array(fs.readFileSync(f)).buffer); }
+    if (Object.keys(parts).length < 4) {
+      const zip = await get('https://opengeodata.lgl-bw.de/data/dgm/dgm1_32_' + e + '_' + n + '_2_bw.zip');
+      for (const [name, read] of unzip(zip)) {
+        if (!/\.xyz$/i.test(name)) continue; // daneben liegen Textdateien mit Hinweisen
+        const t = read(); let i = 0;
+        const num = () => { while (t[i] <= 32) i++; let v = 0, d = 0, q = 1; for (; i < t.length; i++) { const c = t[i]; if (c === 46) d = 1; else if (c >= 48 && c <= 57) { v = v * 10 + c - 48; if (d) q *= 10; } else break; } return v / q; };
+        while (i < t.length - 3) {
+          const x = num(), y = num(), z = num(), kx = Math.floor(x / 1000), ky = Math.floor(y / 1000), k = kx + '_' + ky;
+          (parts[k] = parts[k] || new Uint16Array(1e6))[Math.floor(y - ky * 1000) * 1000 + Math.floor(x - kx * 1000)] = Math.round(z * 40);
+          while (i < t.length && t[i] <= 32) i++;
+        }
+      }
+      for (const k in parts) fs.writeFileSync(path.join(CACHE, 'dgm1_' + k + '.u16'), Buffer.from(parts[k].buffer));
+    }
+    for (const k in parts) T.set(k, parts[k]);
+  };
+  // zuletzt benutzte Kachel merken: die Punkte liegen meist dicht beieinander
+  let lk = -1, lt = null;
+  const px = (e, n) => { const kx = Math.floor(e / 1000), ky = Math.floor(n / 1000), k = kx * 1e5 + ky; if (k !== lk) { lk = k; lt = T.get(kx + '_' + ky) || null; } return lt ? lt[(n - ky * 1000) * 1000 + e - kx * 1000] / 40 || NaN : NaN; };
+  return {
+    async load() { for (const k of list) { const [e, n] = k.split('_').map(Number); await load(e, n); } },
+    at(E, N) { const x = E - 0.5, y = N - 0.5, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j; return (px(i, j) * (1 - a) + px(i + 1, j) * a) * (1 - b) + (px(i, j + 1) * (1 - a) + px(i + 1, j + 1) * a) * b; },
+  };
+}
+function toUtm32(la, lo) { // Umkehrung von utm32
+  const A = 6378137, F = 1 / 298.257222101, K0 = 0.9996, E2 = F * (2 - F), EP = E2 / (1 - E2), p = la * Math.PI / 180, l = (lo - 9) * Math.PI / 180, N = A / Math.sqrt(1 - E2 * Math.sin(p) ** 2), T = Math.tan(p) ** 2, C = EP * Math.cos(p) ** 2, a = l * Math.cos(p);
+  const M = A * ((1 - E2 / 4 - 3 * E2 * E2 / 64 - 5 * E2 ** 3 / 256) * p - (3 * E2 / 8 + 3 * E2 * E2 / 32 + 45 * E2 ** 3 / 1024) * Math.sin(2 * p) + (15 * E2 * E2 / 256 + 45 * E2 ** 3 / 1024) * Math.sin(4 * p) - (35 * E2 ** 3 / 3072) * Math.sin(6 * p));
+  return [5e5 + K0 * N * (a + (1 - T + C) * a ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * EP) * a ** 5 / 120), K0 * (M + N * Math.tan(p) * (a * a / 2 + (5 - T + 9 * C + 4 * C * C) * a ** 4 / 24))];
+}
+async function refreshRocks(R) {
+  if (!R.dgm) return;
+  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R), S = dgmSampler(R.dgm); await S.load();
+  const n = M.hn, nc = n - 1, cs = R.world / nc, hb = Buffer.from(M.heights, 'base64'), H = (k) => hb.readUInt16LE(k * 2) / 4;
+  const h = (x, z) => S.at(...toUtm32(...P.ll(x, z)));
+  // Klasse je Feld: Anteil steiler Fläche (über 54°) und Höhenunterschied; dazu die in OSM eingetragenen Felskanten
+  const cls = new Uint8Array(nc * nc), osm = new Uint8Array(nc * nc);
+  for (const c of M.cliffs || []) for (let k = 0; k + 3 < c.length; k += 2) { const L = Math.hypot(c[k + 2] - c[k], c[k + 3] - c[k + 1]); for (let s = 0; s <= L; s += 8) { const i = Math.floor((c[k] + (c[k + 2] - c[k]) * s / L) / cs), j = Math.floor((c[k + 1] + (c[k + 3] - c[k + 1]) * s / L) / cs); if (i >= 0 && j >= 0 && i < nc && j < nc) osm[j * nc + i] = 1; } }
+  for (let j = 2; j < nc - 2; j++) for (let i = 2; i < nc - 2; i++) {
+    let c = 0, mn = Infinity, mx = -Infinity, ok = true;
+    for (let b = 0; b < 14 && ok; b++) for (let a = 0; a < 14; a++) {
+      const x = (i + (a + 0.5) / 14) * cs, z = (j + (b + 0.5) / 14) * cs, y = h(x, z), g = Math.hypot(h(x + 1.5, z) - h(x - 1.5, z), h(x, z + 1.5) - h(x, z - 1.5)) / 3;
+      if (isNaN(g)) { ok = false; break; }
+      mn = Math.min(mn, y); mx = Math.max(mx, y); if (g > 1.4) c++;
+    }
+    if (!ok) continue;
+    c = mx - mn > 12 ? c / 196 : 0; cls[j * nc + i] = c >= 0.13 ? 4 : c >= 0.05 || (osm[j * nc + i] && c >= 0.02) ? 3 : 0;
+  }
+  const ring = cls.slice(); let holes = 0;
+  for (let j = 1; j < nc - 1; j++) for (let i = 1; i < nc - 1; i++) { if (cls[j * nc + i]) continue; let o = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (cls[(j + b) * nc + i + a]) o = 1; if (o) { if (isNaN(h((i + 0.5) * cs, (j + 0.5) * cs))) holes++; ring[j * nc + i] = 2; } }
+  // Gewicht je Rasterecke: am Fels 1, wenn alle vier Felder um sie dazugehören, sonst 0 (dort liegt das alte Gelände)
+  const wt = new Float32Array(n * n), okC = (i, j) => { for (let b = -1; b < 1; b++) for (let a = -1; a < 1; a++) if (isNaN(h((i + a + 0.5) * cs, (j + b + 0.5) * cs)) || isNaN(h((i + a + 0.1) * cs, (j + b + 0.1) * cs)) || isNaN(h((i + a + 0.9) * cs, (j + b + 0.9) * cs))) return false; return true; };
+  for (let j = 1; j < nc; j++) for (let i = 1; i < nc; i++) wt[j * n + i] = ring[(j - 1) * nc + i - 1] && ring[(j - 1) * nc + i] && ring[j * nc + i - 1] && ring[j * nc + i] ? 1 : 0;
+  // Fluss (ab 10 m Breite): bis 60 m neben der Mitte ganz auf echter Höhe, dann über rund 130 m auslaufend
+  for (const r of M.rivers || []) if (r.w >= 10) for (let k = 0; k + 1 < r.p.length; k++) {
+    const [ax, az] = r.p[k], [bx, bz] = r.p[k + 1], L2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, D = 190;
+    for (let j = Math.max(3, Math.floor((Math.min(az, bz) - D) / cs)); j <= Math.min(nc - 3, Math.ceil((Math.max(az, bz) + D) / cs)); j++) for (let i = Math.max(3, Math.floor((Math.min(ax, bx) - D) / cs)); i <= Math.min(nc - 3, Math.ceil((Math.max(ax, bx) + D) / cs)); i++) {
+      const x = i * cs, z = j * cs, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / L2)), d = Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t), w = Math.min(1, (D - d) / (D - 60));
+      if (w > wt[j * n + i] && okC(i, j)) wt[j * n + i] = w;
+    }
+  }
+  for (let j = 1; j < nc - 1; j++) for (let i = 1; i < nc - 1; i++) if (!ring[j * nc + i] && (wt[j * n + i] || wt[j * n + i + 1] || wt[(j + 1) * n + i] || wt[(j + 1) * n + i + 1])) ring[j * nc + i] = 1;
+  const W = (i, j) => wt[j * n + i];
+  // Rice-Zahlen mit laufend angepasster Länge
+  const bits = []; let cur = 0, nb = 0; const bit = (v) => { cur = cur << 1 | v; if (++nb === 8) { bits.push(cur); cur = 0; nb = 0; } };
+  const q = 0.2, code = new Uint8Array(Math.ceil(nc * nc / 2)), cnt = [0, 0, 0, 0, 0];
+  for (let j = 0; j < nc; j++) for (let i = 0; i < nc; i++) {
+    const cl = ring[j * nc + i]; if (!cl) continue;
+    code[(j * nc + i) >> 1] |= cl << ((j * nc + i) & 1) * 4; cnt[cl]++;
+    const r = FELS_R[cl], V = new Int32Array((r + 1) * (r + 1)), k = j * n + i, h00 = H(k), h10 = H(k + 1), h01 = H(k + n), h11 = H(k + n + 1), w00 = W(i, j), w10 = W(i + 1, j), w01 = W(i, j + 1), w11 = W(i + 1, j + 1);
+    let mean = 4;
+    for (let b = 0; b <= r; b++) for (let a = 0; a <= r; a++) {
+      const u = a / r, v = b / r, bl = (p, s, t, o) => (p * (1 - u) + s * u) * (1 - v) + (t * (1 - u) + o * u) * v, w0 = bl(w00, w10, w01, w11), w = w0 * w0 * (3 - 2 * w0), t = w > 0 ? h((i + u) * cs, (j + v) * cs) : 0;
+      const val = w > 0 && !isNaN(t) ? Math.round(w * (t - bl(h00, h10, h01, h11)) / q) : 0, o = b * (r + 1) + a; V[o] = val;
+      const L = a ? V[o - 1] : 0, U = b ? V[o - r - 1] : 0, UL = a && b ? V[o - r - 2] : 0, pr = !a ? U : !b ? L : UL >= Math.max(L, U) ? Math.min(L, U) : UL <= Math.min(L, U) ? Math.max(L, U) : L + U - UL;
+      const e = val - pr, z = e >= 0 ? 2 * e : -2 * e - 1; let rk = 0; while (rk < 12 && 1 << rk + 1 < mean) rk++; // Teiler aus dem Mittel der letzten Werte
+      let hi = z >> rk; if (hi > 23) { for (let m = 0; m < 24; m++) bit(1); for (let m = 15; m >= 0; m--) bit(z >> m & 1); } else { while (hi--) bit(1); bit(0); for (let m = rk - 1; m >= 0; m--) bit(z >> m & 1); }
+      mean += (z * 1.4 + 0.6 - mean) * 0.125;
+    }
+  }
+  while (nb) bit(0);
+  const before = fs.statSync(f).size;
+  M.fels = { q, n: cnt[1] + cnt[2] + cnt[3] + cnt[4], c: Buffer.from(code).toString('base64'), d: Buffer.from(bits).toString('base64') };
+  if (!/DGM1/.test(M.attribution)) M.attribution += ' · Felsen: DGM1, LGL Baden-Württemberg, www.lgl-bw.de, dl-de/by-2-0';
+  fs.writeFileSync(f, JSON.stringify(M));
+  console.log('▶', R.name, '· Felsfelder', cnt[4], 'fein,', cnt[3], 'mittel,', cnt[2], 'Rand,', cnt[1], 'Fluss', holes ? '· ' + holes + ' Randfelder ohne DGM' : '', '·', Math.round(before / 1024), '→', Math.round(fs.statSync(f).size / 1024), 'KB');
+}
 async function refreshPeaks(R) {
   const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R);
   const [s, w, n, e] = P.bbox(0), bb = [s, w, n, e].map((v) => v.toFixed(5)).join(',');
@@ -533,9 +634,10 @@ if (require.main === module) {
     const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
     if (args.includes('--flur')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshLand(R); refreshIndexSizes(); return; }
     if (args.includes('--hoehen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshHeights(R); refreshIndexSizes(); return; }
+    if (args.includes('--konturen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshRocks(R); refreshIndexSizes(); return; }
     if (args.includes('--gipfel')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshPeaks(R); return; }
     if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs !== false) await refreshCliffs(R); return; }
-    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); await refreshHeights(R); } // Gipfel, Feldwege, Flur und Haushöhen gleich mit (eigene Abfragen)
+    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); await refreshHeights(R); await refreshRocks(R); } // Gipfel, Feldwege, Flur, Haushöhen und Felskonturen gleich mit (eigene Abfragen)
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
       const M = JSON.parse(fs.readFileSync(path.join(OUT, R.id + '.json')));

@@ -4,7 +4,7 @@
 const hIdx = (i, j) => j * HN + i;
 
 function genTerrain(G) {
-  if (CURMAP) { G.H = Float32Array.from(CURMAP.H); G.H0 = Float32Array.from(G.H); for (const op of G.levels) applyLevel(G, op, false); return; }
+  if (CURMAP) { G.H = Float32Array.from(CURMAP.H); G.H0 = Float32Array.from(G.H); felsSync(G); for (const op of G.levels) applyLevel(G, op, false); return; }
   const nz = makeNoise(G.seed), nz2 = makeNoise(G.seed + 77), nz3 = makeNoise(G.seed + 123), nz4 = makeNoise(G.seed + 321);
   // Grat-Rauschen: scharfe Kämme und Rinnen (ab Geländeversion 2)
   const rid = (p, q) => { const n = 1 - Math.abs(nz4.n2(p, q) * 2 - 1); return n * n; };
@@ -56,6 +56,9 @@ function th(G, x, z) {
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = hIdx(i, j);
   const H = G.H, a = H[k], b = H[k + 1], c = H[k + HN], d = H[k + HN + 1];
   let h = (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  // Fels nach dem Geländemodell (Maps.felsPrep)
+  const F = G.fels;
+  if (F) { const q = j * F.nc + i; if (F.cell[q] !== -1) return h + felsRes(F, q, tx, tz); }
   // Felswand im Feld (wie cliffAdd, hier eingebaut: th läuft sehr oft)
   const C = CURMAP !== null ? CURMAP.cl : undefined;
   if (C !== undefined) {
@@ -64,6 +67,70 @@ function th(G, x, z) {
   }
   return h;
 }
+// Abweichung des echten Geländes vom Raster im Feld q an der Stelle tx, tz (0…1), bilinear zwischen den feinen Punkten
+function felsRes(F, q, tx, tz) {
+  const r = F.r[q], u = tx * r, w = tz * r, a = Math.min(r - 1, Math.floor(u)), b = Math.min(r - 1, Math.floor(w)), x = u - a, y = w - b, o = F.cell[q] + b * (r + 1) + a, v = F.v;
+  return (v[o] * (1 - x) + v[o + 1] * x) * (1 - y) + (v[o + r + 1] * (1 - x) + v[o + r + 2] * x) * y;
+}
+// am Rand zu einem gröber aufgelösten Nachbarfeld auf dessen Punkte zwingen (kein Spalt)
+function felsEdge(F, k) {
+  const { nc, r, cell, v } = F, n = r[k];
+  for (const [d, at] of [[-1, (t) => t * (n + 1)], [1, (t) => t * (n + 1) + n], [-nc, (t) => t], [nc, (t) => n * (n + 1) + t]]) {
+    const m = r[k + d]; if (!m || m >= n) continue;
+    const s = n / m, o = cell[k]; for (let t = 0; t < n; t++) if (t % s) { const a = t - t % s; v[o + at(t)] = v[o + at(a)] + (v[o + at(a + s)] - v[o + at(a)]) * (t % s) / s; }
+  }
+}
+// Pisten, Wege, Gebäude und Stationen im Fels: Dort ist das Gelände hergerichtet, die Felskonturen laufen bis zum Rand auf 0 aus
+// (Weg: halbe Breite + 4 m, Gebäude: Grundfläche + Rand; dahinter am Fels FELS_AUS[0] m Übergang, im Tal am Fluss FELS_AUS[1]). So behalten auch die Pisten älterer
+// Spielstände ihr Profil. Außerhalb davon macht das feine Gelände auch rückgängig, was das Einebnen an den groben Rasterpunkten
+// rundum verändert hat (dH = G.H0 − G.H): Der Hang neben einer Hütte bleibt der echte, ein Böschungsnetz (S3.cutFor) braucht es
+// hier nicht. G.fels ist die Karte selbst oder, wo etwas gebaut ist, eine Kopie; nichts davon wird gespeichert.
+const FELS_AUS = [22, 70];
+function felsSync(G) {
+  const M = CURMAP && CURMAP.fels; if (!M) { G.fels = null; return; }
+  let sig = G.levels.length; for (const o of G.levels) sig = (sig * 31 + o.x * 7 + o.z) % 1e9;
+  for (const p of G.paths || []) { sig = (sig * 31 + p.pts.length + p.width) % 1e9; for (const c of p.ctrl) sig = (sig * 31 + c[0] * 7 + c[1]) % 1e9; }
+  if (G.fels && G.felsSig === sig) return;
+  G.felsSig = sig;
+  // Felder und was in ihnen wirkt
+  const { nc, cs } = M, hit = new Map(), add = (x0, x1, z0, z1, o) => {
+    for (let j = Math.max(0, Math.floor(z0 / cs)); j <= Math.min(nc - 1, Math.floor(z1 / cs)); j++) for (let i = Math.max(0, Math.floor(x0 / cs)); i <= Math.min(nc - 1, Math.floor(x1 / cs)); i++) { const k = j * nc + i; if (M.cell[k] === -1) continue; const l = hit.get(k); if (l) l.push(o); else hit.set(k, [o]); }
+  };
+  for (const o of G.levels) { const p = o.pad ?? 10, R = Math.hypot(o.w, o.d) / 2 + p + Math.max(FELS_AUS[1], CELL * 2.5); add(o.x - R, o.x + R, o.z - R, o.z + R, [o.x, o.z, Math.cos(o.rot), Math.sin(o.rot), o.w / 2, o.d / 2, p]); }
+  for (const p of G.paths || []) for (let k = 0; k < p.pts.length - 1; k++) {
+    const a = p.pts[k], b = p.pts[k + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, w = p.width / 2 + 4, R = w + FELS_AUS[1];
+    add(Math.min(a.x, b.x) - R, Math.max(a.x, b.x) + R, Math.min(a.z, b.z) - R, Math.max(a.z, b.z) + R, [(a.x + b.x) / 2, (a.z + b.z) / 2, (b.x - a.x) / L, (b.z - a.z) / L, L / 2, 0, w]);
+  }
+  if (!hit.size) { G.fels = M; return; }
+  const F = (G.fels = { ...M, v: Float32Array.from(M.v), mask: new Map() });
+  for (const [k, l] of hit) {
+    const r = M.r[k], i = k % nc, j = (k - i) / nc, g = j * HN + i; let o = M.cell[k], sum = 0;
+    const dH = [g, g + 1, g + HN, g + HN + 1].map((q) => (M.sag[q] > 0 && G.H0 ? Math.max(-1, G.H0[q] - G.H[q]) : 0)), lift = dH.some((q) => q !== 0); // am Rand 0: dort liegt das grobe Netz
+    // Übergang je Rasterecke: am Fels kurz (die Wände sollen stehen bleiben), sonst lang (sonst stünde die Piste im Tal auf einem Damm)
+    const E = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => { const c = (j + b) * nc + i + a; return M.cl[c] > 2 || M.cl[c - 1] > 2 || M.cl[c - nc] > 2 || M.cl[c - nc - 1] > 2 ? FELS_AUS[0] : FELS_AUS[1]; });
+    for (let b = 0; b <= r; b++) for (let a = 0; a <= r; a++, o++) {
+      const x = (i + a / r) * cs, z = (j + b / r) * cs, aus = (E[0] * (1 - a / r) + E[1] * a / r) * (1 - b / r) + (E[2] * (1 - a / r) + E[3] * a / r) * b / r; let w = 1;
+      for (const [cx, cz, c, s, hw, hd, pad] of l) {
+        const dx = x - cx, dz = z - cz, ox = Math.abs(dx * c + dz * s) - hw, oz = Math.abs(-dx * s + dz * c) - hd;
+        if (ox > pad + aus || oz > pad + aus) continue;
+        w = Math.min(w, smoothstep(pad, pad + aus, Math.hypot(Math.max(0, ox), Math.max(0, oz)))); if (w === 0) break;
+      }
+      if (lift) { const u = a / r, t = b / r; F.v[o] += (dH[0] * (1 - u) + dH[1] * u) * (1 - t) + (dH[2] * (1 - u) + dH[3] * u) * t; }
+      F.v[o] *= w; sum += w * (1 + (a * 7 + b * 13) % 11);
+    }
+    F.mask.set(k, sum);
+  }
+  for (const k of hit.keys()) for (const d of [0, -1, 1, -nc, nc]) if (F.r[k + d]) felsEdge(F, k + d);
+}
+// Neigung des Felsens am Ort (0 außerhalb): echtes Gelände der Karte über 4 m, ohne die Bauten des Spielers
+function felsSteil(x, z) {
+  const F = CURMAP && CURMAP.fels; if (!F) return 0;
+  const M = CURMAP, h = (a, b) => { const fx = clamp(a / F.cs, 0, F.nc - 0.001), fz = clamp(b / F.cs, 0, F.nc - 0.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * M.hn + i, H = M.H, q = j * F.nc + i; return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + M.hn] * (1 - tx) + H[k + M.hn + 1] * tx) * tz + (F.cell[q] === -1 ? 0 : felsRes(F, q, tx, tz)); };
+  if (F.cell[Math.floor(z / F.cs) * F.nc + Math.floor(x / F.cs)] === undefined || F.cell[Math.floor(z / F.cs) * F.nc + Math.floor(x / F.cs)] === -1) return 0;
+  return Math.hypot(h(x + 2, z) - h(x - 2, z), h(x, z + 2) - h(x, z - 2)) / 4;
+}
+// Höhe für Wege: im Fels das Raster (der Weg wird hergerichtet, felsSync), sonst th
+function thWeg(G, x, z) { return G.fels ? thRaw(G, x, z) : th(G, x, z); }
 // Höhe im Raster ohne Felswände (bilinear)
 function thRaw(G, x, z) {
   const fx = clamp(x / CELL, 0, HN - 1.0001), fz = clamp(z / CELL, 0, HN - 1.0001);
@@ -102,6 +169,8 @@ function th0(G, x, z, H = G.H0) {
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
   const a = H[hIdx(i, j)], b = H[hIdx(i + 1, j)], c = H[hIdx(i, j + 1)], d = H[hIdx(i + 1, j + 1)];
   const h = (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  const F = CURMAP && CURMAP.fels, q = F ? j * F.nc + i : 0; // das echte Gelände der Karte, ohne Bauten
+  if (F && F.cell[q] !== -1) return h + felsRes(F, q, tx, tz);
   return CURMAP && CURMAP.cl ? h + cliffAdd(x, z) : h;
 }
 function tgrad(G, x, z) {
@@ -213,7 +282,7 @@ function applyLevel(G, op, compute = true) {
 function genTreesReal(G, r, nz2) {
   const M = CURMAP, S = WORLD > 10000 ? 25 : 22, n = Math.floor(WORLD / S), out = [];
   // Höhe und Neigung ohne Felswände (wie vor ihnen): Die Baumliste bleibt gleich, gefällte Bäume in Spielständen (Index) stimmen
-  const C = M.cl, hN = (x, z) => thNat(G, x, z), e = CELL * 0.8;
+  const C = M.cl || M.fels, hN = (x, z) => thNat(G, x, z), e = CELL * 0.8;
   const slope = C ? (x, z) => Math.hypot((hN(x + e, z) - hN(x - e, z)) / (2 * e), (hN(x, z + e) - hN(x, z - e)) / (2 * e)) : (x, z) => tslope(G, x, z);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = (i + 0.15 + r() * 0.7) * S, z = (j + 0.15 + r() * 0.7) * S;
@@ -227,7 +296,8 @@ function genTreesReal(G, r, nz2) {
   }
   finishTrees(G, out);
   // direkt vor einer Felswand stünden Bäume in der Wand
-  if (C) for (let k = 0; k < G.treeCount; k++) { const sd = Maps.cliffSide(C, G.trees[k * 4], G.trees[k * 4 + 1]); if (sd >= 0 && sd < 7 && cliffAdd(G.trees[k * 4], G.trees[k * 4 + 1], true) > 3) G.treeAlive[k] = 0; }
+  if (M.fels) { for (let k = 0; k < G.treeCount; k++) if (felsSteil(G.trees[k * 4], G.trees[k * 4 + 1]) > FELS_KAHL) G.treeAlive[k] = 0; } // auf Fels steht kein Baum
+  else if (C) for (let k = 0; k < G.treeCount; k++) { const sd = Maps.cliffSide(C, G.trees[k * 4], G.trees[k * 4 + 1]); if (sd >= 0 && sd < 7 && cliffAdd(G.trees[k * 4], G.trees[k * 4 + 1], true) > 3) G.treeAlive[k] = 0; }
 }
 function genTrees(G) {
   const nz = makeNoise(G.seed + 300), nz2 = makeNoise(G.seed + 301);

@@ -17,10 +17,10 @@ module.exports = [
   // Grafenmatt, Fahl und Todtnauberg; Hauptort Feldberg-Ort auf rund 1.230 m an der Passhöhe
   { id: 'feldberg', name: 'Feldberg', sub: 'Schwarzwald · Seebuck · Fahl · Todtnauberg', lat: 47.852, lon: 8.000, world: 9600, cliffMax: 40, town: { name: 'Feldberg-Ort', lat: 47.8586, lon: 8.0357 } },
   // alte Karte: nur noch für bestehende Spielstände (nicht in der Gebietsauswahl)
-  { id: 'fridingen', lod2: ['493_5318', '495_5318'], hidden: true, name: 'Fridingen an der Donau', sub: 'Oberes Donautal bis Beuron', lat: 48.035, lon: 8.950, world: 9600, rockTint: 2.1, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 } },
+  { id: 'fridingen', lod2: ['493_5318', '495_5318', '495_5320'], dgm: ['491_5320', '491_5322', '493_5318', '493_5320', '493_5322', '495_5318', '495_5320', '495_5322', '497_5318', '497_5320', '497_5322', '499_5320', '499_5322'], hidden: true, name: 'Fridingen an der Donau', sub: 'Oberes Donautal bis Beuron', lat: 48.035, lon: 8.950, world: 9600, rockTint: 2.1, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 } },
   // Skiarena Donautal: Fridingen, Mühlheim an der Donau und Neuhausen ob Eck. Im Jahr 2040 bringt eine kleine Eiszeit
   // wieder Schnee auf die Schwäbische Alb – kälter als heute, aber weniger Schnee als in den Alpen (siehe climate()).
-  { id: 'donautal', lod2: ['493_5318', '495_5318'], name: 'Skiarena Donautal', sub: 'Fridingen · Mühlheim · Neuhausen ob Eck · Winter 2040', lat: 48.015, lon: 8.930, world: 12800, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 },
+  { id: 'donautal', lod2: ['489_5318', '491_5316', '491_5318', '491_5320', '493_5318', '495_5318', '495_5320', '497_5318', '497_5320'], dgm: ['489_5322', '489_5316', '489_5318', '489_5320', '491_5318', '491_5320', '491_5322', '493_5318', '493_5320', '493_5322', '495_5316', '495_5318', '495_5320', '495_5322', '497_5318', '497_5320', '497_5322', '499_5320', '499_5322'], name: 'Skiarena Donautal', sub: 'Fridingen · Mühlheim · Neuhausen ob Eck · Winter 2040', lat: 48.015, lon: 8.930, world: 12800, town: { name: 'Fridingen an der Donau', lat: 48.0217, lon: 8.9306 },
     // Kalkfelsen des Durchbruchstals (Stiegelesfels, …): Felswände aus OSM als senkrechte Wände, heller Jurakalk
     cliffs: true, rockTint: 2.1,
     climate: { dt: -4, snow: 0.85, year: 2040, note: '❄️ Winter 2040: Eine kleine Eiszeit bringt wieder Schnee ins Donautal – kälter als früher, aber deutlich weniger Schnee als in den Alpen. Schneekanonen helfen.' } },

@@ -49,6 +49,7 @@ function wayTo(rev, src, ok, who) {
   return d;
 }
 function buildNav(G) {
+  felsSync(G); // abgerissene Wege: Fels kommt wieder hervor
   const REAL = G;
   const nodes = []; // {x, z, y, p, k, lift, valley}
   const pathBase = new Map();

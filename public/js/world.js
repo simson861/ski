@@ -140,7 +140,7 @@ function townModels(G) {
       if (o.fh || Math.hypot(o.x - x, o.z - z) > (w + d) / 2 + 12) return false;
       const c = Math.cos(o.rot), s = Math.sin(o.rot); let n = 0;
       for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = o.w * i / 5, b = o.d * k / 5; if (pointInRect(R, o.x + c * a - s * b, o.z + s * a + c * b, 0.6)) n++; }
-      return n > 12;
+      return n > 10; // gut 40 % der Fläche
     });
     if (!old.length) continue;
     const keys = old.map(houseKey);
@@ -571,10 +571,10 @@ function planPath(G, type, ctrl, width, editOf) {
   }
   let pts2 = splinePts(ctrl, 10);
   if (pts2.length < 4) { res.err = 'Die Strecke ist zu kurz (mind. 40 m).'; return res; }
-  if (!flat && th(G, pts2[0][0], pts2[0][1]) < th(G, pts2[pts2.length - 1][0], pts2[pts2.length - 1][1])) {
+  if (!flat && thWeg(G, pts2[0][0], pts2[0][1]) < thWeg(G, pts2[pts2.length - 1][0], pts2[pts2.length - 1][1])) {
     ctrl = ctrl.slice().reverse(); res.ctrl = ctrl; pts2 = pts2.reverse(); res.reversed = true;
   }
-  const pts = pts2.map(([x, z]) => ({ x, z, y: th(G, x, z) }));
+  const pts = pts2.map(([x, z]) => ({ x, z, y: thWeg(G, x, z) }));
   res.pts = pts;
   let len = 0;
   const sl = [];
@@ -599,6 +599,12 @@ function planPath(G, type, ctrl, width, editOf) {
   if (!flat) { res.maxSlope = mx; res.slope = si.seg; res.diff = si.diff; }
   const maxAllowed = type === 'piste' ? 0.95 : type === 'trail' ? 0.7 : type === 'tour' ? 0.8 : type === 'wander' ? 0.65 : type === 'schlitten' ? 0.35 : 0.45;
   if (mx > maxAllowed) { res.err = 'Zu steil' + (type === 'piste' ? ' – dort ist eine Felswand!' : ' für diesen Weg.'); return res; }
+  if (G.fels) { // Fels auf der Linie: fällt das echte Gelände irgendwo auf 10 m mehr als 11 m
+    for (let k = 0; k < pts.length - 1; k++) for (let q = 0; q < 3; q++) {
+      const a = pts[k], b = pts[k + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, x = lerp(a.x, b.x, q / 3), z = lerp(a.z, b.z, q / 3), dx = (b.x - a.x) / L * 5, dz = (b.z - a.z) / L * 5;
+      if (Math.abs(th(G, x + dx, z + dz) - th(G, x - dx, z - dz)) > 11) { res.err = 'Zu steil – dort ist eine Felswand!'; return res; }
+    }
+  }
   if (hike) { // Anstiege: wie slopeInfo über fünf Abschnitte gemittelt, nur bergauf
     const up = slopeInfo(pts.map((p) => ({ x: p.x, z: p.z, y: -p.y }))).mx;
     res.maxSlope = Math.max(mx, up);
@@ -748,6 +754,7 @@ function buildPath(G, plan, editOf) {
   p.groom = new Float32Array(n).fill(1);
   p.cannon = new Float32Array(n);
   if (oldG) for (let k = 0; k < n; k++) { const q = Math.min(oldG.length - 1, Math.round(k * oldG.length / n)); p.groom[k] = oldG[q]; p.cannon[k] = oldC[q]; }
+  felsSync(G);
   for (const t of plan.trees) cutTree(G, t);
   razeHouses(G, plan.houses);
   for (const d of plan.houses || []) refreshLiftsNear(G, d.x, d.z, Math.max(d.w, d.d)); // Stützen wie nach dem Laden
@@ -874,7 +881,7 @@ function buildLift(G, plan, editOf) {
   const def = LIFTS[l.type];
   for (const s of liftStations(l)) {
     const op = { x: s.x, z: s.z, w: s.w, d: s.d, rot: s.rot, pad: 6 };
-    applyLevel(G, op, true); G.levels.push(op);
+    applyLevel(G, op, true); G.levels.push(op); felsSync(G);
     for (const t of treesInRect(G, s.x, s.z, s.w, s.d, s.rot, 4)) cutTree(G, t);
     refreshLiftsNear(G, s.x, s.z, s.w); // eingeebnetes Gelände unter anderen Liften
   }
@@ -1317,7 +1324,7 @@ function placeBuilding(G, plan, moveOf) {
   if (def.course) b.course = 1;
   if (!small) {
     const op = { x: b.x, z: b.z, w: def.w, d: def.d, rot: b.rot, pad: 8, cut: 1 };
-    applyLevel(G, op, true); G.levels.push(op);
+    applyLevel(G, op, true); G.levels.push(op); felsSync(G);
     // Bäume, wo das Gelände abgetragen wurde, fallen mit (sie stünden sonst in der Böschung, scene.js cutFor)
     if (G.H0) for (const k of treesInRect(G, b.x, b.z, def.w + CELL * 5, def.d + CELL * 5, b.rot, 0)) {
       const tx = G.trees[k * 4], tz = G.trees[k * 4 + 1];
@@ -1408,6 +1415,7 @@ function placeZip(G, plan, moveOf) {
   Object.assign(b, { x: plan.x, z: plan.z, rot: plan.rot, ex: plan.ex, ez: plan.ez });
   // zwei kleine Einebnungen unter den Plattformen (nur abtragen, wie bei Gebäuden)
   for (const f of bFoot(b)) { const op = { x: f.x, z: f.z, w: def.w, d: def.d, rot: b.rot, pad: 4, cut: 1 }; applyLevel(G, op, true); G.levels.push(op); }
+  felsSync(G);
   b.y = buildingGround(G, b); b.ey = buildingGround(G, { x: b.ex, z: b.ez });
   for (const t of plan.trees) cutTree(G, t);
   pay(G, plan.cost, 'build');
@@ -1574,6 +1582,7 @@ function deserialize(str) {
     q.cannon = new Float32Array(q.pts.length).map((_, k) => p.cannon[k] ?? 0);
     G.paths.push(q);
   }
+  felsSync(G); // vor Liften und Gebäuden: deren Höhen hängen daran
   for (const l of o.lifts) { const type = LIFT_ALIAS[l.type] || l.type; G.lifts.push({ ...l, type, opts: l.opts || { color: LIFTS[type].color, extras: [] }, kind: 'lift', broken: 0, ridesToday: 0 }); }
   clearDecorAtLifts(G);
   for (const b of o.buildings) {
@@ -1621,7 +1630,7 @@ function deserialize(str) {
 }
 // Weg ohne Prüfungen neu berechnen (beim Laden)
 function planPathRaw(G, type, ctrl, width) {
-  const pts = splinePts(ctrl, 10).map(([x, z]) => ({ x, z, y: th(G, x, z) }));
+  const pts = splinePts(ctrl, 10).map(([x, z]) => ({ x, z, y: thWeg(G, x, z) }));
   let len = 0;
   for (let k = 0; k < pts.length - 1; k++) len += Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
   return { ctrl, width, pts, len, diff: slopeInfo(pts).diff, drop: pts[0].y - pts[pts.length - 1].y };
