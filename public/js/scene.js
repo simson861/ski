@@ -745,7 +745,7 @@ const S3 = {
   // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
   // merged: zusammengeführte Teile – Modellkoordinaten kommen aus aLp/aLn statt position/normal
   patchBuildings(mat, merged) {
-    const U = { uWinter: this.terrU.uWinter, uSnowTab: this.snowU.uSnowTab, uSkyTop: this.waterU.uSkyTop, uSkyHor: this.waterU.uSkyHor };
+    const U = { uWinter: this.terrU.uWinter, uBounce: this.terrU.uBounce, uSnowTab: this.snowU.uSnowTab, uSkyTop: this.waterU.uSkyTop, uSkyHor: this.waterU.uSkyHor };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       // Dachschnee nach der Schneelage in der Höhe des Gebäudes (Weltposition: zusammengeführte Teile liegen schon in Welt)
@@ -753,7 +753,7 @@ const S3 = {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; ' + (merged ? 'vLp = aLp; vLn = aLn;' : 'vLp = position; vLn = normal;'))
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWy = (modelMatrix * vec4(transformed, 1.0)).y;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; varying float vWy; uniform vec3 uSkyTop; uniform vec3 uSkyHor;
+        varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; uniform vec3 uBounce; varying float vWy; uniform vec3 uSkyTop; uniform vec3 uSkyHor;
         ${SKY_ENV_GLSL}
         ${SNOW_TAB_GLSL('uSnowTab', 'bSnowAt')}
         // mod: Ortshäuser rechnen in Weltkoordinaten (bis 9000 m); ohne ihn fehlen fract() dort die Nachkommastellen, und das Rauschen wird zu Streifen
@@ -784,7 +784,8 @@ const S3 = {
           vec2 uv = top ? vLp.xz : (an.x > an.z ? vLp.zy : vLp.xy);
           // wa: Meter entlang der Wand, auch bei gedrehten Wänden in Weltkoordinaten (Ortshäuser)
           float wa = top ? vLp.x : dot(vLp.xz, normalize(vec2(-vLn.z, vLn.x) + vec2(1e-5, 0.0)));
-          if (bm == 25) { vec2 dh = vLn.xz / max(length(vLn.xz), 1e-4); uv = vec2(dot(vLp.xz, vec2(-dh.y, dh.x)), dot(vLp.xz, dh) / max(vLn.y, 0.2)); } // Ziegelreihen entlang der Traufe
+          vec2 zg = bm == 27 ? vec2(0.18, 0.16) : vec2(0.3, 0.34); // Ziegelmaß: Pfannen, in der Altstadt Biberschwänze
+          if (bm == 25 || bm == 27) { vec2 dh = vLn.xz / max(length(vLn.xz), 1e-4); uv = vec2(dot(vLp.xz, vec2(-dh.y, dh.x)), dot(vLp.xz, dh) / max(vLn.y, 0.2)); } // Ziegelreihen entlang der Traufe
           // Pixelgröße in Metern (fwidth): Kanten werden mindestens einen Bildpunkt breit gezeichnet, Muster und Rauschen,
           // die kleiner als ein Bildpunkt werden, laufen auf ihren Mittelwert aus – wie ein Renderer mit Supersampling,
           // sonst flimmern Fugen, Maserung und Schindeln beim Bewegen und bilden Moiré
@@ -813,7 +814,7 @@ const S3 = {
             bH = mortar * (0.7 + 0.5 * st); bA = bp / 0.42;
           } else if (bm == 4) { // Putz
             float n = bNz(uv * 2.5, bp * 2.5) * 0.5 + bNz(uv * 13.0, bp * 13.0) * 0.5;
-            k = 0.93 + 0.1 * n; bH = n * 0.04; bA = bp / 0.4;
+            k = (0.95 + 0.07 * n) * (0.95 + 0.09 * bNoise(uv * 0.31 + 3.7)); bH = n * 0.01; bA = bp / 0.4; // ganz flach: Kellenstriche, dazu große, blasse Wetterflecken
           } else if (bm == 5 || bm == 20 || bm == 21) { // Dach: Schnee, wenn in dieser Höhe genug liegt; sonst Schindeln (20 Ziegelrot, 21 Schiefer)
             float roofSnow = uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy));
             if (roofSnow > 0.5) { if (bm == 20 && vColor.r < 0.7) diffuseColor.rgb *= vec3(0.896, 0.922, 0.965) / max(vColor.rgb, 0.05); float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
@@ -823,19 +824,19 @@ const S3 = {
               vec2 f = fract(q);
               float edge = max(bLineP(min(f.x, 1.0 - f.x) * 0.32, 0.0125, 0.025, bpu.x, 0.32), bLineP(min(f.y, 1.0 - f.y) * 0.2, 0.00625, 0.0125, bpu.y, 0.2));
               k = (0.72 + 0.35 * bHz(floor(q), bp, 0.2)) * (1.0 - 0.45 * edge);
-              bH = bSaw(f.y, bpu.y / 0.2) * 0.6; bA = bp / 0.2;
+              bH = bSaw(f.y, bpu.y / 0.2) * 0.12; bA = bp / 0.2;
               // Dachplatten zwischen Ocker und Schiefergrau, in weichen Flecken (verwittert)
               float rt = bNoise(uv * 0.9 + 5.3) * 0.65 + bNz(uv * 3.1 + 1.7, bp * 3.1) * 0.35;
               if (bm == 5) diffuseColor.rgb *= mix(vec3(1.16, 0.98, 0.68), vec3(0.84, 0.88, 0.95), smoothstep(0.3, 0.7, rt));
               else if (bm == 20) diffuseColor.rgb *= mix(vec3(1.5, 0.62, 0.44), vec3(1.15, 0.52, 0.4), smoothstep(0.3, 0.7, rt));
               else diffuseColor.rgb *= mix(vec3(0.4, 0.5, 0.82), vec3(0.3, 0.38, 0.6), smoothstep(0.3, 0.7, rt));
             }
-          } else if (bm == 25) { // Dach in der Farbe des Luftbilds (Eckpunktfarbe), im Winter unter Schnee
+          } else if (bm == 25 || bm == 27) { // Dach in der Farbe des Luftbilds (Eckpunktfarbe), im Winter unter Schnee
             if (uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy)) > 0.5) { diffuseColor.rgb = vec3(0.896, 0.922, 0.965); float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
             else {
-              vec2 q = uv / vec2(0.3, 0.34), f = fract(q);
-              float edge = max(bLineP(min(f.x, 1.0 - f.x) * 0.3, 0.0125, 0.025, bpu.x, 0.3), bLineP(min(f.y, 1.0 - f.y) * 0.34, 0.01, 0.02, bpu.y, 0.34)), rt = bNoise(uv * 0.55 + 5.3) * 0.6 + bNz(uv * 2.3 + 1.7, bp * 2.3) * 0.4;
-              diffuseColor.rgb = vColor.rgb; k = (0.86 + 0.2 * bHz(floor(q), bp, 0.3)) * (1.0 - 0.25 * edge) * (0.88 + 0.26 * rt); bH = bSaw(f.y, bpu.y / 0.34) * 0.3; bA = bp / 0.34;
+              vec2 q = uv / zg; if (bm == 27) q.x += 0.5 * mod(floor(q.y), 2.0); vec2 f = fract(q);
+              float edge = max(bLineP(min(f.x, 1.0 - f.x) * zg.x, 0.0125, 0.025, bpu.x, zg.x), bLineP(min(f.y, 1.0 - f.y) * zg.y, 0.01, 0.02, bpu.y, zg.y)), rt = bNoise(uv * 0.55 + 5.3) * 0.6 + bNz(uv * 2.3 + 1.7, bp * 2.3) * 0.4;
+              diffuseColor.rgb = vColor.rgb; k = (0.86 + 0.2 * bHz(floor(q), bp, zg.x)) * (1.0 - 0.25 * edge) * (0.88 + 0.26 * rt); bH = bSaw(f.y, bpu.y / zg.y) * 0.03; bA = bp / zg.y;
             }
           } else if (bm == 24) { // Flachdach, Platz, Becken: genau die angegebene Farbe, im Winter unter Schnee
             float pn = bNoise(uv * 0.5) * 0.6 + bNz(uv * 2.3, bp * 2.3) * 0.4;
@@ -892,6 +893,10 @@ const S3 = {
             float bl = mix(step(0.42, h) * (1.0 - bSt(0.3, 0.5, length(fract(q) - 0.5), pf / 0.15)), 0.29, bFade(pf, 0.15));
             bT = mix(vec3(0.16, 0.42, 0.14) / max(diffuseColor.rgb, vec3(0.02)), vec3(1.0 + 0.3 * (h - 0.7)), bl);
             bH = bl * 0.6; bA = pf / 0.15;
+          } else if (bm == 26) { // Kletterpflanzen: Blattbüschel in der Eckpunktfarbe, dazwischen dunkel
+            vec2 q = (top ? vLp.xz : vec2(wa, uv.y)); float pf = top ? bp : max(bpa, bpu.y);
+            float a = bNz(q * 9.0, pf * 9.0) * 0.55 + bNz(q * 21.0 + 3.1, pf * 21.0) * 0.45, g = bNz(q * 2.1, pf * 2.1);
+            k = 0.45 + 0.95 * smoothstep(0.3, 0.72, a); bT = mix(vec3(0.85, 0.95, 0.8), vec3(1.15, 1.1, 0.8), g); bH = a * 0.12; bA = pf / 0.2;
           } else if (bm == 23) { // Markise: Streifen in der Eckpunktfarbe und Weiß (Kante je Bildpunkt geglättet)
             float d = abs(fract(wa / 0.5 - 0.25) - 0.5) * 0.5;
             float st = mix(1.0 - bSt(0.125, 0.125, d, bpa), 0.5, bFade(bpa, 0.5));
@@ -921,6 +926,9 @@ const S3 = {
         // Lack (13: Klarlack über der Farbe), Glas (12) und Blech (6): scharfes Glanzlicht der Sonne (GGX, im Verhältnis zum schon
         // gedämpften direkten Licht – Berg- und Wolkenschatten aus patchSun, Schattenkarte –, sonst bliebe es im Schatten hell)
         // und der Himmel als Spiegelbild, stärker bei flachem Blick (Fresnel). Lambert kennt kein directSpecular.
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // Streulicht: Wände sehen außer dem blauen Himmel auch die besonnte Straße und die Häuser gegenüber
+        reflectedLight.indirectDiffuse += uBounce * 1.5 * BRDF_Lambert(diffuseColor.rgb) * (1.0 - abs(vLn.y));`)
         .replace('#include <opaque_fragment>', `float bGlint = 0.0;
         if (bm == 6 || bm == 12 || bm == 13) {
           vec3 bV = normalize(vViewPosition); float nv = max(dot(normal, bV), 0.0), fr = pow(1.0 - nv, 5.0);
@@ -938,7 +946,7 @@ const S3 = {
         #include <opaque_fragment>
         gl_FragColor.a = min(gl_FragColor.a, 1.0 - bGlint);`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM6' : 'bld6');
+    mat.customProgramCacheKey = () => (merged ? 'bldM8' : 'bld8');
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
@@ -1239,7 +1247,7 @@ const S3 = {
           const mat2 gR = mat2(0.809, 0.588, -0.588, 0.809);
           vec2 g2 = (texture2D(uDetN, gR * vBumpMapUv * 0.22 + 0.31).rg * 2.0 - 1.0) * gR;
           vec2 gs = (texture2D(uDetN, vBumpMapUv).rg * 2.0 - 1.0) * bumpScale + g2 * (1.0 - smoothstep(250.0, 900.0, tDist)) * clamp((tn5 + tn - 0.7) * 1.6, 0.1, 0.8);
-          nG += vec3(gs.x, 0.0, gs.y) * (max(vWn.y, 0.0) * (1.0 - smoothstep(700.0, 1200.0, tDist)) * (1.0 - wat) * (1.0 - rockAmt * 0.7) * (1.0 - gHart * 0.9));
+          nG += vec3(gs.x, 0.0, gs.y) * (max(vWn.y, 0.0) * (1.0 - smoothstep(700.0, 1200.0, tDist)) * (1.0 - wat) * (1.0 - rockAmt * 0.7) * (1.0 - gHart * 0.97));
         }
         #endif` : ''}
         nG = mat3(viewMatrix) * nG; normal = normalize(normal - nG + normal * dot(nG, normal) * 0.5);`)
@@ -1251,7 +1259,7 @@ const S3 = {
         // Himmel und Hänge ringsum sind nicht überall gleich hell: ein schwaches Seitenlicht quer zur Sonne zeichnet Rinnen und Buckel
         // auch im Schatten nach
         reflectedLight.indirectDiffuse *= 1.0 + 0.45 * dot(normal, mat3(viewMatrix) * normalize(vec3(uSun.z - uSun.x * 0.6, 0.15, -uSun.x - uSun.z * 0.6)));
-        reflectedLight.indirectDiffuse += uBounce * BRDF_Lambert(diffuseColor.rgb) * rockAmt * smoothstep(0.35, 0.85, tSlope);`);
+        reflectedLight.indirectDiffuse += uBounce * BRDF_Lambert(diffuseColor.rgb) * rockAmt * smoothstep(0.35, 0.85, tSlope);${forest && !cliff ? '\n        reflectedLight.indirectDiffuse += uBounce * BRDF_Lambert(diffuseColor.rgb) * gHart; // Straßen und Plätze zwischen hellen Hauswänden' : ''}`);
       if (sunOn) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', SUN_LIGHT('vWp.xz'))
         .replace('#include <opaque_fragment>', `if (wat > 0.003) {
             float wFar = smoothstep(500.0, 2000.0, length(uCam - vWp));
@@ -2085,12 +2093,12 @@ const S3 = {
         for (let i = 1; i < n; i++) mark(l.a.x + (l.b.x - l.a.x) * i / n, l.a.z + (l.b.z - l.a.z) * i / n, 9);
       }
     }
-    this.ortFrei = (x, z) => !blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK)); this.gruenVer = (this.gruenVer || 0) + 1;
+    const frei = new Set(blocked); this.ortFrei = (x, z) => !frei.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK)); this.gruenVer = (this.gruenVer || 0) + 1; this.kleinMarken(mark);
     const tg = G.treeGrid, Cl = CURMAP && CURMAP.cl;
     const fdat = this.forestTex ? this.forestTex.image.data : null, FN = fdat ? this.forestTex.image.width : 0;
     const denAt = (x, z) => (fdat && x >= 0 && z >= 0 && x < WORLD && z < WORLD ? fdat[(Math.floor(z / WORLD * FN) * FN + Math.floor(x / WORLD * FN)) * 2] : 0);
     if (OB) for (let o = 0; o < OB.n; o++) {
-      const x = OB.x[o], z = OB.z[o]; if ((Q.trees < 1 && ((o * 2654435761) >>> 0) / 4294967296 > Q.trees) || denAt(x, z) > 90 || !this.ortFrei(x, z)) continue;
+      const x = OB.x[o], z = OB.z[o]; if ((Q.trees < 1 && ((o * 2654435761) >>> 0) / 4294967296 > Q.trees) || denAt(x, z) > 90 || blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK))) continue;
       buckets[Math.min(cn - 1, Math.floor(z / CS)) * cn + Math.min(cn - 1, Math.floor(x / CS))].push(N0 + o);
     }
     const compAt = (k, i) => {
@@ -2939,8 +2947,9 @@ const S3 = {
     const G = this.G, CS = 1600, cn = Math.ceil(WORLD / CS), buckets = new Map();
     this.marks = [];
     const yAt = (o) => { let m = Infinity; for (const [cx, cz] of rectCorners(o)) m = Math.min(m, th(G, cx, cz)); return Math.min(m, th(G, o.x, o.z)); };
+    yAt.boden = (x, z) => th(G, x, z); fassadenAn(G, yAt);
     for (const d of G.decor) {
-      if (d.fh) continue; // Haus mit eigenem Modell nach Fotos: syncHouses
+      if (d.fh || kleinWeg(d)) continue; // Haus mit eigenem Modell nach Fotos: syncHouses
       if (d.kind === 'kirche') {
         const g = this.instModel(this.model('kirche', makeChurch), d.x, yAt(d), d.z, d.rot + Math.PI / 2, { extraRot: Math.PI });
         g.scale.setScalar(clamp(Math.sqrt(d.w * d.d) / 20, 0.6, 1.3));
@@ -2957,7 +2966,7 @@ const S3 = {
     // Kacheln für die Nahstufe (Zusätze erst bauen, wenn die Kamera in der Nähe ist)
     const TC = TOWN_LOD.cell, cells = new Map();
     for (const d of G.decor) {
-      if (d.kind !== 'haus' || d.fh) continue;
+      if (d.kind !== 'haus' || d.fh || kleinWeg(d)) continue;
       const k = Math.floor(d.z / TC) * 4096 + Math.floor(d.x / TC);
       let cl = cells.get(k); if (!cl) cells.set(k, (cl = { items: [], cx: 0, cz: 0, meshes: null }));
       cl.items.push(d); cl.cx += d.x; cl.cz += d.z;
@@ -4211,7 +4220,7 @@ const S3 = {
     this.roadT = tiles.map((list, i) => ({ list, x: ((i % RT) + 0.5) * TS, z: (Math.floor(i / RT) + 0.5) * TS, half: TS * 0.71, mesh: null, key: '' }));
     this.roadGroup = new THREE.Group(); this.root.add(this.roadGroup);
     this.roadVer = (this.roadVer || 0) + 1;
-    this.bruecken();
+    this.bruecken(); this.kleinFern();
   },
   dropRoads() {
     if (this.roadT) for (const t of this.roadT) if (t.mesh) { t.mesh.geometry.dispose(); t.mesh = null; }
@@ -6229,7 +6238,7 @@ const S3 = {
     if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }
     this.updateLiftLod();
     this.updateTownDetail();
-    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.gruenStep(); this.autoStep();
+    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.gruenStep(); this.kleinStep(); this.autoStep();
     this.bgEnd = 0;
     this.updateLighting(dt);
     this.updateShadowCasters();

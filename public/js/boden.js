@@ -73,12 +73,13 @@ const ORT_GLSL = `
   // Fugen eines Plattenbelags mit Steinen der Größe s (versetzt): x = Fuge 0…1 (kleiner als ein Bildpunkt: blasser), y = Zufall je Stein
   vec2 oStein(vec2 p, vec2 s, float fw) {
     vec2 q = p / s; q.x += 0.5 * mod(floor(q.y), 2.0); vec2 f = abs(fract(q) - 0.5) * s, c = s * 0.5 - f; float d = min(c.x, c.y);
-    return vec2((1.0 - smoothstep(0.008, 0.012 + fw, d)) * clamp(min(s.x, s.y) / (fw * 3.0) - 0.4, 0.0, 1.0), mix(0.5, oHash(q), clamp(min(s.x, s.y) / (fw * 2.5), 0.0, 1.0)));
+    return vec2((1.0 - smoothstep(0.008, 0.012 + fw, d)) * clamp(min(s.x, s.y) / (fw * 3.0) - 0.4, 0.0, 1.0), mix(0.5, oHash(q), clamp(min(s.x, s.y) / (fw * 4.0) - 0.5, 0.0, 1.0)));
   }
   vec4 ortBoden(vec2 p, float dist, float tn, float tn5, float winter) {
     vec2 d = abs(p - uOrtC.xy); float rand = 1.0 - smoothstep(uOrtC.z * 0.42, uOrtC.z * 0.49, max(d.x, d.y));
     if (rand <= 0.0) return vec4(0.0);
     vec4 o = texture2D(uOrt, p / ${ORT.fenster}.0);
+    if (dist < 160.0) o = o * 0.2 + 0.2 * (texture2D(uOrt, (p + vec2(0.5, 0.2)) / ${ORT.fenster}.0) + texture2D(uOrt, (p + vec2(-0.2, 0.5)) / ${ORT.fenster}.0) + texture2D(uOrt, (p + vec2(-0.5, -0.2)) / ${ORT.fenster}.0) + texture2D(uOrt, (p + vec2(0.2, -0.5)) / ${ORT.fenster}.0)); // aus der Nähe: Kanten ohne die Stufen des Rasters
     if (o.r + o.g + o.b + o.a < 0.02) return vec4(0.0);
     // Mischfarben zuerst: Einfahrt (r + g + b) und Wasser (r + b); erst ab der Mitte, sonst zählte jede Kante zwischen zwei Belägen dazu
     float ein = clamp(min(o.r, min(o.g, o.b)) * 2.0 - 1.0, 0.0, 1.0); o.rgb -= ein;

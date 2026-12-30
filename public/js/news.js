@@ -3,6 +3,14 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.19.0', items: [
+    '🏘️ Die Altstadt von Fridingen Haus für Haus: Rund 60 Gebäude haben jetzt ihre echten Fassaden mit Fachwerk, Fensterläden, Toren, Balkonen und den richtigen Farben',
+    '📐 Der Boden in Fridingen und Mühlheim stimmt jetzt auf den Meter, nach der amtlichen Laservermessung: Gassen, Hänge und Ufer liegen so hoch wie in Wirklichkeit',
+    '🌊 Neu an der Donau: das Wehr mit Steg, Rechenreinigern und Fischtreppe, die Schwelle bei der Ziegelhütte und die eisernen Bahnbrücken',
+    '🏊 Im Freibad gibt es jetzt die grüne Wendelrutsche, das Planschbecken mit den gelben Schirmen und den Sandspielplatz',
+    '⛪ Dazu die Kreuzkirche, die Häuser auf dem Bergsteig mit ihrer kleinen Kapelle, die Lourdesgrotte und der hölzerne Aussichtsturm auf dem Gansnest',
+    '✝️ Wegkreuze, Bildstöcke, Bänke, Wegweiser, Bushaltestellen, Hochsitze, Strommasten und Straßenlaternen stehen dort, wo es sie wirklich gibt. Nachts leuchten die Laternen',
+  ] },
   { v: '3.18.0', items: [
     '🌳 Rund um Fridingen, Mühlheim und Beuron stehen zwischen den Häusern jetzt die echten Gärten: Bäume, Hecken, Büsche und Rasen genau dort, wo sie auf dem Luftbild zu sehen sind',
     '🧱 In der Altstadt von Fridingen liegt das rote Kopfsteinpflaster mit den hellen Streifen, den beiden Rosetten und dem Muster auf dem Kirchplatz',

@@ -556,7 +556,7 @@ const Xmas = {
         }`,
     }));
     return (this.M = {
-      near: lit(S3.matBodyM, true, 'bldM5x'), far: lit(S3.matBody, false, 'bld5x'), bulbs, halo: halo(0.6), aura: halo(0.2),
+      near: lit(S3.matBodyM, true, 'bldM8x'), far: lit(S3.matBody, false, 'bld8x'), bulbs, halo: halo(0.6), aura: halo(0.2),
       wire: new THREE.LineBasicMaterial({ color: 0x1b1f1b }),
       pool: glowBlend(new THREE.MeshBasicMaterial({ map: S3.lightPoolTex, color: 0xffd9a8, transparent: true, depthWrite: false, opacity: 0, fog: false })),
     });

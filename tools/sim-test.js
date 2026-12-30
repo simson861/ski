@@ -34,7 +34,7 @@ const MAP_CLIFF = 'donautal'; // Felswände aus OSM (Stiegelesfels)
 
 // Frischer Kontext mit fest gesätem Zufall (rnd ist beim Laden an Math.random gebunden)
 function load(seed, part) {
-  const src = (part === 'boden' ? [...FILES, 'boden'] : FILES).filter((f) => f !== 'boden' || fs.existsSync(path.join(DIR, f + '.js'))).map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
+  const src = (part === 'boden' ? [...FILES, 'fassaden', 'boden'] : FILES).filter((f) => FILES.includes(f) || fs.existsSync(path.join(DIR, f + '.js'))).map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
   let s = seed;
   const M = Object.create(Math);
   M.random = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
@@ -44,6 +44,7 @@ function load(seed, part) {
     btoa: (x) => Buffer.from(x, 'binary').toString('base64'), atob: (x) => Buffer.from(x, 'base64').toString('binary'),
     performance: { now: () => 0 },
   };
+  const kl = path.join(DIR, 'kleines.js'); ctx.__klein = part === 'boden' && fs.existsSync(kl) ? fs.readFileSync(kl, 'utf8').match(/const KLEIN = \{[\s\S]*?(?=\/\/ Straßenlaternen)/)[0] + ';({ KLEIN, KLEIN_FERN })' : ''; // nur die Ortslisten, nicht das Zeichnen
   if (part === 'boden') { ctx.S3 = {}; ctx.__boden = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_CLIFF + '.boden'))); } // nur der Leser der Datei, nicht das Zeichnen
   vm.createContext(ctx);
   vm.runInContext(src, ctx, { filename: 'spiel.js' });
@@ -924,6 +925,11 @@ const HARNESS = String.raw`(() => {
     for (let i = 0; i < O.n; i++) { if (!(O.h[i] > 1 && O.h[i] < 52 && O.r[i] > 0)) b.bad++; if (haus(O.x[i], O.z[i], 1.5)) b.imHaus++; }
     for (const [x, z] of O.autos) { if (haus(x, z, 1.5)) b.autoHaus++; if (Maps.bodenAt(M, x, z) === 8) b.autoWiese++; }
     for (const t of O.tile.values()) { b.hecken += t.h.length; for (const h of t.h) if (!h.every(Number.isFinite) || h[2] > 64) b.bad++; }
+    if (typeof fassadenAn === 'function') b.fassade = fassadenAn(G, (o) => th(G, o.x, o.z));
+    if (__klein) { // Kleinteile: gültige Orte auf der Karte; Häuser, die ein Bauwerk ersetzt, gibt es wirklich
+      const K = eval('(() => {' + __klein.replace(';({', '; return ({') + '})()'), P = Object.values(K.KLEIN).flat(); b.klein = P.length;
+      b.kleinWeg = P.filter((p) => !(p[0] > 0 && p[1] > 0 && p[0] < M.world && p[1] < M.world && Number.isFinite(th(G, p[0], p[1])))).length + K.KLEIN_FERN.weg.filter(([x, z]) => !G.decor.some((d) => Math.hypot(d.x - x, d.z - z) < 3)).length;
+    }
     b.stelle = [[6518, 5838], [6361, 5760], [6470, 5795]].map(([x, z]) => Maps.bodenAt(M, x, z));
     b.brueck = M.brueck.length; for (const q of M.brueck) { let w = 0; for (let i = 0; i <= 40; i++) for (const s of [-1, 0, 1]) { const x = (q[0] + (q[2] - q[0]) * i / 40) / 10, z = (q[1] + (q[3] - q[1]) * i / 40) / 10, l = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1, o = s * (q[4] / 20 + 2); if (Maps.bodenAt(M, x - (q[3] - q[1]) / l * o, z + (q[2] - q[0]) / l * o) === 8) w = 1; } if (!w) b.lose++; }
   }
@@ -1007,6 +1013,8 @@ check('Felswände: oberhalb natürliches Gelände', FW.upBad === 0, FW.upBad + '
 check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' Bäume');
 check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
 { const B = R.boden;
+  if (B && B.fassade) check(!B.fassade.length, 'Fassaden: jeder Eintrag findet sein Haus', B.fassade.length ? 'ohne Haus: ' + B.fassade.join(', ') : 'alle zugeordnet');
+  if (B && B.klein) check(B.kleinWeg === 0, 'Kleinteile: alle auf der Karte, ersetzte Häuser vorhanden', B.klein + ' Stück, daneben ' + B.kleinWeg);
   check('Boden der Orte: jede Kachel lesbar, nur bekannte Beläge', B.n > 900 && B.bad === 0 && B.art[1] > 0 && B.art[2] > 0 && B.art[5] > 0, B.n + ' Kacheln, fehlerhaft ' + B.bad);
   check('Boden der Orte: Pflaster in der Altstadt, Donau an ihrem Platz', (B.stelle[0] === 2 || B.stelle[0] === 7), 'Klassen ' + B.stelle.join(', '));
   check('Boden der Orte: Bäume und geparkte Autos stehen nicht in Häusern', B.baum > 30000 && B.autos > 1000 && B.imHaus < B.baum * 0.002 && B.autoHaus < B.autos * 0.01 && B.autoWiese === 0, B.imHaus + ' von ' + B.baum + ' Bäumen, ' + B.autoHaus + ' von ' + B.autos + ' Autos, im Wasser ' + B.autoWiese);

@@ -224,6 +224,8 @@ Dazu einen Eintrag in `CHANGELOG` (`public/js/news.js`) ergänzen. Auf dem Start
 | `js/anlagen.js` | Fridingen außerhalb der Altstadt: Schulzentrum, Freibad, Werke, Ruine Maria Hilf |
 | `js/formen.js` | Ortshäuser in ihrer echten Form (Grundriss, Dach, Gauben, Kamine, Solarfelder) aus `M.formen` |
 | `js/boden.js` | Boden und Grün der Orte nach dem Luftbild: Asphalt, Pflaster, Höfe, Rasen, Hecken, Bäume, Brücken, geparkte Autos (`data/maps/<id>.boden`) |
+| `js/fassaden.js` | Fassaden echter Häuser (Fenster, Läden, Tore, Fachwerk, Farben) auf den Formen aus `formen.js` |
+| `js/kleines.js` | Kleinteile echter Orte: Wegkreuze, Bänke, Laternen, Haltestellen, Strommasten, Bahnbrücken, Donauwehr, Aussichtsturm |
 | `js/beuron.js` | Kloster und Ort Beuron, Jägerhaus, Ziegelhütte, Burg Wildenstein, Ruine Kallenberg |
 | `js/fx.js` | Farbabstimmung, räumliche Wolken, Texturen für Fels, Nadeln und Erosion, Filmeffekte am Computer |
 | `js/scene.js` | three.js-Szene: Gelände mit Textur, Wald, Objekte, Figuren, Licht, Himmel, Wetter, Partikel, Kamera, Bauvorschau |

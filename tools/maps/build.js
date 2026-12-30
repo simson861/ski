@@ -537,6 +537,8 @@ async function refreshRocks(R) {
   // Orte mit genauem Gelände (R.fein: [Breite, Länge, Halbmesser]): wie die Felder um einen Fels, damit Terrassen, Burgfelsen und Höfe
   // unter den nach Fotos gebauten Häusern auf der echten Höhe liegen
   for (const [la, lo, r] of R.fein || []) { const [X, Z] = P.xz(la, lo); for (let j = 3; j < nc - 3; j++) for (let i = 3; i < nc - 3; i++) if (!cls[j * nc + i] && Math.hypot((i + 0.5) * cs - X, (j + 0.5) * cs - Z) < r && !isNaN(h((i + 0.5) * cs, (j + 0.5) * cs))) cls[j * nc + i] = 2; }
+  // Städte (R.feinStadt, ebenso [Breite, Länge, Halbmesser]): dort alle Felder, in denen ein Haus steht
+  for (const [la, lo, r] of R.feinStadt || []) { const [X, Z] = P.xz(la, lo); for (const [x, z] of M.buildings) { const i = Math.floor(x / cs), j = Math.floor(z / cs), k = j * nc + i; if (i > 2 && j > 2 && i < nc - 3 && j < nc - 3 && !cls[k] && Math.hypot(x - X, z - Z) < r && !isNaN(h((i + 0.5) * cs, (j + 0.5) * cs))) cls[k] = 2; } }
   const ring = cls.slice(); let holes = 0;
   for (let j = 1; j < nc - 1; j++) for (let i = 1; i < nc - 1; i++) { if (cls[j * nc + i]) continue; let o = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (cls[(j + b) * nc + i + a]) o = 1; if (o) { if (isNaN(h((i + 0.5) * cs, (j + 0.5) * cs))) holes++; ring[j * nc + i] = 2; } }
   // Gewicht je Rasterecke: am Fels 1, wenn alle vier Felder um sie dazugehören, sonst 0 (dort liegt das alte Gelände)
