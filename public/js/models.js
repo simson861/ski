@@ -6,7 +6,7 @@ const _col = new THREE.Color();
 // 15–23 (ab 3.2): Zierbretter in drei Arten, Fachwerk, Schindelfassade, rotes Ziegel- und graues Schieferdach, Blumenkasten,
 // gestreifte Markise – alles Muster im Gebäude-Shader (S3.patchBuildings), kostet keine zusätzlichen Flächen
 const MT = { PLAIN: 0, LOG: 1, BOARD: 2, STONE: 3, PLASTER: 4, ROOF: 5, METAL: 6, SNOW: 7, CONCRETE: 8, DECK: 9, ASPHALT: 10, SAND: 11, GLAS: 12, LACK: 13, POLSTER: 14,
-  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24 };
+  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24, DACH: 25 };
 class GB {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.mats = []; this.m = 0; }
   mt(id) { this.m = id; return this; }
@@ -1741,6 +1741,11 @@ function makeTownBlocks(items, yAt, detail = false) {
     const P = (lu, y, lv) => [o.x + ux * lu + vx * lv, y, o.z + uz * lu + vz * lv];
     const hw = o.w / 2, hd = o.d / 2, y0 = yAt(o) - 0.6;
     cur = { x: o.x, z: o.z, ux, uz, y0 }; world = false;
+    if (o.fo) { // echte Form (formen.js); die Nahstufe lässt das einfache Haus stehen und ergänzt Fenster, Kamine, Dachkanten
+      const kern = !ST.kern || ST.kern.some((q) => Math.hypot(o.x - q[0], o.z - q[1]) < q[2]);
+      formHaus({ B, R, W, tri, quad, wand: (an) => { world = an; } }, o, yAt(o), ST, kern, detail);
+      continue;
+    }
     const H = o.eH ?? (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25); // eH, rise: amtliche Maße (M.houseH)
     const y1 = y0 + H + 0.6, rise = o.rise ?? Math.min(hd * 0.75, o.big ? 4.5 : 3.8), ov = o.rise !== undefined && o.rise < 0.9 ? 0.2 : 0.6;
     // Abwechslung: weitere Zufallsbits aus dem gespeicherten Hauswert (o.h), Anteile je Gegend aus TOWN_STYLE.

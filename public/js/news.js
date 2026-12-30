@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.17.0', items: [
+    '🏘️ Fast alle Häuser rund um Fridingen, Mühlheim und Beuron haben jetzt ihre echte Form: Grundriss, Anbauten und Dächer stammen aus der amtlichen Vermessung und dem Luftbild, mitsamt Gauben, Kaminen und den Solaranlagen, die wirklich dort liegen',
+    '🏠 Rund 1000 Garagen, Schuppen und Neubauten sind dazugekommen, die bisher auf der Karte fehlten',
+    '🎨 Dächer und viele Hauswände haben die Farben von den Luftaufnahmen. In den Altstädten von Fridingen und Mühlheim liegen jetzt auf den nachgebauten Häusern die richtigen roten und gealterten Ziegel',
+    '🧱 Berichtigt: Der Putz mancher Häuser zeigte aus der Nähe waagrechte Streifen',
+  ] },
   { v: '3.16.0', items: [
     '⛪ Beuron zum Wiedererkennen: Das ganze Kloster mit Kirche, Gnadenkapelle, Türmen und Innenhöfen und der Ort drumherum sind nach echten Fotos nachgebaut, dazu die alte Holzbrücke, das Jägerhaus und die Ziegelhütte',
     '🏰 Burg Wildenstein thront mit Vorburg, Torbrücke und Hauptburg auf ihrem Felsen, und auch die Burgruine Kallenberg steht jetzt da. Schloss Bronnen hat sein geknicktes Dach und das Fachwerkhaus an der Felskante bekommen',

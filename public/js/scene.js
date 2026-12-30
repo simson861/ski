@@ -754,7 +754,8 @@ const S3 = {
         varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; varying float vWy; uniform vec3 uSkyTop; uniform vec3 uSkyHor;
         ${SKY_ENV_GLSL}
         ${SNOW_TAB_GLSL('uSnowTab', 'bSnowAt')}
-        float bHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
+        // mod: Ortshäuser rechnen in Weltkoordinaten (bis 9000 m); ohne ihn fehlen fract() dort die Nachkommastellen, und das Rauschen wird zu Streifen
+        float bHash(vec2 p) { p = fract(mod(p, 256.0) * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
         float bNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y); }
         // Weichzeichnen nach Pixelgröße p (Meter je Bildpunkt; bei bNz in Rauschzellen):
@@ -781,6 +782,7 @@ const S3 = {
           vec2 uv = top ? vLp.xz : (an.x > an.z ? vLp.zy : vLp.xy);
           // wa: Meter entlang der Wand, auch bei gedrehten Wänden in Weltkoordinaten (Ortshäuser)
           float wa = top ? vLp.x : dot(vLp.xz, normalize(vec2(-vLn.z, vLn.x) + vec2(1e-5, 0.0)));
+          if (bm == 25) { vec2 dh = vLn.xz / max(length(vLn.xz), 1e-4); uv = vec2(dot(vLp.xz, vec2(-dh.y, dh.x)), dot(vLp.xz, dh) / max(vLn.y, 0.2)); } // Ziegelreihen entlang der Traufe
           // Pixelgröße in Metern (fwidth): Kanten werden mindestens einen Bildpunkt breit gezeichnet, Muster und Rauschen,
           // die kleiner als ein Bildpunkt werden, laufen auf ihren Mittelwert aus – wie ein Renderer mit Supersampling,
           // sonst flimmern Fugen, Maserung und Schindeln beim Bewegen und bilden Moiré
@@ -809,7 +811,7 @@ const S3 = {
             bH = mortar * (0.7 + 0.5 * st); bA = bp / 0.42;
           } else if (bm == 4) { // Putz
             float n = bNz(uv * 2.5, bp * 2.5) * 0.5 + bNz(uv * 13.0, bp * 13.0) * 0.5;
-            k = 0.93 + 0.1 * n; bH = n * 0.12; bA = bp / 0.4;
+            k = 0.93 + 0.1 * n; bH = n * 0.04; bA = bp / 0.4;
           } else if (bm == 5 || bm == 20 || bm == 21) { // Dach: Schnee, wenn in dieser Höhe genug liegt; sonst Schindeln (20 Ziegelrot, 21 Schiefer)
             float roofSnow = uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy));
             if (roofSnow > 0.5) { if (bm == 20 && vColor.r < 0.7) diffuseColor.rgb *= vec3(0.896, 0.922, 0.965) / max(vColor.rgb, 0.05); float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
@@ -825,6 +827,13 @@ const S3 = {
               if (bm == 5) diffuseColor.rgb *= mix(vec3(1.16, 0.98, 0.68), vec3(0.84, 0.88, 0.95), smoothstep(0.3, 0.7, rt));
               else if (bm == 20) diffuseColor.rgb *= mix(vec3(1.5, 0.62, 0.44), vec3(1.15, 0.52, 0.4), smoothstep(0.3, 0.7, rt));
               else diffuseColor.rgb *= mix(vec3(0.4, 0.5, 0.82), vec3(0.3, 0.38, 0.6), smoothstep(0.3, 0.7, rt));
+            }
+          } else if (bm == 25) { // Dach in der Farbe des Luftbilds (Eckpunktfarbe), im Winter unter Schnee
+            if (uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy)) > 0.5) { diffuseColor.rgb = vec3(0.896, 0.922, 0.965); float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
+            else {
+              vec2 q = uv / vec2(0.3, 0.34), f = fract(q);
+              float edge = max(bLineP(min(f.x, 1.0 - f.x) * 0.3, 0.0125, 0.025, bpu.x, 0.3), bLineP(min(f.y, 1.0 - f.y) * 0.34, 0.01, 0.02, bpu.y, 0.34)), rt = bNoise(uv * 0.55 + 5.3) * 0.6 + bNz(uv * 2.3 + 1.7, bp * 2.3) * 0.4;
+              diffuseColor.rgb = vColor.rgb; k = (0.86 + 0.2 * bHz(floor(q), bp, 0.3)) * (1.0 - 0.25 * edge) * (0.88 + 0.26 * rt); bH = bSaw(f.y, bpu.y / 0.34) * 0.3; bA = bp / 0.34;
             }
           } else if (bm == 24) { // Flachdach, Platz, Becken: genau die angegebene Farbe, im Winter unter Schnee
             float pn = bNoise(uv * 0.5) * 0.6 + bNz(uv * 2.3, bp * 2.3) * 0.4;
@@ -869,7 +878,7 @@ const S3 = {
             if (h < 0.36) e = min(e, abs((h < 0.18 ? f.x : 1.0 - f.x) - f.y) * 0.93);
             float beam = mix(1.0 - bSt(0.075, 0.095, e, pf), 0.3, bFade(pf, 0.35));
             k = mix(0.95 + 0.08 * pn, 0.3 + 0.1 * bNz(vec2(wa * 3.0, uv.y * 20.0), pf * 20.0), beam);
-            bH = beam * 0.5 + pn * 0.1 * (1.0 - beam); bA = pf / 0.35;
+            bH = beam * 0.5 + pn * 0.04 * (1.0 - beam); bA = pf / 0.35;
             bT = mix(vec3(1.0), vec3(0.66, 0.44, 0.34), beam);
           } else if (bm == 19) { // Schindelfassade: kleine Holzschuppen, reihenweise versetzt
             vec2 q = vec2(wa / 0.14, uv.y / 0.18); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
@@ -927,7 +936,7 @@ const S3 = {
         #include <opaque_fragment>
         gl_FragColor.a = min(gl_FragColor.a, 1.0 - bGlint);`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM5' : 'bld5');
+    mat.customProgramCacheKey = () => (merged ? 'bldM6' : 'bld6');
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der

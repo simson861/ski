@@ -5,6 +5,7 @@
 //         nur Feldwege und Flurstücke fertiger Karten neu: node tools/maps/build.js --flur [id ...]
 //         nur amtliche Haushöhen (Mühlheim und Fridingen, LoD2 des LGL Baden-Württemberg): node tools/maps/build.js --hoehen [id ...]
 //         nur die Dachfarben (M.dach, aus dem Luftbild DOP20 des LGL, Regionen mit „lod2“): node tools/maps/build.js --dach [id ...]
+//         nur die echten Hausformen (M.formen, siehe formen.js; LoD2, DOM1 und DOP20 des LGL, Regionen mit „lod2“): node tools/maps/build.js --formen [id ...]
 //         nur die echten Felsformen (M.fels, DGM1 des LGL, Regionen mit „dgm“): node tools/maps/build.js --konturen [id ...]
 //         nur Gipfel und Gipfelkreuze fertiger Karten neu: node tools/maps/build.js --gipfel [id ...]
 'use strict';
@@ -450,8 +451,8 @@ function dachKlasse(P) {
 }
 // Quellenangabe für die Daten des LGL (Pflicht nach dl-de/by-2-0), je nachdem was die Karte davon enthält
 function lglQuelle(M) {
-  const t = [M.fels && 'Felsen (DGM1)', M.houseH && 'Haushöhen (LoD2)', M.dach && 'Dachfarben (DOP20)'].filter(Boolean);
-  M.attribution = M.attribution.split(/ · (?:Felsen|Haushöhen|Dachfarben)/)[0] + (t.length ? ' · ' + t.join(', ') + ': LGL Baden-Württemberg, www.lgl-bw.de, dl-de/by-2-0' : '');
+  const t = [M.fels && 'Felsen (DGM1)', M.houseH && 'Haushöhen (LoD2)', M.dach && 'Dachfarben (DOP20)', M.formen && 'Hausformen (LoD2, DOM1, DOP20)'].filter(Boolean);
+  M.attribution = M.attribution.split(/ · (?:Felsen|Haushöhen|Dachfarben|Hausformen)/)[0] + (t.length ? ' · ' + t.join(', ') + ': LGL Baden-Württemberg, www.lgl-bw.de, dl-de/by-2-0' : '');
 }
 async function refreshRoofs(R) {
   if (!R.lod2) return;
@@ -512,6 +513,7 @@ function toUtm32(la, lo) { // Umkehrung von utm32
   const M = A * ((1 - E2 / 4 - 3 * E2 * E2 / 64 - 5 * E2 ** 3 / 256) * p - (3 * E2 / 8 + 3 * E2 * E2 / 32 + 45 * E2 ** 3 / 1024) * Math.sin(2 * p) + (15 * E2 * E2 / 256 + 45 * E2 ** 3 / 1024) * Math.sin(4 * p) - (35 * E2 ** 3 / 3072) * Math.sin(6 * p));
   return [5e5 + K0 * N * (a + (1 - T + C) * a ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * EP) * a ** 5 / 120), K0 * (M + N * Math.tan(p) * (a * a / 2 + (5 - T + 9 * C + 4 * C * C) * a ** 4 / 24))];
 }
+const formen = (R) => require('./formen')(R, { OUT, proj, cached, get, unzip, utm32, toUtm32, decodePNG, lglQuelle });
 async function refreshRocks(R) {
   if (!R.dgm) return;
   const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R), S = dgmSampler(R.dgm); await S.load();
@@ -677,11 +679,12 @@ if (require.main === module) {
     const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
     if (args.includes('--flur')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshLand(R); refreshIndexSizes(); return; }
     if (args.includes('--dach')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshRoofs(R); refreshIndexSizes(); return; }
+    if (args.includes('--formen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await formen(R); refreshIndexSizes(); return; }
     if (args.includes('--hoehen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshHeights(R); refreshIndexSizes(); return; }
     if (args.includes('--konturen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshRocks(R); refreshIndexSizes(); return; }
     if (args.includes('--gipfel')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshPeaks(R); return; }
     if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs !== false) await refreshCliffs(R); return; }
-    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); await refreshHeights(R); await refreshRoofs(R); await refreshRocks(R); } // Gipfel, Feldwege, Flur, Haushöhen und Felskonturen gleich mit (eigene Abfragen)
+    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); await refreshHeights(R); await refreshRoofs(R); await formen(R); await refreshRocks(R); } // Gipfel, Feldwege, Flur, Haushöhen und Felskonturen gleich mit (eigene Abfragen)
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
       const M = JSON.parse(fs.readFileSync(path.join(OUT, R.id + '.json')));

@@ -9,7 +9,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 
 const SEASONS = +(process.argv[2] || 8), SEED = +(process.argv[3] || 1);
 const dir = path.join(__dirname, '..', 'public', 'js');
-const files = ['util', 'data', 'maps', 'terrain', 'world', 'nav', 'sim'];
+const files = ['util', 'data', 'maps', 'formen', 'terrain', 'world', 'nav', 'sim'];
 const src = files.map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
 
 const harness = `

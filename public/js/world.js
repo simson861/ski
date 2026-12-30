@@ -77,6 +77,14 @@ function clearDecorAtLifts(G) {
   G.decor = G.decor.filter((d) => !st.some((s) => Math.hypot(s.x - d.x, s.z - d.z) < 120 && obbOverlap(s, d, DECOR_LIFT_PAD)));
   if (G.decor.length !== n) G.decorGrid = null;
 }
+// Gebäude aus M.neben (seit 3.17.0) stehen nicht auf dem, was in einem Spielstand schon gebaut ist: Sie fehlen dann einfach
+function nebenWeg(G) {
+  const D = G.decor.filter((d) => d.neu); if (!D.length) return;
+  const weg = new Set();
+  for (const b of G.buildings) for (const f of bFoot(b)) for (const d of D) if (Math.abs(f.x - d.x) < 150 && Math.abs(f.z - d.z) < 150 && obbOverlap(f, d, 1)) weg.add(d);
+  for (const p of G.paths) { const w = p.width / 2 + 1; for (const a of p.pts) for (const d of D) if (Math.abs(a.x - d.x) < 80 && Math.abs(a.z - d.z) < 80 && pointInRect(d, a.x, a.z, w)) weg.add(d); }
+  if (weg.size) { G.decor = G.decor.filter((d) => !weg.has(d)); G.decorGrid = null; }
+}
 const DECOR_LIFT_PAD = 16;
 // Wohnhäuser echter Karten (OSM) können einer neuen Liftstation, einem Gebäude oder einer Piste weichen: Sie werden abgelöst und
 // abgerissen (housePrice). Kirchen und besondere Gebäude (mark, teil) bleiben Hindernisse. Abgerissene Häuser stehen in
@@ -150,6 +158,7 @@ function townModels(G) {
       return n > 10; // gut 40 % der Fläche
     });
     if (!old.length && !(dazu && !dazu.length)) continue;
+    old.sort((a, b) => !!a.neu - !!b.neu); // Schlüssel zuerst von den OSM-Häusern (so stehen sie in älteren Spielständen)
     const keys = old.length ? old.map(houseKey) : undefined;
     weg.push(...old); for (const o of old) fort.add(o);
     neu.push({ kind: old.some((o) => o.kind === 'kirche') ? 'kirche' : y0 && !BEURON_ORT_AT[id] ? 'denkmal' : 'haus', real: true, fh: id, keys, x, z, rot, v: 0, big: false, w, d, h: old.length ? old[0].h : 0, eH, rise: f - eH, top, y0 });
@@ -162,6 +171,7 @@ function genVillage(G) {
   G.decor = [];
   if (CURMAP) {
     // Häuser und Kirchen aus OpenStreetMap (ohne Geländeanpassung)
+    const formen = formenLesen(CURMAP);
     const hoch = new Map((CURMAP.houseH || []).map((q) => [q[0], q])); // amtliche Haushöhen (tools/maps/build.js --hoehen)
     for (let i = 0; i < CURMAP.buildings.length; i++) {
       const [x, z, w, d, ang, kind] = CURMAP.buildings[i];
@@ -172,7 +182,14 @@ function genVillage(G) {
       const q = hoch.get(i), o = G.decor[G.decor.length - 1], dk = CURMAP.dach ? parseInt(CURMAP.dach[i], 36) : 0;
       if (dk) o.dk = dk; // Dachfarbe aus dem Luftbild (DACH in data.js)
       if (q && !church) { o.eH = q[1] / 10; o.rise = q[2] / 10; if (q[3]) { [o.w, o.d] = [o.d, o.w]; o.rot += Math.PI / 2; } }
+      if (!church && formen.has(i)) o.fo = formen.get(i); // echte Form (formen.js)
     }
+    // Gebäude, die in OSM fehlen (Garagen, Neubauten): dieselben Regeln wie jedes andere Haus, ohne den Zufall r zu verbrauchen.
+    // neu: Beim Laden weichen sie dem, was in älteren Spielständen schon dort steht (nebenWeg)
+    (CURMAP.neben || []).forEach(([x, z, w, d, ang, e, h], k) => {
+      const fo = formen.get(CURMAP.buildings.length + k); if (!fo) return;
+      G.decor.push({ kind: 'haus', real: true, neu: true, x, z, rot: ang, v: 0, big: false, w: Math.max(3, w), d: Math.max(3, d), h: Math.imul(Math.round(x * 10) * 31 + Math.round(z * 10), 2654435761) >>> 22, eH: Math.max(2, e / 10), rise: h / 10, fo });
+    });
     const weg = townModels(G);
     // besondere Gebäude: 'mark' wird als eigenes Modell gezeichnet, 'teil' gehört dazu (bleibt als Hindernis, wird nicht gezeichnet)
     for (const lm of LANDMARKS[CURMAP.id] || []) {
@@ -1602,6 +1619,7 @@ function deserialize(str) {
     if (BUILDINGS[b.type].zip) q.ey = buildingGround(G, { x: b.ex, z: b.ez });
     G.buildings.push(q);
   }
+  nebenWeg(G);
   // ältere Stände: die kurze Zeitmessanlage wird zur Rennstrecke längs der Piste (geht das nicht gerade, folgt sie der Pistenrichtung)
   for (const b of G.buildings) if (BUILDINGS[b.type].course && !b.course) {
     const c = planCourse(G, b.x, b.z);

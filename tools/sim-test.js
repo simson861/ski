@@ -27,7 +27,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), vm = requi
 const { reporter } = require('./testlib');
 
 const DIR = process.env.SIM_DIR || path.join(__dirname, '..', 'public', 'js');
-const FILES = ['util', 'data', 'maps', 'terrain', 'world', 'nav', 'sim', 'bench', 'demo'];
+const FILES = ['util', 'data', 'maps', 'formen', 'terrain', 'world', 'nav', 'sim', 'bench', 'demo'];
 const MAP = 'sonnenkopf'; // kleinstes echtes Gebiet, mit Zubringerlift
 const MAP_WATER = 'montafon'; // Talfluss (Ill), Bergbäche und Bergseen
 const MAP_CLIFF = 'donautal'; // Felswände aus OSM (Stiegelesfels)
@@ -890,6 +890,19 @@ const HARNESS = String.raw`(() => {
       }
       f.gap2 = naht(Gf); f.rt = roundtrip(Gf);
       const Gl = deserialize(serialize(Gf)); f.load = 0; for (const k of F.list) if (Gf.fels.mask && Gf.fels.mask.has(k)) for (let o = F.cell[k], e = o + (F.r[k] + 1) ** 2; o < e; o++) f.load = Math.max(f.load, Math.abs(Gl.fels.v[o] - Gf.fels.v[o]));
+      // Hausformen (M.formen, formen.js): alle lesbar und endlich, und Häuser, die es im Kartenbestand älterer Stände noch nicht gab
+      // (M.neben), weichen beim Laden dem, was dort schon steht (nebenWeg)
+      {
+        const fo = formenLesen(MF), nb = MF.buildings.length, h = f.form = { n: fo.size, neu: (MF.neben || []).length, bad: 0, fremd: 0, weit: 0, rest: 0, im: 0, alle: 0 };
+        for (const [i, o] of fo) {
+          const b = i < nb ? MF.buildings[i] : MF.neben[i - nb]; if (!b) { h.fremd++; continue; }
+          for (const T of o.T) for (const F of T.F) { const E = formEbene(F.Q); if (F.Q.length < 3 || ![E.g, E.dx, E.dz].every(Number.isFinite) || F.Q.some((q) => !q.every(Number.isFinite) || q[1] < 0 || q[1] > 60)) h.bad++; if (F.Q.some((q) => Math.hypot(q[0], q[2]) > Math.hypot(b[2], b[3]) / 2 + 12)) h.weit++; }
+        }
+        for (let i = 0; i < h.neu; i++) if (!fo.has(nb + i)) h.fremd++;
+        const N = Gf.decor.filter((d) => d.neu); Gf.decor = Gf.decor.filter((d) => !d.neu); Gf.decorGrid = null; h.alle = N.length;
+        let weg = null; for (const d of N) { const pl = planPath(Gf, 'wander', [[d.x - 40, d.z], [d.x + 40, d.z]], 4); if (pl.ok && pl.pts.some((q) => pointInRect(d, q.x, q.z, 0))) { weg = buildPath(Gf, pl); h.im++; break; } }
+        const D = deserialize(serialize(Gf)).decor.filter((d) => d.neu); h.nach = D.length; if (weg) h.rest = D.filter((d) => weg.pts.some((q) => pointInRect(d, q.x, q.z, weg.width / 2))).length;
+      }
       Maps.cache[MC.id] = MC;
     }
     delete raw.cliffs; delete raw.fels; const M0 = Maps.prepare(raw); Maps.cache[M0.id] = M0;
@@ -976,6 +989,10 @@ check('Felswände (' + MAP_CLIFF + '): Höhe springt an der Wand', FW.lines > 20
 check('Felswände: oberhalb natürliches Gelände', FW.upBad === 0, FW.upBad + ' Abweichungen');
 check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' Bäume');
 check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
+{ const F = R.fels.form;
+  check('Hausformen: alle lesbar, jede gehört zu einem Haus', F.n > 5000 && F.bad === 0 && F.fremd === 0 && F.weit < 60, JSON.stringify(F));
+  check('Hausformen: neue Häuser weichen beim Laden einem vorhandenen Weg, die übrigen bleiben', F.im === 1 && F.rest === 0 && F.nach < F.alle && F.nach > F.alle - 8, F.nach + ' von ' + F.alle);
+}
 { const F = R.fels;
   check('Felsen nach dem Geländemodell: eingelesen, Stiegelesfels ragt auf', F.rock > 800 && F.wall > 60, F.rock + ' Felsfelder von ' + F.cells + ', Stiegelesfels ' + F.wall + ' m');
   check('Felsen: kein Sprung zwischen Feldern, auch neben Bauten', F.gap < 0.02 && F.gap2 < 0.02, F.gap.toFixed(3) + ' m, mit Bauten ' + F.gap2.toFixed(3) + ' m');

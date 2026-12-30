@@ -36,7 +36,7 @@ const ctx = { console: { log: console.log, warn() {}, error: console.error }, Ma
 ctx.self = ctx; ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(dir, 'vendor', 'three.min.js'), 'utf8'), ctx);
-const src = ['util', 'data', 'maps', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen', 'muehlheim', 'anlagen', 'beuron'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
+const src = ['util', 'data', 'maps', 'formen', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen', 'muehlheim', 'anlagen', 'beuron'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
 
 const harness = `
 ;(function () {
