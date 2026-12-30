@@ -2656,4 +2656,4 @@ const HELP_HTML = `
 <li>👆 Tippe Gäste an und lies ihre Gedanken. Unter ☰ → Übersicht siehst du, was Gäste anlockt und was sie stört.</li>
 <li>🗺️ <b>Echte Gebiete</b> wie Ischgl oder der Arlberg haben echtes Gelände, Wald und die Häuser der Orte. Mit <b>Zubringerliften</b> stehen die Talbahnen schon; Kabinen- und Pendelbahnen bringen Gäste auch wieder ins Tal.</li>
 </ul>
-<p class="muted small">Echte Gebiete: Gelände aus AWS Terrain Tiles (u. a. SRTM, Copernicus DEM), Karte © OpenStreetMap-Mitwirkende (ODbL).</p>`;
+<p class="muted small">Echte Gebiete: Gelände aus AWS Terrain Tiles (u. a. SRTM, Copernicus DEM), Karte © OpenStreetMap-Mitwirkende (ODbL). Haushöhen und Dachformen in Fridingen: LGL, www.lgl-bw.de, dl-de/by-2-0 (bearbeitet).</p>`;

@@ -32,6 +32,31 @@ const LANDMARKS = {
 };
 // Grundfläche der Modelle in Hauskoordinaten [Mitte x, Mitte z, Länge, Tiefe]: wird eingeebnet (Hof), sonst steckt das Haus im Hang
 const LANDMARK_FOOT = { antoni: [-3.25, 1.75, 28, 13.5], antoniGarage: [0, 0, 10.5, 8] };
+// Echte Häuser von Fridingen, die ein eigenes Modell nach Fotos haben (FRIDINGEN in fridingen.js): Mitte x, z und Drehung des
+// Modells, Länge × Tiefe der Grundfläche, Trauf- und Firsthöhe über dem Boden (amtliches 3D-Gebäudemodell LoD2 des LGL),
+// dahinter die höchste Stelle (Turm), falls höher als der First. Koordinaten der Karte donautal; genVillage (townModels)
+// ersetzt damit die OSM-Häuser, die auf dieser Fläche stehen. Es wird nichts eingeebnet.
+const FRIDINGEN_AT = {
+  rathaus: [6664.0, 5846.1, -1.452, 24.4, 12.1, 9.9, 15.8, 20], martinus: [6645.4, 5881.4, -1.462, 40, 18, 10.9, 18.1, 40.6],
+  schloss: [6529.2, 5756.2, -1.178, 13.9, 11.4, 12.3, 19.2, 26.7], scharfeck: [6666.6, 5764.9, 0.12, 13.8, 10.5, 7.8, 14],
+  oberestor5: [6680.7, 5766.1, 0.1, 15.5, 11.4, 7.7, 13.7], gemeindehaus: [6415.9, 5842.0, -0.652, 17, 18.3, 10.6, 17.6],
+  kirchplatz8: [6664.6, 5819.0, 0.13, 12.9, 11.5, 8.6, 16.6], zehnt1: [6520.1, 5822.6, -0.25, 17.3, 10.4, 7.7, 14.6],
+  zehnt2: [6505.8, 5837.8, -1.352, 9.5, 5.9, 6.9, 10.9], unterestor1: [6499.0, 5834.9, -1.362, 11.6, 8.7, 7.6, 14.3],
+  zehnt4: [6553.2, 5840.8, 0.14, 14.4, 11.9, 9, 16.7], zehnt6: [6569.1, 5843.9, 0.2, 18.9, 12.6, 8.7, 16.6],
+  mittlere8: [6565.5, 5816.3, -0.085, 20.8, 11.6, 7.1, 15.1], hintere20: [6620.9, 5882.4, 0.2, 13, 9.1, 7.3, 13.2],
+  mittlere19: [6679.2, 5794.9, 0.16, 14.5, 10.8, 7.5, 14.7], mittlere21: [6696.0, 5796.3, 0.11, 12.3, 11, 5.8, 11.4],
+  schlossgasse14: [6557.6, 5753.0, 0.19, 17.2, 11.9, 5.3, 12.6], schlossgasse22: [6523.1, 5769.1, -1, 11.5, 10, 6.2, 11.1],
+  loewen: [6542.9, 5796.2, -0.1, 18.9, 11.5, 7.7, 15.1], anna: [6184.9, 5808.7, 0.25, 18.3, 15.3, 5.2, 10.1, 15.7],
+  bahnhof: [6862.9, 4560.6, 0.16, 17.5, 9.8, 10.7, 13.8],
+};
+// dieselben Häuser auf der älteren Karte „fridingen“ (andere Kartenmitte, siehe tools/maps/regions.js)
+const TOWN_MODELS = {
+  donautal: FRIDINGEN_AT,
+  fridingen: Object.fromEntries(Object.entries(FRIDINGEN_AT).map(([k, [x, z, ...r]]) => {
+    const c = Math.cos(48.035 * Math.PI / 180) / Math.cos(48.015 * Math.PI / 180);
+    return [k, [(x - 6400) * c - 0.02 * Math.cos(48.035 * Math.PI / 180) * 111320 + 4800, z - 6400 + 0.02 * 110574 + 4800, ...r]];
+  })),
+};
 // Weltmaße passend zum Spielstand setzen (vor dem Erzeugen des Geländes)
 function setWorld(M) {
   CURMAP = M || null;
@@ -159,12 +184,13 @@ function liftComfort(l) {
 }
 
 // Baustil der Orte echter Karten (Anteile 0–1 der kleinen Häuser): fach = Fachwerk-Obergeschoss, schindel =
-// Schindelfassade, rot = rote Ziegeldächer, grau = Schiefer oder Blech; der Rest trägt ockerbraune Dachschindeln.
+// Schindelfassade, rot = rote Ziegeldächer, grau = Schiefer oder Blech, holz = Holzhäuser, Holzgeschosse und Brettergiebel
+// gegenüber den Alpen (ohne Angabe 1; sonst verputzt); der Rest trägt ockerbraune Dachschindeln.
 // Welches Haus was bekommt, folgt aus seinem gespeicherten Zufallswert (makeTownBlocks), nichts davon wird gespeichert.
 const TOWN_STYLE = {
   def: { fach: 0, schindel: 0.18, rot: 0.12, grau: 0.3 },        // Tirol, Vorarlberg
-  donautal: { fach: 0.3, schindel: 0.04, rot: 0.62, grau: 0.08 }, // Schwäbische Alb
-  fridingen: { fach: 0.3, schindel: 0.04, rot: 0.62, grau: 0.08 },
+  donautal: { fach: 0.3, schindel: 0.04, rot: 0.62, grau: 0.08, holz: 0.2 }, // Schwäbische Alb
+  fridingen: { fach: 0.3, schindel: 0.04, rot: 0.62, grau: 0.08, holz: 0.2 },
   feldberg: { fach: 0.08, schindel: 0.4, rot: 0.3, grau: 0.25 },  // Schwarzwald
   montafon: { fach: 0, schindel: 0.3, rot: 0.1, grau: 0.3 },
   sellaronda: { fach: 0, schindel: 0.1, rot: 0.1, grau: 0.45 },

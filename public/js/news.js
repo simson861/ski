@@ -3,6 +3,10 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.14.0', items: [
+    '🏘️ Fridingen zum Wiedererkennen: 21 Häuser in der Skiarena Donautal sind nach echten Fotos nachgebaut, darunter das Ifflinger Schloss mit Treppengiebeln, das Rathaus, die Kirchen St. Martinus und St. Anna, das Scharf Eck, der Löwen, der Bahnhof und die Fachwerkhäuser der Altstadt',
+    '📐 Alle anderen Häuser in Fridingen haben jetzt ihre echte Höhe, und ihre Dächer zeigen in die richtige Richtung. Statt Blockhäusern wie in den Alpen stehen im Donautal vor allem verputzte Häuser und Fachwerk',
+  ] },
   { v: '3.12.0', items: [
     '🏔️ Schönere Berge: Fels zeigt Pfeiler, Risse und Bänder, auf denen Schnee liegt, und in die Hänge haben sich Rinnen und Grate gegraben. Ferne Gipfel verblassen im blauen Dunst',
     '☁️ Echte Wolken am Himmel: Sie haben Tiefe, werden von der Sonne beleuchtet und ziehen mit dem Wind. Ab Grafikstufe „Mittel“, auch am Handy',

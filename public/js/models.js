@@ -1741,15 +1741,15 @@ function makeTownBlocks(items, yAt, detail = false) {
     const P = (lu, y, lv) => [o.x + ux * lu + vx * lv, y, o.z + uz * lu + vz * lv];
     const hw = o.w / 2, hd = o.d / 2, y0 = yAt(o) - 0.6;
     cur = { x: o.x, z: o.z, ux, uz, y0 }; world = false;
-    const H = o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25;
-    const y1 = y0 + H + 0.6, rise = Math.min(hd * 0.75, o.big ? 4.5 : 3.8), ov = 0.6;
+    const H = o.eH ?? (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25); // eH, rise: amtliche Maße (M.houseH)
+    const y1 = y0 + H + 0.6, rise = o.rise ?? Math.min(hd * 0.75, o.big ? 4.5 : 3.8), ov = 0.6;
     // Abwechslung: weitere Zufallsbits aus dem gespeicherten Hauswert (o.h), Anteile je Gegend aus TOWN_STYLE.
     // Dach: ockerbraune Schindeln, rote Ziegel oder Schiefer. Wände: wc/wm Erdgeschoss, uc/um Obergeschoss (Fachwerk,
     // Schindeln, Holz), gc/gm Giebel. Kostet im einfachen Haus höchstens 8 Dreiecke mehr (geteilte Wand).
     const hh = Math.imul(o.h + 1, 2654435761) >>> 0, rp = (hh % 1000) / 1000, sp = ((hh >>> 10) % 1000) / 1000;
     const rm = rp < ST.rot ? MT.ROOF_R : rp < ST.rot + ST.grau ? MT.ROOF_G : MT.ROOF;
-    const wood = !o.big && o.h % 4 === 0;
-    let wc = wood ? PAL.wood : walls[o.h % walls.length], wm = wood ? MT.LOG : MT.PLASTER, uc = wc, um = wm, gc = PAL.wood, gm = MT.BOARD;
+    const holz = ((hh >>> 5) % 100) / 100 < (ST.holz ?? 1), wood = !o.big && o.h % 4 === 0 && holz;
+    let wc = wood ? PAL.wood : walls[o.h % walls.length], wm = wood ? MT.LOG : MT.PLASTER, uc = wc, um = wm, gc = holz ? PAL.wood : wc, gm = holz ? MT.BOARD : MT.PLASTER;
     if (o.big) {
       if ((hh >>> 10) % 3 === 0) wc = 0xd8d0c2; // abgesetztes Sockelgeschoss
       if ((hh >>> 12) & 1) { gc = uc; gm = MT.PLASTER; }
@@ -1758,7 +1758,7 @@ function makeTownBlocks(items, yAt, detail = false) {
       else if (sp > 0.8) { uc = PAL.woodD; um = MT.BOARD; }
     } else if (sp < ST.fach) { uc = 0xf4efe4; um = gm = MT.FACH; gc = uc; }
     else if (sp < ST.fach + ST.schindel) { uc = gc = (hh >>> 20) & 1 ? 0x93765a : 0x7d6650; um = gm = MT.SCHINDEL; }
-    else if (sp < ST.fach + ST.schindel + 0.28) { uc = gc = [PAL.wood, PAL.woodD, 0x8a5a36][(hh >>> 20) % 3]; um = (hh >>> 22) & 1 ? MT.BOARD : MT.LOG; }
+    else if (holz && sp < ST.fach + ST.schindel + 0.28) { uc = gc = [PAL.wood, PAL.woodD, 0x8a5a36][(hh >>> 20) % 3]; um = (hh >>> 22) & 1 ? MT.BOARD : MT.LOG; }
     else if (sp > 0.9) { gc = wc; gm = wm; } // verputzter Giebel
     const split = (uc !== wc || um !== wm) && H > 4.6, ys = split ? y0 + 3.75 : y1;
     const nU = [ux, 0, uz], nV = [vx, 0, vz], mU = [-ux, 0, -uz], mV = [-vx, 0, -vz];

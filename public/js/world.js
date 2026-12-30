@@ -82,7 +82,7 @@ const DECOR_LIFT_PAD = 16;
 // abgerissen (housePrice). Kirchen und besondere Gebäude (mark, teil) bleiben Hindernisse. Abgerissene Häuser stehen in
 // G.razed (Lage auf dm, die Häuser kommen immer gleich aus den Kartendaten) und fehlen nach dem Laden wieder.
 function razable(o) { return !!o && o.real === true && o.kind === 'haus'; }
-function houseKey(d) { return Math.round(d.x * 10) + ',' + Math.round(d.z * 10); }
+function houseKey(d) { return d.keys ? d.keys[0] : Math.round(d.x * 10) + ',' + Math.round(d.z * 10); }
 function housePrice(d) { return Math.round(Math.min(HOUSE_BUY_MAX, HOUSE_BUY + HOUSE_BUY_M2 * d.w * d.d) / 100) * 100; }
 function razeHouses(G, list) {
   const out = (list || []).filter((d) => !d.gone);
@@ -94,7 +94,7 @@ function razeHouses(G, list) {
 function applyRazed(G) {
   if (!G.razed.length) return;
   const set = new Set(G.razed);
-  G.decor = G.decor.filter((d) => !(razable(d) && set.has(houseKey(d))));
+  G.decor = G.decor.filter((d) => !(d.keys ? d.keys.some((k) => set.has(k)) : razable(d) && set.has(houseKey(d))));
   G.decorGrid = null;
 }
 // Zubringer: echte Bahnen, die im Ort (Talboden oder bei einer Ortschaft) beginnen
@@ -128,16 +128,44 @@ function addFeeders(G) {
 
 
 // ---------- Dorf ----------
+// Häuser mit eigenem Modell nach Fotos (TOWN_MODELS): ein Eintrag mit fh = Modellname ersetzt alle OSM-Häuser, die zum
+// größeren Teil auf seiner Grundfläche stehen. keys sind deren Schlüssel, damit Spielstände, in denen eines davon schon
+// abgerissen war, weiter stimmen. Gibt die ersetzten Häuser zurück (ihre Bäume werden wie bisher gefällt).
+function townModels(G) {
+  const T = TOWN_MODELS[CURMAP.id], weg = [];
+  if (!T) return weg;
+  for (const id in T) {
+    const [x, z, rot, w, d, eH, f, top] = T[id], R = { x, z, rot, w, d };
+    const old = G.decor.filter((o) => {
+      if (o.fh || Math.hypot(o.x - x, o.z - z) > (w + d) / 2 + 12) return false;
+      const c = Math.cos(o.rot), s = Math.sin(o.rot); let n = 0;
+      for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = o.w * i / 5, b = o.d * k / 5; if (pointInRect(R, o.x + c * a - s * b, o.z + s * a + c * b, 0.6)) n++; }
+      return n > 12;
+    });
+    if (!old.length) continue;
+    const keys = old.map(houseKey);
+    weg.push(...old);
+    G.decor = G.decor.filter((o) => !old.includes(o));
+    G.decor.push({ kind: old.some((o) => o.kind === 'kirche') ? 'kirche' : 'haus', real: true, fh: id, keys, x, z, rot, v: 0, big: false, w, d, h: old[0].h, eH, rise: f - eH, top });
+  }
+  return weg;
+}
 function genVillage(G) {
   const r = mulberry32(G.seed + 900);
   G.decor = [];
   if (CURMAP) {
     // Häuser und Kirchen aus OpenStreetMap (ohne Geländeanpassung)
-    for (const [x, z, w, d, ang, kind] of CURMAP.buildings) {
+    const hoch = new Map((CURMAP.houseH || []).map((q) => [q[0], q])); // amtliche Haushöhen (tools/maps/build.js --hoehen)
+    for (let i = 0; i < CURMAP.buildings.length; i++) {
+      const [x, z, w, d, ang, kind] = CURMAP.buildings[i];
       if (!inPlay(x, z) && (x < 0 || z < 0 || x > WORLD || z > WORLD)) continue;
       const church = kind === 2 && w * d > 150;
       G.decor.push({ kind: church ? 'kirche' : 'haus', real: true, x, z, rot: ang, v: kind === 1 ? 4 : Math.floor(r() * 4), big: kind === 1, w: Math.max(5, w), d: Math.max(5, d), h: Math.floor(r() * 1000) });
+      // echte Trauf- und Dachhöhe; der First läuft in w-Richtung, bei einem quer stehenden Dach also Länge und Tiefe tauschen
+      const q = hoch.get(i), o = G.decor[G.decor.length - 1];
+      if (q && !church) { o.eH = q[1] / 10; o.rise = q[2] / 10; if (q[3]) { [o.w, o.d] = [o.d, o.w]; o.rot += Math.PI / 2; } }
     }
+    const weg = townModels(G);
     // besondere Gebäude: 'mark' wird als eigenes Modell gezeichnet, 'teil' gehört dazu (bleibt als Hindernis, wird nicht gezeichnet)
     for (const lm of LANDMARKS[CURMAP.id] || []) {
       const near = G.decor.filter((d) => d.kind === 'haus' && Math.hypot(d.x - lm.at[0], d.z - lm.at[1]) < lm.r);
@@ -153,7 +181,7 @@ function genVillage(G) {
       G.decor.push({ kind: 'teil', yard: true, real: true, x: op.x, z: op.z, rot: main.rot, v: 0, big: false, w: f[2], d: f[3], h: 0 });
     }
     G.decorGrid = null;
-    for (const d of G.decor) for (const k of treesInRect(G, d.x, d.z, d.w, d.d, d.rot, 3)) G.treeAlive[k] = 0;
+    for (const d of G.decor.concat(weg)) for (const k of treesInRect(G, d.x, d.z, d.w, d.d, d.rot, 3)) G.treeAlive[k] = 0;
     return;
   }
   const add = (kind, x, z, rot, v) => {
@@ -935,6 +963,8 @@ function liftRoofs(G, l, hw) {
     if (o.yard) continue; // Hof eines besonderen Gebäudes: nur Fläche, kein Dach (das Haus selbst steht als eigener Eintrag da)
     if (!CURMAP) add(o, th(G, o.x, o.z), o.kind === 'kirche' ? CHURCH_H : o.kind === 'bus' ? 4 : (HOUSE_H[o.v] || 10) * 1.15);
     // echte Orte (makeTownBlocks): Wandhöhe plus Dach und Kamin; Kirchen nach Größe skaliert
+    else if (o.top) add(o, low(o), o.top + 1);
+    else if (o.eH) add(o, low(o), o.eH + o.rise + 1.3); // amtliche Höhe samt Kamin
     else if (o.kind === 'kirche') add(o, low(o), CHURCH_H * clamp(Math.sqrt(o.w * o.d) / 20, 0.6, 1.3));
     else add(o, low(o), (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) + Math.min(o.d * 0.375, 4.5) : 5.2 + (o.h % 3) * 1.25 + Math.min(o.d * 0.375, 3.8)) + 1);
   }

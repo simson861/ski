@@ -3,6 +3,7 @@
 //          Wald, Gewässer, Straßen, Gebäude, Orte, Lifte – © OpenStreetMap-Mitwirkende (ODbL) über die Overpass-API.
 // Aufruf: node tools/maps/build.js [id ...]   ·   nur Felswände einer fertigen Karte neu: node tools/maps/build.js --felsen donautal
 //         nur Feldwege und Flurstücke fertiger Karten neu: node tools/maps/build.js --flur [id ...]
+//         nur amtliche Haushöhen (Fridingen, LoD2 des LGL Baden-Württemberg): node tools/maps/build.js --hoehen [id ...]
 //         nur Gipfel und Gipfelkreuze fertiger Karten neu: node tools/maps/build.js --gipfel [id ...]
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), https = require('https'), { execFileSync } = require('child_process');
@@ -362,6 +363,71 @@ async function refreshCliffs(R) {
 // steht (summit:cross=yes am Gipfel oder ein eigener Punkt man_made=cross in der Nähe). Alles andere bleibt unverändert.
 // Ergebnis M.peaks = [[x, z, Höhe laut OSM oder 0, Kreuz 0/1, Name], …], höchste zuerst; das Spiel stellt die Kreuze auf
 // (ohne bekannte Kreuze auf die vier höchsten Gipfel, siehe summitCrosses in world.js).
+// ---------- Haushöhen ----------
+// Trauf- und Dachhöhe sowie Firstrichtung echter Häuser aus dem amtlichen 3D-Gebäudemodell LoD2 (Datenquelle: LGL,
+// www.lgl-bw.de, dl-de/by-2-0). R.lod2 nennt die 2-km-Kacheln (UTM 32, Ost_Nord in km: Ost ungerade, Nord gerade).
+// Ergebnis M.houseH: [Nummer in M.buildings, Traufe dm, Dachhöhe dm, 1 = First läuft quer zur Länge des OSM-Rechtecks].
+// Die Liste M.buildings selbst bleibt, wie sie ist (Spielstände merken sich abgerissene Häuser nach ihrer Lage).
+function unzip(buf) { // Einträge einer ZIP-Datei [Name, Inhalt()]
+  let e = buf.length - 22; while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('keine ZIP-Datei');
+  const out = []; let p = buf.readUInt32LE(e + 16);
+  for (let n = buf.readUInt16LE(e + 10); n > 0; n--) {
+    const m = buf.readUInt16LE(p + 10), size = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), at = buf.readUInt32LE(p + 42);
+    const a = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
+    out.push([buf.toString('utf8', p + 46, p + 46 + nl), () => (m === 8 ? zlib.inflateRawSync(buf.subarray(a, a + size)) : buf.subarray(a, a + size))]);
+    p += 46 + nl + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+  }
+  return out;
+}
+function utm32(E, N) { // ETRS89/UTM 32N → [Breite, Länge]
+  const a = 6378137, f = 1 / 298.257222101, k0 = 0.9996, e2 = f * (2 - f), ep = e2 / (1 - e2), x = E - 5e5, mu = N / k0 / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256)), e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const p = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu) + (151 * e1 ** 3 / 96) * Math.sin(6 * mu);
+  const s2 = Math.sin(p) ** 2, C = ep * Math.cos(p) ** 2, T = Math.tan(p) ** 2, N1 = a / Math.sqrt(1 - e2 * s2), R1 = a * (1 - e2) / (1 - e2 * s2) ** 1.5, D = x / (N1 * k0);
+  return [(p - (N1 * Math.tan(p) / R1) * (D * D / 2 - (5 + 3 * T + 10 * C - 4 * C * C - 9 * ep) * D ** 4 / 24)) * 180 / Math.PI, 9 + (D - (1 + 2 * T + C) * D ** 3 / 6) / Math.cos(p) * 180 / Math.PI];
+}
+async function refreshHeights(R) {
+  if (!R.lod2) return;
+  const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R), parts = [];
+  for (const k of R.lod2) {
+    const zip = await cached('lod2_' + k + '.zip', () => get('https://opengeodata.lgl-bw.de/data/lod2/LoD2_32_' + k + '_2_bw.zip'));
+    for (const [name, read] of unzip(zip)) {
+      if (!/\.gml$/i.test(name)) continue;
+      for (const city of read().toString('utf8').split('<core:cityObjectMember>').slice(1)) {
+        const bp = city.split('<bldg:BuildingPart ');
+        for (const b of bp.length > 1 ? bp.slice(1) : bp) {
+          const surf = (kind) => [...b.matchAll(new RegExp('<bldg:' + kind + '[ >][\\s\\S]*?</bldg:' + kind + '>', 'g'))].flatMap((m) => [...m[0].matchAll(/<gml:posList[^>]*>([^<]+)</g)].map((q) => {
+            const v = q[1].trim().split(/\s+/).map(Number), o = [];
+            for (let i = 0; i + 2 < v.length; i += 3) o.push([...P.xz(...utm32(v[i], v[i + 1])), v[i + 2]]);
+            return o;
+          }));
+          const G = surf('GroundSurface')[0], roofs = surf('RoofSurface'); if (!G || !roofs.length) continue;
+          const area = (Q) => Math.abs(Q.reduce((s, q, i) => { const n = Q[(i + 1) % Q.length]; return s + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+          const y0 = Math.min(...G.map((q) => q[2])), all = roofs.flat(), top = Math.max(...all.map((q) => q[2]));
+          // Traufe: Unterkante der Dachflächen, nach Fläche gewichteter Median (kleine Vordächer und Gauben zählen kaum)
+          const lows = roofs.map((Q) => [Math.min(...Q.map((q) => q[2])), area(Q)]).sort((p, q) => p[0] - q[0]), sum = lows.reduce((s, q) => s + q[1], 0);
+          let acc = 0, eave = lows[0][0]; for (const [y, a] of lows) { acc += a; if (acc >= sum / 2) { eave = y; break; } }
+          const ridge = all.filter((q) => q[2] > top - 0.15); let ra = null, rl = 1.5;
+          for (const p of ridge) for (const q of ridge) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > rl) { rl = d; ra = Math.atan2(q[1] - p[1], q[0] - p[0]); } }
+          parts.push({ G, area: area(G), x: G.reduce((s, q) => s + q[0], 0) / G.length, z: G.reduce((s, q) => s + q[1], 0) / G.length, e: eave - y0, h: top - eave, ra: top - eave > 0.6 ? ra : null });
+        }
+      }
+    }
+  }
+  const inside = (x, z, Q) => { let c = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][1] > z) !== (Q[j][1] > z) && x < (Q[j][0] - Q[i][0]) * (z - Q[i][1]) / (Q[j][1] - Q[i][1]) + Q[i][0]) c = !c; return c; };
+  M.houseH = [];
+  M.buildings.forEach(([x, z, w, d, ang], i) => {
+    const c = Math.cos(ang), s = Math.sin(ang), near = parts.filter((q) => Math.abs(q.x - x) < 40 && Math.abs(q.z - z) < 40);
+    const hit = near.filter((q) => { const a = (q.x - x) * c + (q.z - z) * s, b = -(q.x - x) * s + (q.z - z) * c; return (Math.abs(a) < w / 2 && Math.abs(b) < d / 2) || inside(x, z, q.G); }).sort((p, q) => q.area - p.area)[0];
+    if (!hit) return;
+    const turn = hit.ra !== null && Math.abs(Math.sin(hit.ra - ang)) > 0.72, half = (turn ? w : d) / 2;
+    const e = Math.min(30, Math.max(2.2, hit.e)), h = Math.min(half * 1.6, Math.max(0.3, hit.h)); // Dach höchstens 58° steil
+    M.houseH.push([i, Math.round(e * 10), Math.round(h * 10), turn ? 1 : 0]);
+  });
+  fs.writeFileSync(f, JSON.stringify(M));
+  const med = (l) => l.sort((a, b) => a - b)[l.length >> 1] / 10;
+  console.log('▶', R.name, '· Haushöhen', M.houseH.length, 'von', M.buildings.length, '· Traufe', med(M.houseH.map((q) => q[1])), 'm · Dach', med(M.houseH.map((q) => q[2])), 'm (Median)');
+}
 async function refreshPeaks(R) {
   const f = path.join(OUT, R.id + '.json'), M = JSON.parse(fs.readFileSync(f)), P = proj(R);
   const [s, w, n, e] = P.bbox(0), bb = [s, w, n, e].map((v) => v.toFixed(5)).join(',');
@@ -466,9 +532,10 @@ if (require.main === module) {
   (async () => {
     const args = process.argv.slice(2), ids = args.filter((a) => !a.startsWith('--'));
     if (args.includes('--flur')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshLand(R); refreshIndexSizes(); return; }
+    if (args.includes('--hoehen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshHeights(R); refreshIndexSizes(); return; }
     if (args.includes('--gipfel')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshPeaks(R); return; }
     if (args.includes('--felsen')) { for (const R of REGIONS) if (ids.includes(R.id) && R.cliffs !== false) await refreshCliffs(R); return; }
-    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); } // Gipfel, Feldwege und Flur gleich mit (eigene Abfragen)
+    for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await build(R); await refreshPeaks(R); await refreshLand(R); await refreshHeights(R); } // Gipfel, Feldwege, Flur und Haushöhen gleich mit (eigene Abfragen)
     // Übersicht für das Spiel
     const idx = REGIONS.filter((R) => !R.hidden && fs.existsSync(path.join(OUT, R.id + '.json'))).map((R) => {
       const M = JSON.parse(fs.readFileSync(path.join(OUT, R.id + '.json')));

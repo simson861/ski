@@ -3,11 +3,11 @@
 
 let TEX = 2048;               // Kantenlänge der Geländetextur (S3.splatRes: 4096 ab „Hoch“, sonst 2048)
 const QUAL = {
-  minimal: { name: 'Minimal', fol: 0, coarse: 0, close: 0, dpr: 0.75, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.35, lod: 700, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 26, sparkle: false, powder: false, tex: 2048, far: 0.6, rib: 0.35 },
-  niedrig: { name: 'Niedrig', fol: 0, coarse: 0, close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
-  mittel:  { name: 'Mittel', fol: 160, coarse: 0, close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, comp: 2, fill: 2, fillM: 0, fillFar: 1000, treePx: 12, sparkle: false, powder: true, tex: 2048 },
-  hoch:    { name: 'Hoch', fol: 260, coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, comp: 2, fill: 6, fillM: 2, fillFar: 1500, treePx: 12, sparkle: false, powder: true, tex: 4096 },
-  ultra:   { name: 'Ultra', fol: 340, coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
+  minimal: { name: 'Minimal', fol: 0, coarse: 0, close: 0, dpr: 0.75, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.35, lod: 700, town: 0, haus: 350, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 26, sparkle: false, powder: false, tex: 2048, far: 0.6, rib: 0.35 },
+  niedrig: { name: 'Niedrig', fol: 0, coarse: 0, close: 0, dpr: 1, shadow: 0, treeShadow: false, mesh: 1, std: false, trees: 0.55, lod: 1100, town: 0, haus: 600, comp: 0, fill: 0, fillM: 0, fillFar: 0, treePx: 18, sparkle: false, powder: false, tex: 2048 },
+  mittel:  { name: 'Mittel', fol: 160, coarse: 0, close: 70, dpr: 1.5, shadow: 1024, treeShadow: false, mesh: 1, std: false, trees: 0.8, lod: 1700, town: 260, haus: 1100, comp: 2, fill: 2, fillM: 0, fillFar: 1000, treePx: 12, sparkle: false, powder: true, tex: 2048 },
+  hoch:    { name: 'Hoch', fol: 260, coarse: 1800, close: 130, dpr: 2, shadow: 2048, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 2600, town: 380, haus: 1700, comp: 2, fill: 6, fillM: 2, fillFar: 1500, treePx: 12, sparkle: false, powder: true, tex: 4096 },
+  ultra:   { name: 'Ultra', fol: 340, coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, haus: 2400, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
@@ -23,6 +23,7 @@ const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // weiter draußen zeigt der Waldteppich des Geländes den Wald (viele winzige Fernbilder übereinander kosten viel)
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
 // Nahstufe der Ortshäuser echter Karten: Kachelgröße, größte Kameraentfernung, Abstand über dem Radius (QUAL.town) bis zum Wegräumen
+// haus: Reichweite der nach Fotos gebauten Häuser (FRIDINGEN in fridingen.js) in Metern zur Kamera, dahinter Fernmodelle
 const TOWN_LOD = { cell: 160, dist: 750, keep: 220 };
 const FIG_LOD = { near: 80, mid: 350 }; // Meter zur Kamera je Figur: Nahmodell bis near (nur wenn QUAL.close > 0), Mittelstufe bis mid, darüber Fernstufe
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
@@ -2753,7 +2754,7 @@ const S3 = {
   },
   buildDecor() {
     const G = this.G;
-    this.townCells = null; this.marks = null;
+    this.townCells = null; this.marks = null; this.houseSets = null;
     if (CURMAP) return this.buildTown();
     const parts = [];
     for (const d of G.decor) {
@@ -2797,6 +2798,7 @@ const S3 = {
     this.marks = [];
     const yAt = (o) => { let m = Infinity; for (const [cx, cz] of rectCorners(o)) m = Math.min(m, th(G, cx, cz)); return Math.min(m, th(G, o.x, o.z)); };
     for (const d of G.decor) {
+      if (d.fh) continue; // Haus mit eigenem Modell nach Fotos: syncHouses
       if (d.kind === 'kirche') {
         const g = this.instModel(this.model('kirche', makeChurch), d.x, yAt(d), d.z, d.rot + Math.PI / 2, { extraRot: Math.PI });
         g.scale.setScalar(clamp(Math.sqrt(d.w * d.d) / 20, 0.6, 1.3));
@@ -2813,13 +2815,22 @@ const S3 = {
     // Kacheln für die Nahstufe (Zusätze erst bauen, wenn die Kamera in der Nähe ist)
     const TC = TOWN_LOD.cell, cells = new Map();
     for (const d of G.decor) {
-      if (d.kind !== 'haus') continue;
+      if (d.kind !== 'haus' || d.fh) continue;
       const k = Math.floor(d.z / TC) * 4096 + Math.floor(d.x / TC);
       let cl = cells.get(k); if (!cl) cells.set(k, (cl = { items: [], cx: 0, cz: 0, meshes: null }));
       cl.items.push(d); cl.cx += d.x; cl.cz += d.z;
     }
     for (const cl of cells.values()) { cl.cx /= cl.items.length; cl.cz /= cl.items.length; }
     this.townCells = { list: [...cells.values()], yAt };
+    // Häuser mit eigenem Modell: benachbarte gehören zusammen (höchstens 70 m Abstand) und wechseln gemeinsam die Stufe
+    this.houseSets = [];
+    for (const d of G.decor) {
+      if (!d.fh) continue;
+      const near = this.houseSets.filter((s) => s.items.some((o) => Math.hypot(o.x - d.x, o.z - d.z) < 70)), s = { items: [d], far: null, near: null, job: null };
+      for (const n of near) s.items.push(...n.items);
+      this.houseSets = this.houseSets.filter((n) => !near.includes(n)); this.houseSets.push(s);
+    }
+    for (const s of this.houseSets) { s.cx = s.items.reduce((a, d) => a + d.x, 0) / s.items.length; s.cz = s.items.reduce((a, d) => a + d.z, 0) / s.items.length; s.r = Math.max(...s.items.map((d) => Math.hypot(d.x - s.cx, d.z - s.cz) + Math.max(d.w, d.d) / 2)); }
     this.townRazed = G.razed ? G.razed.length : 0;
     this.seatMarks();
   },
@@ -2835,6 +2846,8 @@ const S3 = {
     const G = this.G, T = this.townCells, n = G.razed ? G.razed.length : 0;
     if (!T || !this.townBk || n === this.townRazed) return;
     this.townRazed = n;
+    for (const s of this.houseSets || []) if (s.items.some((d) => d.gone)) { s.items = s.items.filter((d) => !d.gone); this.houseDrop(s, 'far'); this.houseDrop(s, 'near'); s.job = null; }
+    this.houseSets = (this.houseSets || []).filter((s) => s.items.length); this.seatHouses();
     for (const bk of this.townBk) {
       if (!bk.list.some((d) => d.gone)) continue;
       bk.list = bk.list.filter((d) => !d.gone);
@@ -2855,6 +2868,7 @@ const S3 = {
   // dabei Rasterpunkte unter dem Hof an (das Raster ist 40–100 m grob): ohne Nachführen steckte die Hütte dann bis zu
   // den Fenstern im Boden. Die Sockel der Modelle reichen 2 m unter den Boden und decken die tiefere Seite ab.
   seatMarks() {
+    this.seatHouses();
     if (!this.marks || !this.terrainGeo) return;
     for (const { g, d } of this.marks) {
       const f = LANDMARK_FOOT[d.mark], ux = Math.cos(d.rot), uz = Math.sin(d.rot);
@@ -2865,6 +2879,57 @@ const S3 = {
       }
       if (y > -Infinity && Math.abs(g.position.y - y) > 0.01) { g.position.y = y; g.updateMatrixWorld(true); }
     }
+  },
+  // ---------- Häuser nach Fotos (d.fh, Modelle in fridingen.js) ----------
+  // Sie stehen auf dem höchsten Punkt des sichtbaren Geländes unter ihrer Grundfläche (Türen frei, der Sockel reicht 2 m in
+  // den Boden). Ändert sich dort das Gelände, werden die Netze ihrer Gruppe neu gebaut. Das Fernmodell steht immer bereit.
+  seatHouses() {
+    if (!this.houseSets || !this.terrainGeo) return;
+    for (const s of this.houseSets) {
+      let neu = !s.far;
+      for (const d of s.items) {
+        const ux = Math.cos(d.rot), uz = Math.sin(d.rot); let y = -Infinity;
+        for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = i * d.w / 4, b = k * d.d / 4; y = Math.max(y, this.surfH(d.x + ux * a - uz * b, d.z + uz * a + ux * b)); }
+        if (!(Math.abs(y - d.fy) < 0.02)) { d.fy = y; neu = true; }
+      }
+      if (!neu) continue;
+      this.houseDrop(s, 'far'); this.houseDrop(s, 'near'); s.job = null;
+      s.far = this.houseMeshes(s.items.map((d) => [d, fridFern(d.fh)]));
+      this.castersDirty = true;
+    }
+  },
+  houseDrop(s, k) { if (s[k]) { this.drop(s[k]); s[k] = null; this.castersDirty = true; this.nightList = null; } },
+  // Modelle einer Gruppe zu je einem Netz pro Material zusammenführen; Lichtpunkte bleiben eigene Objekte
+  houseMeshes(list) {
+    const grp = new THREE.Group(), parts = [], glow = [];
+    for (const [d, m] of list) {
+      const g = this.instModel(m, d.x, d.fy, d.z, d.rot); this.collectStatics(g, true, parts);
+      if (g.children.length) glow.push(g);
+    }
+    for (const me of this.mergeStatics(parts)) grp.add(me);
+    for (const g of glow) grp.add(g);
+    for (const [, m] of list) for (const k of ['body', 'roof', 'win']) if (m[k]) m[k].dispose(); // nur Bauteile, gezeichnet wird das zusammengeführte Netz
+    this.root.add(grp); this.nightList = null;
+    return grp;
+  },
+  // Detailmodelle nah an der Kamera, je Bild höchstens ein Haus bauen (rund 5 ms), die Gruppe erscheint auf einmal
+  updateHouses() {
+    if (!this.houseSets || !this.houseSets.length) return;
+    const p = this.camera.position, R = this.photo ? QUAL.ultra.haus : this.Q.haus; let busy = false;
+    for (const s of this.houseSets) {
+      if (!s.far) continue;
+      const d = Math.hypot(p.x - s.cx, p.y - s.items[0].fy, p.z - s.cz) - s.r;
+      if (s.near && d > R * 1.2) { this.houseDrop(s, 'near'); s.far.visible = true; }
+      else if (s.job && d > R * 1.2) s.job = null;
+      else if (!s.near && d < R) {
+        if (busy) continue;
+        busy = true;
+        const J = s.job || (s.job = []);
+        if (J.length < s.items.length) { const o = s.items[J.length]; J.push([o, FRIDINGEN[o.fh]()]); continue; }
+        s.job = null; s.near = this.houseMeshes(J); s.far.visible = false; this.castersDirty = true;
+      }
+    }
+    this.housesBusy = busy;
   },
   // Stilvariante eines Dorfhauses nach seiner Lage (HOUSE_STYLES in models.js): gespeichert bleibt nur v 0–5
   houseKey(o) { return o.v + 6 * (Math.abs(Math.round(o.x * 0.37 + o.z * 0.91)) % HOUSE_STYLES.length); },
@@ -5985,6 +6050,7 @@ const S3 = {
     if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }
     this.updateLiftLod();
     this.updateTownDetail();
+    this.updateHouses();
     this.bgEnd = 0;
     this.updateLighting(dt);
     this.updateShadowCasters();

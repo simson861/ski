@@ -809,6 +809,17 @@ const HARNESS = String.raw`(() => {
       if (Math.abs(th(Gc, x - nx * 20, z - nz * 20) - nat(x - nx * 20, z - nz * 20)) > 0.05 && Maps.cliffSide(MC.cl, x - nx * 20, z - nz * 20) < 0) upBad++;
     }
     const rt = roundtrip(Gc), trees = Array.from(Gc.trees);
+    // Häuser nach Fotos (TOWN_MODELS): alle stehen da, ersetzen die OSM-Häuser an ihrer Stelle, Seile kennen ihre Höhe,
+    // und ein im alten Stand abgerissenes Haus (Schlüssel des OSM-Hauses) bleibt weg
+    {
+      const ids = Object.keys(TOWN_MODELS[MC.id]), fh = Gc.decor.filter((d) => d.fh), o = R.fotos = { want: ids.length, n: fh.length, over: [], high: 0 };
+      for (const d of fh) for (const e of Gc.decor) if (e !== d && !e.yard && pointInRect(d, e.x, e.z, -1.5)) o.over.push(d.fh + '/' + (e.fh || e.kind));
+      const m = fh.find((d) => d.fh === 'martinus'), l = { g: { ax: m.x - 300, az: m.z, bx: m.x + 300, bz: m.z, dx: 1, dz: 0, len: 600 } };
+      o.high = Math.max(...liftRoofs(Gc, l, 3).filter((r) => r.top > th(Gc, m.x, m.z) + 35).map((r) => r.top - th(Gc, m.x, m.z)), 0);
+      o.church = m.kind; o.heights = Gc.decor.filter((d) => d.eH && !d.fh).length;
+      const z = fh.find((d) => d.fh === 'zehnt1'), S1 = JSON.parse(serialize(Gc)); (S1.razed || (S1.razed = [])).push(z.keys[z.keys.length - 1]);
+      const G1 = deserialize(JSON.stringify(S1)); o.razed = !G1.decor.some((d) => d.fh === 'zehnt1') && G1.decor.length === Gc.decor.length - 1;
+    }
     delete raw.cliffs; const M0 = Maps.prepare(raw); Maps.cache[M0.id] = M0;
     const G0 = newGame('sandbox', 11, { map: M0 }), t0 = Array.from(G0.trees);
     R.cliff = { lines: MC.cl.lines.length, n, jump: Math.round(jump), flip, upBad, rt: rt.same, rtDiff: rt.diff, trees: trees.length / 4, sameTrees: trees.length === t0.length && trees.every((v, i) => v === t0[i]) };
@@ -893,6 +904,11 @@ check('Felswände (' + MAP_CLIFF + '): Höhe springt an der Wand', FW.lines > 20
 check('Felswände: oberhalb natürliches Gelände', FW.upBad === 0, FW.upBad + ' Abweichungen');
 check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' Bäume');
 check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
+{ const F = R.fotos;
+  check('Häuser nach Fotos: alle stehen an ihrem Platz', F.want === F.n && F.n > 20 && F.church === 'kirche' && !F.over.length, F.n + ' von ' + F.want + ', überlappend: ' + list(F.over));
+  check('Häuser nach Fotos: Liftseile kennen den Kirchturm', F.high > 38 && F.high < 48, 'höchste Stelle ' + F.high.toFixed(1) + ' m');
+  check('Häuser nach Fotos: früher abgerissenes Haus bleibt weg', F.razed, F.razed ? 'weg' : 'wieder da');
+  check('Amtliche Haushöhen eingelesen', F.heights > 1500, F.heights + ' Häuser'); }
 const W = R.water;
 check('Gewässer gefunden (' + MAP_WATER + ': Bergbäche, Talfluss, Seen)', W.counts.mtn > 0 && W.counts.valley > W.counts.mtn && W.counts.lake > 0 && W.illValley >= 5, JSON.stringify(W.counts) + ', Talfluss-Abschnitte ' + W.illValley);
 check('Bergbäche sperren keine Wege', W.mtnFree, W.mtnFree ? 'frei' : 'gesperrt');
