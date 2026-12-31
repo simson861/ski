@@ -273,9 +273,6 @@ const S3 = {
     this.matBody = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.matRoof = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: 0xffffff });
     this.matWin = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 0 });
-    // Leuchtkraft in den Alpha-Kanal (1 − Leuchten): daraus macht FX den Lichtschein; ohne Nachbearbeitung wirkungslos
-    this.matWin.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1.0 - min(emissive.r * 0.75, 0.95);'); };
-    this.matWin.customProgramCacheKey = () => 'win';
     this.matTree = new THREE.MeshLambertMaterial({ vertexColors: true }); // Felsen
     // Bäume: Schnee je Eckpunkt (aSnow × uTreeSnow) und Wind (Wipfel schwanken, je Baum versetzt)
     this.treeSnowU = { uTreeSnow: { value: 1 }, uWindT: { value: 0 }, uWindA: { value: 0.1 }, uTreeTab: { value: new Float32Array(SNOW_N) }, uFolTex: { value: null }, uFolR: { value: 0 }, uFolL: { value: new THREE.Color(0, 0, 0) } }; // uFolR: bis zu dieser Entfernung Nadeln und Laub (0 = aus); uFolL: Streulicht für die Schattenseite
@@ -310,7 +307,7 @@ const S3 = {
     // Schneedecke nach der Simulation (siehe updateSnowState)
     this.snowU = { uSnowD: { value: 60 }, uSnowLine: { value: 1e5 }, uSnowAge: { value: 0 }, uSnowWet: { value: 0 }, uSunXZ: { value: new THREE.Vector2(0.562, 0.827) }, uSnowTab: { value: new Float32Array(SNOW_N) } };
     this.waterU = { uTime: { value: 0 }, uSkyTop: this.skyMat.uniforms.top, uSkyHor: this.skyMat.uniforms.hor, uSunCol: { value: new THREE.Color() }, uWasT: { value: new THREE.Color() }, uWasF: { value: new THREE.Color() } }; // uWasT, uWasF: Farbe tief und flach (buildCliffs)
-    this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof);
+    this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof); this.patchWindows(this.matWin);
     // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
     this.matBodyM = this.matBody.clone(); this.matRoofM = this.matRoof.clone();
     this.patchBuildings(this.matBodyM, true); this.patchBuildings(this.matRoofM, true);
@@ -750,8 +747,9 @@ const S3 = {
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       // Dachschnee nach der Schneelage in der Höhe des Gebäudes (Weltposition: zusammengeführte Teile liegen schon in Welt)
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying float vMat; varying vec3 vLp; varying vec3 vLn; varying float vWy;' + (merged ? ' attribute vec3 aLp; attribute vec3 aLn;' : ''))
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; ' + (merged ? 'vLp = aLp; vLn = aLn;' : 'vLp = position; vLn = normal;'))
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying float vMat; varying vec3 vLp; varying vec3 vLn; varying float vWy; uniform float uWinter; ' + SNOW_TAB_GLSL('uSnowTab', 'vSnowAt') + (merged ? ' attribute vec3 aLp; attribute vec3 aLn;' : ''))
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; ' + (merged ? 'vLp = aLp; vLn = aLn;' : 'vLp = position; vLn = normal;')
+          + '\nif (aMat > 28.5 && uWinter * vSnowAt((modelMatrix * vec4(position, 1.0)).y) < 14.0) transformed = vec3(0.0);') // Schneewulst: ohne Schnee fällt das Dreieck auf einen Punkt zusammen
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWy = (modelMatrix * vec4(transformed, 1.0)).y;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; uniform vec3 uBounce; varying float vWy; uniform vec3 uSkyTop; uniform vec3 uSkyHor;
@@ -804,15 +802,17 @@ const S3 = {
             float gap = 1.0 - bLineP(min(f, 1.0 - f) * w, w * mix(0.06, 0.05, lo), w * mix(0.12, 0.1, lo), pa, w);
             float grain = bNz(vec2(a * 25.0, (bm == 2 ? uv.y : vLp.z) * 0.8 + col * 4.0), pa * 25.0);
             k = (0.82 + 0.22 * bHz(vec2(col, 1.0), pa, w)) * (0.6 + 0.4 * gap) * (0.9 + 0.18 * grain);
-            bH = gap * 0.7; bA = pa / w;
+            bH = gap * 0.22; bA = pa / w;
           } else if (bm == 3) { // Bruchsteinmauer
-            vec2 q = uv / vec2(0.8, 0.42); float r = floor(q.y);
-            q.x += mod(r, 2.0) * 0.5 + bHash(vec2(r, 9.0)) * 0.4;
+            // Schichten von 34 cm, Steine 50 bis 90 cm lang; dunkle, schmale Fugen und Poren wie im Tuff der Gegend
+            vec2 q = uv / vec2(0.7, 0.34); float r = floor(q.y);
+            q.x = q.x * (0.78 + 0.5 * bHash(vec2(r, 4.0))) + mod(r, 2.0) * 0.5 + bHash(vec2(r, 9.0)) * 0.4;
             vec2 c = floor(q), f = fract(q);
-            float mortar = 1.0 - max(bLineP(min(f.x, 1.0 - f.x) * 0.8, 0.0325, 0.035, bpu.x, 0.8), bLineP(min(f.y, 1.0 - f.y) * 0.42, 0.0325, 0.035, bpu.y, 0.42));
-            float st = bNz(uv * 5.0, bp * 5.0);
-            k = mix(1.12, (0.84 + 0.24 * bHz(c, bp, 0.42)) * (0.94 + 0.1 * st), mortar);
-            bH = mortar * (0.7 + 0.5 * st); bA = bp / 0.42;
+            float mortar = 1.0 - max(bLineP(min(f.x, 1.0 - f.x) * 0.7, 0.011, 0.02, bpu.x, 0.7), bLineP(min(f.y, 1.0 - f.y) * 0.34, 0.011, 0.02, bpu.y, 0.34));
+            float st = bNz(uv * 6.0, bp * 6.0), po = smoothstep(0.66, 0.86, bNz(uv * vec2(17.0, 23.0), bp * 23.0));
+            k = mix(0.78, (0.86 + 0.2 * bHz(c, bp, 0.34)) * (0.92 + 0.14 * st) * (1.0 - 0.16 * po), mortar);
+            bT = mix(vec3(1.0), vec3(1.06, 1.0, 0.88), bHz(c + 7.0, bp, 0.34)); // graue und gelbliche Steine
+            bH = mortar * 0.045 + st * 0.03 - po * 0.01; bA = bp / 0.34;
           } else if (bm == 4) { // Putz
             float n = bNz(uv * 2.5, bp * 2.5) * 0.5 + bNz(uv * 13.0, bp * 13.0) * 0.5;
             k = (0.95 + 0.07 * n) * (0.95 + 0.09 * bNoise(uv * 0.31 + 3.7)); bH = n * 0.01; bA = bp / 0.4; // ganz flach: Kellenstriche, dazu große, blasse Wetterflecken
@@ -824,12 +824,12 @@ const S3 = {
               vec2 q = uv / vec2(0.32, 0.2); float r = floor(q.y); q.x += mod(r, 2.0) * 0.5;
               vec2 f = fract(q);
               float edge = max(bLineP(min(f.x, 1.0 - f.x) * 0.32, 0.0125, 0.025, bpu.x, 0.32), bLineP(min(f.y, 1.0 - f.y) * 0.2, 0.00625, 0.0125, bpu.y, 0.2));
-              k = (0.72 + 0.35 * bHz(floor(q), bp, 0.2)) * (1.0 - 0.45 * edge);
-              bH = bSaw(f.y, bpu.y / 0.2) * 0.12; bA = bp / 0.2;
+              k = (0.8 + 0.24 * bHz(floor(q), bp, 0.2)) * (1.0 - 0.45 * edge);
+              bH = bSaw(f.y, bpu.y / 0.2) * 0.07; bA = bp / 0.2;
               // Dachplatten zwischen Ocker und Schiefergrau, in weichen Flecken (verwittert)
               float rt = bNoise(uv * 0.9 + 5.3) * 0.65 + bNz(uv * 3.1 + 1.7, bp * 3.1) * 0.35;
               if (bm == 5) diffuseColor.rgb *= mix(vec3(1.16, 0.98, 0.68), vec3(0.84, 0.88, 0.95), smoothstep(0.3, 0.7, rt));
-              else if (bm == 20) diffuseColor.rgb *= mix(vec3(1.5, 0.62, 0.44), vec3(1.15, 0.52, 0.4), smoothstep(0.3, 0.7, rt));
+              else if (bm == 20) diffuseColor.rgb *= mix(vec3(1.2, 0.62, 0.5), vec3(0.8, 0.5, 0.44), smoothstep(0.25, 0.75, rt)) * (0.86 + 0.24 * bNoise(uv * 0.17 + 9.1));
               else diffuseColor.rgb *= mix(vec3(0.4, 0.5, 0.82), vec3(0.3, 0.38, 0.6), smoothstep(0.3, 0.7, rt));
             }
           } else if (bm == 25 || bm == 27) { // Dach in der Farbe des Luftbilds (Eckpunktfarbe), im Winter unter Schnee
@@ -847,7 +847,8 @@ const S3 = {
             float f = fract(uv.x / 0.55), s = max(1.0 / 28.0, bpu.x / 0.55);
             float rib = mix(exp(-pow((f - 0.5) / s, 2.0)) / (28.0 * s), 0.063, bFade(bpu.x, 0.55));
             k = 0.94 + 0.06 * bNz(uv * 1.5, bp * 1.5) - rib * 0.08; bH = rib; bA = bpu.x / 0.55;
-          } else if (bm == 7) { // Schnee
+          } else if (bm == 7 || bm == 29) { // Schnee (29: Wulst an Dachkanten, Farbe wie die Dächer)
+            if (bm == 29) diffuseColor.rgb = vec3(0.896, 0.922, 0.965);
             float n = bNoise(uv * 0.6) * 0.7 + bNz(uv * 2.2, bp * 2.2) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.4; bA = bp / 1.2;
           } else if (bm == 8) { // Sichtbeton mit Schalungsfugen (dunkle Fugen alle 1,25 m waagrecht und 2,5 m senkrecht)
             float n = bNz(uv * 2.2, bp * 2.2) * 0.7 + bNz(uv * 9.0, bp * 9.0) * 0.3;
@@ -898,6 +899,8 @@ const S3 = {
             vec2 q = (top ? vLp.xz : vec2(wa, uv.y)); float pf = top ? bp : max(bpa, bpu.y);
             float a = bNz(q * 9.0, pf * 9.0) * 0.55 + bNz(q * 21.0 + 3.1, pf * 21.0) * 0.45, g = bNz(q * 2.1, pf * 2.1);
             k = 0.45 + 0.95 * smoothstep(0.3, 0.72, a); bT = mix(vec3(0.85, 0.95, 0.8), vec3(1.15, 1.1, 0.8), g); bH = a * 0.12; bA = pf / 0.2;
+          } else if (bm == 28) { // Fensterladen mit waagrechten Lamellen: oben hell, unten im Schatten der nächsten
+            float f = fract(uv.y / 0.07); k = mix(0.62 + 0.5 * smoothstep(0.05, 0.45, f) * smoothstep(1.02, 0.9, f), 0.95, bFade(bpu.y, 0.07)); bH = f * 0.02; bA = bpu.y / 0.07;
           } else if (bm == 23) { // Markise: Streifen in der Eckpunktfarbe und Weiß (Kante je Bildpunkt geglättet)
             float d = abs(fract(wa / 0.5 - 0.25) - 0.5) * 0.5;
             float st = mix(1.0 - bSt(0.125, 0.125, d, bpa), 0.5, bFade(bpa, 0.5));
@@ -947,7 +950,114 @@ const S3 = {
         #include <opaque_fragment>
         gl_FragColor.a = min(gl_FragColor.a, 1.0 - bGlint);`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM8' : 'bld8');
+    mat.customProgramCacheKey = () => (merged ? 'bldM10' : 'bld10');
+    mat.needsUpdate = true;
+  },
+  // Fenster-Shader: Aus einer einzigen Fläche (GB.win: Lage in Metern, Größe, Art) werden Laibung, Rahmen, Flügel, Sprossen, Rollladen,
+  // Vorhänge und ein dunkles Zimmer dahinter. Die Tiefe entsteht je Bildpunkt aus dem Blickwinkel (Parallaxe), der Schatten des Sturzes
+  // aus dem Sonnenstand, das Glas spiegelt Himmel und Umgebung. In der Fernstufe stehen mehrere Fenster in einer Fläche (Art ab 512),
+  // dazwischen bleibt sie offen. Flächen ohne aWin (Hütten, Bahnhöfe, Bogenfenster) sind einfaches Glas in ihrer Eckpunktfarbe.
+  patchWindows(mat) {
+    const U = { uWinter: this.terrU.uWinter, uBounce: this.terrU.uBounce, uSkyTop: this.waterU.uSkyTop, uSkyHor: this.waterU.uSkyHor };
+    const lad = LADEN.map((c, i) => { const q = new THREE.Color(c); return `i < ${i + 1.5} ? vec3(${[q.r, q.g, q.b].map((v) => v.toFixed(4)).join(',')}) : `; }).join('') + 'vec3(0.1)';
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; attribute vec4 aWin; varying float vWm; varying vec4 vWin; varying vec3 vWp; varying vec3 vWn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWm = aMat; vWin = aWin; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = mat3(modelMatrix) * objectNormal;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying float vWm; varying vec4 vWin; varying vec3 vWp; varying vec3 vWn; uniform float uWinter; uniform vec3 uBounce; uniform vec3 uSkyTop; uniform vec3 uSkyHor;
+        ${SKY_ENV_GLSL}
+        float wH(float a, float b) { vec2 p = fract(vec2(a, b) * vec2(0.7341, 0.6173) + vec2(0.13, 0.37)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x * 7.31); }
+        // Leiste im Abstand d mit halber Breite hw, mindestens 1,5 Bildpunkte breit und dafür schwächer (Pixelgröße p in m)
+        float wL(float d, float hw, float p) { float w = max(hw, 0.75 * p); return (1.0 - smoothstep(w - 0.5 * p - 0.003, w + 0.5 * p + 0.003, d)) * hw / w; }
+        // Rahmen, Flügel und Sprossen an der Stelle q eines Fensters der Größe s (n Flügel, r Reihen, 7 = Kämpfer)
+        float wFrame(vec2 q, vec2 s, float n, float r, float p) {
+          float cw = s.x / n, m = max(wL(min(q.x, s.x - q.x), 0.075, p), wL(min(q.y, s.y - q.y), 0.075, p));
+          if (n > 1.5) m = max(m, wL(abs(fract(q.x / cw + 0.5) - 0.5) * cw, 0.045, p));
+          if (r > 6.5) m = max(m, wL(abs(q.y - 0.66 * s.y), 0.035, p));
+          else if (r > 1.5) { float ch = s.y / r; m = max(m, wL(abs(fract(q.y / ch + 0.5) - 0.5) * ch, 0.018, p)); }
+          return m; }
+        vec3 lad(float i) { return ${lad}; }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float wGl = 1.0, wSun = 1.0, wAo = 1.0; vec3 wEm = vec3(1.0), wN = normalize(vWn), wNn = wN; float wSd = fract(vWm);
+        vec3 wV = normalize(cameraPosition - vWp);
+        vec2 wDu = fwidth(vWin.xy);
+        if (vWin.z > 0.01) {
+          vec2 s = vWin.zw, q0 = vWin.xy; float art = floor(vWm), px = max(max(wDu.x, wDu.y), 1e-4), n = mod(art, 8.0), r = mod(floor(art / 8.0), 8.0), rol = floor(art / 64.0) * 0.25;
+          float weit = 0.0, ant = 1.0; vec3 wand = diffuseColor.rgb; bool zu = false;
+          if (art > 511.5) { // Fensterreihe der Fernstufe
+            float li = mod(art, 512.0), m = floor(art / 512.0), per = s.x / m, id = clamp(floor(q0.x / per), 0.0, m - 1.0), b = min(1.0, per - 0.4), x = q0.x - (id + 0.5) * per;
+            weit = smoothstep(0.2, 0.45, px); ant = b / per; wSd = wH(id + 1.0, wSd * 91.0); n = 2.0; r = 1.0; rol = 0.0;
+            bool la = li > 0.5 && abs(abs(x) - b * 0.5 - 0.25) < 0.21 && abs(x) < per * 0.5 - 0.02;
+            if (abs(x) > b * 0.5) { if (la) { zu = true; diffuseColor.rgb = lad(li); wGl = 0.0; wEm = vec3(0.0); } else if (weit < 0.999) discard; }
+            else diffuseColor.rgb = vec3(0.82, 0.8, 0.76);
+            q0.x = clamp(x + b * 0.5, 0.0, b); s.x = b;
+          }
+          if (!zu) {
+            vec3 tR = normalize(cross(vec3(0.0, 1.0, 0.0), wN) + vec3(1e-5, 0.0, 0.0)), tU = cross(wN, tR), vL = vec3(dot(wV, tR), dot(wV, tU), max(dot(wV, wN), 0.12));
+            float nah = 1.0 - smoothstep(0.04, 0.12, px), tief = min(0.15, 0.16 * min(s.x, s.y)) * nah; // aus der Ferne ohne Tiefe, das flimmerte nur
+            vec2 dv = vL.xy / vL.z, q = q0 - dv * tief;
+            vec3 frm = diffuseColor.rgb;
+            // Laibung: Der Blick trifft vor dem Rahmen auf eine Seite der Maueröffnung
+            vec2 a = max(-q, q - s); float raus = max(a.x, a.y);
+            if (raus > 0.0) {
+              if (a.x * abs(dv.y) > a.y * abs(dv.x) || a.y <= 0.0) wNn = tR * (q.x < 0.0 ? 1.0 : -1.0); else wNn = tU * (q.y < 0.0 ? 1.0 : -1.0);
+              vec2 t = abs(raus == a.x ? vec2(q0.x - (q.x < 0.0 ? 0.0 : s.x), dv.x) : vec2(q0.y - (q.y < 0.0 ? 0.0 : s.y), dv.y));
+              float tt = clamp(t.x / max(t.y * tief, 1e-4), 0.0, 1.0);
+              diffuseColor.rgb = vec3(0.8, 0.77, 0.7); wGl = 0.0; wEm = vec3(0.0); wAo = 1.0 - 0.4 * tt;
+            } else {
+              #if NUM_DIR_LIGHTS > 0
+                // Schatten von Sturz und Laibung auf Rahmen und Glas
+                vec3 sW = transpose(mat3(viewMatrix)) * directionalLights[0].direction; vec3 sL = vec3(dot(sW, tR), dot(sW, tU), max(dot(sW, wN), 0.05));
+                vec2 sq = q + sL.xy / sL.z * tief, sa = min(sq, s - sq); wSun = mix(1.0, smoothstep(-0.012 - px, 0.012 + px, min(sa.x, sa.y)), nah);
+              #endif
+              float f1 = wFrame(q, s, n, r, px);
+              vec2 g = q - dv * 0.05 * nah; float f2 = nah > 0.0 ? wFrame(clamp(g, 0.0, 9.0), s, n, r, px) : f1;
+              // Zimmer hinter der Scheibe
+              vec2 c = clamp((g - dv * 0.22 * nah) / s, -0.3, 1.3); float h1 = wH(wSd * 53.0, 1.0), h2 = wH(wSd * 71.0, 2.0), h3 = wH(wSd * 37.0, 5.0), h4 = wH(wSd * 89.0, 7.0);
+              vec3 zim = mix(vec3(0.035, 0.034, 0.032), vec3(0.085, 0.07, 0.052), h1) * (1.35 - 0.8 * c.y), stoff = mix(vec3(0.74, 0.72, 0.67), h1 < 0.3 ? vec3(0.6, 0.42, 0.26) : vec3(0.62, 0.62, 0.6), step(0.6, h3));
+              float vh = 0.0, falte = mix(0.82 + 0.18 * sin(c.x * s.x * 70.0 + h3 * 9.0), 0.9, smoothstep(0.015, 0.04, px));
+              if (h2 < 0.34) vh = smoothstep(0.0, 0.03, abs(c.x - 0.5) - (0.36 - 0.17 * h3)); // Vorhänge an beiden Seiten
+              else if (h2 < 0.47) vh = 0.8 * smoothstep(0.02, 0.0, c.y - 0.42 - 0.12 * h3); // Scheibengardine
+              else if (h2 < 0.58) vh = 0.72; // Store über das ganze Fenster
+              vec3 col = mix(zim, stoff * falte * 0.36, vh);
+              float leib = 1.0 - 0.35 * nah * smoothstep(0.12, 0.0, min(min(g.x, s.x - g.x), s.y - g.y)); // am Rand der Scheibe dunkler
+              vec3 licht = h4 < 0.6 ? mix(vec3(1.0, 0.95, 0.85), vec3(0.85, 1.15, 1.7), step(0.5, h4)) * mix(0.75 + 0.35 * c.y, 0.95 * falte, vh) * 1.25 : vec3(0.006);
+              // Rahmen vorn, dahinter seine Innenkante (dunkler), sonst Glas
+              float glas = (1.0 - f1) * (1.0 - f2);
+              col = mix(frm * 0.55, col * leib, 1.0 - f2); col = mix(col, frm, f1);
+              if (rol > 0.0) { float ry = q.y - s.y * (1.0 - rol) - 0.03, an = rol > 0.9 ? 1.0 : smoothstep(-px, px, ry); // Rollladen mit Lamellen
+                vec3 rc = h3 < 0.5 ? vec3(0.72, 0.7, 0.66) : vec3(0.52, 0.5, 0.46); col = mix(col, rc * mix(0.78 + 0.26 * smoothstep(0.0, 0.5, fract(q.y / 0.055)), 0.98, smoothstep(0.012, 0.03, px)), an); glas *= 1.0 - an; }
+              // weit weg: Mittel aus Fenster, Rahmen und Wand über die ganze Reihe
+              diffuseColor.rgb = mix(col, mix(wand, mix(zim, frm, 0.3), ant * 0.75), weit); wGl = glas * (1.0 - weit) + weit * ant * 0.5; wEm = mix(licht * glas, vec3(1.0, 0.95, 0.85) * ant * 0.45, weit);
+            }
+          }
+        }`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (vWin.z > 0.01) normal = normalize((viewMatrix * vec4(wNn, 0.0)).xyz);`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= wEm;')
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse *= wSun; reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse + uBounce * 1.5 * BRDF_Lambert(diffuseColor.rgb) * (1.0 - abs(wN.y))) * wAo;`)
+        .replace('#include <opaque_fragment>', `float wGlint = 0.0;
+        if (wGl > 0.01) { // Spiegelbild: Himmel, darunter Häuser und Boden; jede Scheibe steht eine Spur anders
+          vec3 kN = normalize(wN + (vec3(wH(wSd * 31.0, 4.0), wH(wSd * 47.0, 6.0), wH(wSd * 59.0, 8.0)) - 0.5) * 0.05), rf = reflect(-wV, kN);
+          vec3 env = envSky(vec3(rf.x, abs(rf.y), rf.z), uSkyTop, uSkyHor); float hl = dot(uSkyHor * uSkyHor, vec3(0.3, 0.59, 0.11));
+          float hz = 0.1 + 0.07 * sin(rf.x * 9.0 + vWp.x * 0.07) + 0.05 * sin(rf.z * 21.0 + vWp.z * 0.05);
+          vec3 bod = mix(vec3(0.17, 0.18, 0.13), vec3(0.34, 0.38, 0.45), uWinter * 0.9) * hl * (0.55 + 0.45 * smoothstep(0.1, -0.35, rf.y));
+          env = mix(env, bod, smoothstep(0.05, -0.05, rf.y - hz));
+          env = mix(env, vec3(dot(env, vec3(0.3, 0.59, 0.11))), 0.4);
+          float F = (0.12 + 0.8 * pow(1.0 - clamp(dot(wV, kN), 0.0, 1.0), 4.0)) * wGl;
+          outgoingLight = outgoingLight * (1.0 - F) + env * F;
+          #if NUM_DIR_LIGHTS > 0
+            vec3 hv = normalize(directionalLights[0].direction + (viewMatrix * vec4(wV, 0.0)).xyz); float nh = max(dot((viewMatrix * vec4(kN, 0.0)).xyz, hv), 0.0), dd = nh * nh * (0.0006 - 1.0) + 1.0;
+            vec3 bD = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(0.01)); float gS = min(0.0006 / (3.1416 * dd * dd), 50.0) * F * 0.6; outgoingLight += bD * gS; wGlint = min(gS * dot(bD, vec3(0.05)), 0.8);
+          #endif
+        }
+        #include <opaque_fragment>`)
+        // Leuchtkraft in den Alpha-Kanal (1 − Leuchten): daraus macht FX den Lichtschein; ohne Nachbearbeitung wirkungslos
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1.0 - max(min(emissive.r * 0.75 * min(wEm.r, 1.0), 0.95), wGlint);');
+    };
+    mat.customProgramCacheKey = () => 'win2';
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
@@ -2782,7 +2892,7 @@ const S3 = {
       ox = Math.round(ox / list.length); oz = Math.round(oz / list.length);
       const lp = mat !== this.matWin, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3).fill(1), am = new Float32Array(n);
       const aLp = lp ? new Float32Array(n * 3) : null, aLn = lp ? new Float32Array(n * 3) : null;
-      let o = 0, cast = false;
+      let o = 0, cast = false, aw = null;
       const spheres = []; // Hüllkugeln der einzelnen Teile (Weltkoordinaten) für den Schattentest
       for (const p of list) {
         if (!p.geo.boundingSphere) p.geo.computeBoundingSphere();
@@ -2797,6 +2907,7 @@ const S3 = {
           const l = Math.hypot(u, v, w) || 1; nor[j] = u / l; nor[j + 1] = v / l; nor[j + 2] = w / l;
         }
         if (A.color) col.set(A.color.array, o * 3);
+        if (!lp && A.aWin) (aw || (aw = new Float32Array(n * 4))).set(A.aWin.array, o * 4);
         if (A.aMat) am.set(A.aMat.array, o);
         if (lp) { aLp.set(P, o * 3); aLn.set(N, o * 3); }
         cast = cast || p.cast; o += cnt;
@@ -2805,6 +2916,7 @@ const S3 = {
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aMat', new THREE.BufferAttribute(am, 1));
       if (lp) { geo.setAttribute('aLp', new THREE.BufferAttribute(aLp, 3)); geo.setAttribute('aLn', new THREE.BufferAttribute(aLn, 3)); }
+      if (aw) geo.setAttribute('aWin', new THREE.BufferAttribute(aw, 4));
       geo.computeBoundingSphere();
       const me = new THREE.Mesh(geo, this.mergedMat.get(mat));
       me.position.set(ox, 0, oz); me.castShadow = cast; me.receiveShadow = true; me.userData.merged = true; me.userData.spheres = spheres;
@@ -3075,9 +3187,12 @@ const S3 = {
   updateHouses() {
     if (!this.houseSets || !this.houseSets.length) return;
     const p = this.camera.position, R = this.photo ? QUAL.ultra.haus : this.Q.haus; let busy = false;
+    // die nächste Gruppe zuerst, sonst steht man vor einem Fernmodell, während weiter hinten gebaut wird
+    for (const s of this.houseSets) s.d = Math.hypot(p.x - s.cx, p.y - s.items[0].fy, p.z - s.cz) - s.r;
+    if (this.houseSets.some((s) => s.far && !s.near && s.d < R)) this.houseSets.sort((a, b) => a.d - b.d);
     for (const s of this.houseSets) {
       if (!s.far) continue;
-      const d = Math.hypot(p.x - s.cx, p.y - s.items[0].fy, p.z - s.cz) - s.r;
+      const d = s.d;
       if (s.near && d > R * 1.2) { this.houseDrop(s, 'near'); s.far.visible = true; }
       else if (s.job && d > R * 1.2) s.job = null;
       else if (!s.near && d < R) {

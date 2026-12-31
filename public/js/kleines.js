@@ -1,6 +1,6 @@
 'use strict';
 // Kleinteile echter Orte (Karten „donautal“ und „fridingen“): Wegkreuze, Bildstöcke, Bänke, Wegweiser, Haltestellen, Hochsitze, Laternen, dazu
-// Strommasten mit Leitungen, Eisenbahnbrücken, das Donauwehr und der Aussichtsturm auf dem Gansnest. Lage: OpenStreetMap (ODbL), Aussehen: Fotos.
+// Strommasten mit Leitungen, Eisenbahnbrücken, das Donauwehr. Lage: OpenStreetMap (ODbL), Aussehen: Fotos.
 // Nur Zeichnung: Die Simulation kennt nichts davon, gespeichert wird nichts, und wo gebaut wird, verschwinden sie.
 // Kleines steht in Kacheln von 256 m und entsteht nur in der Nähe der Kamera (kleinStep, Reichweite wie die Hecken), Großes ist immer da (KLEIN_FERN).
 // Ein Eintrag: [x, z, Zusatz] in Metern der Karte „donautal“ (für „fridingen“ rechnet friUm um).
@@ -52,7 +52,7 @@ const KLEIN_FERN = {
     [[6352,2735], [6372,2759], [6405,2828], [6479,2888]],
     [[6999,4704], [7110,4645], [7217,4587], [7309,4543], [7409,4439], [7429,4290], [7683,4306], [7758,4310], [7867,4317], [8037,4306], [8263,4254]],
     [[8689,10120], [8757,10111], [8873,10098], [8990,10086], [9103,10073], [9155,9937], [9213,9786], [9278,9617], [9328,9489], [9385,9341], [9461,9174], [9539,9003], [9610,8847], [9652,8653], [9694,8457], [9774,8318], [9856,8175], [9932,8037], [10016,7894], [10082,7776], [10162,7637], [10240,7501], [10304,7393], [10362,7288], [10424,7183]]],
-  weg: [[6956, 4247], [6937.5, 4247.8], [6825, 5986]], // Häuser der Karte, die hier als Bauwerk stehen (Turm, Grotte)
+  weg: [[6825, 5986]], // Haus der Karte, das hier als Bauwerk steht (Grotte)
   bahn: [[6426, 4443.7, 6318.3, 4404.9, 9], [5365.7, 4199, 5279.3, 4242.2, 8], [8930, 2896.7, 8859, 2972.7, 9], [7453.2, 4411.9, 7428.2, 4416.4, 0]],
 };
 // Straßenlaternen: Abstand (m), Umkreis der alten Laternen (Altstadt) und der Gemeinden [x, z, Radius]
@@ -229,15 +229,6 @@ function kleinBahn(k, L, H) {
   if (H) for (let i = 0; i <= n; i++) { k.bx(0.25, 0.4, W * 2, X(i), -1.1, 0, c); if (bo(i) > 6) { k.st([X(i), bo(i), -W], [X(i), bo(i), W], 0.1, c); if (i < n && bo(i + 1) > 6) { k.st([X(i), bo(i), -W], [X(i + 1), bo(i + 1), W], 0.06, c); k.st([X(i), bo(i), W], [X(i + 1), bo(i + 1), -W], 0.06, c); } } }
   for (const s of [-1, 1]) k.bx(3, 14, 6.4, s * (L / 2 + 0.6), -15.2, 0, 0xa39a88, MT.STONE);
 }
-// Aussichtsturm auf dem Gansnest: Holzturm mit zwei Podesten und Pyramidendach, 18 m hoch
-function kleinTurm(k) {
-  const c = 0x7d6245, w = (y) => lerp(2.7, 1.9, y / 14.5); for (const s of [-1, 1]) for (const t of [-1, 1]) k.st([s * w(0), -1, t * w(0)], [s * w(14.5), 16.6, t * w(14.5)], 0.17, c, MT.BOARD, 6);
-  for (const [i, y] of [0, 4.8, 9.6].entries()) for (let q = 0; q < 4; q++) { const a = q * Math.PI / 2, R = (x, yy, z) => [x * Math.cos(a) + z * Math.sin(a), yy, z * Math.cos(a) - x * Math.sin(a)], p = w(y), o = w(y + 4.8); k.st(R(-p, y, p), R(o, y + 4.8, o), 0.09, c); k.st(R(p, y, p), R(-o, y + 4.8, o), 0.09, c); if (i) k.st(R(-p, y, p), R(p, y, p), 0.12, c); }
-  for (let f = 0; f < 6; f++) { const s = f % 2 ? 1 : -1, y = f * 2.4; for (const z of [-0.45, 0.45]) k.st([-s * 1.3, y, s * 0.6 + z], [s * 1.3, y + 2.4, s * 0.6 + z], 0.06, 0x5d4a36); for (let i = 0; i < 11; i++) k.bx(0.26, 0.05, 0.9, -s * 1.3 + s * 2.6 * (i + 0.5) / 11, y + 2.4 * (i + 0.5) / 11, s * 0.6, 0x8c7250); k.bx(0.8, 0.08, 2.2, s * 1.6, y + 2.36, 0, 0x8c7250, MT.BOARD); }
-  k.bx(5.2, 0.16, 5.2, 0, 14.4, 0, 0x8c7250, MT.BOARD); for (let q = 0; q < 4; q++) { const s = [1, 0, -1, 0][q], t = [0, 1, 0, -1][q]; for (const h of [0.35, 0.7, 1.05]) k.bx(s ? 0.06 : 5.2, 0.12, s ? 5.2 : 0.06, s * 2.55, 14.55 + h, t * 2.55, c, MT.BOARD); }
-  k.geo(new THREE.ConeGeometry(4.95, 2.1, 4), 0xc3c9cc, MT.METAL, 0, 17.6, 0, 0, Math.PI / 4, 0);
-}
-
 // Gerade Bauteile zwischen zwei Punkten: +x von a nach b, y = 0 auf der Höhe y
 const kleinLinie = (k, a, b, y) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); k.an((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2, -Math.atan2(b[1] - a[1], b[0] - a[0])); return l; };
 const kleinGel = (k, l, z, y = 0) => { for (const h of [0.55, 1.05]) k.bx(l, 0.05, 0.05, 0, y + h, z, 0x9aa3a4); const n = Math.round(l / 2.2); for (let i = 0; i <= n; i++) k.bx(0.05, 1.05, 0.05, -l / 2 + l * i / n, y, z, 0x9aa3a4); };
@@ -363,7 +354,6 @@ Object.assign(S3, {
       const a = um([x0, z0]), b = um([x1, z1]); if (!drin(a) || !drin(b)) continue; const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, ya = th(G, a[0] - ux * 4, a[1] - uz * 4), yb = th(G, b[0] + ux * 4, b[1] + uz * 4);
       k.M.makeRotationFromEuler(new THREE.Euler(0, -Math.atan2(uz, ux), Math.atan2(yb - ya, L), 'YXZ')).setPosition((a[0] + b[0]) / 2, (ya + yb) / 2 + 0.55, (a[1] + b[1]) / 2); kleinBahn(k, L + 2, H);
     }
-    const t = um([6937.7, 4247.2]); if (drin(t) && frei(t[0], t[1])) kleinTurm(k.an(t[0], th(G, t[0], t[1]), t[1], 0.08));
     { const p = um([6741, 4897]); if (drin(p) && frei(p[0], p[1])) kleinWehr(k, um, G); const q = um([7265, 5905]); if (drin(q) && frei(q[0], q[1])) kleinBuehne(k, um, G, this); }
     this.sportBau(k, dr, grp);
     if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); }

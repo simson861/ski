@@ -421,7 +421,7 @@ function fassadeSattel(o, [mu, mv, L, T, e0, e1, f, quer, ga], rc) {
 // Zeichnet eine Wand e (aus fassadeAn) mit allem, was an ihr hängt. P(t, y, off) = Punkt auf der Wand (t von links, y ab Nullhöhe des
 // Hauses, off nach außen), nn Normale, detail = Nahstufe (liegt 9 cm vor der einfachen Wand, die darunter stehen bleibt)
 function fassadeWand(Z, e, P, nn, detail) {
-  const { B, W, quad, qN, tri, tN, wand } = Z, D = e.o.fa.D, s = e.s, S = s.D || {}, L = e.L, d = s.y - e.Y, hy = (t) => e.h0 + (e.h1 - e.h0) * t / L, top = Math.max(e.h0, e.h1);
+  const { B, R, W, quad, qN, tri, tN, wand } = Z, D = e.o.fa.D, s = e.s, S = s.D || {}, L = e.L, d = s.y - e.Y, hy = (t) => e.h0 + (e.h1 - e.h0) * t / L, top = Math.max(e.h0, e.h1);
   const U = (p) => (s.u0 + p * s.B - e.u0) / (e.u1 - e.u0) * L, w = D.w, o0 = detail ? 0.09 : 0, Q = detail ? qN : quad, T3 = detail ? tN : tri;
   // Stück der Wand zwischen t0 und t1, y0 und y1, oben an der Dachlinie abgeschnitten
   const stueck = (t0, t1, y0, y1, off, c, m) => {
@@ -458,11 +458,10 @@ function fassadeWand(Z, e, P, nn, detail) {
       if (r) feld(c - hw - rb, c + hw + rb, y - rb, y + h + rb, 0.15, r);
       if (sh && !zu) for (const v of [-1, 1]) { const m = c + v * (hw + rb + lw / 2 + 0.03); feld(m - lw / 2, m + lw / 2, y - 0.04, y + h + 0.04, 0.17, sh, wahl('sm') || MT.BOARD); }
       if (zu) { feld(c - hw, c + hw, y, y + h, 0.18, zu, MT.BOARD); continue; } // geschlossene Läden oder Luke
-      const k = wahl('k') || (bw > 1.5 ? 3 : bw > 0.72 ? 2 : 1), f = 0.07;
-      feld(c - hw, c + hw, y, y + h, 0.165, fc); 
-      for (let i = 0; i < k; i++) { const a = c - hw + bw * i / k + (i ? f / 2 : f), b = c - hw + bw * (i + 1) / k - (i < k - 1 ? f / 2 : f); feld(a, b, y + f, y + h - f, 0.18, PAL.glassD, 0, W); if (wahl('sp')) for (let j = 1; j < wahl('sp'); j++) feld(a, b, y + h * j / wahl('sp') - 0.02, y + h * j / wahl('sp') + 0.02, 0.19, fc); }
+      const k = wahl('k') || (bw > 1.5 ? 3 : bw > 0.72 ? 2 : 1);
+      W.win(P(c - hw, y, 0.175), P(c + hw, y, 0.175), P(c + hw, y + h, 0.175), P(c - hw, y + h, 0.175), nn, fc, bw, h, fenArt(k, wahl('sp') || 1), hash01(Math.round(c * 20), Math.round(y * 20), Math.round(e.o.x + e.u0 * 3)));
       // Fensterbank, Blumenkasten
-      const fb = wahl('fb'); if (fb !== 0) Kasten(c - hw - 0.1, c + hw + 0.1, y - rb - 0.08, y - rb, 0.12, 0.24, fb || 0xcfcac0);
+      const fb = wahl('fb'); if (fb !== 0) { Kasten(c - hw - 0.1, c + hw + 0.1, y - rb - 0.08, y - rb, 0.12, 0.24, fb || 0xcfcac0); if (!wahl('b')) { const a = c - hw - 0.09, b = c + hw + 0.09, u = y - rb - 0.01; qN(R, P(a, u, 0.26), P(b, u, 0.26), P(b, u + 0.08, 0.22), P(a, u + 0.08, 0.22), nn, PAL.snow, MT.SCHNEE); qN(R, P(a, u + 0.08, 0.22), P(b, u + 0.08, 0.22), P(b, u + 0.11, 0.155), P(a, u + 0.11, 0.155), [0, 1, 0], PAL.snow, MT.SCHNEE); } }
       if (wahl('b')) { Kasten(c - hw - 0.05, c + hw + 0.05, y - 0.02, y + 0.2, 0.2, 0.44, 0x6b4a30); Kasten(c - hw - 0.12, c + hw + 0.12, y + 0.12, y + 0.42, 0.22, 0.5, wahl('b'), MT.BLUMEN); }
       if (x.ro) feld(c - hw, c + hw, y + h * (1 - x.ro), y + h, 0.195, 0xe9e6de, MT.BOARD); // halb herabgelassener Rollladen
     } else {
