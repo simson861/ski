@@ -38,7 +38,7 @@ Object.assign(Maps, {
     }
     if (M.id === 'donautal' || M.id === 'fridingen') { // von Hand ergänzt (kleines.js)
       const um = M.id === 'donautal' ? (q) => q : friUm;
-      if (typeof ORT_DAZU !== 'undefined') { for (const q of ORT_DAZU.baum) { const [x, z] = um(q); bx.push(x); bz.push(z); bh.push(q[2]); br.push(q[3]); bf.push(q[4]); } for (const q of ORT_DAZU.auto) autos.push([...um(q), q[2], q[3]]);
+      if (typeof ORT_DAZU !== 'undefined') { for (const q of ORT_DAZU.baum) { const [x, z] = um(q); bx.push(x); bz.push(z); bh.push(q[2]); br.push(q[3]); bf.push(q[4]); } for (const q of ORT_DAZU.auto) { const [x, z] = um(q); if (!autos.some((a) => Math.hypot(a[0] - x, a[1] - z) < 2.3)) autos.push([x, z, q[2], q[3]]); }
         for (const [h, P] of ORT_DAZU.hecke) for (let i = 0; i < P.length - 1; i++) { const [a, b] = um(P[i]), [c, d] = um(P[i + 1]), l = Math.hypot(c - a, d - b), n = Math.ceil(l / 9); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = a + (c - a) * t, z = b + (d - b) * t, tk = (z >> 8) * 256 + (x >> 8); if (!tile.has(tk)) tile.set(tk, { h: [], b: [] }); tile.get(tk).h.push([x, z, l / n + 0.3, 0.9, h, Math.atan2(d - b, c - a)]); } } }
     }
     const nB = bx.length, art = new Uint8Array(nB);
@@ -71,7 +71,7 @@ Object.assign(Maps, {
 });
 // Belag an der Stelle p: rgb = Farbe (linear), a = Deckkraft. gHart = Anteil befestigter Flächen (ohne Wiesenrelief)
 const ORT_GLSL = `
-  uniform sampler2D uOrt; uniform vec3 uOrtC; float gHart = 0.0, gFahr = 0.0, gWas = 0.0, gOrt = 0.0; // Anteile: befestigt, geräumt, Wasser, überhaupt erfasst
+  uniform sampler2D uOrt; uniform vec3 uOrtC, uOrtA; float gHart = 0.0, gFahr = 0.0, gWas = 0.0, gOrt = 0.0; // Anteile: befestigt, geräumt, Wasser, überhaupt erfasst
   float oHash(vec2 p) { uvec2 q = uvec2(ivec2(floor(p)) + 32768); uint h = q.x * 1597334677u ^ q.y * 3812015801u; h = (h ^ (h >> 15)) * 2246822519u; return float(h >> 8) / 16777216.0; }
   float oNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(oHash(i), oHash(i + vec2(1.0, 0.0)), f.x), mix(oHash(i + vec2(0.0, 1.0)), oHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -104,19 +104,25 @@ const ORT_GLSL = `
       vec3 a = mix(vec3(0.168, 0.171, 0.176), vec3(0.214, 0.216, 0.218), clamp(tn5 * 0.6 + n1 * 0.4, 0.0, 1.0)) * (0.96 + 0.08 * n2 + 0.16 * n3 * fein);
       vec2 fl = floor(p / vec2(7.0, 5.0)); float fh = oHash(fl); vec2 fp = (fract(p / vec2(7.0, 5.0)) - 0.5) * vec2(7.0, 5.0);
       if (fh > 0.8) a *= 1.0 - 0.13 * (1.0 - smoothstep(0.0, 0.1 + fw, max(abs(fp.x) - 0.8 - fh, abs(fp.y) - 2.6 + 2.0 * fh)));
+      if (fein > 0.0 && A.x > 0.9) {
+        // Kanaldeckel: gusseiserner Ring mit Betonfüllung, höchstens einer je 17 m, nur wo ringsum Gehwege und Höfe liegen
+        vec2 kz = floor(p / 17.0), km = (kz + 0.2 + 0.6 * vec2(oHash(kz + 11.0), oHash(kz + 57.0))) * 17.0; float kd = distance(p, km);
+        if (kd < 0.5) { vec4 ko = textureLod(uOrt, km / ${ORT.fenster}.0, 0.0); vec4 ku = textureLod(uOrt, km / ${ORT.fenster}.0, 5.0); if (ko.r > 0.9 && ko.g + ko.b + ko.a < 0.1 && ku.g + ku.b > 0.25) { float e = 0.01 + fw; vec3 de = mix(vec3(0.2, 0.19, 0.175), vec3(0.085), max(smoothstep(0.24, 0.24 + e, kd), step(kd, 0.05))); a = mix(a, de, (1.0 - smoothstep(0.33, 0.33 + e, kd)) * fein); } }
+      }
       c += a * A.x;
     }
     if (A.y > 0.01) { // Pflaster der Altstadt: rötlichgraue Steine
       vec2 st = oStein(p, vec2(0.24, 0.16), fw);
       c += mix(vec3(0.205, 0.148, 0.122), vec3(0.3, 0.215, 0.175), clamp(st.y * 0.75 + n1 * 0.3, 0.0, 1.0)) * (0.94 + 0.12 * tn5) * (1.0 - 0.42 * st.x) * A.y;
     }
-    if (A.z > 0.01) { // Gehweg: graue Platten
-      vec2 st = oStein(p + 0.07, vec2(0.4, 0.4), fw);
-      c += mix(vec3(0.255, 0.252, 0.242), vec3(0.325, 0.318, 0.302), clamp(st.y * 0.5 + n1 * 0.5, 0.0, 1.0)) * (1.0 - 0.3 * st.x) * A.z;
+    if (A.z > 0.01) { // Gehweg: in der Altstadt graue Platten, sonst feiner Asphalt, wärmer und heller als die Fahrbahn
+      vec2 st = oStein(p + 0.07, vec2(0.4, 0.4), fw); float pl = 1.0 - smoothstep(uOrtA.z - 8.0, uOrtA.z, distance(p, uOrtA.xy));
+      vec3 as = mix(vec3(0.205, 0.196, 0.186), vec3(0.248, 0.238, 0.227), clamp(tn5 * 0.5 + n1 * 0.5, 0.0, 1.0)) * (0.97 + 0.06 * n2 + 0.2 * n3 * fein);
+      c += mix(as, mix(vec3(0.255, 0.252, 0.242), vec3(0.325, 0.318, 0.302), clamp(st.y * 0.5 + n1 * 0.5, 0.0, 1.0)) * (1.0 - 0.3 * st.x), pl) * A.z;
     }
     if (A.w > 0.01) { // Höfe und Einfahrten: heller Kies, stellenweise Betonpflaster
       float be = smoothstep(0.5, 0.56, tn5); vec2 st = oStein(p, vec2(0.3, 0.2), fw);
-      vec3 ki = mix(vec3(0.245, 0.236, 0.215), vec3(0.325, 0.315, 0.29), clamp(n1 * 0.6 + n2 * 0.4 + n3 * 0.5 * fein, 0.0, 1.0));
+      vec3 ki = mix(vec3(0.245, 0.236, 0.215), vec3(0.325, 0.315, 0.29), clamp(0.12 + n1 * 0.55 + n2 * 0.2 + n3 * 0.75 * fein, 0.0, 1.0));
       c += mix(ki, mix(vec3(0.25, 0.246, 0.236), vec3(0.33, 0.323, 0.308), st.y) * (1.0 - 0.35 * st.x), be) * A.w;
     }
     if (B.w > 0.01) { // Einfahrten und Höfe: Betonpflaster, je Grundstück ein anderer Ton
@@ -130,7 +136,7 @@ const ORT_GLSL = `
       vec3 b = mix(vec3(0.1, 0.082, 0.05) * (0.8 + 0.4 * n2), mix(vec3(0.045, 0.085, 0.022), vec3(0.1, 0.15, 0.045), n1), pf);
       float bh = oHash(p * 5.0 + 91.0); c += mix(b, bh < 0.4 ? vec3(0.62, 0.42, 0.05) : bh < 0.7 ? vec3(0.55, 0.1, 0.12) : vec3(0.6, 0.55, 0.6), bl * 0.8) * B.y;
     }
-    if (B.z > 0.01) c += mix(vec3(0.275, 0.262, 0.24), vec3(0.345, 0.332, 0.308), n2) * B.z; // Bordstein, Streifen
+    if (B.z > 0.01) { vec2 st = oStein(p, vec2(0.17, 0.17), fw); c += mix(vec3(0.275, 0.265, 0.245), vec3(0.345, 0.334, 0.312), clamp(n2 * 0.6 + st.y * 0.4, 0.0, 1.0)) * (1.0 - 0.24 * st.x) * B.z; } // Bordstein, Rinnen und Streifen aus Granitsteinen
     float hart = A.x + A.y + A.z + A.w + B.z + B.w, da = hart + B.x * 0.85 * smoothstep(0.26, 0.44, o.a + (1.0 - B.x)) + B.y; // Ufer (a = 1/4): die Wiese des Spiels bleibt
     gHart = hart * rand; gFahr = clamp((A.x + A.y * 0.8 + A.z * 0.7) / max(hart, 1e-3), 0.0, 1.0); float land = 1.0 - was; da *= land;
     return vec4(c / max(hart + B.x + B.y, 1e-4), da * rand);
@@ -145,7 +151,7 @@ Object.assign(S3, {
   // Fenster auf dieser Stufe? („Minimal“, „Niedrig“ und wenig Speicher: nur die Bodentextur)
   ortAn() { return !!(CURMAP && CURMAP.boden && !this.lowMem && this.Q.close); },
   ortUniforms() {
-    if (!this.ortU) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; this.ortU = { uOrt: { value: t }, uOrtC: { value: new THREE.Vector3(0, 0, 0) } }; }
+    if (!this.ortU) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; this.ortU = { uOrt: { value: t }, uOrtC: { value: new THREE.Vector3(0, 0, 0) }, uOrtA: { value: new THREE.Vector3(-1e5, 0, 1) } }; }
     return this.ortU;
   },
   // Textur selbst anlegen (nur auf der Grafikkarte: 16 MB samt eigener Kopie im Hauptspeicher wären Verschwendung) und three.js unterschieben
@@ -173,10 +179,11 @@ Object.assign(S3, {
   ortStep() {
     if (!this.ortAn()) { if (this.ortW) this.freeOrt(); this.ortOffen = 0; return; }
     const W = this.ortTex(), M = CURMAP, K = ORT.kachel, N = ORT.fenster / K, u = this.ortU.uOrtC.value, c = this.camera.position;
-    if (W.map !== M) { W.ist.fill(-1); W.map = M; u.z = 0; }
+    if (W.map !== M) { W.ist.fill(-1); W.map = M; u.z = 0; const a = M.id === 'donautal' ? KLEIN_LICHT.alt : M.id === 'fridingen' ? [...friUm(KLEIN_LICHT.alt), KLEIN_LICHT.alt[2]] : [-1e5, 0, 1]; this.ortU.uOrtA.value.set(a[0], a[1], a[2] + 25); }
     // Mitte zwischen Kamera und Blickziel, höchstens 330 m vor der Kamera (bei Blicken aus großer Ferne am Ziel)
     const v = this.camera.getWorldDirection(this._ov || (this._ov = new THREE.Vector3())), l = Math.hypot(v.x, v.z) || 1, h = Math.max(2, c.y - this.groundH(c.x, c.z));
-    const z = v.y < -0.02 ? h * l / -v.y : 1e4, f = Math.min(z, 330 + Math.max(0, Math.min(z, 6000) - 700)), mx = c.x + v.x / l * f, mz = c.z + v.z / l * f, i0 = Math.round(mx / K) - N / 2, j0 = Math.round(mz / K) - N / 2;
+    const z = v.y < -0.02 ? h * l / -v.y : 1e4, f = Math.min(z, 330 + Math.max(0, Math.min(z, 6000) - 700) * clamp((h - 120) / 300, 0, 1)), // dicht über dem Boden bleibt die Umgebung der Kamera im Fenster, auch bei waagerechtem Blick
+      mx = c.x + v.x / l * f, mz = c.z + v.z / l * f, i0 = Math.round(mx / K) - N / 2, j0 = Math.round(mz / K) - N / 2;
     u.set((i0 + N / 2) * K, (j0 + N / 2) * K, ORT.fenster);
     let L = null;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i0 + i, b = j0 + j, q = ((b % N) + N) % N * N + ((a % N) + N) % N, k = a < 0 || b < 0 || a > 255 || b > 255 ? -2 : b * 256 + a; if (W.ist[q] !== k) (L || (L = [])).push([Math.hypot(i + 0.5 - N / 2, j + 0.5 - N / 2), q, k]); }
@@ -245,22 +252,22 @@ Object.assign(S3, {
   autoStep() {
     const O = CURMAP && CURMAP.gruen, R = O ? this.gruenR() * 0.8 : 0;
     if (!R) { if (this.autoN) { for (const m of this.autoN) this.drop(m); this.autoN = null; } return; }
-    const p = this.camera.position, key = this.G.season + this.gruenVer, N = 500;
+    const p = this.camera.position, key = this.G.season + this.gruenVer, N = 500, NN = 60;
     if (!this.autoN || !this.autoN[0].parent) {
-      const g = this.modelCache.parkauto || (this.modelCache.parkauto = makeParkAuto()); g.lack.shared = g.rest.shared = true;
-      this.autoN = [g.lack, g.rest].map((geo) => { const m = new THREE.InstancedMesh(geo, this.matBody, N); m.frustumCulled = false; m.count = 0; m.castShadow = geo === g.lack; m.receiveShadow = true; this.root.add(m); m.setColorAt(0, new THREE.Color(1, 1, 1)); return m; }); this.autoK = null;
+      const g = this.modelCache.parkauto || (this.modelCache.parkauto = makeParkAuto()), h = this.modelCache.parkautoNah || (this.modelCache.parkautoNah = makeParkAutoNah()); for (const q of [g.lack, g.rest, h.lack, h.rest]) q.shared = true;
+      this.autoN = [g.lack, g.rest, h.lack, h.rest].map((geo, i) => { const m = new THREE.InstancedMesh(geo, this.matBody, i < 2 ? N : NN); m.frustumCulled = false; m.count = 0; m.castShadow = i % 2 === 0; m.receiveShadow = true; this.root.add(m); m.setColorAt(0, new THREE.Color(1, 1, 1)); return m; }); this.autoK = null;
     }
     const A = this.autoK; if (A && A.key === key && A.O === O && Math.hypot(A.x - p.x, A.y - p.y, A.z - p.z) < 60) return;
     this.autoK = { key, O, x: p.x, y: p.y, z: p.z };
-    const L = [], [la, re] = this.autoN, m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c;
+    const L = [], [fl, fr, nl, nr] = this.autoN, m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c;
     for (const a of O.autos) { const d = Math.hypot(a[0] - p.x, a[1] - p.z); if (d < R && this.ortFrei(a[0], a[1])) L.push([d, a]); }
-    L.sort((a, b) => a[0] - b[0]); const n = Math.min(N, L.length);
-    for (let i = 0; i < n; i++) {
-      const [x, z, w, f] = L[i][1], um = hash01(Math.round(x * 2), Math.round(z * 2), 75) < 0.5 ? Math.PI : 0, dx = Math.cos(w) * 1.6, dz = Math.sin(w) * 1.6, y = this.groundH(x, z), ya = this.groundH(x + dx, z + dz), yb = this.groundH(x - dx, z - dz);
+    L.sort((a, b) => a[0] - b[0]); const nah = Math.min(NN, L.filter((q) => q[0] < 130).length), n = Math.min(N, L.length - nah); // bis etwa 70 m das genaue Modell
+    for (let j = 0; j < n + nah; j++) {
+      const la = j < nah ? nl : fl, re = j < nah ? nr : fr, i = j < nah ? j : j - nah, [x, z, w, f] = L[j][1], hg = hash01(Math.round(x * 2), Math.round(z * 2), 76); s.set(0.93 + hg * 0.14, hg > 0.7 ? 1.12 : 0.97 + hg * 0.06, 0.98 + hg * 0.04); const um = hash01(Math.round(x * 2), Math.round(z * 2), 75) < 0.5 ? Math.PI : 0, dx = Math.cos(w) * 1.6, dz = Math.sin(w) * 1.6, y = this.groundH(x, z), ya = this.groundH(x + dx, z + dz), yb = this.groundH(x - dx, z - dz);
       e.set(0, -w + um, Math.atan2(um ? yb - ya : ya - yb, 3.2), 'YXZ'); q.setFromEuler(e); e.order = 'XYZ'; m.compose(v.set(x, (y * 2 + ya + yb) / 4 + 0.03, z), q, s); la.setMatrixAt(i, m); re.setMatrixAt(i, m);
       c.set(ORT.autos[f] || ORT.autos[2]); this.setInstCol(la, i, c.r, c.g, c.b);
     }
-    this.flushInst(la, n); this.flushInst(re, n);
+    this.flushInst(fl, n); this.flushInst(fr, n); this.flushInst(nl, nah); this.flushInst(nr, nah);
   },
   // Hecken und Büsche: je Kachel von 256 m ein Netz, in Reichweite der Kamera gebaut (Zeitscheiben), weiter weg freigegeben
   gruenR() { const Q = this.Q; return !Q.close || this.lowMem ? 0 : Q.std ? (this.isMobile() ? 550 : 900) : 450; },
@@ -325,6 +332,34 @@ function makeParkAuto() {
   for (const x of [-1.28, 1.3]) for (const s of [-1, 1]) hcyl(B, 0.33, 0.24, x, 0.33, s * 0.8, 0x141518, 'z', 8);
   B.box(4.12, 0.14, 1.7, 0, 0.2, 0, dk);
   for (const s of [-1, 1]) { B.box(0.06, 0.13, 0.36, 2.02, 0.66, s * 0.64, 0xe9e6d8); B.box(0.06, 0.15, 0.3, -2.06, 0.76, s * 0.68, 0xa51c1c); }
+  return { lack: P.build(), rest: B.build() };
+}
+// dasselbe aus der Nähe: gewölbter Aufbau, Scheiben, Räder mit Felgen, Leuchten, Kennzeichen, Spiegel
+function makeParkAutoNah() {
+  const P = new GB(), B = new GB(), V = (R, G, c, f) => { // Haut über Querschnitte R[i] = [[x, y, z] …] (rundum geschlossen, Enden zu)
+    const p = [], ix = [], m = R[0].length; for (const r of R) for (const q of r) p.push(...q);
+    for (let i = 0; i + 1 < R.length; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + (j + 1) % m; ix.push(a, a + m, b, b, a + m, b + m); }
+    for (let j = 1; j + 1 < m; j++) { ix.push(0, j, j + 1); const o = (R.length - 1) * m; ix.push(o, o + j + 1, o + j); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); G.mt(f).round(g, c).mt(MT.PLAIN);
+  };
+  // Karosserie: [x, halbe Breite, Unterkante, Oberkante], hinten bis vorn
+  V([[-2.1, 0.68, 0.42, 0.8], [-2.04, 0.8, 0.32, 0.95], [-1.75, 0.86, 0.27, 1.0], [-1, 0.88, 0.25, 0.97], [0.2, 0.885, 0.25, 0.94], [1, 0.87, 0.25, 0.92], [1.55, 0.86, 0.26, 0.87], [1.92, 0.81, 0.28, 0.79], [2.07, 0.7, 0.34, 0.67]].map(([x, w, u, o]) => {
+    const h = [[0.8, u], [0.98, u + (o - u) * 0.2], [1, u + (o - u) * 0.6], [0.95, o - 0.06], [0.84, o]]; return [...h.map(([k, y]) => [x, y, -w * k]), [x, o + 0.025, 0], ...h.slice().reverse().map(([k, y]) => [x, y, w * k]), [x, u, 0]].reverse();
+  }), P, 0xffffff, MT.LACK);
+  // Dach mit Säulen, darin die Scheiben
+  const D = [[-1.98, 0.98, 0.7], [-1.5, 1.36, 0.6], [-1.15, 1.44, 0.58], [-0.4, 1.475, 0.585], [0.15, 1.43, 0.58], [1.08, 0.93, 0.72]], T = (x) => { for (let i = 0; i + 1 < D.length; i++) if (x <= D[i + 1][0]) { const t = (x - D[i][0]) / (D[i + 1][0] - D[i][0]); return [lerp(D[i][1], D[i + 1][1], t), lerp(D[i][2], D[i + 1][2], t)]; } return [0.93, 0.7]; };
+  V(D.map(([x, y, w]) => [[x, 0.9, -0.77], [x, y - 0.05, -w - 0.03], [x, y, -w + 0.08], [x, y + 0.02, 0], [x, y, w - 0.08], [x, y - 0.05, w + 0.03], [x, 0.9, 0.77]].map((q) => [q[0], Math.max(0.9, q[1]), q[2]]).reverse()), P, 0xffffff, MT.LACK);
+  const gl = 0x1b232b, fl = (a, b, c, d, f, m = MT.LACK) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); B.mt(m).add(g, f).mt(MT.PLAIN); };
+  for (const s of [-1, 1]) {
+    const seite = (x0, x1) => { const n = 3, o = (x) => T(x)[0] - 0.1, z = (y, x) => { const [h, w] = T(x); return s * (lerp(0.77, w + 0.03, (y - 0.9) / Math.max(0.05, h - 0.95)) + 0.012); }; for (let i = 0; i < n; i++) { const a = lerp(x0, x1, i / n), b = lerp(x0, x1, (i + 1) / n), ya = Math.max(0.985, o(a)), yb = Math.max(0.985, o(b)), q = [[a, 0.98, z(0.98, a)], [b, 0.98, z(0.98, b)], [b, yb, z(yb, b)], [a, ya, z(ya, a)]]; if (s < 0) q.reverse(); fl(...q, gl); } };
+    seite(-1.62, -0.98); seite(-0.93, -0.12); seite(-0.05, 0.86);
+    for (const x of [-1.28, 1.3]) { hcyl(B, 0.37, 0.05, x, 0.35, s * 0.865, 0x101113, 'z', 14); hcyl(B, 0.31, 0.2, x, 0.31, s * 0.8, 0x17181a, 'z', 14); hcyl(B, 0.2, 0.02, x, 0.31, s * 0.905, 0x9a9ea2, 'z', 10); hcyl(B, 0.06, 0.03, x, 0.31, s * 0.91, 0x3a3d40, 'z', 6); }
+    P.mt(MT.LACK).box(0.14, 0.12, 0.17, 0.72, 0.95, s * 0.9, 0xffffff).mt(MT.PLAIN);
+    B.box(0.16, 0.14, 0.32, 1.95, 0.56, s * 0.58, 0xdfe3e4, -s * 0.35); B.box(0.1, 0.26, 0.2, -2.02, 0.66, s * 0.68, 0x8f1a18, s * 0.3); B.box(0.16, 0.025, 0.02, -0.75, 0.8, s * 0.885, 0x2a2c2f); B.box(0.16, 0.025, 0.02, 0.1, 0.79, s * 0.885, 0x2a2c2f);
+  }
+  { const v = (x, y, w, d) => [[x, y, -w], [x, y, w]].map((q) => [q[0] + d[0], q[1] + d[1], q[2]]), a = v(1.0, 0.98, 0.63, [0.02, 0.025]), b = v(0.24, 1.385, 0.53, [0.02, 0.025]); fl(a[1], a[0], b[0], b[1], gl); const c = v(-1.92, 1.03, 0.62, [-0.02, 0.02]), e = v(-1.56, 1.315, 0.53, [-0.02, 0.02]); fl(c[0], c[1], e[1], e[0], gl); }
+  B.box(3.6, 0.12, 1.6, 0, 0.18, 0, 0x141518); B.box(0.1, 0.12, 1.1, 2.0, 0.34, 0, 0x17191b); B.box(0.1, 0.09, 0.9, -2.05, 0.36, 0, 0x1b1d20);
+  B.box(0.03, 0.11, 0.5, 2.085, 0.42, 0, 0xe9e9e4); B.box(0.03, 0.11, 0.5, -2.105, 0.56, 0, 0xe9e9e4);
   return { lack: P.build(), rest: B.build() };
 }
 // Netzbauer für Hecken und Büsche (Attribute wie TB in models.js)

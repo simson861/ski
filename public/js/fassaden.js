@@ -13,7 +13,7 @@
 //     t: Tore und Türen [Art, Lage, Breite, Höhe, Farbe, Extras]   Art: b gerade, r Rundbogen, k abgeschrägte Ecken, v Vitrine
 //     h: Fachwerk [von, bis, links, rechts, Extras]   Höhen und Anteile; reicht bis unter das Dach, wenn bis = 99
 //     w: andere Wandfarbe [von, bis, links, rechts, Farbe]
-//     b: Balkone [links, rechts, Höhe, Tiefe, Farbe, Extras], k: Vorbauten [links, rechts, von, bis, Tiefe, Farbe, { la: 1 } = Laube mit Treppe, { pu: n } = Vordach mit n Giebelchen, { tu: 1 } = Uhrtürmchen auf dem Dach (Tiefe negativ)], g: Grün [links, rechts, von, bis, Farbe, vor]
+//     b: Balkone [links, rechts, Höhe, Tiefe, Farbe, Extras: ge = offenes Stabgeländer, m Muster (12 Glas), bl Blumen, da Dach], k: Vorbauten [links, rechts, von, bis, Tiefe, Farbe, { la: 1 } = Laube mit Treppe, { pu: n } = Vordach mit n Giebelchen, { tu: 1 } = Uhrtürmchen auf dem Dach (Tiefe negativ)], g: Grün [links, rechts, von, bis, Farbe, vor]
 // Türen und Tore stehen auf dem Boden an ihrer Stelle (an der Straße am Hang).
 // Alle Höhen zählen in Metern ab dem Boden vor der Mitte dieser Seite. Extras überschreiben r, s, fc, k (Flügel), b (Blumenkasten) usw.
 const FASSADEN = {
@@ -50,9 +50,9 @@ const FASSADEN = {
   un1: { at: [[2682, 5088]], w: 0xe9e2c6, r: 0, s: 0, fc: 0xf2f2f0, S: { f: [[3.4, 0.9, 2.1, [0.42, 0.54, 0.66]], [0.9, 1.5, 1.4, [0.24, 0.78]]] }, O: { f: [[1, 1.1, 1.4, [0.2, 0.5, 0.8]]] } },
   un2: { at: [[2701, 5071]], w: 0xe9dba0, r: 0, s: 0, fc: 0xf2f2f0, S: { f: [[2.95, 1.6, 2, [0.36], { k: 2 }], [3.3, 0.8, 1.1, [0.66]], [0.8, 1.6, 2, [0.36], { k: 2 }], [0.9, 1.1, 1.3, [0.78]]], b: [[0.16, 0.6, 2.8, 1.3, 0x43342b]] },
     O: { f: [[0.9, 0.9, 1.35, [0.3, 0.44, 0.7, 0.88]]] }, W: { f: [[0.9, 1.2, 1.3, [0.3, 0.7]]] } },
-  un3: { at: [[2722, 5050]], w: 0xad683f, r: 0xe9e6de, rb: 0.07, s: 0, fc: 0xf4f4f2, dc: 0x5b6167, S: { f: [[2.95, 1.7, 2.1, [0.56], { k: 2 }], [2.95, 0.9, 2.1, [0.3]], [0.5, 2.6, 2, [0.28], { k: 4 }], [0.9, 1.1, 1.5, [0.76]]], b: [[0.2, 0.84, 2.8, 1.4, 0x54575b, { m: 0 }]] },
+  un3: { at: [[2722, 5050]], w: 0xad683f, r: 0xe9e6de, rb: 0.07, s: 0, fc: 0xf4f4f2, dc: 0x5b6167, S: { f: [[2.95, 1.7, 2.1, [0.56], { k: 2 }], [2.95, 0.9, 2.1, [0.3]], [0.5, 2.6, 2, [0.28], { k: 4 }], [0.9, 1.1, 1.5, [0.76]]], b: [[0.2, 0.84, 2.8, 1.4, 0x54575b, { ge: 1 }]] },
     W: { f: [[0.5, 1, 2.1, [0.36, 0.48, 0.6]], [1, 1, 1.3, [0.82]]] }, O: { f: [[1, 1, 1.3, [0.3, 0.7]]] } },
-  un4: { at: [[2738, 5030]], w: 0xefeeea, r: 0, s: 0, fc: 0xf2f2f0, sd: [[0.85, 0.4, 16.7, 10.2, 3.7, 3.7, 7.4]], S: { f: [[2.9, 1.7, 2, [0.38], { k: 2 }], [0.9, 1.3, 1.4, [0.26], { zu: 0xe6e6e4 }], [0.9, 1.9, 1.4, [0.48], { zu: 0xe6e6e4 }]], b: [[0.2, 0.58, 2.8, 1.3, 0xb5c4ca, { m: 0 }]] },
+  un4: { at: [[2738, 5030]], w: 0xefeeea, r: 0, s: 0, fc: 0xf2f2f0, sd: [[0.85, 0.4, 16.7, 10.2, 3.7, 3.7, 7.4]], S: { f: [[2.9, 1.7, 2, [0.38], { k: 2 }], [0.9, 1.3, 1.4, [0.26], { zu: 0xe6e6e4 }], [0.9, 1.9, 1.4, [0.48], { zu: 0xe6e6e4 }]], b: [[0.2, 0.58, 2.8, 1.3, 0xb5c4ca, { m: 12 }]] },
     O: { w: [[2.6, 99, 0, 1, 0xdedbd2, 2]], f: [[1, 1.1, 1.1, [0.42, 0.72, 0.86], { b: 0xb0404a }]], t: [['b', 0.58, 1, 2.1, 0x4a2c22, { vd: [0.9, 0x6a4030] }]] }, W: { f: [[0.9, 1.4, 1.3, [0.3, 0.7], { zu: 0xe6e6e4 }]] } },
   un5: { at: [[2761, 5010]], w: 0xf1f1ef, r: 0, s: 0, fc: 0x6a6e72, dc: 0x474d54, W: { f: [[3.5, 1, 1.5, [0.36, 0.56], { zu: 0xdcdcda }], [0.9, 1.1, 1.3, [0.3, 0.7]]] },
     S: { f: [[0.7, 2.6, 1.5, [0.7], { k: 3 }], [0.9, 1.6, 1.2, [0.22], { zu: 0x4a4e52 }]] }, O: { f: [[3.5, 1, 1.4, [0.42, 0.6]], [0.9, 1.1, 1.3, [0.3, 0.7]]] } },
@@ -631,9 +631,12 @@ function fassadeWand(Z, e, P, nn, detail) {
   // Balkon: Platte, Brüstung, auf Wunsch Dach (da), Stützen (st) und verglaste oder verbretterte Rückseite
   function balkon([a, b, yb, ti, c, x = {}]) {
     const t0 = U(a), t1 = U(b), y = yb + d, v0 = x.v || 0.09, hb = x.h || 1, m = x.m === undefined ? MT.BOARD : x.m, G0 = detail ? Kasten : null;
+    if (!detail && x.ge) { for (const [p, q, f] of [[-0.2, 0, x.pl || 0xb5b0a6], [hb - 0.06, hb, c]]) Q(B, P(t0, y + p, v0 + ti), P(t1, y + p, v0 + ti), P(t1, y + q, v0 + ti), P(t0, y + q, v0 + ti), nn, f, 0); return; }
     if (!detail) { Q(B, P(t0, y - 0.2, v0 + ti), P(t1, y - 0.2, v0 + ti), P(t1, y + hb, v0 + ti), P(t0, y + hb, v0 + ti), nn, c, m); Q(B, P(t0, y + hb, v0 + ti), P(t1, y + hb, v0 + ti), P(t1, y + hb - 0.6, v0), P(t0, y + hb - 0.6, v0), [0, 1, 0], 0x8f8a80, 0); return; }
-    G0(t0, t1, y - 0.2, y, v0, v0 + ti, x.pl || 0xb5b0a6); G0(t0, t1, y, y + hb, v0 + ti - 0.07, v0 + ti, c, m);
-    for (const t of [t0, t1 - 0.07]) G0(t, t + 0.07, y, y + hb, v0, v0 + ti, c, m);
+    G0(t0, t1, y - 0.2, y, v0, v0 + ti, x.pl || 0xb5b0a6); if (x.ge) { // offenes Geländer: Handlauf, waagerechte Stäbe, Pfosten
+      for (let i = 0; i < 6; i++) { const h = i === 5 ? hb - 0.05 : 0.1 + i * 0.17, e = i === 5 ? 0.05 : 0.025; G0(t0, t1, y + h, y + h + e, v0 + ti - 0.05, v0 + ti - 0.05 + e, c, 0); for (const t of [t0, t1 - e]) G0(t, t + e, y + h, y + h + e, v0, v0 + ti, c, 0); }
+      for (let i = 0, n = Math.max(1, Math.round((t1 - t0) / 1.3)); i <= n; i++) { const t = t0 + (t1 - t0 - 0.05) * i / n; G0(t, t + 0.05, y - 0.1, y + hb, v0 + ti - 0.05, v0 + ti, c, 0); }
+    } else { G0(t0, t1, y, y + hb, v0 + ti - 0.07, v0 + ti, c, m); for (const t of [t0, t1 - 0.07]) G0(t, t + 0.07, y, y + hb, v0, v0 + ti, c, m); }
     if (x.bl) G0(t0 + 0.1, t1 - 0.1, y + hb - 0.05, y + hb + 0.35, v0 + ti - 0.05, v0 + ti + 0.25, x.bl, MT.BLUMEN);
     const h2 = x.da || x.ph || x.st; if (h2) for (let i = 0, n = Math.max(1, Math.round((t1 - t0) / 2.6)); i <= n; i++) { const t = t0 + (t1 - t0 - 0.14) * i / n; G0(t, t + 0.14, x.st === 1 ? 0 : y, y + (x.da || x.ph || 0), v0 + ti - 0.14, v0 + ti, x.sc || c); }
     if (x.da) { const y2 = y + x.da; Q(Z.R, P(t0 - 0.2, y2, v0 + ti + 0.3), P(t1 + 0.2, y2, v0 + ti + 0.3), P(t1 + 0.2, y2 + 0.6, 0), P(t0 - 0.2, y2 + 0.6, 0), [nn[0] * 0.3, 0.95, nn[2] * 0.3], x.dc || 0x8a5440, MT.DACH); }

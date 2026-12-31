@@ -74,6 +74,8 @@ Check this table before finishing a change. The details are in the sections belo
 | change what blocks companion and fill trees (`blocked`, `compAt` in `buildTrees`) | the same blocker in the region signature (`touch` in `buildTrees`), otherwise cached far fill impostors (`fillCache`) keep trees where the blocker now is | – |
 | draw something into the winter terrain texture | the snow shader treats bright bluish texels as snow (`sIs`) and lets them melt to bare ground: draw what should melt with the snow bluish white (like the winter tracks), what should stay neutral or warm | – (look at winter images) |
 | change `liftSupports` | `sim-test` (clearance) and compare pylon heights near the stations before/after on random lifts of every type | `sim-test` (clearance only) |
+| change how streets or yards of the towns with `.boden` are laid out | `ausrichten` in `tools/maps/boden.js` (centres the carriageway on the cadastral street parcel, sidewalks from 6.3 m width) and `hell`/`kies` in `tools/maps/altstadt.js` (hand-drawn paving), then `node tools/maps/build.js --boden donautal fridingen` (about 1 min from the cache in `tools/maps/.cache`) | – (street-level images) |
+| look at the ground from street level (new camera mode) | the window of the ground texture (`ortStep` in `boden.js`) must stay around the camera below about 120 m height, otherwise only the coarse blurred ground is shown | – |
 | add a field to a tracked event | its description in `TYPES` (`src/Track.php`, generates LIESMICH.md); the server drops unknown event types, but stores an undescribed field without a word. If it says something new about the player or the device: section 6 of the privacy page (`templates/legal.php`) | `track-test` |
 
 ## Commands

@@ -178,6 +178,8 @@ function genVillage(G) {
       if (!inPlay(x, z) && (x < 0 || z < 0 || x > WORLD || z > WORLD)) continue;
       const church = kind === 2 && w * d > 150;
       G.decor.push({ kind: church ? 'kirche' : 'haus', real: true, x, z, rot: ang, v: kind === 1 ? 4 : Math.floor(r() * 4), big: kind === 1, w: Math.max(5, w), d: Math.max(5, d), h: Math.floor(r() * 1000) });
+      // Karten mit amtlichen Häusern: Aussehen fest je Haus statt je Spiel, der Ort sieht in jedem Spiel gleich aus (r() bleibt im Takt)
+      if (CURMAP.houseH) { const o = G.decor[G.decor.length - 1], a = Math.round(x * 10), b = Math.round(z * 10); o.h = Math.floor(hash01(a, b, 61) * 1000); if (!o.big) o.v = Math.floor(hash01(a, b, 62) * 4); }
       // echte Trauf- und Dachhöhe; der First läuft in w-Richtung, bei einem quer stehenden Dach also Länge und Tiefe tauschen
       const q = hoch.get(i), o = G.decor[G.decor.length - 1], dk = CURMAP.dach ? parseInt(CURMAP.dach[i], 36) : 0;
       if (dk) o.dk = dk; // Dachfarbe aus dem Luftbild (DACH in data.js)

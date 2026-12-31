@@ -6,6 +6,10 @@ const CHANGELOG = [
   { v: '3.25.0', items: [
     '🏘️ Mühlheim nach Straßenbildern: Die Kreuzung unter dem Oberen Tor und die Wohnstraße in der Unterstadt sehen jetzt aus wie beim Durchfahren. Über 50 Häuser haben ihre echten Farben, Dächer, Fenster, Balkone, Rollläden und Garagen',
     '🪨 Vor den Gärten stehen die richtigen Zäune: Steinkörbe, Holzlatten, Granitpalisaden, Findlinge, Sandsteinmauern und geschnittene Hecken, dazu die Tellerlampen auf ihren roten Masten',
+    '🛣️ Straßen wie in echt: Die Fahrbahnen in allen Orten im Donautal liegen jetzt genau auf dem echten Straßengrundstück, mit Granitrinnen, Gehwegen auf beiden Seiten, Kanaldeckeln und in der Unterstadt auch hell gepflasterten Einmündungen und weißen Markierungen',
+    '🎿 Beim Selbstfahren und im Fotomodus ist der Boden jetzt auch bei flachem Blick scharf. Bisher war er in den Orten verwaschen',
+    '🚗 Geparkte Autos haben aus der Nähe runde Formen, Scheiben, Felgen, Spiegel und Kennzeichen',
+    '🧱 An der Landesstraße in Mühlheim ragen keine Erdzacken mehr in die Fahrbahn, und die Häuser im Donautal sehen in jedem Spiel gleich aus',
     '🌷 Fridingen: Geländer mit Blumenkästen an der Bahnhofstraße, Straßenbäume, geparkte Autos, der große Wegweiser im roten Rahmen und die Holzlaube am Fachwerkhaus',
   ] },
   { v: '3.24.0', items: [
