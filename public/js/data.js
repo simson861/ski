@@ -114,6 +114,8 @@ const BEURON_ORT_AT = {
 };
 // Höfe und Plätze der nachgebauten Orte: [Farbe, x, z, x, z, …], ins Gelände gemalt (S3.osmLayer)
 // Böschungen und Gärten bewohnter Orte [x, z, Radius]: steil, aber Wiese statt Fels (nur Zeichnung, siehe felsPt in fels.js)
+// Wege aus OSM, die nicht gezeichnet werden ([x, z] der Mitte): Radspur neben der Bahnhofstraße, sonst läge dort ein Feldweg
+const WEG_OHNE = { donautal: [[6667, 5606]] };
 const FELS_OHNE = { donautal: [[9340, 2480, 200], [8885, 4725, 110], [8095, 6750, 130], [5745, 5305, 90]] };
 const felsOhne = (x, z) => { for (const q of (CURMAP && FELS_OHNE[CURMAP.id]) || []) if ((x - q[0]) ** 2 + (z - q[1]) ** 2 < q[2] * q[2]) return true; return false; };
 // Waldschneisen und Schutthalden nach Luftbild (nur Bäume tot, die Liste bleibt gleich): Schneise [halbe Breite, x, z, …], Halde [x, z, …]
@@ -164,7 +166,7 @@ const STADT_AT = { ...FRIDINGEN_AT, ...FRIDINGEN_ANL_AT, ...MUEHLHEIM_AT, ...BEU
 const FRI_C = Math.cos(48.035 * Math.PI / 180) / Math.cos(48.015 * Math.PI / 180), friUm = ([a, b]) => [(a - 6400) * FRI_C - 0.02 * Math.cos(48.035 * Math.PI / 180) * 111320 + 4800, b - 6400 + 0.02 * 110574 + 4800];
 {
   const paare = (P, ab) => { const o = P.slice(0, ab); for (let i = ab; i < P.length; i += 2) o.push(...friUm([P[i], P[i + 1]])); return o; };
-  FELS_OHNE.fridingen = FELS_OHNE.donautal.map(([x, z, r]) => [...friUm([x, z]), r]); PLAETZE.fridingen = PLAETZE.donautal.map((P) => paare(P, 1));
+  WEG_OHNE.fridingen = WEG_OHNE.donautal.map(friUm); FELS_OHNE.fridingen = FELS_OHNE.donautal.map(([x, z, r]) => [...friUm([x, z]), r]); PLAETZE.fridingen = PLAETZE.donautal.map((P) => paare(P, 1));
   SCHNEISEN.fridingen = SCHNEISEN.donautal.map((P) => paare(P, 1)); HALDEN.fridingen = HALDEN.donautal.map((P) => paare(P, 0));
 }
 const TOWN_MODELS = {

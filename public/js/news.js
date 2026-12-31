@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.23.0', items: [
+    '🏘️ Die Bahnhofstraße und die Donaustraße in Fridingen sehen jetzt aus wie beim Durchfahren: über 60 Häuser haben nach Straßenbildern ihre echten Farben, Fenster, Läden, Scheunentore, Garagen und Eingänge bekommen',
+    '🏠 Das Eckhaus an der Kreuzung steht in seiner richtigen Form da: zwei Flügel mit Giebeln, lange Dachgauben, Balkone an der Ecke und rote Vordächer',
+    '🌊 Auch die Häuserzeile am Oberen Damm entlang der Donau ist nachgebaut',
+  ] },
   { v: '3.22.0', items: [
     '🏘️ Der Ifflinger Weg in Fridingen ist nach Luftaufnahmen neu gebaut: das Terrassenhaus am Hang mit seinen gestuften Wohnungen und acht weitere Häuser in ihrer echten Form, dazu Fassaden, Balkone und Garagen der ganzen Straße',
     '🏐 Die Sporthalle in Fridingen hat jetzt ihre richtige Form: helles Dach mit Lichtbändern und Solarfeld, dunkle Dachkante, Eingangsvorbau und daneben die vieleckige kleine Halle',
