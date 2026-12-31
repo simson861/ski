@@ -6,7 +6,7 @@ const _col = new THREE.Color();
 // 15–23 (ab 3.2): Zierbretter in drei Arten, Fachwerk, Schindelfassade, rotes Ziegel- und graues Schieferdach, Blumenkasten,
 // gestreifte Markise – alles Muster im Gebäude-Shader (S3.patchBuildings), kostet keine zusätzlichen Flächen
 const MT = { PLAIN: 0, LOG: 1, BOARD: 2, STONE: 3, PLASTER: 4, ROOF: 5, METAL: 6, SNOW: 7, CONCRETE: 8, DECK: 9, ASPHALT: 10, SAND: 11, GLAS: 12, LACK: 13, POLSTER: 14,
-  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24, DACH: 25, LAUB: 26, BIBER: 27, LADEN: 28, SCHNEE: 29 }; // 28 Lamellenladen, 29 Schneewulst (verschwindet ohne Schnee)
+  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24, DACH: 25, LAUB: 26, BIBER: 27, LADEN: 28, SCHNEE: 29, KIES: 30, TRAPEZ: 31, PANEEL: 32 }; // 30 Flachdach mit Kies und Bahnen, 31 Blechdach (Rippen talwärts), 32 Fassadenpaneele von Hallen; // 28 Lamellenladen, 29 Schneewulst (verschwindet ohne Schnee)
 // Fensterläden je Haus; dieselben Farben stehen für die Fernstufe im Fenster-Shader (S3.patchWindows, lad)
 const LADEN = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620, 0x6b7a3a, 0x7a5a3a];
 // Kennzahl eines Fensters für GB.win: n Flügel, r Scheibenreihen (7 = ein Kämpfer auf zwei Dritteln), rollo 0–4 Viertel geschlossen

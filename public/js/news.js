@@ -3,6 +3,15 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.24.0', items: [
+    '📷 Rund 80 Häuser in Fridingen entlang der Durchgangsstraße, der Donau und am südlichen Ortsrand tragen jetzt ihre echte Fassade: Farben, Fenster, Tore, Läden und Balkone nach 360-Grad-Straßenfotos',
+    '🌤️ Hauswände im Schatten sind im Sommer heller und nicht mehr gelblich, weil die besonnte Straße sie mit anleuchtet',
+    '🏗️ Neu nach Fotos: das Holzhaus mit Glasgiebel und Balkon, das weiße Gebäude mit der Glasfront am Ortsrand, die Kläranlage mit ihren bewachsenen Türmen, der Steuerstand am Sägewerk, dazu Tankstellendach und der alte Stadel an der Ziegelhütte',
+    '🏭 Große Gebäude mit viel mehr Details: Hallen mit Paneelen, Rolltoren, Glaseingang und Fensterbändern, Kiesdächer mit Lichtkuppeln und Lüftern, Regenrinnen und Fallrohre, Wohnblocks mit Balkonen. Auch Schule, Fabrik, Bürohaus und Feuerwehr in Fridingen haben jetzt richtige Fenster, Vordächer und Dachaufbauten',
+    '🧱 Behoben: Bei manchen Häusern im Donautal fehlte ein Stück Wand, sodass man hindurchsehen konnte',
+    '🏠 Balkone mit Stabgeländer, durch das man hindurchsieht, und Rollläden, die mal ganz, mal halb unten sind',
+    '🧹 Aufgeräumt: Einige Häuser im Donautal standen doppelt ineinander, das ist behoben',
+  ] },
   { v: '3.23.0', items: [
     '🪟 Fenster mit echter Tiefe: Laibung, Rahmen, Flügel und Sprossen, dahinter Vorhänge und Zimmer, im Glas spiegeln sich Himmel und Umgebung. Abends brennt nicht mehr überall Licht, sondern nur dort, wo jemand zu Hause ist',
     '❄️ Schnee liegt jetzt dick auf Dachkanten, Gauben, Vordächern, Kaminen, Fensterbänken und Balkongeländern und wölbt sich über die Traufe',

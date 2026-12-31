@@ -27,12 +27,15 @@ function anP(h, x0, x1, z0, z1, y, c, G = h.R, m = MT.PLATZ) { G.mt(m); h.fl(G, 
 function anFl(h, c, o = {}) {
   const u = o.o ?? 0.25, hh = o.hh ?? 0.5, [x0, x1, z0, z1] = o.r || [-h.x, h.x, -h.z, h.z], y = o.y ?? h.f;
   anQ(h, x0 - u, x1 + u, y - hh + 0.2, y + 0.2, z0 - u, z1 + u, o.br ?? 0x4a4c4e); if (u > 0.4) { h.B.mt(MT.PLAIN); h.fl(h.B, [h.w3(x0 - u, y - hh + 0.2, z0 - u), h.w3(x1 + u, y - hh + 0.2, z0 - u), h.w3(x1 + u, y - hh + 0.2, z1 + u), h.w3(x0 - u, y - hh + 0.2, z1 + u)], o.br ?? 0x4a4c4e); }
-  anP(h, x0 - u + 0.2, x1 + u - 0.2, z0 - u + 0.2, z1 + u - 0.2, y + 0.24, c);
+  anP(h, x0 - u + 0.2, x1 + u - 0.2, z0 - u + 0.2, z1 + u - 0.2, y + 0.24, c, h.R, MT.KIES);
+  if ((x1 - x0) * (z1 - z0) > 100) { const a = x0 - u, b = x1 + u, e = z0 - u, f = z1 + u, k = o.br ?? 0x4a4c4e, Y = y + 0.52; anQ(h, a, b, y + 0.2, Y, e, e + 0.28, k); anQ(h, a, b, y + 0.2, Y, f - 0.28, f, k); anQ(h, a, a + 0.28, y + 0.2, Y, e + 0.28, f - 0.28, k); anQ(h, b - 0.28, b, y + 0.2, Y, e + 0.28, f - 0.28, k); } // Attika
 }
 // Fensterband: n Scheiben zwischen u0 und u1
 function anB(h, s, u0, u1, y, hh, n, o = {}) {
   const t = o.t ?? 0.09, w = (u1 - u0) / n; h.B.mt(MT.PLAIN); h.wf(h.B, s, [[u0, y], [u1, y], [u1, y + hh], [u0, y + hh]], 0.06, o.f ?? 0xe9e9e6, o.at); h.W.mt(MT.PLAIN);
-  for (let i = 0; i < n; i++) for (let k = 0; k < (o.r ?? 1); k++) { const a = u0 + i * w + t, c = y + hh * k / (o.r ?? 1) + t, d = hh / (o.r ?? 1) - 2 * t; h.wf(h.W, s, [[a, c], [a + w - 2 * t, c], [a + w - 2 * t, c + d], [a, c + d]], 0.1, PAL.win, o.at); }
+  // Jede Scheibe ist ein echtes Fenster des Fenster-Shaders (Laibung, Flügel, Zimmer dahinter); einzelne Rollläden halb unten
+  const d = hh - 2 * t, b = w - 2 * t, fl = clamp(Math.round(b / 1.15), 1, 3);
+  for (let i = 0; i < n; i++) { const a = u0 + i * w + t, c = y + t, p = (u, v, q = 0.13) => h.p(s, u, v, q, o.at), z = hash01(Math.round(a * 20) + s * 900, Math.round(y * 20), Math.round(h.x * 40)), A = p(a, c), N = p(a, c, 1.13); h.W.win(A, p(a + b, c), p(a + b, c + d), p(a, c + d), [N[0] - A[0], 0, N[2] - A[2]], o.f ?? 0xe9e9e6, b, d, fenArt(fl, o.r ?? 1, !o.r && d > 1.2 && d < 2.3 && z * 7.3 % 1 < 0.14 ? 1 + Math.floor(z * 31 % 3) : 0), z); }
 }
 // Lichtfirst auf dem Flachdach: entlang x (oder z) von a bis b, Mitte m, Breite w, Höhe hh
 function anR(h, a, b, m, w, hh, y, o = {}) {
@@ -71,7 +74,7 @@ function anVk(h, P, y0, Y, c, o = {}) {
   const Q = anVer(P, o.u ?? 0.3), t = o.t ?? 0.35, br = o.br ?? 0x8296a3; B.mt(MT.PLAIN);
   for (let i = 0; i < n; i++) { const a = Q[i], b = Q[(i + 1) % n]; h.fl(B, [h.w3(a[0], y(...a) - 0.1, a[1]), h.w3(b[0], y(...b) - 0.1, b[1]), h.w3(b[0], y(...b) + t, b[1]), h.w3(a[0], y(...a) + t, a[1])], br); }
   if ((o.u ?? 0.3) > 0.4) h.fl(B, Q.slice().reverse().map(([x, z]) => h.w3(x, y(x, z) - 0.1, z)), o.un ?? br);
-  h.R.mt(o.dm ?? MT.PLATZ); h.fl(h.R, Q.map(([x, z]) => h.w3(x, y(x, z) + t, z)), o.dach); h.R.mt(MT.PLAIN); return P;
+  h.R.mt(o.dm ?? MT.KIES); h.fl(h.R, Q.map(([x, z]) => h.w3(x, y(x, z) + t, z)), o.dach); h.R.mt(MT.PLAIN); return P;
 }
 // Dachplatte über einem Vieleck (Reihenfolge wie anVk): Oberseite auf Y(x, z), Blende ringsum, Untersicht
 function anPlatte(h, P, Y, c, o = {}) {
@@ -119,7 +122,19 @@ function anZaun(h, P, y, hh, c = 0x3f6b52) {
   for (let i = 0; i < P.length - 1; i++) { const [a, b] = [P[i], P[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 6)); for (let k = 0; k < n; k++) { const x = lerp(a[0], b[0], k / n), z = lerp(a[1], b[1], k / n); anQ(h, x - 0.05, x + 0.05, y, y + hh, z - 0.05, z + 0.05, c, MT.PLAIN, h.B, false); } for (const q of [hh * 0.5, hh]) anQ(h, Math.min(a[0], b[0]) - 0.03, Math.max(a[0], b[0]) + 0.03, y + q - 0.06, y + q, Math.min(a[1], b[1]) - 0.03, Math.max(a[1], b[1]) + 0.03, c); }
 }
 // Hallentor
-const anTor = (h, s, us, w, hh, c, at) => { for (const u of us) { h.B.mt(MT.METAL); h.wf(h.B, s, [[u - w / 2, 0], [u + w / 2, 0], [u + w / 2, hh], [u - w / 2, hh]], 0.07, c, at); h.B.mt(MT.PLAIN); } };
+const anTor = (h, s, us, w, hh, c, at) => {
+  const B = h.B; for (const u of us) {
+    B.mt(MT.LADEN); h.wf(B, s, [[u - w / 2, 0], [u + w / 2, 0], [u + w / 2, hh], [u - w / 2, hh]], 0.07, c, at); B.mt(MT.PLAIN);
+    for (const q of [-1, 1]) h.ka(B, s, u + q * (w / 2 + 0.08), -0.4, 0.16, hh + 0.4, 0, 0.16, 0x6b7074, at); h.ka(B, s, u, hh, w + 0.32, 0.26, 0, 0.26, 0x6b7074, at); // Zargen, Rollladenkasten
+    if (w < 3.5) continue; const p = (x, y) => h.p(s, x, y, 0.1, at), N = h.p(s, u, 1.5, 1.1, at), A = p(u, 1.5), g = w * 0.4; h.W.win(p(u - g, 1.5), p(u + g, 1.5), p(u + g, 1.95), p(u - g, 1.95), [N[0] - A[0], 0, N[2] - A[2]], 0x6b7074, g * 2, 0.45, fenArt(4, 1), 0.3); // Lichtband, Rammschutz
+    for (const q of [-1, 1]) for (const [y, f] of [[-0.3, 0xe3b21c], [0.35, 0x26282a], [0.7, 0xe3b21c]]) h.ka(B, s, u + q * (w / 2 + 0.4), y, 0.16, y < 0 ? 0.65 : 0.35, 0.5, 0.66, f, at);
+  }
+};
+// Dachrinnen und Fallrohre an den Traufen (Wände 0 und 1), o Dachüberstand, n Rohre je Seite
+const anRi = (h, n = 3, o = 0.3, wo = [0, 1]) => { const B = h.B, c = 0x7e868a; B.mt(MT.PLAIN); for (const s of wo) { const e = h.e[s ? 0 : 1], b = h.hb(s); h.ka(B, s, 0, e - 0.12, b * 2, 0.17, o, o + 0.16, c); for (const u of beN(n, -b + 0.4, b - 0.4)) h.ka(B, s, u, -1, 0.12, e + 0.95, 0, 0.14, c); } };
+// Lüfter auf dem First, Klimageräte auf dem Flachdach ([x, z])
+const anLu = (h, xs) => { for (const x of xs) { anQ(h, x - 0.55, x + 0.55, h.f - 0.2, h.f + 0.85, h.v - 0.55, h.v + 0.55, 0xb9bfc2, MT.LADEN); anQ(h, x - 0.7, x + 0.7, h.f + 0.85, h.f + 0.97, h.v - 0.7, h.v + 0.7, 0x8f979c); } };
+const anKl = (h, P, y) => { for (const [x, z, w = 2.6, d = 1.7, k = 1.3] of P) { anQ(h, x - w / 2, x + w / 2, y + 0.15, y + k, z - d / 2, z + d / 2, 0xc4c9cb, MT.LADEN); anP(h, x - w / 2, x + w / 2, z - d / 2, z + d / 2, y + k + 0.01, 0xb4babd, h.B, MT.PLAIN); } };
 
 const ANLAGEN = {
   // ---------- Schulzentrum ----------
@@ -130,6 +145,10 @@ const ANLAGEN = {
     for (const s of [0, 1, 3]) for (const q of [1.1, 4.3, 7.4]) anB(h, s, -h.hb(s) + 1.2, h.hb(s) - 1.2, q, 1.65, 13, { f: 0x6a4630 });
     for (const [a, b] of [[-17, -12], [7.2, 17]]) for (const q of [1.1, 4.3, 7.4]) anB(h, 2, a, b, q, 1.65, 4, { f: 0x6a4630 });
     anB(h, 2, -11, 6, 0.1, 9.2, 9, { f: 0x35383b, r: 3 }); anQ(h, 18.9, 22.4, 3, 3.3, -5, 0.5, 0xb03a30); anSt(h, 2, 22, 22, -4.7, 0, 3, 0x55585a); anSt(h, 1, 22, 22, 0.2, 0, 3, 0x55585a);
+    // Raffstorekästen über den Bändern, Fallrohre, Eingangstüren mit Stufen, Geräte auf dem Dach
+    h.B.mt(MT.PLAIN); for (const s of [0, 1, 3]) { const b = h.hb(s); for (const q of [1.1, 4.3, 7.4]) h.ka(h.B, s, 0, q + 1.65, 2 * b - 2.3, 0.2, 0, 0.22, 0x5b4636); for (const u of [-b + 0.6, b - 0.6]) h.ka(h.B, s, u, -1.5, 0.13, y + 1.1, 0, 0.15, 0x7e868a); }
+    for (const q of [-3.6, -1.2]) h.to(2, q, 2, 2.4, 0x2c3033, { m: MT.PLAIN, t: 1, gl: 1, at: 0.06 }); for (let i = 0; i < 3; i++) anQ(h, 18.9, 20.2 + i * 0.35, -2, 0.02 - i * 0.16, -5.5, 1, 0xa9a59c, MT.CONCRETE);
+    anKl(h, [[-13, -11], [-13, 3, 3.4, 2], [-12, 12], [6, -13, 3, 1.8]], y + 0.2);
     const g = h.T(5990, 6010, -0.58, 62, 4.6, 3.2, 3.2); anFl(g, AN.kiesd, { o: 0.2, br: 0x3f3d3c }); anSt(g, 13, -30, 30, 2, -2, 2.9, 0x4a4846); anSt(g, 13, -30, 30, -2, -2, 2.9, 0x4a4846);
     return h.fertig();
   },
@@ -138,6 +157,7 @@ const ANLAGEN = {
     const h = an('pav_f'), y = 8.3; mhWand(h); h.wand([[3.6, 0x8d857b, MT.CONCRETE], [4.4, 0x4a4542], [y, 0x5f5953, MT.BOARD]]); anFl(h, AN.kiesd, { o: 0.5, hh: 1.1, br: 0x45403c });
     for (const s of [0, 1, 2, 3]) { anB(h, s, -h.hb(s) + 1.5, h.hb(s) - 1.5, 0.9, 2.1, 9, { f: 0x3d3936 }); anB(h, s, -h.hb(s) + 0.8, h.hb(s) - 0.8, 5, 1.7, 11, { f: 0x3d3936 }); }
     const t = h.T(5996, 5988.5, 0.02, 20, 20, y, y); [[-9, 7.5, 4.6], [-6, 9, 8], [-3, 9.5, 9.5], [0, 9.5, 9.5], [3, 8.5, 9.5], [6, 6, 8]].forEach(([z, a, b]) => anR(t, -a, b, z, 1.7, 0.8, y + 0.24));
+    anKl(h, [[-10, -12], [9.5, 11.5]], y + 0.2); h.B.mt(MT.PLAIN); for (const s of [0, 1, 2, 3]) for (const q of [-1, 1]) h.ka(h.B, s, q * (h.hb(s) - 0.45), -1, 0.12, y + 0.4, 0, 0.14, 0x3d3936);
     return h.fertig();
   },
   pavb_f() { // Festhalle neben der Sporthalle: drei gestaffelte Dachstreifen mit Solarreihen, ringsum niedrige Trakte mit Blechkante, Lichtkuppeln und verglaster Eingang
@@ -238,7 +258,7 @@ const ANLAGEN = {
   // ---------- an der Donaubrücke ----------
   // Festhalle: flaches Satteldach aus braunem Wellblech, verglaster Giebel zur Donau, dunkler Schornsteinturm
   fest_f() { // alte Festhalle an der Donaubrücke (+x = Donaugiebel, −z = Festplatz)
-    const h = an('fest_f'), B = h.B, w = 0xf2f3f0, ro = 0x6a2a26, gr = 0x9b968c; h.rc = 0x5f4b45; h.wand([[99, w]]); h.dach(MT.PLATZ, { o: 0.32, g: 0.3, br: 0xe9ebe9 });
+    const h = an('fest_f'), B = h.B, w = 0xf2f3f0, ro = 0x6a2a26, gr = 0x9b968c; h.rc = 0x5f4b45; h.wand([[99, w]]); h.dach(MT.TRAPEZ, { o: 0.32, g: 0.3, br: 0xe9ebe9 });
     // Lüfterziegel in Reihen
     for (const q of [-1, 1]) for (const t of [0.12, 0.55, 0.9]) for (let i = 0; i < 6; i++) anD(h, q, -11.4 + i * 4.4, -10.9 + i * 4.4, t, t + 0.03, 0x33231f, MT.PLAIN, B, 0.3);
     // Donaugiebel: weißer Rahmen mit fünf verglasten Feldern, oben graubraune Blenden
@@ -256,7 +276,7 @@ const ANLAGEN = {
     { const p = h.P(6286.1, 5819.1), t = mhWand(h.teil(p[0], p[1], 2.7, 2.7, 13.8, 13.8)); t.wand([[13.8, 0x4a4e54, MT.BOARD]]); anFl(t, 0xf1f2f0, { o: 0.25, hh: 0.3, br: 0xf4f5f3 }); }
     return h.fertig();
   },
-  schuppen_f() { const h = an('schuppen_f'); h.rc = 0x8b9197; h.wand([[99, 0xd9d4c4]]); h.B.mt(MT.BOARD); for (const s of [2, 3]) h.wf(h.B, s, [[-4.6, 4.6], [4.6, 4.6], [0, 6.4]], 0.04, 0xa98456); h.dach(MT.PLATZ, { o: 0.6, br: 0x7a7e82 }); anTor(h, 1, [-7.5, -2.5, 2.5, 7.5], 4, 3.6, 0x9aa09a); anB(h, 0, -9, 9, 2.6, 1, 9); return h.fertig(); },
+  schuppen_f() { const h = an('schuppen_f'); h.rc = 0x8b9197; h.wand([[99, 0xd9d4c4]]); h.B.mt(MT.BOARD); for (const s of [2, 3]) h.wf(h.B, s, [[-4.6, 4.6], [4.6, 4.6], [0, 6.4]], 0.04, 0xa98456); h.dach(MT.TRAPEZ, { o: 0.6, br: 0x7a7e82 }); anTor(h, 1, [-7.5, -2.5, 2.5, 7.5], 4, 3.6, 0x9aa09a); anB(h, 0, -9, 9, 2.6, 1, 9); return h.fertig(); },
   // überdachter Holzsteg über die Donau, zwei Quergiebel
   steg_f() {
     const h = an('steg_f', 0), B = h.B, X = h.x, hz = 0x8a5a38, D = 1.2; h.e = [D + 3.2, D + 3.2]; h.f = D + 4.9; h.rc = undefined; h.dach(MT.ROOF_R, { o: 0.7, g: 0.5, br: hz });
@@ -268,13 +288,13 @@ const ANLAGEN = {
   // Bauhof und Feuerwehr: dunkle Halle mit Lichtkuppeln, brauner Mittelbau, rot gedeckte Halle mit Solardach
   feuer_f() {
     const h = an('feuer_f', 5), w = 0xe9e7e0, a = h.T(6260, 5720, -0.408, 40, 17.5, 5.2, 7), b = h.T(6274, 5740, -0.408, 22, 18, 5.6, 7.2), c = h.T(6291.6, 5744.4, -0.3, 22, 11, 4.6, 6); a.rc = 0x484d55; b.rc = 0x74605a; c.rc = 0x8f4038;
-    for (const t of [a, b, c]) { t.wand([[1, 0xb5b0a5], [99, w]]); t.dach(MT.PLATZ, { o: 0.4, g: 0.4, br: 0xd4d2ca }); } for (const q of [-1, 1]) { for (const x of [-13, -8, -3, 2, 7, 12]) anD(a, q, x - 1.2, x + 1.2, 0.35, 0.62, 0xe6e9ea, MT.PLAIN); for (const x of [-7.2, 0, 7.2]) anD(c, q, x - 3.4, x + 3.4, 0.1, 0.92, AN.solar, MT.GLAS); for (const x of [-6, 0, 6]) anD(b, q, x - 0.7, x + 0.7, 0.4, 0.6, 0xe6e9ea, MT.PLAIN); }
-    anB(a, 1, -18, 18, 2.4, 1.4, 14); anB(a, 0, -18, -2, 2.4, 1.4, 7); anTor(a, 2, [-4.4, 0, 4.4], 3.8, 4, 0xb03a30); anTor(b, 2, [-4.5, 0, 4.5], 3.8, 4, 0xb03a30); anTor(c, 1, [-7.5, -2.5, 2.5, 7.5], 4, 3.6, 0x9aa09a); anB(b, 0, -9, 9, 1, 1.4, 8); return h.fertig();
+    for (const t of [a, b, c]) { t.wand([[1, 0xb5b0a5], [99, w]]); t.dach(MT.TRAPEZ, { o: 0.4, g: 0.4, br: 0xd4d2ca }); } for (const q of [-1, 1]) { for (const x of [-13, -8, -3, 2, 7, 12]) anD(a, q, x - 1.2, x + 1.2, 0.35, 0.62, 0xe6e9ea, MT.PLAIN); for (const x of [-7.2, 0, 7.2]) anD(c, q, x - 3.4, x + 3.4, 0.1, 0.92, AN.solar, MT.GLAS); for (const x of [-6, 0, 6]) anD(b, q, x - 0.7, x + 0.7, 0.4, 0.6, 0xe6e9ea, MT.PLAIN); }
+    anB(a, 1, -18, 18, 2.4, 1.4, 14); anB(a, 0, -18, -2, 2.4, 1.4, 7); anTor(a, 2, [-4.4, 0, 4.4], 3.8, 4, 0xb03a30); anTor(b, 2, [-4.5, 0, 4.5], 3.8, 4, 0xb03a30); anTor(c, 1, [-7.5, -2.5, 2.5, 7.5], 4, 3.6, 0x9aa09a); anB(b, 0, -9, 9, 1, 1.4, 8); for (const t of [a, b, c]) anRi(t, t === a ? 5 : 3, 0.4); anLu(a, [-15.5, 15.5]); anLu(b, [-3, 3]); h.B.mt(MT.PLAIN); a.to(1, 19, 1, 2.1, 0x6b7074, { m: MT.PLAIN }); b.to(0, 10.1, 1, 2.1, 0x6b7074, { m: MT.PLAIN }); return h.fertig();
   },
   // ---------- Sägewerk ----------
   // lange offene Halle, braunes Blech in zwei Tönen, davor Rundholzpolter
   saege_f() {
-    const h = an('saege_f'), X = h.x, hz = 0x6d523f, B = h.B; h.rc = 0x8a6d64; h.wand([[0.5, AN.beton], [99, hz, MT.BOARD]], [1, 2, 3]); h.dach(MT.PLATZ, { o: 1.4, g: 0.6, br: 0x54413a }); anD(h, 1, -26, X + 0.5, -0.12, 0.985, 0x54433b, MT.PLATZ, h.R);
+    const h = an('saege_f'), X = h.x, hz = 0x6d523f, B = h.B; h.rc = 0x8a6d64; h.wand([[0.5, AN.beton], [99, hz, MT.BOARD]], [1, 2, 3]); h.dach(MT.TRAPEZ, { o: 1.4, g: 0.6, br: 0x54413a }); anD(h, 1, -26, X + 0.5, -0.12, 0.985, 0x54433b, MT.PLATZ, h.R);
     B.mt(MT.PLAIN); h.wf(B, 0, [[-X, -3], [X, -3], [X, 4.6], [-X, 4.6]], -3.2, 0x2f2622); anSt(h, 20, -X + 0.3, X - 0.3, h.z - 0.2, -3, 4.5, hz, 0.35); anQ(h, -X, -26, 0, 4.4, h.z - 0.5, h.z - 0.3, hz, MT.BOARD);
     for (const q of [-1, 1]) for (const x of [-46, -34, -14, 4, 22, 40]) anD(h, q, x - 1.1, x + 1.1, 0.35, 0.65, 0xc9c6b4, MT.PLAIN); anTor(h, 1, [-40, -20, 20, 44], 5, 4, 0x4a5a50);
     const s = h.T(6713, 4739, 1.04, 9, 7, 4, 5); anPult(s, 3.6, 4.6); s.wand([[99, 0x6a7a70, MT.METAL]]); anPu(s, 0xd3d8da, { o: 0.4 });
@@ -285,7 +305,7 @@ const ANLAGEN = {
     return h.fertig();
   },
   saegeb_f() {
-    const h = an('saegeb_f'), hz = 0x6d523f, a = h.T(6741, 4685, 1.0, 24, 14, 5, 6.8), b = h.T(6750, 4701, 1.24, 19, 16, 7.2, 7.2), c = h.T(6737, 4707, -0.55, 21, 10, 6.4, 6.4); a.rc = 0x96644e; a.wand([[99, hz, MT.BOARD]]); a.dach(MT.PLATZ, { o: 0.8, br: 0x54413a }); anTor(a, 1, [-7, 0, 7], 4.5, 3.6, 0x3a2e28); for (const x of [-8, 0, 8]) anD(a, 1, x - 1, x + 1, 0.35, 0.65, 0xc9c6b4, MT.PLAIN);
+    const h = an('saegeb_f'), hz = 0x6d523f, a = h.T(6741, 4685, 1.0, 24, 14, 5, 6.8), b = h.T(6750, 4701, 1.24, 19, 16, 7.2, 7.2), c = h.T(6737, 4707, -0.55, 21, 10, 6.4, 6.4); a.rc = 0x96644e; a.wand([[99, hz, MT.BOARD]]); a.dach(MT.TRAPEZ, { o: 0.8, br: 0x54413a }); anTor(a, 1, [-7, 0, 7], 4.5, 3.6, 0x3a2e28); for (const x of [-8, 0, 8]) anD(a, 1, x - 1, x + 1, 0.35, 0.65, 0xc9c6b4, MT.PLAIN);
     anFl(b, 0x8f6a55, { o: 0.4, hh: 0.7, br: 0x5a463c }); for (const q of [-7.6, 7.6]) anSt(b, 5, -9, 9, q, -3, 6.8, 0x55605a, 0.35); anQ(b, -9.2, 0, 0, 4, -7.4, -7.1, 0x9a3a30, MT.METAL); anQ(b, 1, 7, 0, 2.4, -4, 3, 0xc79a62, MT.LOG); anQ(b, -8, -2, 0, 2, -2, 4, 0xd0a870, MT.LOG);
     anFl(c, 0xa2473c, { o: 0.3, hh: 0.6, br: 0x7a3a34 }); for (const q of [-4.6, 4.6]) anSt(c, 5, -10, 10, q, -3, 6, 0x55605a, 0.35); return h.fertig();
   },
@@ -346,22 +366,23 @@ const ANLAGEN = {
   hamd_f() { const h = an('hamd_f'), y = 7; mhWand(h); h.wand([[0.7, 0x8d8f8f], [99, 0xa9adac, MT.METAL]]); anFl(h, 0x93b08e, { br: 0x7f8584, hh: 0.8 }); for (const s of [0, 1]) for (const q of [1, 4.2]) anB(h, s, -24, 24, q, 1.7, 22, { f: 0x5f6664 }); for (const s of [2, 3]) for (const q of [1, 4.2]) anB(h, s, -6, 6, q, 1.7, 6, { f: 0x5f6664 }); for (const x of [-18, -14]) anQ(h, x - 0.8, x + 0.8, y + 0.2, y + 0.9, -1, 1, 0xdfe3e4); return h.fertig(); },
   // Schmiedehalle: Satteldach, helle Wände mit grünen Streifen
   hame_f() {
-    const h = an('hame_f'), B = h.B; h.rc = 0x80524a; h.wand([[1, AN.beton], [99, 0xe2e0d6, MT.METAL]]); h.dach(MT.PLATZ, { o: 0.4, g: 0.4, br: 0x5f4a44 }); for (const s of [0, 1, 2, 3]) { const b = h.hb(s), n = Math.round(b / 2.6); B.mt(MT.METAL); for (let i = 0; i < n; i++) { const u = -b + (i + 0.5) * 2 * b / n; h.wf(B, s, [[u - 0.8, 1.2], [u + 0.8, 1.2], [u + 0.8, 14.4], [u - 0.8, 14.4]], 0.08, 0x6f8a76); } } B.mt(MT.PLAIN);
+    const h = an('hame_f'), B = h.B; h.rc = 0x80524a; h.wand([[1, AN.beton], [99, 0xe2e0d6, MT.METAL]]); h.dach(MT.TRAPEZ, { o: 0.4, g: 0.4, br: 0x5f4a44 }); for (const s of [0, 1, 2, 3]) { const b = h.hb(s), n = Math.round(b / 2.6); B.mt(MT.METAL); for (let i = 0; i < n; i++) { const u = -b + (i + 0.5) * 2 * b / n; h.wf(B, s, [[u - 0.8, 1.2], [u + 0.8, 1.2], [u + 0.8, 14.4], [u - 0.8, 14.4]], 0.08, 0x6f8a76); } } B.mt(MT.PLAIN);
     for (const x of [-9, 0, 9]) { const p = h.teil(x, 0, 1, 1, 1, 1); anQ(p, -1.2, 1.2, 20, 22.6, -5, 5, 0x4e4644); } for (const [x, q] of [[-14, 1], [14, 1], [-14, -1], [14, -1]]) anD(h, q, x - 1, x + 1, 0.3, 0.45, 0xd9dcda, MT.PLAIN); anTor(h, 2, [-10, 4], 6, 6, 0x55625c); anTor(h, 0, [-12, 12], 6, 6, 0x55625c); return h.fertig();
   },
   // ---------- Fabriken ----------
   // Maschinenfabrik: vier Hallenschiffe mit Lichtkuppeln, weiße Montagehalle, Bürozeile im Südosten (+x)
   fabrik_f() {
-    const h = an('fabrik_f', 5), w = 0xe9ebec; for (let i = 0; i < 3; i++) { const t = h.teil(-7, -29.5 + i * 19.6, 79, 19.6, 6.2, 8.4); t.rc = i === 1 ? 0x43484f : 0x4d535a; t.wand([[1, AN.beton], [99, w, MT.METAL]], i === 0 ? [1, 2, 3] : [2, 3]); t.dach(MT.PLATZ, { o: 0.05, g: 0.3, br: 0xd4d7d8 }); for (const q of [-1, 1]) for (let k = 0; k < 9; k++) anD(t, q, -36 + k * 8.4, -33.6 + k * 8.4, 0.4, 0.62, 0xdfe6ea, MT.PLAIN); if (!i) anB(t, 1, -36, 36, 2.4, 1.8, 24); }
-    const a = h.teil(-20, 29.6, 53, 19.6, 9, 11.2), b = h.teil(20.5, 29.6, 28, 19.6, 6.2, 8); a.rc = 0xd8dcdf; b.rc = 0x7d8488; for (const t of [a, b]) { t.wand([[1, AN.beton], [99, w, MT.METAL]]); t.dach(MT.PLATZ, { o: 0.3, g: 0.3, br: 0xd4d7d8 }); } anD(a, 1, -18, 18, 0.45, 0.6, 0xf2f6f8, MT.PLAIN); anTor(a, 3, [-4, 5], 5, 5.6, 0xb9c0c4); anB(a, 0, -24, 24, 4.6, 1.8, 16); anTor(b, 0, [-7, 5], 5, 4.6, 0xb9c0c4);
-    const c = mhWand(h.teil(40.5, 0, 12, 77, 7, 7)); c.wand([[1, AN.beton], [99, 0xf0f1f0]]); anFl(c, 0x6b655e, { br: 0xdfe2e2 }); for (const q of [1.2, 4.2]) anB(c, 2, -37, 37, q, 1.8, 32, { f: 0x7d868c }); for (const s of [0, 1]) for (const q of [1.2, 4.2]) anB(c, s, -5, 5, q, 1.8, 4, { f: 0x7d868c }); return h.fertig();
+    const h = an('fabrik_f', 5), w = 0xe9ebec; for (let i = 0; i < 3; i++) { const t = h.teil(-7, -29.5 + i * 19.6, 79, 19.6, 6.2, 8.4); t.rc = i === 1 ? 0x43484f : 0x4d535a; t.wand([[1, AN.beton], [99, w, MT.METAL]], i === 0 ? [1, 2, 3] : [2, 3]); t.dach(MT.TRAPEZ, { o: 0.05, g: 0.3, br: 0xd4d7d8 }); for (const q of [-1, 1]) for (let k = 0; k < 9; k++) anD(t, q, -36 + k * 8.4, -33.6 + k * 8.4, 0.4, 0.62, 0xdfe6ea, MT.PLAIN); if (!i) anB(t, 1, -36, 36, 2.4, 1.8, 24); }
+    const a = h.teil(-20, 29.6, 53, 19.6, 9, 11.2), b = h.teil(20.5, 29.6, 28, 19.6, 6.2, 8); a.rc = 0xd8dcdf; b.rc = 0x7d8488; for (const t of [a, b]) { t.wand([[1, AN.beton], [99, w, MT.METAL]]); t.dach(MT.TRAPEZ, { o: 0.3, g: 0.3, br: 0xd4d7d8 }); } anD(a, 1, -18, 18, 0.45, 0.6, 0xf2f6f8, MT.PLAIN); anTor(a, 3, [-4, 5], 5, 5.6, 0xb9c0c4); anB(a, 0, -24, 24, 4.6, 1.8, 16); anTor(b, 0, [-7, 5], 5, 4.6, 0xb9c0c4);
+    const c = mhWand(h.teil(40.5, 0, 12, 77, 7, 7)); c.wand([[1, AN.beton], [99, 0xf0f1f0]]); anFl(c, 0x6b655e, { br: 0xdfe2e2 }); for (const q of [1.2, 4.2]) anB(c, 2, -37, 37, q, 1.8, 32, { f: 0x7d868c }); for (const s of [0, 1]) for (const q of [1.2, 4.2]) anB(c, s, -5, 5, q, 1.8, 4, { f: 0x7d868c }); anRi(a, 6, 0.3, [0]); anRi(b, 3, 0.3, [0]); anRi(h.teil(-7, -29.5, 79, 19.6, 6.2, 8.4), 8, 0.05, [1]); anLu(a, [-20, -7, 7, 20]); for (let i = 0; i < 3; i++) anLu(h.teil(-7, -29.5 + i * 19.6, 79, 19.6, 6.2, 8.4), [-30, -10, 12, 31]); anLu(b, [-6, 7]);
+    anKl(c, [[-2, -30], [2, -16, 3.4, 2], [-2.5, 2], [1.5, 17, 3.4, 2], [-1, 31]], 7.2); anB(c, 2, -2.4, 2.4, 0.05, 2.9, 3, { f: 0x4d5358, r: 2, at: 0.1 }); h.B.mt(MT.PLAIN); c.ka(h.B, 2, 0, 3, 6, 0.24, 0, 2.2, 0x5c666e); for (const q of [-2.8, 2.8]) c.ka(h.B, 2, q, -1, 0.14, 4, 1.9, 2.04, 0x5c666e); return h.fertig();
   },
   // Bürohaus mit gefalteten hellblauen Blechdächern und gläsernem Eingangsturm (Wand 0 = Straße)
   buero_f() {
     const h = an('buero_f'), w = 0xf3f4f1, rc = 0x9db0bf, gr = 0xa9cdb4, B = h.B;
-    for (const [x, r] of [[-11.5, 0.16], [11.5, -0.16]]) { const t = beTeil(h, x, 1.5, r, 21, 25, 10.4, 12.6); t.rc = rc; mhWand(t); t.wand([[99, w]]); mhWalm(t, -10.5, 10.5, -12.5, 12.5, 10.4, 13, -0.4, 0.4, 0, { m: MT.PLATZ, o: 1, br: 0xc4ccd2 }); for (const s of [0, 1, x < 0 ? 3 : 2]) for (const y of [0.9, 4.1, 7.3]) { const b = t.hb(s) - 0.7, n = s < 2 ? 6 : 8; anB(t, s, -b, b, y, 2.1, n, { f: 0xf6f7f5, t: 0.28 }); B.mt(MT.PLAIN); for (const q of [y - 0.25, y + 2.15]) t.wf(B, s, [[-b, q], [b, q], [b, q + 0.14], [-b, q + 0.14]], 0.12, gr); } }
-    const g = beTeil(h, 0, 13.4, Math.PI / 4, 9.4, 9.4, 13, 13); mhWand(g); g.rc = rc; g.wand([[99, w]]); for (const s of [0, 2]) { anB(g, s, -4.3, 4.3, 0.1, 2.9, 5, { f: 0xf6f7f5, r: 2 }); for (const y of [3.7, 6.9]) anB(g, s, -3.7, 3.7, y, 2.6, 5, { f: 0xf6f7f5, r: 2 }); anB(g, s, -4.4, 4.4, 10.1, 2.7, 5, { f: 0xf6f7f5, r: 2 }); } for (const s of [1, 3]) anB(g, s, -4.2, 4.2, 11, 1.8, 5, { f: 0xf6f7f5 }); mhWalm(g, -4.7, 4.7, -4.7, 4.7, 13, 14.6, -0.05, 0.05, 0, { m: MT.PLATZ, o: 1.3, br: 0xc4ccd2 }); { const p = g.w3(0, 0, 0); B.cone(1.3, 1, 4, p[0], 14.6, p[2], 0xe2eaee, Math.PI / 4); }
-    const f = mhWand(h.teil(-1, -17.5, 38, 17, 4, 4)); f.wand([[99, w]], [1, 2, 3]); anFl(f, 0x8f9496, { br: 0xdfe2e2 }); for (let k = 0; k < 7; k++) anS(f, -17, 17, -7.6 + k * 2.2, -6.2 + k * 2.2, 4.3, 0.4); anB(f, 1, -17, 17, 1.4, 1.4, 14); for (const [i, c] of [[-1, 0x8cc05a], [0, 0x3b3f44], [1, 0xf2f3f1]].entries()) { const x = 9 + i * 2, p = h.w3(x, 0, 21); B.cyl(0.05, 0.06, 7, 5, p[0], 0, p[2], 0xd8dcdc); anQ(h, x + 0.06, x + 1.2, 3.4, 6.9, 20.98, 21.02, c[1]); } return h.fertig();
+    for (const [x, r] of [[-11.5, 0.16], [11.5, -0.16]]) { const t = beTeil(h, x, 1.5, r, 21, 25, 10.4, 12.6); t.rc = rc; mhWand(t); t.wand([[99, w]]); mhWalm(t, -10.5, 10.5, -12.5, 12.5, 10.4, 13, -0.4, 0.4, 0, { m: MT.TRAPEZ, o: 1, br: 0xc4ccd2 }); for (const s of [0, 1, x < 0 ? 3 : 2]) for (const y of [0.9, 4.1, 7.3]) { const b = t.hb(s) - 0.7, n = s < 2 ? 6 : 8; anB(t, s, -b, b, y, 2.1, n, { f: 0xf6f7f5, t: 0.28 }); B.mt(MT.PLAIN); for (const q of [y - 0.25, y + 2.15]) t.wf(B, s, [[-b, q], [b, q], [b, q + 0.14], [-b, q + 0.14]], 0.12, gr); } }
+    const g = beTeil(h, 0, 13.4, Math.PI / 4, 9.4, 9.4, 13, 13); mhWand(g); g.rc = rc; g.wand([[99, w]]); for (const s of [0, 2]) { anB(g, s, -4.3, 4.3, 0.1, 2.9, 5, { f: 0xf6f7f5, r: 2 }); for (const y of [3.7, 6.9]) anB(g, s, -3.7, 3.7, y, 2.6, 5, { f: 0xf6f7f5, r: 2 }); anB(g, s, -4.4, 4.4, 10.1, 2.7, 5, { f: 0xf6f7f5, r: 2 }); } for (const s of [1, 3]) anB(g, s, -4.2, 4.2, 11, 1.8, 5, { f: 0xf6f7f5 }); mhWalm(g, -4.7, 4.7, -4.7, 4.7, 13, 14.6, -0.05, 0.05, 0, { m: MT.TRAPEZ, o: 1.3, br: 0xc4ccd2 }); { const p = g.w3(0, 0, 0); B.cone(1.3, 1, 4, p[0], 14.6, p[2], 0xe2eaee, Math.PI / 4); }
+    const f = mhWand(h.teil(-1, -17.5, 38, 17, 4, 4)); f.wand([[99, w]], [1, 2, 3]); anFl(f, 0x8f9496, { br: 0xdfe2e2 }); for (let k = 0; k < 7; k++) anS(f, -17, 17, -7.6 + k * 2.2, -6.2 + k * 2.2, 4.3, 0.4); anB(f, 1, -17, 17, 1.4, 1.4, 14); for (const [i, c] of [[-1, 0x8cc05a], [0, 0x3b3f44], [1, 0xf2f3f1]].entries()) { const x = 9 + i * 2, p = h.w3(x, 0, 21); B.cyl(0.05, 0.06, 7, 5, p[0], 0, p[2], 0xd8dcdc); anQ(h, x + 0.06, x + 1.2, 3.4, 6.9, 20.98, 21.02, c[1]); } for (const q of [0, 2]) { B.mt(MT.PLAIN); g.ka(B, q, 0, 3.12, 6.4, 0.22, 0, 1.9, 0xc4ccd2); } anKl(f, [[-15, -6.5], [15.5, 6]], 4.2); return h.fertig();
   },
   // Schreinerei: flache Halle unter dunklem Blechdach mit sieben Reihen aufgeständerter Module, verglaste Ecke zur Straße (x entlang des Firsts nach Süden, −z = Straße)
   schrein_f() {
@@ -594,10 +615,14 @@ const ANLAGEN = {
   },
   // Tankstelle an der Straße nach Norden: weißes Flachdach auf Stützen über den Zapfsäulen, dahinter Laden und Werkstatt (Wand 1 = Straße)
   tank_f() {
-    const h = an('tank_f', 4), B = h.B, w = 0xefece4, gl = { k: null, f: 0xe9e9e6 }; anQ(h, -4.9, 7.1, 4.35, 5, -6.9, 0.5, 0xf4f4f2); anP(h, -4.8, 7, -6.8, 0.4, 5.02, 0xf2f3f2); for (const x of [-0.9, 3.1]) anQ(h, x - 0.03, x + 0.03, 5.02, 5.06, -6.8, 0.4, 0xb9bcbd); anQ(h, -4.8, 7, 5.02, 5.06, -3.2, -3.1, 0xb9bcbd);
+    const h = an('tank_f', 4), B = h.B, w = 0xefece4, gl = { k: null, f: 0xe9e9e6 }; anQ(h, -4.9, 7.1, 4.35, 5, -6.9, 0.5, 0xf4f4f2); anP(h, -4.8, 7, -6.8, 0.4, 5.02, 0xf2f3f2);
+    // Vordach: Blende dunkelblau über Türkis, unten geripptes Blech
+    anQ(h, -4.94, 7.14, 4.33, 4.62, -6.94, 0.54, 0x5cc4b0); anQ(h, -4.95, 7.15, 4.62, 5.01, -6.95, 0.55, 0x323b70); h.fl(B, [h.w3(-4.9, 4.31, -6.9), h.w3(7.1, 4.31, -6.9), h.w3(7.1, 4.31, 0.5), h.w3(-4.9, 4.31, 0.5)], 0xb0a196);
+    for (let i = 0; i < 40; i++) { const x = -4.8 + i * 0.3; h.fl(B, [h.w3(x, 4.27, -6.85), h.w3(x + 0.15, 4.27, -6.85), h.w3(x + 0.15, 4.27, 0.45), h.w3(x, 4.27, 0.45)], 0xe0d0c2); }
+    for (const x of [-0.9, 3.1]) anQ(h, x - 0.03, x + 0.03, 5.02, 5.06, -6.8, 0.4, 0xb9bcbd); anQ(h, -4.8, 7, 5.02, 5.06, -3.2, -3.1, 0xb9bcbd);
     for (const x of [-2.6, 4.8]) anQ(h, x - 0.17, x + 0.17, -2, 4.4, -3.4, -3.05, 0xdfe1e2, MT.PLAIN, B, false); anQ(h, -3.4, 5.6, -1, 0.16, -3.85, -2.6, 0xb5b3ad); for (const x of [-0.6, 2.8]) { anQ(h, x - 0.5, x + 0.5, 0.16, 1.9, -3.5, -2.95, 0xf1f1ee); for (const z of [-3.52, -2.93]) anQ(h, x - 0.36, x + 0.36, 1.2, 1.65, z - 0.01, z + 0.01, 0x26343c); anQ(h, x - 0.5, x + 0.5, 1.9, 2.1, -3.55, -2.9, 0x3d6d9a); for (const q of [-0.42, 0.42]) anQ(h, x + q - 0.05, x + q + 0.05, 0.5, 1.5, -3.6, -2.85, 0x22262a); }
-    for (const [x, z] of [[-3.2, -5.4], [1.1, -5.4], [5.4, -5.4], [-3.2, -1], [1.1, -1], [5.4, -1]]) anQ(h, x - 0.35, x + 0.35, 4.3, 4.35, z - 0.35, z + 0.35, 0xfff8e2);
-    const k = h.teil(1.2, 4.4, 7, 6, 4.5, 6.8); k.rc = 0x8f6252; k.wand([[99, w]]); k.dach(MT.BIBER, { o: 0.4, g: 0.25, br: 0x6e5a48 }); anB(k, 1, -2.9, 0.9, 0.5, 2.1, 3, { f: 0xdfe1e2 }); k.to(1, 2.1, 1.1, 2.3, 0x8d9aa2, { gl: 1, m: MT.PLAIN }); k.ka(B, 1, 0, 2.8, 6.6, 0.55, 0, 0.12, 0x3d6d9a); k.kamin(-1.6, 1, 0.7, 1.2, 0xb9a596);
+    for (const [x, z] of [[-3.2, -5.4], [1.1, -5.4], [5.4, -5.4], [-3.2, -1], [1.1, -1], [5.4, -1]]) anQ(h, x - 0.35, x + 0.35, 4.2, 4.27, z - 0.35, z + 0.35, 0xfff8e2);
+    const k = h.teil(1.2, 4.4, 7, 6, 4.5, 6.8); k.rc = 0x8f6252; k.wand([[99, w]]); k.dach(MT.BIBER, { o: 0.4, g: 0.25, br: 0x6e5a48 }); anB(k, 1, -2.9, 0.9, 0.5, 2.1, 3, { f: 0xdfe1e2 }); k.to(1, 2.1, 1.1, 2.3, 0x8d9aa2, { gl: 1, m: MT.PLAIN }); k.ka(B, 1, 0, 3, 6.6, 0.5, 0, 0.13, 0x323b70); k.ka(B, 1, 0, 2.7, 6.6, 0.3, 0, 0.12, 0x5cc4b0); k.kamin(-1.6, 1, 0.7, 1.2, 0xb9a596);
     const g = mhWand(h.teil(-6.8, 3.2, 7.6, 6.2, 5, 5)); g.wand([[99, w]]); anFl(g, 0xa8483e, { o: 0.35, br: 0x8d3a32, hh: 0.4 }); for (const u of [-1.9, 1.7]) { g.to(1, u, 3, 3.1, 0xc9cfd2, { m: MT.METAL }); g.ka(B, 1, u, 1.4, 2.6, 0.5, 0.1, 0.13, 0x33424a); } beF(g, 1, [-1.9, 1.7], 3.7, 1.4, 0.7, gl); beF(g, 2, [0], 1.4, 1.4, 1.1, gl); beF(g, 3, [-1.4, 1.4], 1.4, 1.2, 1.1, gl);
     { const p = h.P(6761, 5212.4); anQ(h, p[0] - 0.12, p[0] + 0.12, -1.5, 5.2, p[1] - 0.8, p[1] + 0.8, 0xf1f1ee); for (const q of [-1, 1]) { anQ(h, p[0] + q * 0.13 - 0.01, p[0] + q * 0.13 + 0.01, 4.2, 5, p[1] - 0.65, p[1] + 0.65, 0x3d6d9a); for (const y of [1.7, 2.45, 3.2]) anQ(h, p[0] + q * 0.13 - 0.01, p[0] + q * 0.13 + 0.01, y, y + 0.5, p[1] - 0.6, p[1] + 0.6, 0x20262a); } } return h.fertig();
   },

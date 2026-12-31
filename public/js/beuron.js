@@ -694,8 +694,14 @@ const BEURON_ORT = {
   },
   // Bauernhaus Nr. 2 mit Quergiebel und Schopf
   ziegel2_o() {
-    const h = beH(25.3, 20.2, 3.2, 9.1, 0, BE.alt), B = h.B, w = 0xeee6d6, z = 0x5a3a2a, a = h.teil(2.1, 3.7, 20.8, 12.6, 3.2, 9.1), q = h.teil(7, -3.9, 12.6, 11.4, 5.1, 9.1, 0, true); h.tief = 4; for (const t of [a, q]) t.tief = 4; a.wand([[-0.6, 0xc4b69c, MT.STONE], [99, w]]); a.dach(MT.ROOF_R, { o: 0.6, g: 0.4 }); q.wand([[2.2, w], [99, 0x7a5a42, MT.BOARD]], [2, 0, 1]); q.dach(MT.ROOF_R, { o: 0.6, g: 0.5, ein: 1 });
-    beR(a, 0, beN(6, -8.6, 8.6), [0.5], 1.05, 1.4, { k: 0xb0a084, s: 0x4a6a4a }); for (const s of [2, 3]) { beR(a, s, [-3.6, 0, 3.6], [0.5], 1.05, 1.4, { k: 0xb0a084, s: 0x4a6a4a }); beR(a, s, [-1.6, 1.6], [3.9], 0.95, 1.3, { k: 0xb0a084 }); } B.mt(MT.BOARD); q.ka(B, 2, 0, -1.6, 4, 3.7, 0, 0.12, 0x6b3f2c); B.mt(MT.PLAIN); beF(q, 2, [-3.8, 3.8], 0.5, 1, 1.2, { k: 0xb0a084 });
+    const h = beH(25.3, 20.2, 3.2, 9.1, 0, BE.alt), B = h.B, w = 0xeee6d6, z = 0x5a3a2a, a = h.teil(2.1, 3.7, 20.8, 12.6, 3.2, 9.1), q = h.teil(6.9, -6.4, 7.6, 11, 5.1, 8.3, 0, true), gr = 0xb9b7b1; h.tief = 4; for (const t of [a, q]) t.tief = 4; q.rc = 0xb5aeaa; a.wand([[-0.6, 0xc4b69c, MT.STONE], [99, w]], [0, 1, 3]);
+    a.wand([[2.5, 0xf0ede6], [5.6, 0x8f857c, MT.BOARD], [99, 0xdcd1b6]], [2]); a.dach(MT.ROOF_R, { o: 0.6, g: 0.4 }); q.wand([[0.7, gr], [2.7, 0xdb9474], [3, gr], [99, 0x73523f, MT.BOARD]]); q.dach(MT.ROOF_R, { o: 0.6, g: 0.5, ein: 1 });
+    beR(a, 0, beN(6, -8.6, 8.6), [0.5], 1.05, 1.4, { k: 0xb0a084, s: 0x4a6a4a }); for (const s of [3]) { beR(a, s, [-3.6, 0, 3.6], [0.5], 1.05, 1.4, { k: 0xb0a084, s: 0x4a6a4a }); beR(a, s, [-1.6, 1.6], [3.9], 0.95, 1.3, { k: 0xb0a084 }); } beF(q, 2, [-3.4, 0, 3.4], 1.4, 1, 1, { k: 0xb0a084 });
+    // Straßengiebel (+x): Heutor im First, Bretter, rotes Tor; am Flügel Backstein zwischen Betonpfeilern mit Glasbausteinen, offene Luken
+    B.mt(MT.BOARD); for (const u of [-0.85, 0.85]) a.ka(B, 2, u, 5.6, 0.14, 1.9, 0, 0.12, 0x6e5644); a.ka(B, 2, -0.75, 5.7, 0.7, 1.9, 0, 0.1, 0xa06a48); a.ka(B, 2, 4.35, -1.6, 3.1, 4, 0, 0.1, 0x9a5046); B.mt(MT.PLAIN);
+    a.wf(B, 2, [[-0.4, 5.7], [0.8, 5.7], [0.8, 7.7], [-0.4, 7.7]], 0.06, 0x17130f); beF(a, 2, [-3.2], 1.2, 1.1, 0.8, { k: 0xd8d2c4, r: 1 });
+    for (const u of [-3.6, -1.2, 1.3, 3.6]) q.ka(B, 0, u, -1.6, 0.3, 4.6, 0, 0.08, gr); for (const u of [-2.9, -2, -0.4, 0.5, 2.1, 3]) q.ka(B, 0, u, 1.9, 0.75, 0.7, 0, 0.06, 0x9aa8ac);
+    for (const [u, w2] of [[-1.5, 2.2], [2.2, 1.2]]) q.wf(B, 0, [[u - w2 / 2, 3.3], [u + w2 / 2, 3.3], [u + w2 / 2, 4.8], [u - w2 / 2, 4.8]], 0.05, 0x17130f);
     { const t = h.teil(-10.4, 0.4, 4.6, 7.6, [4.0, 2.7], 4.2, -3.6); t.tief = 3; t.wand([[99, 0x8a6a4c, MT.BOARD]]); t.dach(MT.ROOF_R, { o: 0.4, g: 0.3 }); } { const t = mhWand(h.teil(-2.2, -5.9, 7, 6.6, 1.7, 1.7)); t.tief = 3; t.wand([[1.7, 0x8a6a4c, MT.BOARD]]); beFlach(t, -3.5, 3.5, -3.3, 3.3, 1.7, 0x7a4a38); } h.kamin(0, 4, 0.9, 1.3, 0x9a5a45);
     return h.fertig();
   },
@@ -838,6 +844,6 @@ const BEURON_FERN = {
   scheuer_o: { w: 0x5e5148, m: MT.BOARD, d: MT.ROOF_G, q: [[-9, 0, 13.4, 6, 4.8, 8, 1], [9, 0, 13.4, 6, 4.8, 8, 1]] }, feuerw_o: { rc: BE.alt, w: 0xf1ece0 }, forst_o: { rc: 0xd0a890, w: 0x6b3a26, m: MT.SCHINDEL, s: 2.7, k: 0xeed79c, e: 3, f: 11.4 }, bruecke_o: { rc: BE.alt, w: 0xb79a62, m: MT.SCHINDEL, tief: 0.4 },
   jaeger_o: { w: 0x4a2a24, m: MT.BOARD, s: -3.3, k: 0xd6d2ca, d: MT.ROOF, tief: 8, L: 23, T: 12.4, cx: 0.4, cz: 2.5, q: [[16.4, 3.95, 9.2, 9.3, 4.4, 7, 0, [[-3.3, 0xd6d2ca], [-0.35, 0xf3efe6, MT.FACH], [99, 0xb26a42, MT.BOARD]]]] }, jscheune_o: { w: 0x5a3a2a, m: MT.BOARD, tief: 4 }, jgarten_o: { w: 0x6b4a34, m: MT.BOARD, tief: 3, T: 5, cz: 0.4, q: [[4.1, -1.5, 8, 6.8, 1.9, 3.5, 1]] }, trafo_o: { rc: BE.alt, w: 0xf1ede6 }, steg_o: { leer: 1 },
   hof_o: { rc: 0xffc9a0, w: 0xf5f1e6 }, hofs_o: { rc: BE.alt, w: 0x4a372c, m: MT.BOARD, L: 11.8, cx: -2.6, q: [[5.9, 0.6, 5.2, 7, 2.5, 5.2]] }, hofh_o: { w: 0x5a4a3e, m: MT.BOARD, d: MT.ROOF_G },
-  ziegel_o: { rc: BE.alt, w: 0xf4f1e9, T: 11.4, cz: -0.7 }, ziegel2_o: { rc: BE.alt, w: 0xeee6d6, L: 20.8, T: 12.6, cx: 2.1, cz: 3.7, q: [[7, -3.9, 12.6, 11.4, 5.1, 9.1, 1]] }, zback_o: { rc: 0xb8b890, w: 0xefeade }, zkapelle_o: { rc: BE.alt, w: 0xefd9a2 }, zschopf_o: { w: 0xa58a68, m: MT.LOG }, ziegel3_o: { rc: BE.alt, w: 0xf1ece0 },
+  ziegel_o: { rc: BE.alt, w: 0xf4f1e9, T: 11.4, cz: -0.7 }, ziegel2_o: { rc: BE.alt, w: 0xeee6d6, L: 20.8, T: 12.6, cx: 2.1, cz: 3.7, q: [[6.9, -6.4, 7.6, 11, 5.1, 8.3, 1]] }, zback_o: { rc: 0xb8b890, w: 0xefeade }, zkapelle_o: { rc: BE.alt, w: 0xefd9a2 }, zschopf_o: { w: 0xa58a68, m: MT.LOG }, ziegel3_o: { rc: BE.alt, w: 0xf1ece0 },
 };
 const STADT = { ...FRIDINGEN, ...ANLAGEN, ...MUEHLHEIM, ...BEURON, ...BEURON_ORT, ...BURGEN }, STADT_FERN = { ...FRIDINGEN_FERN, ...ANLAGEN_FERN, ...MUEHLHEIM_FERN, ...BEURON_FERN };
