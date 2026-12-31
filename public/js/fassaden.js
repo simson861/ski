@@ -13,7 +13,7 @@
 //     t: Tore und Türen [Art, Lage, Breite, Höhe, Farbe, Extras]   Art: b gerade, r Rundbogen, k abgeschrägte Ecken, v Vitrine
 //     h: Fachwerk [von, bis, links, rechts, Extras]   Höhen und Anteile; reicht bis unter das Dach, wenn bis = 99
 //     w: andere Wandfarbe [von, bis, links, rechts, Farbe]
-//     b: Balkone [links, rechts, Höhe, Tiefe, Farbe, Extras], k: Vorbauten [links, rechts, von, bis, Tiefe, Farbe], g: Grün [links, rechts, von, bis, Farbe, vor]
+//     b: Balkone [links, rechts, Höhe, Tiefe, Farbe, Extras], k: Vorbauten [links, rechts, von, bis, Tiefe, Farbe, { la: 1 } = Laube mit Treppe], g: Grün [links, rechts, von, bis, Farbe, vor]
 // Türen und Tore stehen auf dem Boden an ihrer Stelle (an der Straße am Hang).
 // Alle Höhen zählen in Metern ab dem Boden vor der Mitte dieser Seite. Extras überschreiben r, s, fc, k (Flügel), b (Blumenkasten) usw.
 const FASSADEN = {
@@ -242,7 +242,7 @@ const FASSADEN = {
   bb15: { at: [[6659, 5577]], w: 0xdfd6ba, r: 0xf0ead6, rb: 0.08, O: { f: [[1.9, 1, 1.15, [0.2, 0.5, 0.8], { ro: 0.3 }]], t: [['b', 0.65, 1, 1.4, 0x6a4a34]] } },
   bb16: { at: [[6656, 5595]], w: 0xe0d59e, s: 0x9a8a68, r: 0, sd: [[-1.2, 0.8, 12.8, 13.4, 4.4, 4.4, 9.4, 1], [2.6, 3.7, 12.6, 6.9, 5.7, 5.7, 9.9]],
     O: { w: [[0, 4.3, 0.56, 1, 0xd9d2bd]], f: [[6.8, 0.7, 0.9, [0.4]], [3.7, 0.8, 1.1, [0.11, 0.27, 0.43]], [1.1, 0.9, 1.15, [0.1, 0.44]], [3, 0.8, 0.8, [0.78], { zu: 0x9b978c }]], t: [['b', 0.27, 1.05, 2.15, 0x5a4634, { g: 1 }], ['b', 0.67, 2.4, 2.6, 0x9b978c], ['b', 0.9, 2.2, 2.6, 0x9b978c]], h: [[0, 4.3, 0.56, 1, { k: 'o', p: 2.4, bk: 0x7d7364, gf: 0xd9d2bd }]] } },
-  bb17: { at: [[6657, 5619]], alle: 1, w: 0xddd3a6, bk: 0x54302a, gf: 0xeee8d8, r: 0, N: { h: [[2.4, 99, 0, 1]], f: [[3.2, 0.8, 0.95, [0.3]]], k: [[0.52, 0.96, 0, 2.7, 1.6, 0x7a4a30]] }, O: { f: [[2.7, 0.75, 0.95, 3]], t: [['b', 0.34, 2.7, 2.1, 0x7d4230], ['b', 0.72, 2.7, 2.1, 0x7d4230]] } },
+  bb17: { at: [[6657, 5619]], alle: 1, w: 0xddd3a6, bk: 0x54302a, gf: 0xeee8d8, r: 0, N: { h: [[2.4, 99, 0, 1]], f: [[3.2, 0.8, 0.95, [0.3]]], k: [[0.4, 0.97, 0, 3.3, 1.7, 0x6a3a26, { la: 1 }]] }, O: { f: [[2.7, 0.75, 0.95, 3]], t: [['b', 0.34, 2.7, 2.1, 0x7d4230], ['b', 0.72, 2.7, 2.1, 0x7d4230]] } },
   bb18: { at: [[6648, 5622]], w: 0xeadfbb, s: 0x7a3a2a, r: 0, O: { f: [[3.1, 1, 1.15, [0.26, 0.7]]], t: [['v', 0.5, 4.2, 1.9, 0x6a4434, { y: 0.4 }], ['b', 0.93, 1.05, 2.15, 0x6a4434, { g: 1 }]] } },
   bb19: { at: [[6644, 5640]], w: 0xd3d6d7, r: 0xe9ebec, rb: 0.08, O: { f: [[5.7, 1.6, 1.15, [0.88], { ro: 0.3 }], [5.7, 1.1, 1.15, [0.4, 0.62], { ro: 0.3 }], [3.2, 1.6, 1.15, [0.4], { ro: 0.4 }], [3.2, 1.1, 1.15, [0.66]], [1, 1.1, 1.1, [0.38], { ro: 0.8 }]], t: [['b', 0.56, 1.2, 2.2, 0x55473c, { g: 1 }], ['b', 0.86, 3.2, 2.2, 0x6a4a38]] } },
   // ---- Donaustraße, Nordseite von der Kreuzung zur Brücke
@@ -491,8 +491,19 @@ function fassadeWand(Z, e, P, nn, detail) {
   P = P0;
   // Anbauten gehören zur Wand, in der ihre Mitte liegt (die vorderste)
   const mein = (a, b) => { const u = s.u0 + (a + b) / 2 * s.B; return s.E.find((q) => u >= q.u0 - 0.01 && u <= q.u1 + 0.01) === e; };
+  // offene Holzlaube mit Treppe (links hinauf): Podest, Pfosten, helle Brüstung, Ziegeldach
+  const laube = (a, b, y0, y1, ti, c) => {
+    if (detail) return;
+    const p = y0 + 1.1, m = a + 1.1, st = 5; quader(m, b, y0 - 0.8, p, 0, ti, 0xb9b2a4, MT.PLASTER);
+    for (let i = 0; i < st; i++) quader(a + (m - a) * i / st, m, y0 - 0.8, y0 + 1.1 * (i + 1) / (st + 1), 0.15, ti - 0.1, 0xa9a59b, MT.PLAIN);
+    for (const t of [m, (m + b) / 2, b - 0.13]) quader(t, t + 0.13, p, y1, ti - 0.14, ti, c, MT.PLAIN);
+    quader(m, b, p + 0.1, p + 0.95, ti - 0.09, ti - 0.04, 0xe9e6dc, MT.BOARD); quader(b - 0.08, b - 0.03, p + 0.1, p + 0.95, 0.05, ti, 0xe9e6dc, MT.BOARD); quader(m, b, p + 0.95, p + 1.03, ti - 0.13, ti, c, MT.PLAIN);
+    quader(m - 0.1, b + 0.1, y1, y1 + 0.14, 0, ti + 0.05, c, MT.PLAIN);
+    const l = m - 0.35, q = b + 0.35, o = y1 + 0.95, u = y1 + 0.08, v = ti + 0.4; Q(R, P0(l, u, v), P0(q, u, v), P0(q, o, 0.02), P0(l, o, 0.02), [nn[0] * 0.5, 0.86, nn[2] * 0.5], 0x8a4636, MT.ROOF_R);
+    quader(l, q, u - 0.1, u, v - 0.06, v, c, MT.PLAIN);
+  };
   for (const b of S.b || []) if (mein(b[0], b[1])) balkon(b);
-  for (const [a, b, y0, y1, ti, c] of S.k || []) if (mein(a, b)) quader(U(a), U(b), y0 + d - 0.8, y1 + d, 0, ti, c, MT.PLASTER);
+  for (const [a, b, y0, y1, ti, c, x] of S.k || []) if (mein(a, b)) { if (x && x.la) laube(U(a), U(b), y0 + d, y1 + d, ti, c); else quader(U(a), U(b), y0 + d - 0.8, y1 + d, 0, ti, c, MT.PLASTER); }
   for (const q of S.g || []) if (mein(q[0], q[1])) gruen(q);
   // Vorbau in beiden Stufen
   function quader(a, b, y0, y1, v0, v1, c, m) { if (detail) return; const rx = [nn[2], 0, -nn[0]]; quad(B, P(a, y0, v1), P(b, y0, v1), P(b, y1, v1), P(a, y1, v1), nn, c, m); quad(B, P(a, y1, v1), P(b, y1, v1), P(b, y1, v0), P(a, y1, v0), [0, 1, 0], 0xb0a89c, 0); quad(B, P(a, y0, v0), P(a, y0, v1), P(a, y1, v1), P(a, y1, v0), [-rx[0], 0, -rx[2]], c, m); quad(B, P(b, y0, v1), P(b, y0, v0), P(b, y1, v0), P(b, y1, v1), rx, c, m); }

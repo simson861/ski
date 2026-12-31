@@ -36,6 +36,10 @@ Object.assign(Maps, {
       p += 2; for (let i = 0; i < nb; i++, p += 3) T.b.push([X + (D[p] + 0.5) / 2, Z + (D[p + 1] + 0.5) / 2, (D[p + 2] >> 4) * 0.15, (D[p + 2] & 15) / 5]);
       const na = u16(p); p += 2; for (let i = 0; i < na; i++, p += 3) autos.push([X + (D[p] + 0.5) / 2, Z + (D[p + 1] + 0.5) / 2, (D[p + 2] >> 3) / 31 * Math.PI, D[p + 2] & 7]);
     }
+    if (M.id === 'donautal' || M.id === 'fridingen') { // von Hand ergänzt (kleines.js)
+      const um = M.id === 'donautal' ? (q) => q : friUm;
+      if (typeof ORT_DAZU !== 'undefined') { for (const q of ORT_DAZU.baum) { const [x, z] = um(q); bx.push(x); bz.push(z); bh.push(q[2]); br.push(q[3]); bf.push(q[4]); } for (const q of ORT_DAZU.auto) autos.push([...um(q), q[2], q[3]]); }
+    }
     const nB = bx.length, art = new Uint8Array(nB);
     // Nadelbaum: dunkel und deutlich höher als breit; sonst Laubbaum
     for (let i = 0; i < nB; i++) art[i] = (bf[i] === 3 || bf[i] === 5) && bh[i] > br[i] * 3.5 && bh[i] > 7 || bf[i] && bh[i] > br[i] * 6 && bh[i] > 9 ? 0 : 3;

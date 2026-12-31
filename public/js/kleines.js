@@ -12,10 +12,19 @@ const ALTFRID = (() => {
   for (const p of [[5460, 4781], [5496, 4760], [5512, 4732], [5402, 4742], [5418, 4752], [5436, 4760], [5426, 4736], [5446, 4744], [5466, 4752], [5452, 4726], [5470, 4732], [5486, 4738], [5440, 4708], [5462, 4708], [5482, 4714]]) L.push([...p, 't']);
   for (const p of [[5496, 4676], [5486, 4666], [5474, 4657], [5448, 4694], [5456, 4692]]) L.push([...p, 'm']); return L;
 })();
+// Mäuerchen mit Geländer und Blumenkästen zwischen Fahrbahn und Parkstreifen: Linienzug, je 2,5 m ein Stück
+const STRASSENGEL = [[[6675.5, 5554], [6671, 5598], [6666.5, 5627], [6663.4, 5640]]];
+const gelStuecke = () => { const L = []; for (const z of STRASSENGEL) { let rest = 0, n = 0; for (let i = 0; i < z.length - 1; i++) { const [a, b] = z[i], [c, d] = z[i + 1], l = Math.hypot(c - a, d - b); let t = rest; for (; t < l; t += 2.5) L.push([a + (c - a) * t / l, b + (d - b) * t / l, n++ % 3]); rest = t - l; } } return L; };
+// Bäume [x, z, Höhe, Radius, Farbe] und geparkte Autos [x, z, Winkel, Lack], die in den Daten aus dem Luftbild fehlen (bodenPrep hängt sie an)
+const ORT_DAZU = {
+  baum: [[6667.6, 5599.5, 6.2, 2.1, 3], [6664.6, 5617.5, 5.8, 2, 3], [6660.6, 5640, 6, 2.2, 3]],
+  auto: [[6666.6, 5605, 1.668, 0], [6665.4, 5611.5, 1.668, 5], [6663.7, 5627, 1.668, 1], [6662.3, 5634.6, 1.7, 2]],
+};
 const KLEIN = {
+  gel: gelStuecke(), ortstafel: [[6643.5, 5662]],
   // Freibad: Planschbecken, Spielgerät im Sand, Sonnenschirme am Kiosk (Zusatz: Farbe)
   plansch: [[5884.7,6088.8]], spiel: [[5886.7,6122.4]],
-  schirm: [[7955.6,4820,0x2a4f9a], [7953.4,4842.6,0x2a4f9a], [7951.4,4849,0x2a4f9a], [5962,6118,0xf3f1ea], [5969.5,6120,0xf3f1ea], [5973.5,6118,0xf3f1ea], [5971,6124.5,0xf3f1ea], [5967,6126.5,0xf3f1ea], [5963.5,6124,0xd9694a], [5960,6128.5,0xf3f1ea], [5957.5,6131,0xf3f1ea], [5955.5,6132.8,0xd9694a]],
+  schirm: [[6657.2,5628.6,0x2a4f9a], [6658.2,5624.8,0x2a4f9a], [7955.6,4820,0x2a4f9a], [7953.4,4842.6,0x2a4f9a], [7951.4,4849,0x2a4f9a], [5962,6118,0xf3f1ea], [5969.5,6120,0xf3f1ea], [5973.5,6118,0xf3f1ea], [5971,6124.5,0xf3f1ea], [5967,6126.5,0xf3f1ea], [5963.5,6124,0xd9694a], [5960,6128.5,0xf3f1ea], [5957.5,6131,0xf3f1ea], [5955.5,6132.8,0xd9694a]],
   // Info-Pavillon an der Donauversickerung, Spielplatz am Berggasthof
   pavillon: [[6577.6,6899.2]], kletter: [[7961,4818.5]],
   // Altfridingen: w überwachsener Randwall, t Schutthügel eines Turms oder Hauses, m Mauerbrocken
@@ -86,6 +95,16 @@ const _kv = new THREE.Vector3();
 const KL_FEST = { plansch: -0.67, spiel: 0.28, schirm: 0.55, pavillon: 4.155, kletter: 0 }; // feste Drehung statt Ausrichtung zur Straße
 const kleinSchirm = (k, x, z, r, c, y = 0) => { k.cy(0.035, 0.035, 2.3, 6, x, y, z, 0xd8d8d4); k.geo(new THREE.ConeGeometry(r, 0.55, 8), c, MT.PLAIN, x, y + 2.45, z, 0, 0, 0); };
 const KLEIN_BAU = {
+  gel(k, h, n) { // Betonsockel, Geländer aus Rohr, Kästen auf der Seite der Parkplätze (−z); im Winter Tannengrün statt Blumen
+    const c = 0x46564e, w = S3.G.season === 'winter'; k.bx(2.52, 0.34, 0.24, 0, 0, 0, 0xb4b0a6); k.bx(2.52, 0.05, 0.3, 0, 0.34, 0, 0xc4c0b6);
+    k.bx(2.52, 0.06, 0.06, 0, 1.2, 0, c); k.bx(2.52, 0.04, 0.04, 0, 0.78, 0, c); k.bx(0.06, 0.86, 0.06, -1.2, 0.36, 0, c); if (n === 2) return;
+    k.bx(1.5, 0.2, 0.24, 0.05, 0.92, -0.16, 0x5c4433);
+    for (let i = 0; i < 9; i++) { const q = (h * 13 + i * 0.37 + n * 0.21) % 1, b = !w && i % 2; k.geo(new THREE.IcosahedronGeometry(b ? 0.11 : 0.16, 0), b ? [0xc8203a, 0xe0527a, 0xd8342c, 0xf0ece4][Math.floor(q * 4)] : w ? 0x2c4a30 : 0x44702f, b ? MT.PLAIN : MT.LAUB, -0.6 + i * 0.165, 1.16 + q * 0.1 + (b ? 0.05 : 0), -0.18 + (q - 0.5) * 0.12, q * 3, q * 5, 0); }
+  },
+  ortstafel(k) { // Sammelwegweiser im roten Rahmen
+    const r = 0xc02a2a; for (const x of [-0.85, 0.85]) k.bx(0.12, 2.5, 0.12, x, 0, 0, r); k.bx(1.82, 0.1, 0.12, 0, 2.42, 0, r);
+    for (const [y, c] of [[1.95, r], [1.55, 0x2f6fae], [1.15, r]]) { k.bx(1.58, 0.32, 0.05, 0, y, 0, c); k.bx(1.1, 0.06, 0.01, 0.1, y + 0.13, 0.03, 0xf2f0ea); }
+  },
   wall(k, h, art) { // Zahl der Steine nach Zufall, halb im Boden
     const mo = [0x465029, 0x4f5732, 0x3f4826][Math.floor(h * 3) % 3], S = (n, r, y) => { for (let i = 0; i < n; i++) { const a = (h * 9 + i * 2.4) % 6.28, q = r * (0.35 + ((h * 31 + i * 7) % 5) / 8), s = 0.4 + ((h * 17 + i * 3) % 4) * 0.14; k.bx(s * 1.3, s * 0.8, s, Math.cos(a) * q * (art === 'w' ? 1.6 : 1), y - (art === 't' ? q * 0.3 : 0), Math.sin(a) * q * (art === 'w' ? 0.4 : 1), i % 3 ? 0xa39c8c : 0x8d8a72, MT.PLAIN, 0.3 * Math.sin(i * 3), a, 0.25 * Math.cos(i * 5)); } };
     if (art === 't') { k.cy(1.6, 4.2, 1.9, 9, 0, -0.7, 0, mo); S(9, 2.6, 0.95); } else if (art === 'm') { k.bx(3, 2, 0.9, 0, -0.7, 0, 0xaea695, MT.STONE, 0, 0, 0.04); k.bx(1.4, 1, 0.85, -0.6, 1.2, 0, 0xaea695, MT.STONE, 0, 0, -0.06); S(5, 1.8, 0); } else { k.geo(new THREE.CylinderGeometry(1.7, 1.8, 6.6, 7), mo, MT.PLAIN, 0, -0.75, 0, 0, 0, Math.PI / 2); S(7, 1.9, 0.6); }
@@ -297,7 +316,7 @@ Object.assign(S3, {
       if (an) {
         const [d, t] = distSeg(x, z, s[0], s[1], s[2], s[3]), px = s[0] + (s[2] - s[0]) * t, pz = s[1] + (s[3] - s[1]) * t; let nx = x - px, nz = z - pz, l = Math.hypot(nx, nz);
         if (l < 0.3) { l = Math.hypot(s[2] - s[0], s[3] - s[1]) || 1; nx = -(s[3] - s[1]) / l; nz = (s[2] - s[0]) / l; } else { nx /= l; nz /= l; }
-        const min = s[4] + (art === 'bus' ? 0.9 : art === 'weiser' ? 0.7 : 1.3); if (d < min) { x = px + nx * min; z = pz + nz * min; } ry = Math.atan2(-nx, -nz);
+        const min = s[4] + (art === 'bus' ? 0.9 : art === 'weiser' ? 0.7 : art === 'gel' ? 0.45 : 1.3); if (d < min) { x = px + nx * min; z = pz + nz * min; } ry = Math.atan2(-nx, -nz);
       }
       if (art === 'bank' && zu != null) ry = Math.PI - zu * Math.PI / 180;
       else if (!an) { const gx = th(this.G, x + 8, z) - th(this.G, x - 8, z), gz = th(this.G, x, z + 8) - th(this.G, x, z - 8); ry = Math.hypot(gx, gz) > 0.4 ? Math.atan2(-gx, -gz) : hash01(Math.round(x), Math.round(z), 5) * 6.28; }
