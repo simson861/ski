@@ -50,6 +50,7 @@ const Maps = {
     for (const r of M.rails) for (let k = 0; k < r.length - 1; k++) addSeg(r[k][0], r[k][1], r[k + 1][0], r[k + 1][1], 4);
     // Feldwege (M.tracks, nur Bild: Bodentextur, Straßenband, keine Begleit- und Füllbäume darauf): eigenes Raster, die
     // Simulation kennt sie nicht
+    if (WEG_OHNE[M.id] && M.tracks) M.tracks = M.tracks.filter((t) => { const n = t.length; return !WEG_OHNE[M.id].some(([x, z]) => Math.hypot((t[1] + t[n - 2]) / 2 - x, (t[2] + t[n - 1]) / 2 - z) < 6); });
     M.trackGrid = { GS, gn, cells: new Map() };
     for (const t of M.tracks || []) for (let k = 3; k + 1 < t.length; k += 2) {
       const sg = [t[k - 2], t[k - 1], t[k], t[k + 1], TRACK_W / 2];

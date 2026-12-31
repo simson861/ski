@@ -3,7 +3,7 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
-  { v: '3.24.0', items: [
+  { v: '3.25.0', items: [
     '📷 Rund 80 Häuser in Fridingen entlang der Durchgangsstraße, der Donau und am südlichen Ortsrand tragen jetzt ihre echte Fassade: Farben, Fenster, Tore, Läden und Balkone nach 360-Grad-Straßenfotos',
     '🌤️ Hauswände im Schatten sind im Sommer heller und nicht mehr gelblich, weil die besonnte Straße sie mit anleuchtet',
     '🏗️ Neu nach Fotos: das Holzhaus mit Glasgiebel und Balkon, das weiße Gebäude mit der Glasfront am Ortsrand, die Kläranlage mit ihren bewachsenen Türmen, der Steuerstand am Sägewerk, dazu Tankstellendach und der alte Stadel an der Ziegelhütte',
@@ -11,6 +11,11 @@ const CHANGELOG = [
     '🧱 Behoben: Bei manchen Häusern im Donautal fehlte ein Stück Wand, sodass man hindurchsehen konnte',
     '🏠 Balkone mit Stabgeländer, durch das man hindurchsieht, und Rollläden, die mal ganz, mal halb unten sind',
     '🧹 Aufgeräumt: Einige Häuser im Donautal standen doppelt ineinander, das ist behoben',
+  ] },
+  { v: '3.24.0', items: [
+    '🏘️ Die Bahnhofstraße und die Donaustraße in Fridingen sehen jetzt aus wie beim Durchfahren: über 60 Häuser haben nach Straßenbildern ihre echten Farben, Fenster, Läden, Scheunentore, Garagen und Eingänge bekommen',
+    '🏠 Das Eckhaus an der Kreuzung steht in seiner richtigen Form da: zwei Flügel mit Giebeln, lange Dachgauben, Balkone an der Ecke und rote Vordächer',
+    '🌊 Auch die Häuserzeile am Oberen Damm entlang der Donau ist nachgebaut',
   ] },
   { v: '3.23.0', items: [
     '🪟 Fenster mit echter Tiefe: Laibung, Rahmen, Flügel und Sprossen, dahinter Vorhänge und Zimmer, im Glas spiegeln sich Himmel und Umgebung. Abends brennt nicht mehr überall Licht, sondern nur dort, wo jemand zu Hause ist',
