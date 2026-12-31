@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.25.0', items: [
+    '🏘️ Mühlheim nach Straßenbildern: Die Kreuzung unter dem Oberen Tor und die Wohnstraße in der Unterstadt sehen jetzt aus wie beim Durchfahren. Über 50 Häuser haben ihre echten Farben, Dächer, Fenster, Balkone, Rollläden und Garagen',
+    '🪨 Vor den Gärten stehen die richtigen Zäune: Steinkörbe, Holzlatten, Granitpalisaden, Findlinge, Sandsteinmauern und geschnittene Hecken, dazu die Tellerlampen auf ihren roten Masten',
+    '🌷 Fridingen: Geländer mit Blumenkästen an der Bahnhofstraße, Straßenbäume, geparkte Autos, der große Wegweiser im roten Rahmen und die Holzlaube am Fachwerkhaus',
+  ] },
   { v: '3.24.0', items: [
     '🏘️ Die Bahnhofstraße und die Donaustraße in Fridingen sehen jetzt aus wie beim Durchfahren: über 60 Häuser haben nach Straßenbildern ihre echten Farben, Fenster, Läden, Scheunentore, Garagen und Eingänge bekommen',
     '🏠 Das Eckhaus an der Kreuzung steht in seiner richtigen Form da: zwei Flügel mit Giebeln, lange Dachgauben, Balkone an der Ecke und rote Vordächer',

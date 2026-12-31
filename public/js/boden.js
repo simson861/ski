@@ -38,7 +38,8 @@ Object.assign(Maps, {
     }
     if (M.id === 'donautal' || M.id === 'fridingen') { // von Hand ergänzt (kleines.js)
       const um = M.id === 'donautal' ? (q) => q : friUm;
-      if (typeof ORT_DAZU !== 'undefined') { for (const q of ORT_DAZU.baum) { const [x, z] = um(q); bx.push(x); bz.push(z); bh.push(q[2]); br.push(q[3]); bf.push(q[4]); } for (const q of ORT_DAZU.auto) autos.push([...um(q), q[2], q[3]]); }
+      if (typeof ORT_DAZU !== 'undefined') { for (const q of ORT_DAZU.baum) { const [x, z] = um(q); bx.push(x); bz.push(z); bh.push(q[2]); br.push(q[3]); bf.push(q[4]); } for (const q of ORT_DAZU.auto) autos.push([...um(q), q[2], q[3]]);
+        for (const [h, P] of ORT_DAZU.hecke) for (let i = 0; i < P.length - 1; i++) { const [a, b] = um(P[i]), [c, d] = um(P[i + 1]), l = Math.hypot(c - a, d - b), n = Math.ceil(l / 9); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = a + (c - a) * t, z = b + (d - b) * t, tk = (z >> 8) * 256 + (x >> 8); if (!tile.has(tk)) tile.set(tk, { h: [], b: [] }); tile.get(tk).h.push([x, z, l / n + 0.3, 0.9, h, Math.atan2(d - b, c - a)]); } } }
     }
     const nB = bx.length, art = new Uint8Array(nB);
     // Nadelbaum: dunkel und deutlich höher als breit; sonst Laubbaum
