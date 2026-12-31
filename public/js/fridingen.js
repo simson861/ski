@@ -34,6 +34,9 @@ function fhClip(P, Q) {
   return P;
 }
 
+// Balkenfarbe wie an verwittertem Holz in der Sonne: etwas heller und weniger satt als die Farbkarte
+function fhHolz(c) { const r = c >> 16, g = (c >> 8) & 255, b = c & 255, m = (r + g + b) / 3, f = (v) => Math.min(255, Math.round((v * 0.8 + m * 0.2) * 1.22 + 6)); return (f(r) << 16) | (f(g) << 8) | f(b); }
+
 class FHaus {
   // rc: Dachfarbe als Tönung der roten Ziegel (sonst PAL.snow = unverändert), siehe matRoof in scene.js
   // L × T Grundfläche, e Traufhöhe (Zahl oder [−z, +z]), f Firsthöhe, v Lage des Firsts quer (z)
@@ -96,6 +99,7 @@ class FHaus {
   drin(s, u, y) { const P = this.um(s); return P.every((a, i) => { const b = P[(i + 1) % P.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (u - a[0])) / l > 0.12; }); }
   // Balken von a nach b ([u, y]) der Breite w, am Wandumriss abgeschnitten
   ba(s, a, b, w, color, off = 0.05) {
+    color = fhHolz(color);
     const du = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(du, dy) || 1, nu = -dy / l * w / 2, ny = du / l * w / 2;
     return this.wf(this.B, s, fhClip([[a[0] - nu, a[1] - ny], [b[0] - nu, b[1] - ny], [b[0] + nu, b[1] + ny], [a[0] + nu, a[1] + ny]], this.um(s)), off, color);
   }
@@ -138,12 +142,17 @@ class FHaus {
     for (const u of Array.isArray(us) ? us : [us]) {
       const kb = o.kb ?? 0.13, n = o.n ?? 2, r = o.r ?? 2, at = o.at;
       if (o.k != null) { this.B.mt(MT.PLAIN); if (o.b) this.wf(this.B, s, this.bogen(u, y - kb, w + kb * 2, h + kb * 2, o.b), 0.08, o.k, at); else this.ka(this.B, s, u, y - kb, w + kb * 2, h + kb * 2, 0, 0.08, o.k, at); }
+      if (!o.b) { // eckiges Fenster: eine Fläche, Laibung, Rahmen und Scheiben zeichnet der Fenster-Shader
+        const q = this.p(s, u, y, 0.13, at), a = u - w / 2, b = u + w / 2, A = this.p(s, a, y, 0.13, at), E = this.p(s, b, y, 0.13, at), O = this.p(s, u, y, 1.13, at);
+        this.W.win(A, E, this.p(s, b, y + h, 0.13, at), this.p(s, a, y + h, 0.13, at), [O[0] - q[0], 0, O[2] - q[2]], o.f ?? FH.rahmen, w, h, fenArt(n, Math.min(r, 6)), hash01(Math.round(u * 20) + s * 900, Math.round(y * 20), Math.round(this.x * 40 + this.ox * 7)));
+      } else {
       this.B.mt(MT.PLAIN); this.wf(this.B, s, this.bogen(u, y, w, h, o.b), 0.11, o.f ?? FH.rahmen, at);
       const t = Math.min(0.07, w * 0.08), gw = (w - t * (n + 1)) / n, top = o.b ? h - (o.b === 1 ? w / 2 : w * 0.17) : h, gh = (top - t * (r + 1)) / r;
       this.W.mt(MT.PLAIN);
       for (let i = 0; i < n; i++) for (let k = 0; k < r; k++) { const a = u - w / 2 + t + i * (gw + t), c = y + t + k * (gh + t); this.wf(this.W, s, [[a, c], [a + gw, c], [a + gw, c + gh], [a, c + gh]], 0.15, PAL.win, at); }
       if (o.b) { const c = this.bogen(u, y, w - t * 2, h - t, o.b).slice(2); this.wf(this.W, s, c, 0.15, PAL.win, at); }
-      if (o.si !== 0) this.ka(this.B, s, u, y - 0.1, w + 0.24, 0.08, 0, 0.2, o.si ?? o.k ?? 0xcfc8ba, at);
+      }
+      if (o.si !== 0) { this.ka(this.B, s, u, y - 0.1, w + 0.24, 0.08, 0, 0.2, o.si ?? o.k ?? 0xcfc8ba, at); if (!o.bl) { this.R.mt(MT.SCHNEE); this.wf(this.R, s, [[u - w / 2 - 0.1, y - 0.03], [u + w / 2 + 0.1, y - 0.03], [u + w / 2 + 0.06, y + 0.07], [u - w / 2 - 0.06, y + 0.07]], 0.22, PAL.snow, at); const S = (e, yy, of) => this.p(s, u + e, yy, of, at), k = w / 2 + 0.06; this.fl(this.R, [S(-k, y + 0.07, 0.22), S(k, y + 0.07, 0.22), S(k, y + 0.1, 0.13), S(-k, y + 0.1, 0.13)], PAL.snow); this.R.mt(MT.PLAIN); } }
       if (o.s != null) for (const q of [-1, 1]) {
         const lw = w * 0.52, lu = u + q * (w / 2 + (o.k != null ? kb : 0.02) + lw / 2 + 0.02);
         this.B.mt(MT.BOARD); this.ka(this.B, s, lu, y - 0.04, lw, h + 0.08, 0.02, 0.12, o.s, at); this.B.mt(MT.PLAIN);
@@ -187,20 +196,25 @@ class FHaus {
         R.mt(m); this.fl(R, quad([W(x0, T(yt), zt), W(x1, T(yt), zt), W(x1, T(this.f), this.v), W(x0, T(this.f), this.v)]), c);
         B.mt(MT.BOARD); this.fl(B, quad([W(x1, yt, zt), W(x0, yt, zt), W(x0, this.f, this.v), W(x1, this.f, this.v)]), PAL.woodD); B.mt(MT.PLAIN);
         if (kurz) continue;
+        if (ze) { const O = W(0, 0, q), N0 = W(0, 0, 0), aus = [O[0] - N0[0], O[2] - N0[2]]; this.wulst(W(x0, T(ye), ze), W(x1, T(ye), ze), aus, m0, 0.24); }
         R.mt(m); this.fl(R, quad([W(x0, ye + 0.02, ze), W(x1, ye + 0.02, ze), W(x1, T(ye), ze), W(x0, T(ye), ze)]), c);
         if (!o.rinne) B.tube([W(x0, ye + 0.05, ze + q * 0.07), W(x1, ye + 0.05, ze + q * 0.07)], 0.08, 0x5b5148, 5);
       }
       B.mt(MT.PLAIN);
-      for (const [x, k] of [[a, -1], [b, 1]]) { if (o.ein === k) continue; const P = [W(x, ye - 0.08, ze), W(x, T(ye), ze), W(x, T(this.f), this.v), W(x, this.f - 0.12, this.v)]; this.fl(B, (q > 0) === (k > 0) ? P.slice().reverse() : P, br); this.fl(B, (q > 0) === (k > 0) ? P : P.slice().reverse(), br); }
+      for (const [x, k] of [[a, -1], [b, 1]]) { if (o.ein === k) continue; { const O = W(k, 0, 0), N0 = W(0, 0, 0); this.wulst(W(x, T(ye), ze), W(x, T(this.f), this.v), [O[0] - N0[0], O[2] - N0[2]], 0, 0.18); } const P = [W(x, ye - 0.08, ze), W(x, T(ye), ze), W(x, T(this.f), this.v), W(x, this.f - 0.12, this.v)]; this.fl(B, (q > 0) === (k > 0) ? P.slice().reverse() : P, br); this.fl(B, (q > 0) === (k > 0) ? P : P.slice().reverse(), br); }
     }
     R.mt(MT.PLAIN); return this;
+  }
+  wulst(a, b, aus, st, d) { // Schnee an einer Dachkante (schneeWulst in models.js)
+    const R = this.R; _col.set(PAL.snow); const c = [_col.r, _col.g, _col.b];
+    schneeWulst((p, q, r, N) => { [p, q, r].forEach((k, i) => { R.pos.push(k[0], k[1], k[2]); R.nor.push(...N[i]); R.col.push(...c); R.mats.push(MT.SCHNEE); }); }, a, b, aus, st, d, hash01(Math.round(a[0] * 9), Math.round(a[2] * 9), 5));
   }
   hoehe(z) { return z > this.v ? this.f - (this.f - this.e[1]) * (z - this.v) / (this.z - this.v) : this.f - (this.f - this.e[0]) * (this.v - z) / (this.z + this.v); }
   // Gauben auf der Dachseite s (0/1): Schleppgaube mit flacherem Dach. us Mitten, w Breite, y Unterkante, h Höhe vorn
   ga(s, us, w, y, h, o = {}) {
     const q = s ? -1 : 1, e = this.e[s ? 0 : 1], hz = this.z - q * this.v, m = (this.f - e) / hz, md = o.md ?? 0.32, at = (this.f - y) / m + q * this.v, d = h / (m - md), c = o.c ?? FH.weiss, yb = y + h + md * d;
     for (const u of us) {
-      const a = u - w / 2, b = u + w / 2, P = (uu, yy, off) => this.p(s, uu, yy, off, at);
+      const a = u - w / 2, b = u + w / 2, P = (uu, yy, off) => this.p(s, uu, yy, off, at); { const O = P(u, 0, 1), N0 = P(u, 0, 0); this.wulst(P(a - 0.15, y + h - md * 0.25 + 0.14, 0.25), P(b + 0.15, y + h - md * 0.25 + 0.14, 0.25), [O[0] - N0[0], O[2] - N0[2]], md, 0.18); }
       this.B.mt(MT.PLASTER); this.fl(this.B, [P(a, y, 0), P(b, y, 0), P(b, y + h, 0), P(a, y + h, 0)], c);
       this.fl(this.B, [P(a, y, 0), P(a, y + h, 0), P(a, yb, -d)], c); this.fl(this.B, [P(b, y, 0), P(b, yb, -d), P(b, y + h, 0)], c);
       const t = 0.14, ov = 0.25, y1 = y + h - md * ov;
@@ -234,7 +248,7 @@ function fhBahnhof(o = {}) {
   const mats = [[0.9, 0xb9a986, MT.STONE], [4.35, t, MT.STONE], [7.75, sch, MT.SCHINDEL], [99, br, MT.BOARD]];
   h.wand(mats); h.dach(MT.ROOF_G, { o: 1.1, g: 0.9, br: 0x8a7a58, l: [1, -4.25, 4.25] });
   for (let s = 0; s < 4; s++) { const b = h.hb(s); h.ka(B, s, 0, 0.8, b * 2 + 0.3, 0.14, 0, 0.14, 0xc4b490); h.ka(B, s, 0, 4.3, b * 2 + 0.2, 0.18, 0, 0.14, sd); h.ka(B, s, 0, 7.72, b * 2 + 0.2, 0.2, 0, 0.12, 0x8a7d58); for (let i = 0; i < b * 2 / 0.7 - 1; i++) h.ka(B, s, -b + 0.5 + i * 0.7, 7.45, 0.18, 0.28, 0, 0.1, 0x8a7d58); }
-  const bog = (H, s, u, w, hh, tuer) => { H.wf(B, s, H.bogen(u, 0.9, w + 0.75, hh + 0.4, 1), 0.06, zg); H.wf(B, s, [[u - w / 2 - 0.4, 0.9], [u + w / 2 + 0.4, 0.9], [u + w / 2 + 0.4, 0.9 + hh - w / 2], [u - w / 2 - 0.4, 0.9 + hh - w / 2]], 0.07, t); if (tuer) H.to(s, u, w, hh, 0x5a3626, { y: 0.9, b: 1, k: sd, gl: 1, t: 1 }); else H.fe(s, [u], 1.9, w, hh - 1.0, { f: FH.rahmen, k: sd, kb: 0.14, b: 1, n: 2, r: 2 }); };
+  const bog = (H, s, u, w, hh, tuer) => { H.wf(B, s, H.bogen(u, 0.9, w + 0.75, hh + 0.4, 1), 0.06, zg); H.wf(B, s, [[u - w / 2 - 0.4, 0.9], [u + w / 2 + 0.4, 0.9], [u + w / 2 + 0.4, 0.9 + hh - w / 2], [u - w / 2 - 0.4, 0.9 + hh - w / 2]], 0.07, t); if (tuer) H.to(s, u, w, hh, 0x5a3626, { y: 0.9, b: 1, k: sd, gl: 1, t: 1 }); else H.fe(s, [u], 1.35, w, hh - 0.45, { f: FH.rahmen, k: sd, kb: 0.14, b: 1, n: 2, r: 2 }); };
   // Vorplatz: vorgezogener Mittelbau mit Quergiebel
   const m = h.teil(0, h.z - 1.8, 4.2, 7.9, 10.4, 13.6, 0, true); m.wand(mats.slice(0, 3).concat([[99, sch, MT.SCHINDEL]]), [3]); m.dach(MT.ROOF_G, { g: 0.9, o: 0.7, br: 0x9a8c66 }); // Wand 3 liegt bei +z
   { const vz = 3, k = m; k.ka(B, vz, 0, 4.3, 8.0, 0.18, 0, 0.14, sd); k.ka(B, vz, 0, 7.72, 8.0, 0.2, 0, 0.12, 0x8a7d58); bog(k, vz, -1.05, 1.45, 3.0); bog(k, vz, 1.05, 1.45, 3.2, 1); k.fe(vz, [-1.0, 1.0], 5.3, 0.85, 1.5, fe); k.fe(vz, [-0.45, 0.45], 9.2, 0.72, 1.35, { f: FH.rahmen, k: 0x8f866a, kb: 0.1 }); B.mt(MT.BOARD); for (const u of [-1.15, 1.15]) k.ka(B, vz, u, 9.15, 0.4, 1.45, 0.02, 0.12, lad); B.mt(MT.PLAIN); for (const u of [-3.6, 3.6]) limbBox(B, k.p(vz, u, 9.6, 0.05), k.p(vz, u, 10.6, 0.75), 0.14, 0.14, 0x8a7a58); for (let i = 0; i < 3; i++) { const p = k.p(vz, 0.6, 0, 1.0 - i * 0.3); B.box(3.4, 0.3, 0.7, p[0], i * 0.3, p[2], sd); } h.lights.push([1.05, 3.6, h.z + 1.2, 7]); }
@@ -245,16 +259,16 @@ function fhBahnhof(o = {}) {
     for (const u of [-4.2, 0, 4.2]) limbBox(B, h.p(s, u, (u ? 10.3 : 12.3), 0.05), h.p(s, u, (u ? 11.1 : 13.4), 0.8), 0.14, 0.14, 0x8a7a58); }
   // Bahnsteigdach auf Eisenkonsolen, Uhr
   { const z = -h.z; B.mt(MT.METAL); h.fl(B, [[5.8, 3.95, z - 2.6], [-8.4, 3.95, z - 2.6], [-8.4, 4.4, z], [5.8, 4.4, z]], 0x6d6a64); h.fl(B, [[-8.4, 3.9, z - 2.6], [5.8, 3.9, z - 2.6], [5.8, 4.35, z], [-8.4, 4.35, z]], 0x55524d); B.mt(MT.PLAIN); h.R.mt(MT.SNOW); h.fl(h.R, [[5.8, 4.05, z - 2.6], [-8.4, 4.05, z - 2.6], [-8.4, 4.5, z], [5.8, 4.5, z]], PAL.snow); h.R.mt(MT.PLAIN); for (const x of [-8.1, -4.4, 0, 4.4]) { B.tube([[x, 2.6, z - 0.05], [x, 3.9, z - 2.3]], 0.05, 0x3a3a3c, 5); } h.lights.push([-4, 3.5, z - 1.4, 8], [2.5, 3.5, z - 1.4, 8]); }
-  h.kamin(-5.2, 0.6, 0.8, 1.0, 0x9a5a45); h.kamin(6.4, 0.6, 0.75, 2.2, 0x9a8a70);
+  h.kamin(-5.2, 0.6, 0.8, 1.0, 0xb8603a); h.kamin(6.4, 0.6, 0.75, 2.2, 0x5e5248);
   return h.fertig();
 }
 
 const FRIDINGEN = {
   // Rathaus, Kirchplatz 2 (1870er): zwei Geschosse mit Sandsteingliederung, Mansarde, Dachreiter. −z = Platzseite, +x = Norden
   rathaus() {
-    const L = 24.35, T = 12.05, h = new FHaus(L, T, 9.9, 15.8), w = 0xf0ead8, s = 0xd3c6a4, B = h.B, R = h.R, dk = 0x4b2c20;
+    const L = 24.35, T = 12.05, h = new FHaus(L, T, 9.9, 15.8), w = 0xf3f1ec, s = 0xbdb19a, B = h.B, R = h.R, dk = 0x4b2c20;
     h.um = (q) => { const b = h.hb(q); return [[-b, -2], [b, -2], [b, 9.9], [-b, 9.9]]; };
-    h.wand([[1.3, 0xa89a78, MT.STONE], [9.9, w]]);
+    h.wand([[1.3, 0xaba291, MT.STONE], [9.9, w]]);
     for (let q = 0; q < 4; q++) {
       const b = h.hb(q);
       h.ka(B, q, 0, 1.2, b * 2 + 0.2, 0.18, 0, 0.12, s); h.ka(B, q, 0, 5.35, b * 2 + 0.2, 0.22, 0, 0.14, s); h.ka(B, q, 0, 6.05, b * 2 + 0.2, 0.18, 0, 0.12, s); h.ka(B, q, 0, 9.55, b * 2 + 0.5, 0.35, 0, 0.3, s);
@@ -433,7 +447,7 @@ const FRIDINGEN = {
   },
   // Katholisches Gemeindehaus, Unterer Damm 1 (Jugendstil): Walmdach, Quergiebel mit Zierfachwerk, Eingangsloggia. −z = Straße
   gemeindehaus() {
-    const c = 0xeee4bf, h = new FHaus(17, 12.4, 10.6, 17.6), B = h.B, R = h.R, g = 0xa9aeb6, gr = FH.schiefer, o = { k: 0xbdb7a4, kb: 0.12, f: FH.rahmen, n: 4, r: 2 };
+    const c = 0xeee4bf, h = new FHaus(17, 12.4, 10.6, 17.6), B = h.B, R = h.R, g = 0xa9aeb6, gr = 0x43443c, o = { k: 0xd6cfb6, kb: 0.12, f: FH.rahmen, n: 4, r: 2 };
     // Hauptbau um 1,45 nach +z versetzt (die Grundfläche schließt den Quergiebel ein)
     const m = h.teil(0, 1.45, 17, 12.4, 10.6, 10.6); m.wand([[1.7, g], [99, c]]);
     R.mt(MT.ROOF_R); { const z0 = 1.45, x = 8.5 + 0.7, z = 6.2 + 0.7, y = 10.2, a = [[-x, y, z0 - z], [x, y, z0 - z], [x, y, z0 + z], [-x, y, z0 + z]], p = [-2.9, 17.6, z0], q = [2.9, 17.6, z0]; h.fl(R, [a[1], a[0], p, q], PAL.snow); h.fl(R, [a[3], a[2], q, p], PAL.snow); h.fl(R, [a[2], a[1], q], PAL.snow); h.fl(R, [a[0], a[3], p], PAL.snow); B.mt(MT.BOARD); h.fl(B, a, 0x8a7358); B.mt(MT.PLAIN); } R.mt(MT.PLAIN);
@@ -482,8 +496,8 @@ const FRIDINGEN = {
   },
   // Zehntscheuergasse 1: rot-weißes Fachwerk, hoher Westgiebel, Treppenturm, Gauben, verglastes Scheunentor. +z = Gasse, −z = Mittlere Gasse
   zehnt1() {
-    const h = new FHaus(17.3, 10.35, 7.7, 14.6), r = 0x7d382c, w = 0xf6f4ee, B = h.B, fe = { f: FH.rahmen, k: 0xcaa24a, kb: 0.06 };
-    h.wand([[2.45, 0xb4b7b9], [99, w]]); h.dach(MT.ROOF_R, { br: 0x6b2f26, g: 0.55 });
+    const h = new FHaus(17.3, 10.35, 7.7, 14.6), r = 0x84463c, w = 0xf6f4ee, B = h.B, fe = { f: FH.rahmen, k: 0xdedcd6, kb: 0.06 };
+    h.wand([[2.45, 0xb4b7b9], [99, w]]); h.rc = 0xa89a98; h.dach(MT.ROOF_R, { br: 0x6b2f26, g: 0.55 });
     // Westgiebel (Wand 3) wie auf dem Foto: Fensterpaare rechts, Einzelfenster links
     h.fa(3, 2.5, 5.0, '/\\./.\\.\\', r, { k: 8, b: 0.25 }); h.fa(3, 5.1, 7.7, '\\./\\/..\\', r, { k: 8, b: 0.25 }); h.fa(3, 7.8, 10.2, '/\\/.\\/\\', r, { k: 6, b: 0.25 }); h.fa(3, 10.3, 12.5, '/.\\/', r, { r: 2, k: 4 }); h.fa(3, 12.6, 14.4, 'XX', r, { r: 2, b: 0.14 });
     h.fe(3, [-2.9], 3.3, 0.9, 1.4, fe); h.fe(3, [1.9, 2.75], 3.3, 0.66, 1.35, fe); h.fe(3, [-2.9], 5.9, 0.9, 1.4, fe); h.fe(3, [1.6, 2.45], 5.9, 0.66, 1.35, fe); h.fe(3, [-1.9, 0.6, 2.3], 8.4, 0.75, 1.35, fe); h.fe(3, [0.3], 11.1, 0.45, 0.8, fe); h.fe(3, [-3.4, 3.2], 0.7, 0.9, 1.35, { f: FH.rahmen });
@@ -501,17 +515,17 @@ const FRIDINGEN = {
   },
   // Zehntscheuergasse 2: kleines Eckhaus, Fachwerk auf Bruchstein, grünes Tor, Wandbilder der Narrenzunft. +z = Osten, +x = Norden
   zehnt2() {
-    const h = new FHaus(9.5, 5.9, 6.9, 10.9), r = 0x6a4326, w = 0xead9b4, B = h.B, fe = { f: FH.rahmen, k: 0x3a251a, kb: 0.1 }; h.rc = 0xc4cccc;
-    h.wand([[2.2, 0xcbb98f, MT.STONE], [99, w]]); h.dach(MT.ROOF_R, { br: 0x4a261e, g: 0.7, o: 0.5 });
+    const h = new FHaus(9.5, 5.9, 6.9, 10.9), r = 0x6a4326, w = 0xead9b4, B = h.B, fe = { f: FH.rahmen, k: 0x3a251a, kb: 0.1 }; h.rc = 0x857a70;
+    h.wand([[2.2, 0xc6bba4, MT.STONE], [99, w]]); h.dach(MT.DACH, { br: 0x4a261e, g: 0.7, o: 0.5 });
     // Ostseite: u von links (Süden, u < 0) nach rechts (Norden)
     h.fa(0, 2.3, 4.45, '..\\.\\|', r, { u: [-3.4, 3.4], r: 2, b: 0.2 }); h.fa(0, 4.5, 6.85, '/|.\\\\/.', r, { r: 2, b: 0.2 });
     h.fe(0, [-2.3], 2.95, 0.5, 1.1, fe); h.fe(0, [2.55], 2.95, 1.0, 1.3, fe); h.fe(0, [-2.2], 5.4, 0.7, 0.95, fe); h.fe(0, [2.75], 5.45, 1.0, 1.0, fe); h.fe(0, [-3.1], 3.9, 0.3, 0.3, { ...fe, n: 1, r: 1, si: 0 });
-    for (const [y, hh] of [[2.45, 1.95], [4.62, 1.85]]) { h.ka(B, 0, -0.75, y, 1.7, hh, 0, 0.09, 0xe6dcc0); h.wf(B, 0, [[-1.2, y + 0.2], [-0.75, y + 0.2], [-0.65, y + hh * 0.75], [-0.95, y + hh * 0.9], [-1.3, y + hh * 0.7]], 0.12, 0xb9b2a0); h.wf(B, 0, [[-0.45, y + 0.15], [-0.1, y + 0.15], [-0.05, y + hh * 0.8], [-0.25, y + hh * 0.92], [-0.5, y + hh * 0.75]], 0.12, 0xa29a88); }
-    h.to(0, -1.0, 2.1, 2.05, 0x4c8a62, { k: r, t: 1 }); h.ka(B, 0, 2.3, 0.85, 1.35, 1.2, 0, 0.09, 0xe9e2d0); B.mt(MT.BOARD); h.ka(B, 0, 2.3, 0.95, 1.15, 1.0, 0.09, 0.14, 0x3f7f58); B.mt(MT.PLAIN);
+    for (const [y, hh] of [[2.45, 1.95], [4.62, 1.85]]) { h.ka(B, 0, -0.75, y, 1.7, hh, 0, 0.09, 0xe6dcc0); h.wf(B, 0, [[-1.2, y + 0.2], [-0.75, y + 0.2], [-0.65, y + hh * 0.75], [-0.95, y + hh * 0.9], [-1.3, y + hh * 0.7]], 0.12, 0xd2cab6); h.wf(B, 0, [[-0.45, y + 0.15], [-0.1, y + 0.15], [-0.05, y + hh * 0.8], [-0.25, y + hh * 0.92], [-0.5, y + hh * 0.75]], 0.12, 0xc4bba6); }
+    h.to(0, -1.0, 2.1, 2.05, 0x6d9a80, { k: r, t: 1 }); h.ka(B, 0, 2.3, 0.85, 1.35, 1.2, 0, 0.09, 0xe9e2d0); B.mt(MT.BOARD); h.ka(B, 0, 2.3, 0.95, 1.15, 1.0, 0.09, 0.14, 0x5f9076); B.mt(MT.PLAIN);
     // Nordgiebel mit Schopfdach über dem Fachwerkgeschoss
     h.fa(2, 4.5, 6.7, '/./\\.\\', r, { r: 2, b: 0.17, k: 6 }); h.fa(2, 7.1, 8.8, '/..\\', r, { r: 1, b: 0.16 }); h.fa(2, 8.8, 10.7, 'XX', r, { r: 0, b: 0.13 });
-    h.R.mt(MT.ROOF_R); h.fl(h.R, [h.p(2, -3.2, 6.65, 0.75), h.p(2, 3.2, 6.65, 0.75), h.p(2, 3.0, 7.1, 0.02), h.p(2, -3.0, 7.1, 0.02)], h.rc); h.R.mt(MT.PLAIN); for (const u of [-2.4, -0.8, 0.8, 2.4]) { const a = h.p(2, u, 5.9, 0.05), b = h.p(2, u, 6.6, 0.6); limbBox(B, a, b, 0.12, 0.12, 0x3a251a); }
-    h.fe(2, [-1.35], 5.25, 0.7, 0.85, fe); h.fe(2, [1.35], 5.3, 0.5, 0.75, fe); h.fe(2, [-0.7], 7.5, 0.6, 0.65, { f: FH.rahmen }); h.fe(2, [-1.4, 0.7], 2.95, 0.9, 1.0, { f: FH.rahmen }); h.to(2, 2.2, 1.0, 2.15, 0x5b2d1d, { k: 0xd8cfbb, gl: 1 }); B.mt(MT.BOARD); h.ka(B, 2, -0.9, 0.95, 1.1, 1.05, 0.02, 0.12, 0x1f7a4c); B.mt(MT.PLAIN);
+    h.R.mt(MT.DACH); h.fl(h.R, [h.p(2, -3.2, 6.65, 0.75), h.p(2, 3.2, 6.65, 0.75), h.p(2, 3.0, 7.1, 0.02), h.p(2, -3.0, 7.1, 0.02)], h.rc); h.R.mt(MT.PLAIN); for (const u of [-2.4, -0.8, 0.8, 2.4]) { const a = h.p(2, u, 5.9, 0.05), b = h.p(2, u, 6.6, 0.6); limbBox(B, a, b, 0.12, 0.12, 0x3a251a); }
+    h.fe(2, [-1.35], 5.25, 0.7, 0.85, fe); h.fe(2, [1.35], 5.3, 0.5, 0.75, fe); h.fe(2, [-0.7], 7.5, 0.6, 0.65, { f: FH.rahmen }); h.fe(2, [-1.4, 0.7], 2.95, 0.9, 1.0, { f: FH.rahmen }); h.to(2, 2.2, 1.0, 2.15, 0x5b2d1d, { k: 0xd8cfbb, gl: 1 }); B.mt(MT.BOARD); h.ka(B, 2, -0.9, 0.95, 1.1, 1.05, 0.02, 0.12, 0x4a8a68); B.mt(MT.PLAIN);
     h.fe(3, [0], 5.2, 0.8, 1.0, fe); h.kamin(-2.2, -0.6, 0.6, 1.0, 0x7d6a5a);
     return h.fertig();
   },
@@ -548,13 +562,13 @@ const FRIDINGEN = {
   },
   // Zehntscheuergasse 6 (1707): dunkelrotes Fachwerk mit geschweiften Kreuzen, graue Fensterrahmen. −z = Gasse, +x = freier Ostgiebel
   zehnt6() {
-    const h = new FHaus(18.9, 12.6, 8.7, 16.6), r = 0x6e2c24, w = 0xf2f0ea, B = h.B, g = 0x7b8785, br = 0x6b5140, fe = { f: 0xf4f3ef, k: g, kb: 0.2, n: 4, r: 2 };
-    h.wand([[2.8, 0xb9b2aa], [99, w]]); h.dach(MT.ROOF_R, { br: 0xc9c9c4, g: 0.35 });
+    const h = new FHaus(18.9, 12.6, 8.7, 16.6), r = 0x6e2c24, w = 0xf2f0ea, B = h.B, g = 0x8f908c, br = 0x9a7762, fe = { f: 0xf4f3ef, k: g, kb: 0.2, n: 4, r: 2 };
+    h.wand([[2.8, 0xb9b2aa], [99, w]]); h.rc = 0xc4aca8; h.dach(MT.ROOF_R, { br: 0xc9c9c4, g: 0.35 });
     // Gasse, Wand 1, u links = Osten: drei Fensterachsen, Haustür, Garage, Scheunentor
     h.fa(1, 2.95, 5.7, '\\c/c\\c|X\\/\\/', r, { b: 0.24, r: 2 }); h.fa(1, 6.0, 8.7, '/|\\|/c|\\/.\\/', r, { b: 0.24, r: 2, d: 1 });
     h.fe(1, [-7.1, -4.1], 3.95, 1.45, 1.5, fe); h.fe(1, [-0.9], 3.95, 1.0, 1.5, { ...fe, n: 3 }); h.fe(1, [-7.0, -4.1], 6.95, 1.3, 1.3, fe); h.fe(1, [-0.9], 6.95, 1.0, 1.3, { ...fe, n: 3 }); h.fe(1, [7.9], 3.9, 0.6, 0.6, { f: br, k: g, kb: 0.1, n: 1, r: 1 });
-    h.ka(B, 1, -6.4, 0, 3.6, 2.3, 0, 0.06, g); h.to(1, -7.2, 1.6, 2.05, br, {}); B.mt(MT.BOARD); h.ka(B, 1, -5.4, 1.0, 1.05, 1.0, 0.06, 0.12, br); B.mt(MT.PLAIN); h.to(1, -2.9, 1.0, 2.1, 0x4a2a1e, { gl: 1 }); h.to(1, -0.9, 2.2, 2.3, 0x5f5145, { t: 1 }); for (const u of [-1.4, -0.4]) h.wf(h.W, 1, [[u, 1.35], [u + 0.2, 1.6], [u, 1.85], [u - 0.2, 1.6]], 0.16, PAL.win);
-    h.to(1, 3.1, 2.8, 3.4, 0x6b5a48, { k: g, t: 1, b: 2 }); h.fe(1, [7.0], 1.0, 0.7, 0.8, { f: 0x5a4c3e, k: 0x8a8378 }); bank(B, 4.7, -h.z - 0.55, Math.PI, 0);
+    h.ka(B, 1, -6.4, 0, 3.6, 2.3, 0, 0.06, g); h.to(1, -7.2, 1.6, 2.05, br, { m: MT.PLASTER }); B.mt(MT.PLASTER); h.ka(B, 1, -5.4, 1.0, 1.05, 1.0, 0.06, 0.12, br); B.mt(MT.PLAIN); h.to(1, -2.9, 1.0, 2.1, 0x4a2a1e, { gl: 1 }); h.to(1, -0.9, 2.2, 2.3, 0x8a6c58, { t: 1, m: MT.PLASTER }); for (const u of [-1.4, -0.4]) h.wf(h.W, 1, [[u, 1.35], [u + 0.2, 1.6], [u, 1.85], [u - 0.2, 1.6]], 0.16, PAL.win);
+    h.to(1, 3.1, 2.8, 3.4, 0x94735e, { k: 0x7d7c76, t: 1, m: MT.PLASTER }); h.fe(1, [7.0], 1.0, 0.7, 0.8, { f: 0x5a4c3e, k: 0x8a8378 }); bank(B, 4.7, -h.z - 0.55, Math.PI, 0);
     // Ostgiebel, Wand 2: u rechts = Norden (Gasse)
     h.fa(2, 2.95, 5.7, '/..|/c\\', r, { b: 0.24 }); h.fa(2, 6.0, 8.7, '/..\\/c\\', r, { b: 0.24, d: 1 }); h.fa(2, 8.8, 11.4, '/\\/.|/\\/', r); h.fa(2, 11.5, 13.9, '//.|.\\', r); h.fa(2, 14.0, 16.3, '/.\\', r);
     h.fe(2, [3.6], 3.95, 1.4, 1.5, fe); h.fe(2, [3.6], 6.95, 1.3, 1.3, fe); h.fe(2, [-3.4, -1.9], 3.6, 0.75, 1.3, { f: 0xf4f3ef, k: g, kb: 0.1 }); h.fe(2, [-2.6], 6.9, 0.75, 1.3, { f: 0xf4f3ef, k: g, kb: 0.1 }); h.fe(2, [-2.5, -1.8, 0.6, 1.35], 9.6, 0.5, 0.75, { f: 0xf4f3ef, k: g, kb: 0.07 }); h.fe(2, [-0.45, 0.35], 12.2, 0.55, 0.85, { f: 0xf4f3ef, k: g, kb: 0.07 }); h.fe(2, [0], 15.0, 0.5, 0.75, { f: 0xf4f3ef, k: g, kb: 0.07 });
@@ -567,14 +581,15 @@ const FRIDINGEN = {
   },
   // Mittlere Gasse 8 (Bauernhaus): rotbraunes Fachwerk, ockergelbe Tore, weites Giebeldach mit geschnitzten Bügen. −z = Mittlere Gasse, +x = Ostgiebel
   mittlere8() {
-    const h = new FHaus(20.75, 11.6, 7.1, 15.1), r = 0x86382a, w = 0xeedfb6, o = 0xcfa964, B = h.B, gb = 0xc79c45, fe = { f: FH.rahmen, k: 0xb89a62, kb: 0.07 };
-    h.wand([[2.4, 0xc4a87c], [99, w]]); h.dach(MT.ROOF_R, { br: 0x6e3226, g: 0.15 });
+    const h = new FHaus(20.75, 11.6, 7.1, 15.1), r = 0x98512f, w = 0xeedfb6, o = 0xcfa964, B = h.B, gb = 0xc79c45, fe = { f: FH.rahmen, k: 0xb89a62, kb: 0.07 };
+    h.wand([[2.4, 0xc4a87c], [99, w]]); h.rc = 0x9c9090; h.dach(MT.ROOF_R, { br: 0x6e3226, g: 0.15 });
+    h.B.mt(MT.PLASTER); h.wf(h.B, 1, [[-1.4, 2.3], [10.37, 2.3], [10.37, 3.35], [-1.4, 3.35]], 0.02, 0xc4a87c); h.B.mt(MT.PLAIN); // Scheune: ockerfarbener Putz bis zur Schwelle
     // Straße, Wand 1, u links = Osten: Wohnteil links, Scheune rechts
     h.fa(1, 2.45, 4.7, './|.|././', r, { u: [-10.37, -1.4], b: 0.22, k: 9 }); h.fa(1, 4.8, 7.1, '|./|.\\..|', r, { u: [-10.37, -1.4], b: 0.22, k: 9 });
     h.fa(1, 3.3, 4.7, 'XX\\/\\/.', r, { u: [-1.4, 10.37], b: 0.24, r: 1, k: 8 }); h.fa(1, 4.8, 7.1, '\\/\\/.\\/', r, { u: [-1.4, 10.37], b: 0.24, r: 2 });
     h.fe(1, [-9.4, -7.8, -6.3, -4.1, -2.4], 5.4, 0.72, 1.2, fe); h.fe(1, [-9.4, -7.8, -6.3, -4.1, -2.4], 3.05, 0.72, 1.2, fe);
     h.to(1, -5.9, 0.95, 2.05, 0x6b3a24, { k: 0x8a5c3a, gl: 1 }); h.fe(1, [-7.0, -3.2], 1.25, 0.65, 0.75, { f: FH.rahmen, k: 0xd9c9a4 }); h.fe(1, [-9.2], 1.0, 0.35, 0.7, { f: 0x3a2f26, n: 1, r: 1, si: 0 }); h.to(1, -4.6, 1.0, 2.1, gb, {});
-    h.to(1, 0.4, 3.2, 3.1, gb, { t: 1, k: r }); h.fe(1, [4.1], 1.3, 0.75, 0.85, { f: 0x5a4632, k: 0xd2c4a4 }); h.ka(B, 1, 7.2, 0, 4.3, 2.35, 0, 0.06, 0xcfc2a4); h.to(1, 7.2, 3.8, 2.2, gb, { t: 1 }); B.mt(MT.BOARD); h.ka(B, 1, 3.1, 3.3, 0.95, 1.15, 0.02, 0.12, gb); B.mt(MT.PLAIN); h.ba(1, [10.2, 0], [10.2, 7], 0.4, r);
+    h.to(1, 0.4, 3.2, 3.1, gb, { t: 1, k: r }); h.fe(1, [4.1], 1.3, 0.75, 0.85, { f: 0x5a4632, k: 0xd2c4a4 }); h.to(1, 7.6, 3.1, 2.3, gb, { t: 1, m: MT.PLASTER }); for (let i = 0; i < 9; i++) for (const q of [-1, 1]) h.ka(B, 1, 7.6 + q * 0.77, 0.12 + i * 0.24, 1.4, 0.05, 0.11, 0.15, 0x9c7636); B.mt(MT.BOARD); h.ka(B, 1, 3.1, 3.3, 0.95, 1.15, 0.02, 0.12, gb); B.mt(MT.PLAIN); h.ba(1, [10.2, 0], [10.2, 7], 0.4, r);
     // Ostgiebel, Wand 2, u rechts = Norden (Straße)
     h.fa(2, 2.7, 4.75, '|..|\\\\/|.', r, { b: 0.24, d: 1, k: 5 }); h.fa(2, 4.85, 7.1, '/.\\./|..|', r, { b: 0.24, k: 5 }); h.fa(2, 7.2, 9.4, '/\\/.\\/|\\/\\', r, { b: 0.2 }); h.fa(2, 9.5, 11.6, '/\\/.\\.\\', r, { b: 0.2 }); h.fa(2, 11.7, 13.4, '/\\.\\', r, { r: 1, b: 0.18 }); h.fa(2, 13.5, 14.9, 'XX', r, { r: 1, b: 0.13 });
     h.fe(2, [4.4], 5.45, 1.05, 1.2, fe); h.fe(2, [4.4], 3.15, 1.1, 1.25, fe); h.fe(2, [-3.1, -5.0], 5.4, 0.7, 1.1, fe); h.fe(2, [-0.6], 5.7, 0.55, 0.6, fe); h.fe(2, [-2.4, -4.7], 3.2, 0.75, 1.2, fe); h.fe(2, [-0.7], 8.0, 0.6, 0.7, { f: 0x3a2a22 }); h.fe(2, [2.3], 9.9, 0.75, 0.75, { f: 0x3a2a22 }); h.fe(2, [-0.45, 0.4], 10.7, 0.5, 0.65, { f: 0x3a2a22 }); h.fe(2, [-3.6, -2.3], 1.35, 0.4, 0.6, { f: 0x3a2f26, n: 1, r: 1, si: 0 });
@@ -589,8 +604,8 @@ const FRIDINGEN = {
   },
   // Hintere Gasse 20: weinrotes Rasterfachwerk, drei Gauben, zwei rote Garagentore, Vordach. −z = Kirchplatzseite
   hintere20() {
-    const h = new FHaus(13, 9.1, 7.3, 13.2), r = 0x6d2f33, w = 0xeeebe6, B = h.B, fe = { f: FH.rahmen, k: r, kb: 0.07, n: 2, r: 3 }, rt = 0x8e1a22;
-    h.wand([[2.35, 0xeae6de], [99, w]]); h.dach(MT.ROOF_R, { br: 0x5e2a2a, g: 0.3 });
+    const h = new FHaus(13, 9.1, 7.3, 13.2), r = 0x73424a, w = 0xeeebe6, B = h.B, fe = { f: FH.rahmen, k: r, kb: 0.07, n: 2, r: 3 }, rt = 0x8e1a22;
+    h.wand([[2.35, 0xeae6de], [99, w]]); h.rc = 0xd8acac; h.dach(MT.ROOF_R, { br: 0x5e2a2a, g: 0.3 });
     // Wand 1, u links = Osten
     h.fa(1, 2.4, 4.55, '|.|.\\||.|.|.', r, { r: 3, b: 0.16 }); h.fa(1, 4.75, 7.2, '|.|./||.|.|.', r, { r: 3, b: 0.16, d: 1 });
     const ax = [-5.1, -3.3, -0.5, 2.1, 4.2]; h.fe(1, ax.concat(5.9), 5.55, 0.85, 1.35, fe); h.fe(1, ax, 3.05, 0.85, 1.2, fe); h.fe(1, [5.9], 3.05, 0.85, 1.2, fe); h.ka(B, 1, 2.2, 4.85, 1.2, 0.55, 0, 0.1, 0xf4f2ea);
@@ -600,7 +615,9 @@ const FRIDINGEN = {
     h.ga(1, [-4.3, -0.5], 1.15, 8.6, 1.15, { c: w }); h.ga(1, [4.0], 2.8, 8.9, 1.2, { c: w, n: 2 });
     h.fa(2, 2.4, 4.55, '|.\\|.|/.|', r, { r: 3, b: 0.16 }); h.fa(2, 4.75, 7.2, '|./|.|\\.|', r, { r: 3, b: 0.16 }); h.fe(2, [-2.6, 0, 2.6], 5.5, 0.85, 1.35, fe); h.fe(2, [-2.6, 2.6], 3.05, 0.85, 1.2, fe); h.fe(2, [-1.2, 1.2], 8.4, 0.8, 1.15, fe); h.fe(3, [-1.2, 1.2], 8.4, 0.8, 1.15, fe); h.fe(3, [-2.4, 2.4], 5.5, 0.85, 1.35, fe);
     h.fe(0, [-4.8, -2, 2, 4.8], 5.5, 0.9, 1.3, { f: FH.rahmen }); h.fe(0, [-4.8, -2, 2, 4.8], 2.9, 0.9, 1.3, { f: FH.rahmen }); h.ga(0, [-3, 3], 2.0, 8.8, 1.2, { c: w, n: 2 });
-    bank(B, -5.4, -h.z - 0.55, Math.PI, 0); h.kamin(1.0, 0.4, 0.8, 0.9, 0x8a5a48);
+    // Efeu an der Ecke und der große Busch davor
+    B.mt(MT.LAUB); for (let i = 0; i < 4; i++) { const u = 5.0 + i * 0.42, t = [3.4, 5.2, 6.1, 4.8][i]; h.wf(B, 1, [[u - 0.05, -1], [u + 0.5, -1], [u + 0.45, t * 0.85], [u + 0.24, t], [u, t * 0.88]], 0.16 + (i % 2) * 0.05, 0x47602f); } for (const [x, z, q] of [[-6.1, -1.2, 1.25], [-7.2, -1.5, 1.4], [-6.7, -2.2, 1.1]]) B.sphere(q, x, 0.8, -h.z + z, 0x55713a, 0.95); B.mt(MT.PLAIN);
+    bank(B, -4.4, -h.z - 0.55, Math.PI, 0); h.kamin(1.0, 0.4, 0.8, 0.9, 0x8a5a48);
     return h.fertig();
   },
   // Mittlere Gasse 19: dunkelbraunes Fachwerk mit freiem Ostgiebel. +z = Platz (Süden)
@@ -726,8 +743,10 @@ function fridFern(id) {
     R.mt(d); h.fl(R, [a[1], a[0], p, q], (D.rc ?? PAL.snow)); h.fl(R, [a[3], a[2], q, p], (D.rc ?? PAL.snow)); h.fl(R, [a[2], a[1], q], (D.rc ?? PAL.snow)); h.fl(R, [a[0], a[3], p], (D.rc ?? PAL.snow)); R.mt(MT.PLAIN);
   } else { h.wand(st); fernDach(h, d); }
   // Fensterreihen je Geschoss an den Traufseiten (of: ohne, für Hallen)
-  if (!D.of) for (let y = 1.2; y < h.e[0] - 1.6; y += 2.7) for (const s of [0, 1]) { const n = clamp(Math.round(h.x / 1.7), 2, 12); for (let i = 0; i < n; i++) { const u = (i + 0.5) * 2 * h.x / n - h.x; h.wf(h.W, s, [[u - 0.5, y], [u + 0.5, y], [u + 0.5, y + 1.2], [u - 0.5, y + 1.2]], 0.12, PAL.win); } }
-  for (const [cx, cz, L, T, e, f, quer] of D.q || []) { const q = h0.teil(cx, cz, L, T, e, f, 0, !!quer); q.wand(st); fernDach(q, d); }
+  if (!D.of) for (let y = 1.2; y < h.e[0] - 1.6; y += 2.7) for (const s of [0, 1]) { const n = clamp(Math.round(h.x / 1.7), 2, 12); for (let i = 0; i < n; i++) { const u = (i + 0.5) * 2 * h.x / n - h.x, p = (a, yy, o = 0.12) => h.p(s, a, yy, o), A = p(u, y, 0), E = p(u, y, 1); h.W.win(p(u - 0.5, y), p(u + 0.5, y), p(u + 0.5, y + 1.2), p(u - 0.5, y + 1.2), [E[0] - A[0], 0, E[2] - A[2]], FH.rahmen, 1, 1.2, fenArt(2, 1), hash01(i + s * 40, Math.round(y * 10), Math.round(h.x * 40))); } }
+  for (const [cx, cz, L, T, e, f, quer, w] of D.q || []) { const q = h0.teil(cx, cz, L, T, e, f, 0, !!quer); q.wand(w || st); fernDach(q, d); } // w: eigene Wandstreifen des Flügels
+  // Fenster in den Giebeln, nach oben weniger (nicht an Kirchen, Kapellen und Klosterbauten)
+  if (!D.of && !D.walm && !D.t && !/_b$|^velts|kap/.test(id)) for (const s of [2, 3]) for (let y = 1.2; y < h.f - 2.4; y += 2.7) { const b = y + 1.6 < h.e[0] ? h.z : h.z * (h.f - y - 1.6) / (h.f - h.e[0]), n = Math.min(5, Math.floor(b / 1.3)); for (let i = 0; i < n; i++) { const u = ((i + 0.5) * 2 / n - 1) * b, p = (a, yy, o = 0.12) => h.p(s, a, yy, o), A = p(u, y, 0), E = p(u, y, 1); h.W.win(p(u - 0.45, y), p(u + 0.45, y), p(u + 0.45, y + 1.3), p(u - 0.45, y + 1.3), [E[0] - A[0], 0, E[2] - A[2]], FH.rahmen, 0.9, 1.3, fenArt(2, 2), hash01(i, Math.round(y), s)); } }
   if (D.qw) { const [cx, cz, L, T] = D.qw, q = mhWand(h0.teil(cx, cz, L, T, D.e || e0, D.e || e0)); q.wand(st); mhWalm(h0, cx - L / 2, cx + L / 2, cz - T / 2, cz + T / 2, D.e || e0, D.f || f0, cx - 0.1, cx + 0.1, cz, { m: d }); }
   for (const [x, z] of D.tt || []) { B.mt(MT.PLASTER).cyl(2.65, 2.75, 27, 8, x, -13, z, D.w); B.mt(MT.PLAIN); fhHelm(B, [[2.95, 0], [2.8, 1.5], [1.2, 3.6], [0.1, 6]], 8, x, 14, z, 0x3f6e4e); }
   for (const s of D.sg || []) { const b = h.hb(s), e = h.e[0], P = [[b, e], [b * 0.93, e + 3.2], [b * 0.62, e + 5.4], [b * 0.55, e + 7.6], [b * 0.27, e + 9.6], [0, e + 11.6]], V = P.concat(P.slice(0, -1).reverse().map(([u, y]) => [-u, y])); for (const o of [0.1, -0.6]) { const Q = V.map(([u, y]) => h.p(s, u, y, o)); B.mt(MT.PLASTER); h.fl(B, o > 0 ? Q : Q.reverse(), D.w); } B.mt(MT.PLAIN); }

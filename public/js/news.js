@@ -3,6 +3,16 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.23.0', items: [
+    '🪟 Fenster mit echter Tiefe: Laibung, Rahmen, Flügel und Sprossen, dahinter Vorhänge und Zimmer, im Glas spiegeln sich Himmel und Umgebung. Abends brennt nicht mehr überall Licht, sondern nur dort, wo jemand zu Hause ist',
+    '❄️ Schnee liegt jetzt dick auf Dachkanten, Gauben, Vordächern, Kaminen, Fensterbänken und Balkongeländern und wölbt sich über die Traufe',
+    '🎨 Kein Haus gleicht dem anderen: viele Putzfarben statt lauter Weiß, dazu Holzgiebel, Schindeln und Sockel',
+    '🏡 Mehr Balkone mit Handlauf und Stützen, mehr Fensterläden, auch mit Lamellen. Die Läden sieht man nun schon aus der Ferne',
+    '📷 Fridingen, Mühlheim und Beuron mit Fotos verglichen und nachgebessert: das Kraftwerk mit seinen hohen Fenstern und dem Giebel, das Pilgerheim mit den Backsteinbögen, das Fachwerkpaar an der Mühlheimer Hauptstraße, dazu Farben, Tore und Dächer vieler Häuser in der Altstadt',
+    '⛪ Neu gebaut: die Kirche in Stetten mit ihrem spitzen Turm, das rosa Hotel am Oberen Tor in Mühlheim und das Bahnwärterhaus im Donautal',
+    '🗼 Berichtigt: Auf dem Gansnest steht jetzt der echte Steinturm statt eines Holzturms',
+    '🧱 Mauern aus Bruchstein und Tuff sind feiner, alte Ziegeldächer dunkler und verwitterter',
+  ] },
   { v: '3.22.0', items: [
     '🏘️ Der Ifflinger Weg in Fridingen ist nach Luftaufnahmen neu gebaut: das Terrassenhaus am Hang mit seinen gestuften Wohnungen und acht weitere Häuser in ihrer echten Form, dazu Fassaden, Balkone und Garagen der ganzen Straße',
     '🏐 Die Sporthalle in Fridingen hat jetzt ihre richtige Form: helles Dach mit Lichtbändern und Solarfeld, dunkle Dachkante, Eingangsvorbau und daneben die vieleckige kleine Halle',

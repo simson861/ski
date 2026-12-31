@@ -6,7 +6,13 @@ const _col = new THREE.Color();
 // 15–23 (ab 3.2): Zierbretter in drei Arten, Fachwerk, Schindelfassade, rotes Ziegel- und graues Schieferdach, Blumenkasten,
 // gestreifte Markise – alles Muster im Gebäude-Shader (S3.patchBuildings), kostet keine zusätzlichen Flächen
 const MT = { PLAIN: 0, LOG: 1, BOARD: 2, STONE: 3, PLASTER: 4, ROOF: 5, METAL: 6, SNOW: 7, CONCRETE: 8, DECK: 9, ASPHALT: 10, SAND: 11, GLAS: 12, LACK: 13, POLSTER: 14,
-  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24, DACH: 25, LAUB: 26, BIBER: 27 };
+  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24, DACH: 25, LAUB: 26, BIBER: 27, LADEN: 28, SCHNEE: 29 }; // 28 Lamellenladen, 29 Schneewulst (verschwindet ohne Schnee)
+// Fensterläden je Haus; dieselben Farben stehen für die Fernstufe im Fenster-Shader (S3.patchWindows, lad)
+const LADEN = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620, 0x6b7a3a, 0x7a5a3a];
+// Kennzahl eines Fensters für GB.win: n Flügel, r Scheibenreihen (7 = ein Kämpfer auf zwei Dritteln), rollo 0–4 Viertel geschlossen
+const fenArt = (n, r = 1, rollo = 0) => Math.min(n, 7) + 8 * Math.min(r, 7) + 64 * rollo;
+// Fensterreihe der Fernstufe: m Fenster in einer Fläche, laden 0 = keine, sonst Farbe 1–6 aus LADEN
+const fenReihe = (m, laden = 0) => 512 * Math.min(m, 60) + laden;
 class GB {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.mats = []; this.m = 0; }
   mt(id) { this.m = id; return this; }
@@ -25,6 +31,14 @@ class GB {
     const m = new THREE.Matrix4();
     m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
     return m;
+  }
+  // Fenster als eine Fläche: Ecken unten links, unten rechts, oben rechts, oben links (von außen gesehen), Breite und Höhe in m,
+  // art aus fenArt/fenReihe, z Zufall 0–1. Laibung, Rahmen, Vorhänge und Spiegelung zeichnet S3.patchWindows aus aWin (Lage in m, Größe)
+  win(A, B, C, D, n, color, w, h, art, z) {
+    const a = this.aw || (this.aw = []); while (a.length < this.mats.length * 4) a.push(0);
+    _col.set(color); const m = art + 0.02 + 0.9 * z;
+    for (const [p, u, v] of [[A, 0, 0], [B, w, 0], [C, w, h], [A, 0, 0], [C, w, h], [D, 0, h]]) { this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.col.push(_col.r, _col.g, _col.b); this.mats.push(m); a.push(u, v, w, h); }
+    return this;
   }
   box(w, h, d, x, y, z, color, ry = 0, rx = 0, rz = 0) { return this.add(new THREE.BoxGeometry(w, h, d), color, this.mat(x, y + h / 2, z, ry, rx, rz)); }
   cyl(rt, rb, h, seg, x, y, z, color, rx = 0, rz = 0, ry = 0) { return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), color, this.mat(x, y + h / 2, z, ry, rx, rz)); }
@@ -125,6 +139,7 @@ class GB {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     if (this.mats.some((v) => v)) g.setAttribute('aMat', new THREE.Float32BufferAttribute(this.mats, 1));
+    if (this.aw) { while (this.aw.length < this.mats.length * 4) this.aw.push(0); g.setAttribute('aWin', new THREE.Float32BufferAttribute(this.aw, 4)); }
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
   }
@@ -140,6 +155,21 @@ const PAL = {
 // Gebäude: liefert {body, roof, win, lights: [[x,y,z,size]], h}
 
 // ---------- Bauhelfer für realistische Gebäude ----------
+// Schneewulst an einer Dachkante von a nach b: liegt innen auf dem Dach auf, wölbt sich und hängt über die Kante. aus = nach außen
+// (waagrecht, Länge 1), st = Anstieg des Dachs je Meter nach innen, d Dicke, s Zufall. T(p, q, r, Normalen) zeichnet ein Dreieck.
+// Unregelmäßig dick, wie abgerutschter und angewehter Schnee; Muster MT.SCHNEE, ohne Schneelage verschwindet er
+const WULST = [[0.75, -0.3, -0.1, 1], [0.3, 0.75, 0, 1], [0.02, 0.95, 0.35, 0.94], [-0.13, 0.35, 1, 0.2], [-0.07, -0.55, 0.7, -0.7]]; // [nach innen, hoch (× Dicke), Normale außen, oben]
+function schneeWulst(T, a, b, aus, st, d, s, tl = 3.2) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = clamp(Math.round(L / tl), 1, 12); let v = null; if (L < 0.4) return;
+  if ((b[2] - a[2]) * aus[0] - (b[0] - a[0]) * aus[1] < 0) { const q = a; a = b; b = q; } // Umlaufsinn: Oberseite außen
+  const N = WULST.map(([, , o, u]) => { const y = u, x = o + st * Math.max(0, u), l = Math.hypot(x, y); return [aus[0] * x / l, y / l, aus[1] * x / l]; });
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, h = d * (0.7 + 0.6 * hash01(i, Math.round(s * 977), 71)), k = 0.8 + 0.5 * hash01(i, Math.round(s * 977), 72);
+    const Q = WULST.map(([q, y]) => { const w = q < 0 ? q * k : q; return [lerp(a[0], b[0], t) - aus[0] * w, lerp(a[1], b[1], t) + st * Math.max(0, w) + y * h, lerp(a[2], b[2], t) - aus[1] * w]; });
+    if (v) for (let j = 0; j < Q.length - 1; j++) { T(v[j], Q[j], Q[j + 1], [N[j], N[j], N[j + 1]]); T(v[j], Q[j + 1], v[j + 1], [N[j], N[j + 1], N[j + 1]]); }
+    v = Q;
+  }
+}
 // waagrechter Zylinder entlang x oder z
 function hcyl(G, r, len, x, y, z, color, axis, seg = 8) {
   G.add(new THREE.CylinderGeometry(r, r, len, seg), color, G.mat(x, y, z, 0, axis === 'z' ? Math.PI / 2 : 0, axis === 'x' ? Math.PI / 2 : 0));
@@ -1724,7 +1754,9 @@ function makeTownBlocks(items, yAt, detail = false) {
   let colOf = -1; // Farbe nur umrechnen, wenn sie wechselt (meist viele Dreiecke hintereinander in derselben)
   const tri = (G, p0, p1, p2, n, c, m) => {
     if (c !== colOf) { col.set(c); colOf = c; }
+    const N3 = typeof n[0] === 'number' ? null : n; let i = 0; // Normale je Ecke (Schneewülste)
     for (const p of [p0, p1, p2]) {
+      if (N3) n = N3[i++];
       G.pos.push(p[0], p[1], p[2]); G.nor.push(n[0], n[1], n[2]); G.col.push(col.r, col.g, col.b); G.mats.push(m);
       if (G.lp) {
         if (world) G.lp.push(p[0], p[1], p[2], n[0], n[1], n[2]);
@@ -1733,7 +1765,8 @@ function makeTownBlocks(items, yAt, detail = false) {
     }
   };
   const quad = (G, a, b, c, d, n, cl, m) => { tri(G, a, b, c, n, cl, m); tri(G, a, c, d, n, cl, m); };
-  const walls = [0xf3ede2, 0xf3e2cf, 0xeef0e4, 0xf4e6c4, 0xe9dcc6, 0xf6f1e8, 0xf2e3b0, 0xeed9cf, 0xdfe6d2, 0xdde3e8];
+  const schnee = (a, b, aus, st, d, s, tl) => schneeWulst((p, q, r, n) => tri(R, p, q, r, n, PAL.snow, MT.SCHNEE), a, b, aus, st, d, s, tl);
+  const walls = [0xf3ede2, 0xf3e2cf, 0xe6e9d8, 0xf0ddb0, 0xdfcfb4, 0xf6f1e8, 0xecd592, 0xe6c5b2, 0xccd8bc, 0xcbd5dd];
   const ST = TOWN_STYLE[CURMAP ? CURMAP.id : ''] || TOWN_STYLE.def;
   for (const o of items) {
     const mk = detail ? [B.pos.length, R.pos.length, W.pos.length] : null;
@@ -1743,7 +1776,7 @@ function makeTownBlocks(items, yAt, detail = false) {
     cur = { x: o.x, z: o.z, ux, uz, y0 }; world = false;
     if (o.fo) { // echte Form (formen.js); die Nahstufe lässt das einfache Haus stehen und ergänzt Fenster, Kamine, Dachkanten
       const kern = !ST.kern || ST.kern.some((q) => Math.hypot(o.x - q[0], o.z - q[1]) < q[2]);
-      formHaus({ B, R, W, tri, quad, wand: (an) => { world = an; }, boden: yAt.boden }, o, yAt(o), ST, kern, detail);
+      formHaus({ B, R, W, tri, quad, schnee, wand: (an) => { world = an; }, boden: yAt.boden }, o, yAt(o), ST, kern, detail);
       continue;
     }
     const H = o.eH ?? (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25); // eH, rise: amtliche Maße (M.houseH)
@@ -1791,8 +1824,9 @@ function makeTownBlocks(items, yAt, detail = false) {
     const floors = Math.max(1, Math.floor(H / 2.9)), fw = Math.max(1, hw - 1.2);
     for (let f = 0; f < floors; f++) {
       const a = y0 + 1.6 + f * 2.9, b = a + 1.15;
-      quad(W, P(-fw, a, hd + 0.06), P(fw, a, hd + 0.06), P(fw, b, hd + 0.06), P(-fw, b, hd + 0.06), nV, PAL.glassD, 0);
-      quad(W, P(fw, a, -hd - 0.06), P(-fw, a, -hd - 0.06), P(-fw, b, -hd - 0.06), P(fw, b, -hd - 0.06), mV, PAL.glassD, 0);
+      const art = fenReihe(Math.max(1, Math.floor(2 * fw / (o.big ? 2.3 : 2.7))), o.big ? 0 : (hh >>> 6) % 6 + 1), wf = split && a > ys ? uc : wc;
+      W.win(P(-fw, a, hd + 0.06), P(fw, a, hd + 0.06), P(fw, b, hd + 0.06), P(-fw, b, hd + 0.06), nV, wf, 2 * fw, 1.15, art, hash01(hh % 9973, f, 1));
+      W.win(P(fw, a, -hd - 0.06), P(-fw, a, -hd - 0.06), P(-fw, b, -hd - 0.06), P(fw, b, -hd - 0.06), mV, wf, 2 * fw, 1.15, art, hash01(hh % 9973, f, 2));
     }
     // Haustür an der Längsseite (immer), dazu sparsam Giebelfenster, Dachfenster und Kamin:
     // ein Ort kann tausende Häuser haben, darum kostet jedes Detail nur wenige Flächen
@@ -1800,12 +1834,12 @@ function makeTownBlocks(items, yAt, detail = false) {
     quad(B, P(du - 0.75, y0 + 0.6, hd + 0.07), P(du + 0.75, y0 + 0.6, hd + 0.07), P(du + 0.75, y0 + 2.6, hd + 0.07), P(du - 0.75, y0 + 2.6, hd + 0.07), nV, PAL.woodD, MT.BOARD);
     if (!o.big && !flach) {
       const gw = Math.min(0.9, hd * 0.3), gy = y1 + rise * 0.2;
-      quad(W, P(hw + 0.05, gy, gw), P(hw + 0.05, gy, -gw), P(hw + 0.05, gy + gw * 1.9, -gw * 0.6), P(hw + 0.05, gy + gw * 1.9, gw * 0.6), nU, PAL.glassD, 0);
+      { const g = gw * 0.62, t = gy + Math.min(1.1, rise * 0.4); W.win(P(hw + 0.05, gy, g), P(hw + 0.05, gy, -g), P(hw + 0.05, t, -g), P(hw + 0.05, t, g), nU, 0xf1ede4, g * 2, t - gy, fenArt(g > 0.36 ? 2 : 1), hash01(hh % 9973, 7, 7)); }
       // Dachfenster auf der Süd-/Straßenseite
       const sk = (t) => ey + (y1 + rise - ey) * t, vz0 = (t) => hd + ov - (hd + ov) * t;
       const sa = sk(0.32), sb = sk(0.5), za = vz0(0.32) + 0.06, zb = vz0(0.5) + 0.06, su = hw * 0.35, sw = Math.min(1.5, hw * 0.55);
       const off = (x, y, z) => [x + n1[0] * 0.05, y + n1[1] * 0.05, z + n1[2] * 0.05];
-      quad(W, off(...P(su - sw, sa, za)), off(...P(su + sw, sa, za)), off(...P(su + sw, sb, zb)), off(...P(su - sw, sb, zb)), n1, PAL.glassD, 0);
+      W.win(off(...P(su - sw, sa, za)), off(...P(su + sw, sa, za)), off(...P(su + sw, sb, zb)), off(...P(su - sw, sb, zb)), n1, 0x5a5f64, sw * 2, Math.hypot(sb - sa, zb - za), fenArt(sw > 0.8 ? 2 : 1), hash01(hh % 9973, 5, 9));
       // jedes siebte Haus: Solarfeld auf derselben Dachseite (Glas-Muster mit Sprossen)
       if ((hh >>> 14) % 7 === 0 && hw > 3.2) {
         const pa = sk(0.58), pb = sk(0.88), qa = vz0(0.58) + 0.06, qb = vz0(0.88) + 0.06, pu = -hw * 0.38, pw = Math.min(1.9, hw * 0.45);
@@ -1822,7 +1856,7 @@ function makeTownBlocks(items, yAt, detail = false) {
       // Nahstufe: nur Zusätze über dem einfachen Haus (das bleibt stehen): Sockel, einzelne Fenster mit Rahmen und Läden statt der
       // Fensterbänder, Tür mit Stufen und Vordach, Balkone, Trauf- und Ortgangbretter, Kamine, Gauben. Alles direkt als Flächen,
       // weil eine Kachel viele Häuser hat. Abstände zur Wand in Schritten von 4 cm, damit nichts flimmert.
-      [B, R, W].forEach((G, i) => { G.pos.length = G.nor.length = G.col.length = mk[i]; G.mats.length = mk[i] / 3; if (G.lp) G.lp.length = mk[i] * 2; });
+      [B, R, W].forEach((G, i) => { G.pos.length = G.nor.length = G.col.length = mk[i]; G.mats.length = mk[i] / 3; if (G.lp) G.lp.length = mk[i] * 2; if (G.aw) G.aw.length = Math.min(G.aw.length, mk[i] / 3 * 4); });
       const up = (p, h) => [p[0], p[1] + h, p[2]], N = [nV, mV, nU, mU], UP = [0, 1, 0];
       // Rechteck auf einer Wand: sd 0 = +v (Türseite), 1 = -v, 2 = +u, 3 = -u (Giebel); c = Lage entlang der Wand, off = Abstand davor
       const rect = (G, sd, c, y, half, h, off, cl, m) => {
@@ -1839,30 +1873,33 @@ function makeTownBlocks(items, yAt, detail = false) {
         quad(G, P(cu - a, y, cv - b), P(cu - a, y, cv + b), P(cu - a, t, cv + b), P(cu - a, t, cv - b), mU, cl, m);
         quad(G, P(cu - a, t, cv + b), P(cu + a, t, cv + b), P(cu + a, t, cv - b), P(cu - a, t, cv - b), UP, cl, m);
       };
-      const shut = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620, 0x6b7a3a, 0x3a5a5a][(hh >>> 6) % 6], fc = wood || um === MT.LOG || um === MT.BOARD ? 0x5a3620 : 0xf1ede4, wh = 1.15;
+      const shut = LADEN[(hh >>> 6) % 6], sm = (hh >>> 26) & 1 ? MT.LADEN : MT.BOARD, fc = wood || um === MT.LOG || um === MT.BOARD ? 0x5a3620 : 0xf1ede4, wh = 1.15;
       // große Häuser: gemalte Fensterumrahmung (Faschen) in Ocker, Blaugrau oder Ziegelrot statt Läden
       const sur = o.big ? [0, 0xd9b36a, 0xc3ccd6, 0xd3a08a][(hh >>> 16) & 3] : 0;
       const win = (sd, c, y, half, h, sh) => {
         if (sur) rect(B, sd, c, y - 0.26, half + 0.28, h + 0.56, 0.13, sur, MT.PLASTER);
-        rect(B, sd, c, y - 0.1, half + 0.1, h + 0.2, 0.15, fc, 0);
-        rect(W, sd, c, y, half, h, 0.19, PAL.glassD, 0);
-        if (!o.big) { rect(B, sd, c, y, 0.03, h, 0.23, fc, 0); rect(B, sd, c, y + h * 0.58, half, 0.05, 0.23, fc, 0); }
-        if (sh) for (const s of [-1, 1]) rect(B, sd, c + s * (half + 0.4), y - 0.05, 0.27, h + 0.1, 0.15, shut, MT.BOARD);
+        const q = (e, yy, off) => (sd === 0 ? P(c + e, yy, hd + off) : sd === 1 ? P(c - e, yy, -hd - off) : sd === 2 ? P(hw + off, yy, c - e) : P(-hw - off, yy, c + e)), a = half + 0.06, b = half + 0.16;
+        W.win(q(-a, y - 0.06, 0.17), q(a, y - 0.06, 0.17), q(a, y + h + 0.06, 0.17), q(-a, y + h + 0.06, 0.17), N[sd], fc, a * 2, h + 0.12, fenArt(o.big ? 1 : 2, o.big ? 1 : 7), hash01(Math.round(c * 10) + sd * 200, Math.round(y * 10) % 5000, hh % 997));
+        // Fensterbank, im Winter mit Schnee
+        quad(B, q(-b, y - 0.13, 0.28), q(b, y - 0.13, 0.28), q(b, y - 0.06, 0.28), q(-b, y - 0.06, 0.28), N[sd], 0xcfcac0, 0); quad(B, q(-b, y - 0.06, 0.28), q(b, y - 0.06, 0.28), q(b, y - 0.05, 0.1), q(-b, y - 0.05, 0.1), UP, 0xcfcac0, 0);
+        quad(R, q(-b, y - 0.07, 0.3), q(b, y - 0.07, 0.3), q(b * 0.95, y + 0.03, 0.25), q(-b * 0.95, y + 0.03, 0.25), N[sd], PAL.snow, MT.SCHNEE); quad(R, q(-b * 0.95, y + 0.03, 0.25), q(b * 0.95, y + 0.03, 0.25), q(b * 0.9, y + 0.08, 0.17), q(-b * 0.9, y + 0.08, 0.17), UP, PAL.snow, MT.SCHNEE);
+        // Läden: 5 cm starke Flügel, offen an der Wand
+        if (sh) for (const s of [-1, 1]) { const m = s * (half + 0.36), l = m - 0.25, r = m + 0.25, u = y - 0.05, t = y + h + 0.05; quad(B, q(l, u, 0.2), q(r, u, 0.2), q(r, t, 0.2), q(l, t, 0.2), N[sd], shut, sm); const e = s < 0 ? l : r, nn = sd < 2 ? (sd ? -s : s) : 0, nz = sd > 1 ? (sd === 2 ? -s : s) : 0; quad(B, q(e, u, 0.1), q(e, u, 0.2), q(e, t, 0.2), q(e, t, 0.1), [ux * nn + vx * nz, 0, uz * nn + vz * nz], shut, 0); }
       };
       bx(B, 0, y0, 0, o.w + 0.3, 0.95, o.d + 0.3, PAL.stone, MT.STONE);
       const up3 = up;
       const fl = (hh >>> 4) % 3, flc = [0xd6453a, 0xe85a8a, 0xf0f0e8, 0xe8a030][(hh >>> 8) & 3];
-      const rl = [MT.BOARD, MT.ZIER, MT.ZIER2, MT.ZIER3][(hh >>> 16) & 3], rc = [PAL.wood, PAL.woodL, 0x8a5a36, PAL.woodD][(hh >>> 27) & 3];
+      const rl = [MT.BOARD, MT.ZIER, MT.ZIER2, MT.ZIER3][(hh >>> 16) & 3], rlc = [PAL.wood, PAL.woodL, 0x8a5a36, PAL.woodD][(hh >>> 27) & 3];
       const mark = o.big && (hh >>> 18) % 3 === 0 ? [0xb8322a, 0x2f6a4a, 0x2f4f7a, 0xd98a2a][(hh >>> 20) & 3] : 0;
       const nW = Math.max(1, Math.floor(2 * fw / (o.big ? 2.3 : 2.7))), hf = o.big ? 0.6 : 0.5, nG = Math.max(1, Math.floor((o.d - 2.2) / 3));
       for (let f = 0; f < floors; f++) {
         const a = y0 + 1.6 + f * 2.9;
         for (const sd of [0, 1]) {
           const up = split && a > ys;
-          world = true; rect(B, sd, 0, a - 0.06, fw + 0.06, wh + 0.12, 0.11, up ? uc : wc, up ? um : wm); world = false;
+          const weg = (c) => { world = true; rect(B, sd, c, a - 0.04, Math.min(o.big ? 0.56 : 1, fw / nW), wh + 0.08, 0.09, up ? uc : wc, up ? um : wm); world = false; }; // das Fenster der Fernstufe an dieser Stelle abdecken
           for (let i = 0; i < nW; i++) {
             const c = -fw + (i + 0.5) * 2 * fw / nW;
-            if (sd === 0 && f === 0 && Math.abs(c - du) < hf + 1.5) continue;
+            if (sd === 0 && f === 0 && Math.abs(c - du) < hf + 1.5) { weg(c); continue; }
             win(sd, c, a, hf, wh, !o.big);
             // Blumenkästen: je nach Haus am Erdgeschoss, an allen Fenstern der Türseite oder gar nicht
             if (sd === 0 && !o.big && (fl === 2 || (fl === 1 && f === 0))) { bx(B, c, a - 0.44, hd + 0.32, hf * 2 + 0.2, 0.26, 0.3, 0x6b4229, MT.BOARD); bx(B, c, a - 0.2, hd + 0.32, hf * 2 + 0.1, 0.2, 0.26, flc, MT.BLUMEN); }
@@ -1875,7 +1912,7 @@ function makeTownBlocks(items, yAt, detail = false) {
         }
         for (const sd of [2, 3]) {
           const up = split && a > ys;
-          world = true; rect(B, sd, 0, a - 0.06, hd - 0.4, wh + 0.12, 0.11, up ? uc : wc, up ? um : wm); world = false; // Putzfeld hinter den Giebelfenstern (Fachwerk liefe sonst durch die Rahmen)
+          world = true; if ((up || !split ? um : wm) === MT.FACH) rect(B, sd, 0, a - 0.06, hd - 0.4, wh + 0.12, 0.11, up ? uc : wc, up ? um : wm); world = false; // Putzfeld hinter den Giebelfenstern (Fachwerk liefe sonst durch die Rahmen)
           for (let i = 0; i < nG; i++) win(sd, (i + 0.5) * 2 * (hd - 1) / nG - (hd - 1), a, 0.5, wh, !o.big);
         }
         // Balkon: große Häuser an jedem Obergeschoss, kleine am obersten (jedes zweite Haus, mit Holz-Obergeschoss immer).
@@ -1883,9 +1920,9 @@ function makeTownBlocks(items, yAt, detail = false) {
         if (f > 0 && (o.big || (f === floors - 1 && (o.h % 2 === 0 || um === MT.LOG || um === MT.BOARD)))) {
           const bl = Math.min(2 * fw + 0.8, o.w - 0.4);
           bx(B, 0, a - 0.95, hd + 0.62, bl, 0.14, 1.24, PAL.woodL, MT.DECK);
-          bx(B, 0, a - 0.81, hd + 1.2, bl, 0.9, 0.08, rc, rl);
-          for (const s of [-1, 1]) bx(B, s * (bl / 2 - 0.04), a - 0.81, hd + 0.62, 0.08, 0.9, 1.24, rc, rl);
-          bx(B, 0, a + 0.09, hd + 1.2, bl + 0.1, 0.08, 0.16, PAL.woodD, 0);
+          bx(B, 0, a - 0.81, hd + 1.2, bl, 0.9, 0.08, rlc, rl);
+          for (const s of [-1, 1]) bx(B, s * (bl / 2 - 0.04), a - 0.81, hd + 0.62, 0.08, 0.9, 1.24, rlc, rl);
+          bx(B, 0, a + 0.09, hd + 1.2, bl + 0.1, 0.08, 0.16, PAL.woodD, 0); bx(R, 0, a + 0.16, hd + 1.2, bl + 0.06, 0.1, 0.2, PAL.snow, MT.SCHNEE);
           for (let i = 0; i <= Math.floor(bl / 2.4); i++) bx(B, -bl / 2 + 0.15 + i * (bl - 0.3) / Math.max(1, Math.floor(bl / 2.4)), a - 1.45, hd + 0.8, 0.14, 0.5, 0.14, PAL.woodD, 0); // Konsolen
           if ((hh >>> 19) & 1) bx(B, 0, a + 0.12, hd + 1.33, bl - 0.5, 0.22, 0.26, flc, MT.BLUMEN);
         }
@@ -1895,7 +1932,7 @@ function makeTownBlocks(items, yAt, detail = false) {
         const cu = (du > 0 ? 1 : -1) * fw * 0.5, yb = y0 + 3.95, ht = (floors - 1) * 2.9 + 0.2;
         bx(B, cu, yb, -hd - 0.45, 2.5, ht, 0.9, uc, MT.PLASTER);
         bx(B, cu, yb - 0.3, -hd - 0.4, 1.9, 0.3, 0.8, PAL.stoneD, MT.STONE);
-        for (let f = 1; f < floors; f++) { const a = y0 + 1.6 + f * 2.9; rect(B, 1, cu, a - 0.1, 0.95, wh + 0.2, 0.94, fc, 0); rect(W, 1, cu, a, 0.85, wh, 0.98, PAL.glassD, 0); rect(B, 1, cu, a, 0.03, wh, 1.02, fc, 0); }
+        for (let f = 1; f < floors; f++) { const a = y0 + 1.6 + f * 2.9; const q = (e, y) => P(cu - e, y, -hd - 0.94); W.win(q(-0.95, a - 0.1), q(0.95, a - 0.1), q(0.95, a + wh + 0.1), q(-0.95, a + wh + 0.1), mV, fc, 1.9, wh + 0.2, fenArt(3), hash01(hh % 9973, f, 8)); }
         bx(R, cu, yb + ht, -hd - 0.45, 2.8, 0.16, 1.1, rc, rm);
       }
       // Tür mit Rahmen und Griff, Podest und Stufe, Vordach auf zwei Stützen
@@ -1903,26 +1940,27 @@ function makeTownBlocks(items, yAt, detail = false) {
       bx(B, du, y0 + 0.95, hd + 0.16, 1.3, 2.0, 0.12, o.big ? 0x4a2f1e : [PAL.woodD, 0x2f5d3a, 0x34506b, 0x7a2f24][(hh >>> 25) & 3], MT.BOARD);
       bx(B, du + 0.42, y0 + 1.9, hd + 0.24, 0.1, 0.1, 0.06, 0xc8a24a, 0);
       bx(B, du, y0, hd + 0.75, 2.2, 0.95, 1.1, PAL.stoneD, MT.STONE); bx(B, du, y0, hd + 1.6, 2.2, 0.65, 0.6, PAL.stoneD, MT.STONE);
-      bx(R, du, y0 + 3.22, hd + 0.75, 2.5, 0.14, 1.4, rc, rm);
+      bx(R, du, y0 + 3.22, hd + 0.75, 2.5, 0.14, 1.4, rc, rm); bx(R, du, y0 + 3.34, hd + 0.75, 2.44, 0.16, 1.34, PAL.snow, MT.SCHNEE);
       for (const s of [-1, 1]) bx(B, du + s * 1.05, y0 + 0.95, hd + 1.28, 0.12, 2.27, 0.12, PAL.woodD, MT.BOARD);
       // Dachkanten: Traufbretter, Schneewulst an der Traufe und am First, Ortgangbretter an den Giebeln
       for (const s of [-1, 1]) {
         bx(B, 0, ey - 0.3, s * (hd + ov - 0.04), o.w + 2 * ov, 0.3, 0.08, PAL.woodD, MT.BOARD);
-        bx(R, 0, ey - 0.02, s * (hd + ov), o.w + 2 * ov + 0.1, 0.22, 0.34, PAL.snow, MT.SNOW);
+        schnee(P(-s * (hw + ov), ey, s * (hd + ov)), P(s * (hw + ov), ey, s * (hd + ov)), [vx * s, vz * s], rise / hd, 0.26, hash01(hh % 9973, s, 3));
         for (const su of [-1, 1]) {
           const E = P(su * (hw + ov), ey, s * (hd + ov)), T = P(su * (hw + ov), y1 + rise, 0);
           quad(B, up(E, -0.3), up(T, -0.3), T, E, su > 0 ? nU : mU, PAL.woodD, MT.BOARD);
+          schnee(E, T, [ux * su, uz * su], 0, 0.2, hash01(hh % 9973, s * 2 + su, 4));
         }
       }
-      if (!flach) bx(R, 0, y1 + rise - 0.06, 0, o.w + 2 * ov + 0.1, 0.2, 0.5, PAL.snow, MT.SNOW);
+      if (!flach) bx(R, 0, y1 + rise - 0.1, 0, o.w + 2 * ov + 0.1, 0.2, 0.5, PAL.snow, MT.SCHNEE);
       // Kamine (das einfache Haus hat nur bei jedem vierten einen), Gauben, Giebelfenster, Holzstoß
       const chim = (cu, cv) => { const yb = y1 + rise * (1 - Math.abs(cv) / hd) - 0.4; bx(B, cu, yb, cv, 0.8, 1.8, 0.8, PAL.stoneD, MT.STONE); bx(R, cu, yb + 1.8, cv, 1.0, 0.16, 1.0, PAL.snow, MT.SNOW); };
       const dorm = (cu, s) => {
         const cv = s * hd * 0.5, yb = y1 + rise * (1 - (Math.abs(cv) + 0.8) / hd), zf = cv + s * 0.84;
         bx(B, cu, yb, cv, 1.7, 1.3, 1.6, wood ? PAL.woodL : wc, wood ? MT.BOARD : wm);
-        bx(R, cu, yb + 1.3, cv, 2.0, 0.16, 1.9, rc, rm);
+        bx(R, cu, yb + 1.3, cv, 2.0, 0.16, 1.9, rc, rm); bx(R, cu, yb + 1.44, cv, 1.94, 0.16, 1.84, PAL.snow, MT.SCHNEE);
         const A = P(cu - s * 0.5, yb + 0.3, zf), E = P(cu + s * 0.5, yb + 0.3, zf);
-        quad(W, A, E, up(E, 0.8), up(A, 0.8), s > 0 ? nV : mV, PAL.glassD, 0);
+        W.win(A, E, up(E, 0.8), up(A, 0.8), s > 0 ? nV : mV, fc, 1, 0.8, fenArt(2), hash01(hh % 9973, Math.round(cu * 10) + 500, s + 2));
       };
       if (o.big && !flach) {
         chim(-hw * 0.5, hd * 0.3); chim(hw * 0.45, -hd * 0.3);
