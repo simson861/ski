@@ -681,7 +681,7 @@ const S3 = {
   // ferne Kacheln grob, nahe fein (mit Abstand zwischen Ein- und Ausschalten gegen Flackern)
   updateTerrainLod(force) {
     if (!this.terrainTiles) return;
-    const D = this.photo || this.ride ? Infinity : this.Q.coarse || Infinity, p = this.camera.position;
+    const D = this.photo || (this.ride && !this.ride.kfz) ? Infinity : this.Q.coarse || Infinity, p = this.camera.position;
     for (const m of this.terrainTiles) {
       const t = m.userData.tile;
       if (!t.coarse) continue;
@@ -1807,7 +1807,9 @@ const S3 = {
     if (this._osm && this._osm.key === key) return this._osm.c;
     this.freeOsm();
     const c = document.createElement('canvas'); c.width = c.height = TEX;
-    const x = c.getContext('2d'); if (!x) return null;
+    // auf dem Prozessor malen: die vielen Kacheln aus ortMalen hielten sonst im Winter die Grafikkarte bis zu 20 s auf,
+    // und der Browser verwarf den WebGL-Kontext
+    const x = c.getContext('2d', { willReadFrequently: true }); if (!x) return null;
     const k = TEX / WORLD, M = CURMAP, N = M.mask.n;
     x.lineCap = 'round'; x.lineJoin = 'round';
     const line = (pts, w, style) => { x.strokeStyle = style; x.lineWidth = Math.max(1, w * k); x.beginPath(); pts.forEach((q, i) => (i ? x.lineTo(q[0] * k, q[1] * k) : x.moveTo(q[0] * k, q[1] * k))); x.stroke(); };
@@ -2867,6 +2869,8 @@ const S3 = {
       for (const p of Object.keys(this.fig || {})) add('fignah-' + p, () => this.figNearModel(p));
       if ((G.buildings || []).some((b) => b.type === 'alm')) for (let i = 0; i < 4; i++) add('kuhnah-' + i, () => this.cowNearModel(i));
     }
+    // 5. Skidoo oder Quad an den Pistenraupen-Garagen (fahren.js)
+    const kfz = Fahrt.art(G); add('kfz-' + kfz, () => { C['kfz-' + kfz] = Fahrt.modell(kfz); });
     Xmas.pre(G, add); // Weihnachtsschmuck (nur in der Weihnachtszeit)
     return Q.length;
   },
@@ -3508,8 +3512,8 @@ const S3 = {
     };
     let n = 0, hid = false;
     for (const a of this.cars) {
-      a.d += a.sp * move * dt;
-      const L = place(a, -2.2);
+      if (!(a.wx !== undefined && Fahrt.imWeg(a))) a.d += a.sp * move * dt; // wartet, wenn man mit Quad oder Skidoo vor ihm steht
+      const L = place(a, -2.2); a.wx = hid ? undefined : m.elements[12]; a.wz = m.elements[14];
       if (a.d >= L) a.dead = true;
       if (hid) continue;
       c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.carBox.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
@@ -5142,7 +5146,7 @@ const S3 = {
     // nah: echte Größe; weit weg werden Gäste vergrößert, damit man sie noch sieht
     this.figBoost = this.photo ? 1 : clamp(1 + (this.cam.dist - 280) / 420, 1, 3);
     // Nahstufe (Fahrzeuge und Figuren): Reichweite aus der Grafikstufe, im Fotomodus und beim Selbstfahren überall; auf „Niedrig“ nie
-    const closeR = !this.Q.close ? 0 : this.photo || this.ride ? Infinity : this.Q.close;
+    const closeR = !this.Q.close ? 0 : this.photo || (this.ride && !this.ride.kfz) ? Infinity : this.Q.close;
     const fn = closeR ? FIG_LOD.near * (this.photo ? 2 : 1) : 0;
     this.figNear2 = fn * fn; this.figMid2 = this.photo ? Infinity : (FIG_LOD.mid * (this.Q.far || 1)) ** 2;
     const winter = G.season === 'winter';
@@ -5264,7 +5268,7 @@ const S3 = {
     }
     // Selbst fahren: die eigene Figur (ride.js)
     const rd = this.ride;
-    if (rd && !rd.fp && !rd.lift) {
+    if (rd && !rd.kfz && !rd.fp && !rd.lift) {
       this.putFig(rd.fall > 0 ? 'fallen' : rd.bike ? 'bike' : 'ski', rd.x, rd.y, rd.z, Math.PI / 2 - rd.h, rd.fall > 0 ? 0 : rd.pitch, rd.lean, rd.ci, MAN, true);
       if (this.Q.powder && !rd.bike && rd.v > 4 && Math.random() < clamp(rd.v / 60 + Math.abs(rd.steer) * 0.4 + (rd.off ? 0.3 : 0), 0, 0.7)) {
         this.emit('soft', { x: rd.x - Math.cos(rd.h) * 1.5, y: rd.y + 0.4, z: rd.z - Math.sin(rd.h) * 1.5, vx: (Math.random() - 0.5) * 5, vy: 1.5 + Math.random() * (rd.off ? 5 : 2.5), vz: (Math.random() - 0.5) * 5, life: rd.off ? 1.2 : 0.7, max: rd.off ? 1.2 : 0.7, size: rd.off ? 1.6 : 0.9, grow: 1.2, col: [1, 1, 1], g: -3 });
@@ -5370,7 +5374,7 @@ const S3 = {
   drawCows(G) {
     const cp = this.camera.position, n = [0, 0], nn = [0, 0, 0, 0];
     // aus der Nähe das ausmodellierte Modell (nicht auf „Niedrig“; im Fotomodus und beim Selbstfahren bis COW_NEAR_R)
-    const nr = !this.Q.close ? 0 : Math.min(COW_NEAR_R, this.photo || this.ride ? Infinity : this.Q.close), nr2 = nr * nr;
+    const nr = !this.Q.close ? 0 : Math.min(COW_NEAR_R, this.photo || (this.ride && !this.ride.kfz) ? Infinity : this.Q.close), nr2 = nr * nr;
     let alm = false;
     if (G.season !== 'winter') for (const b of G.buildings) {
       if (!bDef(b).cows) continue;
@@ -6090,6 +6094,7 @@ const S3 = {
   },
   syncCamera() {
     const c = this.cam;
+    if (this.ride && this.ride.kfz) { Fahrt.kamera(); return; }
     if (this.ride && (this.ride.fp || this.ride.lift)) { this.syncRideCam(); return; }
     c.x = clamp(c.x, 200, WORLD - 200); c.z = clamp(c.z, 200, WORLD - 100);
     c.dist = clamp(c.dist, this.zoomMin(), this.zoomMax());
@@ -6465,6 +6470,7 @@ const S3 = {
     this.updateShadowCasters();
     Show.update(dt);
     Xmas.update(dt);
+    Fahrt.zeigen();
     this.updateDynamic();
     this.updateTraffic(dt);
     this.updateParticles(dt);

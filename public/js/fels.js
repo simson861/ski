@@ -77,7 +77,7 @@ Object.assign(S3, {
       if (J.at < J.c.cells.length) return;
       this.felsMesh(J.c, J.l, J.B); this.felsShow(J.c, J.l); this.felsJob = null;
     }
-    const p = this.camera.position, [min, fq] = FELS.q[this.photo || this.ride ? 'ultra' : this.quality] || FELS.q.hoch;
+    const p = this.camera.position, [min, fq] = FELS.q[this.photo || (this.ride && !this.ride.kfz) ? 'ultra' : this.quality] || FELS.q.hoch;
     let best = null, bd = Infinity;
     for (const c of this.felsen) {
       const d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) - c.r, lim = (l) => FELS.far[l] * fq;

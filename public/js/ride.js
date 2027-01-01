@@ -78,21 +78,24 @@ const Ride = {
     const G = Game.G;
     if (!this.can(p)) return;
     Track.ride('fahren', p);
-    if (this.active) this.reset(p);
-    else {
-      if (Photo.active) Photo.close();
-      UI.cancelTool(); UI.closeSheet();
-      Input.stopMotion(); Input.keys.clear(); Input.pts.clear();
-      this.camSave = { ...S3.cam, follow: null };
-      this.fovSave = S3.camera.fov;
-      this.speedSave = G.speed; G.speed = 1;
-      this.active = true;
-      S3.photo = true; // Nahstufen aller Modelle wie im Fotomodus
-      S3.camera.fov = RIDE.fov; S3.camera.updateProjectionMatrix();
-      document.body.classList.add('ride');
-      this.buildBar();
-      this.reset(p);
-    }
+    if (this.active) this.stop(); // z. B. noch mit dem Quad unterwegs
+    this.enter();
+    this.reset(p);
+  },
+  // Bildschirm übernehmen: gemeinsam für Ski, Rad und die Fahrzeuge (fahren.js)
+  enter() {
+    const G = Game.G;
+    if (Photo.active) Photo.close();
+    UI.cancelTool(); UI.closeSheet();
+    Input.stopMotion(); Input.keys.clear(); Input.pts.clear();
+    this.camSave = { ...S3.cam, follow: null };
+    this.fovSave = S3.camera.fov;
+    this.speedSave = G.speed; G.speed = 1;
+    this.active = true;
+    S3.photo = true; // Nahstufen aller Modelle wie im Fotomodus
+    S3.camera.fov = RIDE.fov; S3.camera.updateProjectionMatrix();
+    document.body.classList.add('ride');
+    this.buildBar();
   },
   // an den Start der Piste (oberes Ende) stellen
   reset(p) {
@@ -123,6 +126,7 @@ const Ride = {
     if (!this.active) return;
     Track.ride('fahren_ende');
     const G = Game.G;
+    if (this.r && this.r.kfz) this.camSave = Fahrt.ende(this.r);
     this.active = false; this.r = null;
     Sound.ski(null);
     S3.ride = null; S3.photo = false;
@@ -208,6 +212,7 @@ const Ride = {
     setTimeout(() => { const t = bar.querySelector('.rd-tip'); if (t) t.classList.add('fade'); }, 9000);
   },
   toggleView() {
+    if (this.r && this.r.kfz) { Fahrt.ansicht(); return; }
     this.fp = !this.fp;
     if (this.r) { this.r.fp = this.fp; this.camera(1); }
   },
@@ -310,10 +315,11 @@ const Ride = {
     g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
     return (this._puff = c);
   },
-  again() { const p = this.r && Game.G.byId.get(this.r.pid); if (this.can(p)) this.reset(p); else this.stop(); },
+  again() { if (this.r && this.r.kfz) { Fahrt.neu(); return; } const p = this.r && Game.G.byId.get(this.r.pid); if (this.can(p)) this.reset(p); else this.stop(); },
   setResult(html) { const e = this.bar && this.bar.querySelector('.rd-res'); if (e) { e.innerHTML = html; e.hidden = !html; } },
   fmt(t) { const s = Math.floor(t); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); },
   hud(force) {
+    if (this.r && this.r.kfz) { Fahrt.hud(force); return; }
     const r = this.r, now = performance.now();
     if (!this.bar || !r || (!force && now - (this.hudAt || 0) < 120)) return;
     this.hudAt = now;
@@ -339,9 +345,9 @@ const Ride = {
     if (down) this.keys.add(e.code); else this.keys.delete(e.code);
   },
   zone(e) { return { s: e.clientX < window.innerWidth / 2 ? -1 : 1 }; },
-  pdown(e) { if (e.pointerType === 'touch' && this.pad) this.pad.hidden = false; this.touch.set(e.pointerId, this.zone(e)); },
-  pmove(e) { if (this.touch.has(e.pointerId)) this.touch.set(e.pointerId, this.zone(e)); },
-  pup(e) { this.touch.delete(e.pointerId); },
+  pdown(e) { if (this.r && this.r.kfz) { Fahrt.pdown(e); return; } if (e.pointerType === 'touch' && this.pad) this.pad.hidden = false; this.touch.set(e.pointerId, this.zone(e)); },
+  pmove(e) { if (this.r && this.r.kfz) { Fahrt.pmove(e); return; } if (this.touch.has(e.pointerId)) this.touch.set(e.pointerId, this.zone(e)); },
+  pup(e) { if (this.r && this.r.kfz) { Fahrt.pup(e); return; } this.touch.delete(e.pointerId); },
   // Lenkung (−1 links … 1 rechts), Bremsen, Anschieben aus Tasten, Knöpfen und Fingern.
   // Finger lenken nur mit halbem Einschlag und weicher (soft): Ein Knopf kennt nur an/aus, voll wäre am Handy viel zu zackig.
   controls() {
@@ -395,6 +401,7 @@ const Ride = {
   tick(dt) {
     const G = Game.G, r = this.r;
     if (!this.active || !r || !G) return;
+    if (r.kfz) { Fahrt.tick(dt); return; }
     if (G.season !== r.season) { this.stop(); return; } // Saisonwechsel: Ski und Rad passen nicht mehr
     if (!$('#modal').hidden) { Sound.ski(null); return; } // Tagesbericht o. Ä. offen: Fahrt steht
     const n = Math.max(1, Math.ceil(dt * RIDE.time / 0.02));

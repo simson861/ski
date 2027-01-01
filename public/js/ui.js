@@ -212,6 +212,7 @@ const UI = {
       if (Math.hypot(k.x - c.x, k.z - c.z) > 900) continue;
       want.set('g' + Math.round(k.x) + '_' + Math.round(k.z), { x: k.x, y: (k.y || th(G, k.x, k.z)) + 10, z: k.z, txt: '✝ ' + (k.name ? k.name + ' · ' : 'Gipfel · ') + fmtNum(k.ele) + ' m', cls: 'lbl peak' });
     }
+    if (!this.tool) Fahrt.schilder(want);
     if (this.tool && this.tool.kind === 'land') {
       for (let p = 0; p < PARCELS * PARCELS; p++) {
         if (G.owned[p]) continue;
@@ -224,7 +225,7 @@ const UI = {
       let e = this.labels.get(k);
       if (!e) {
         e = el('div', w.cls); $('#labels').appendChild(e); this.labels.set(k, e);
-        e.onclick = () => { if (w.parcel !== undefined) this.showParcel(w.parcel); else if (w.obj) this.selectObj(w.obj); };
+        e.onclick = () => { if (w.parcel !== undefined) this.showParcel(w.parcel); else if (w.fahrt) Fahrt.vonSchild(w.fahrt); else if (w.obj) this.selectObj(w.obj); };
       }
       if (e.textContent !== w.txt) e.textContent = w.txt;
       if (e.className !== w.cls) e.className = w.cls;
@@ -953,6 +954,7 @@ const UI = {
   onTap(px, py) {
     const G = this.G; if (!G) return;
     if (Photo.active) { Photo.tap(px, py); return; }
+    if (!this.tool && Fahrt.tippen(px, py)) return; // Skidoo oder Quad: aufsteigen
     if (Game.viewing && Game.viewing.land) return; // Landschaft prüfen: nichts zum Antippen
     $('#tray').hidden = true;
     const t = this.tool;
@@ -1313,6 +1315,7 @@ const UI = {
       row.appendChild(btn('✥ Punkte bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), snaps: o.ctrl.map(() => ''), editOf: o }); this.replan(); }));
       this.alongBtns(row, o);
     } else {
+      if (o.type === 'pistenraupe' && !o.build) { const f = FAHR[Fahrt.art(G)]; row.appendChild(btn(f.icon + ' ' + f.name + ' fahren', () => Fahrt.vonSchild('b' + o.id), 'view-ok')); }
       if ((o.level || 1) < maxLevel(o.type) && !o.build) {
         const nx = BLEVELS[o.type][(o.level || 1) - 1];
         row.appendChild(btn('⬆ Ausbauen: ' + escapeHtml(nx.name), () => this.upgradeDlg(o), 'primary'));

@@ -732,3 +732,8 @@ body.viewing #foodleg { margin-bottom: 58px; } /* über der Leiste „Skigebiet 
 .gcap { margin: 10px 0 4px; font-size: 13px; font-weight: 650; }
 .gcov { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; margin-bottom: 6px; } .gcov .fsw { min-width: 3px; height: 100%; flex-basis: 0; }
 .leg .fsw { width: 14px; height: 8px; }
+/* Skidoo und Quad: Ansichtsknopf mit Beschriftung, Schildchen zum Aufsteigen */
+#ridebar .rd-blick { gap: 6px; }
+#ridebar .rd-blick span { font-size: 13px; }
+.lbl.fahrt { cursor: pointer; }
+@media (max-width: 480px) { #ridebar .rd-blick span { display: none; } }

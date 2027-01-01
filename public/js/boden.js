@@ -193,7 +193,7 @@ Object.assign(S3, {
     L.sort((a, b) => a[0] - b[0]);
     const gl = this.renderer.getContext(), st = this.renderer.state, until = performance.now() + 3, n = ORT.n;
     st.bindTexture(gl.TEXTURE_2D, W.gl);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); st.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); st.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); // über three.js, das sich den Zustand merkt: sonst stehen später hochgeladene Bilder auf dem Kopf
     for (const [, q, k] of L) {
       const at = k >= 0 && M.boden.fein.get(k);
       if (at) { const T = Maps.bodenKachel(M.boden.D, at, n, W.T), B = W.buf, F = ORT.kanal; for (let i = 0; i < B.length; i++) B[i] = F[T[i]]; } else W.buf.fill(0);
@@ -206,7 +206,7 @@ Object.assign(S3, {
   // grobe Fassung in die Bodentextur malen (osmLayer; k = Bildpunkte je Meter)
   ortMalen(x, k, winter) {
     const B = CURMAP.boden; if (!B) return;
-    const n = ORT.grob, F = winter ? ORT.winter : ORT.sommer, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), img = g.createImageData(n, n), T = new Uint8Array(n * n), D = img.data;
+    const n = ORT.grob, F = winter ? ORT.winter : ORT.sommer, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(n, n), T = new Uint8Array(n * n), D = img.data;
     for (const [q, at] of B.grob) {
       Maps.bodenKachel(B.D, at, n, T);
       for (let i = 0; i < n * n; i++) { const f = F[T[i]], o = i * 4; if (f) { D[o] = f[0]; D[o + 1] = f[1]; D[o + 2] = f[2]; D[o + 3] = 255; } else D[o + 3] = 0; }

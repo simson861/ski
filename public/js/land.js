@@ -71,6 +71,7 @@ const Land = {
     r.onchange = () => r.blur(); // Tasten steuern danach wieder die Kamera
     r.oninput = () => { G.time = +r.value; z.firstElementChild.textContent = fmtTime(G.time); Game.lastInput = performance.now(); };
     bar.appendChild(z);
+    const k = FAHR[Fahrt.art(G)], q = btn(k.icon, () => Fahrt.hier()); q.title = k.name + ' fahren, wo du gerade hinsiehst'; q.setAttribute('aria-label', k.name + ' fahren'); bar.appendChild(q);
     const f = btn('📷', () => Photo.open()); f.title = 'Fotomodus: bis auf Augenhöhe'; f.setAttribute('aria-label', 'Fotomodus'); bar.appendChild(f);
     bar.appendChild(btn('Zurück', () => Game.endView(), 'primary'));
   },

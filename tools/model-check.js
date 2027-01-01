@@ -30,6 +30,7 @@ const LIMITS = {
   station3S: 5000, // makeStation3S (Tal mit Anbau und Anstellgitter, Berg mit Stütze)
   baumFuell: 60, baumOrt: 2000,        // makeTreeFill je Art und Jahreszeit (Füllbäume im dichten Wald, bis zu einigen Hunderttausend Stück)
   hausEcht: 5000, hausGross: 8000, hausFern: 360, // STADT (Häuser nach Fotos in Fridingen und Mühlheim, je eines) und ihre Fernmodelle; hausGross: Hinteres Schloss, Pilgerheim
+  fahrzeugFest: 11000, fahrzeugTeil: 6500,  // makeSkidoo, makeQuad (fahren.js): das eine gefahrene Fahrzeug, geparkt höchstens eines je Garage
   autoNah: 6000, autoMittel: 2200, autoFern: 700, // makeAuto je Stufe (geparkte Autos: höchstens 24 nah, 140 mittel, 300 fern; Verkehr: 60 mittel)
   busch: 40,            // makeShrub (Laubbusch am Waldsaum und Ufer)
 };
@@ -37,7 +38,7 @@ const ctx = { console: { log: console.log, warn() {}, error: console.error }, Ma
 ctx.self = ctx; ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(dir, 'vendor', 'three.min.js'), 'utf8'), ctx);
-const src = ['util', 'data', 'maps', 'formen', 'fassaden', 'fassaden2', 'fassaden3', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen', 'muehlheim', 'anlagen', 'beuron', 'autos'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
+const src = ['util', 'data', 'maps', 'formen', 'fassaden', 'fassaden2', 'fassaden3', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen', 'muehlheim', 'anlagen', 'beuron', 'autos', 'fahrzeuge'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
 
 const harness = `
 ;(function () {
@@ -195,6 +196,7 @@ const harness = `
   for (const w of [false, true]) check('Ortsbaum' + (w ? ' Winter' : ' Sommer'), [makeTreeOrt(w)], 'baumOrt', false);
   for (const id in STADT) { const m = STADT[id](), f = fridFern(id); check('Haus ' + id, [m.body, m.roof, m.win], ['hinteres_m', 'pilger_o', 'knopf_f'].includes(id) ? 'hausGross' : 'hausEcht', false); check('Haus ' + id + ' fern', [f.body, f.roof, f.win], 'hausFern', false); }
   for (const a of AUTO_ARTEN) [0, 1, 2].forEach((s) => { const m = makeAuto(a, s); check('Auto ' + a + [' nah', ' mittel', ' fern'][s], [m.lack, m.rest], ['autoNah', 'autoMittel', 'autoFern'][s], false); });
+  for (const [n, f] of [['Skidoo', makeSkidoo], ['Quad', makeQuad]]) { const m = f(); for (const k in m) [].concat(m[k]).forEach((g, i) => { if (g) check(n + ' ' + k + (Array.isArray(m[k]) ? ' ' + i : ''), [g], k === 'fest' ? 'fahrzeugFest' : 'fahrzeugTeil', k === 'fest'); }); }
   check('Laubbusch', [makeShrub()], 'busch', false);
   check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
   // Stationen: nur Dreiecksgrenze (Schilder, Säulen und Laternen stehen absichtlich frei)
