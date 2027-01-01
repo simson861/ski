@@ -414,10 +414,9 @@ const ANLAGEN = {
     // Solarfeld: zwei Reihen zu zwanzig Tafeln, auf der Straßenseite drei Kollektoren
     anD(g, 1, -6.45, 6.35, 0, 0.97, 0xd3d8db, MT.PLAIN); for (let i = 0; i < 20; i++) for (const t of [0.015, 0.5]) anD(g, 1, -6.4 + i * 0.635, -5.81 + i * 0.635, t, t + 0.455, [0x4a72b8, 0x426aae, 0x5079bd][i * 7 % 3], MT.GLAS, B, 0.29);
     anD(g, -1, 2.9, 6, 0.22, 0.72, 0x9aa0a4, MT.PLAIN); for (let i = 0; i < 3; i++) anD(g, -1, 2.95 + i * 1.02, 3.92 + i * 1.02, 0.24, 0.7, 0x17254c, MT.GLAS, B, 0.29); g.kamin(1.7, -0.55, 0.62, 0.75, 0xb4b8ba);
-    // Glasfront über Eck, helle Vorhänge, Laufsteg mit Drahtgeländer
+    // Glasfront über Eck (Vorhänge zeichnet der Fenster-Shader), Laufsteg mit Drahtgeländer
     for (const [y, hh, n] of [[0.08, 2.62, 10], [3.02, 2.6, 12]]) {
-      anB(g, 0, -3.3, 6.65, y, hh, n, { f: st, t: 0.06 }); anB(g, 2, -3.84, -2.5, y, hh, 2, { f: st, t: 0.06 }); B.mt(MT.PLAIN);
-      for (const i of y < 1 ? [0, 2, 7, 8] : [0, 2, 4, 6, 9, 11]) { const w = 9.95 / n, a = -3.3 + i * w + 0.1; g.wf(B, 0, [[a, y + 0.06], [a + w - 0.2, y + 0.06], [a + w - 0.2, y + hh - 0.06], [a, y + hh - 0.06]], 0.12, i % 4 ? 0xcfcab6 : 0xa9a99f); } g.wf(B, 2, [[-3.1, y + 0.1], [-2.6, y + 0.1], [-2.6, y + hh - 0.1], [-3.1, y + hh - 0.1]], 0.12, 0xcfcbb8);
+      anB(g, 0, -3.3, 6.65, y, hh, n, { f: st, t: 0.06 }); anB(g, 2, -3.84, -2.5, y, hh, 2, { f: st, t: 0.06 });
     }
     Q(-3.7, 6.75, 2.74, 2.98, 3.87, 4.85, bl); Q(6.7, 6.95, 2.74, 2.98, 2.4, 4.85, bl); for (let i = 0; i <= 7; i++) Q(-3.68 + i * 1.485, -3.62 + i * 1.485, 2.98, 3.95, 4.78, 4.84, 0xa3abb0); for (const y of [3.15, 3.35, 3.55, 3.75]) Q(-3.68, 6.75, y, y + 0.02, 4.8, 4.82, 0xa3abb0); Q(-3.68, 6.75, 3.93, 3.98, 4.77, 4.85, 0xa3abb0);
     // Straßengiebel: Haustür unter Blechdach, liegendes Fenster, oben eines

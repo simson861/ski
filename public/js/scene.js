@@ -25,7 +25,9 @@ const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // Detailstufen der Lifte (Meter zur Kamera): Fahrzeuge voll bis near, einfach bis far; Stützen voll bis pylon; Stationen voll bis station
 // Nahstufe der Ortshäuser echter Karten: Kachelgröße, größte Kameraentfernung, Abstand über dem Radius (QUAL.town) bis zum Wegräumen
 // haus: Reichweite der nach Fotos gebauten Häuser (FRIDINGEN in fridingen.js) in Metern zur Kamera, dahinter Fernmodelle
-const TOWN_LOD = { cell: 160, dist: 750, keep: 220 };
+// Feinteile (S3.feinSort): Dicke der Dreiecke in Metern, nach der sie gruppiert sind, und ab wie viel Bildpunkten Dicke gezeichnet wird
+const FEIN = [0.7, 0.5, 0.36, 0.26, 0.18, 0.13, 0.095, 0.07, 0.05, 0.035, 0.02, 0], FEIN_PX = { mittel: 1.2, hoch: 0.8, ultra: 0.5 };
+const TOWN_LOD = { cell: 96, dist: 750, keep: 220, weit: 1.25 };
 const FIG_LOD = { near: 80, mid: 350 }; // Meter zur Kamera je Figur: Nahmodell bis near (nur wenn QUAL.close > 0), Mittelstufe bis mid, darüber Fernstufe
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 const LOWMEM_DAYS = 14; // so lange nach einem Absturz bleibt ein Handy oder Tablet auf der sparsamen Grafik
@@ -309,6 +311,7 @@ const S3 = {
     this.waterU = { uTime: { value: 0 }, uSkyTop: this.skyMat.uniforms.top, uSkyHor: this.skyMat.uniforms.hor, uSunCol: { value: new THREE.Color() }, uWasT: { value: new THREE.Color() }, uWasF: { value: new THREE.Color() } }; // uWasT, uWasF: Farbe tief und flach (buildCliffs)
     this.patchBuildings(this.matBody); this.patchBuildings(this.matRoof); this.patchWindows(this.matWin);
     // Materialien für zusammengeführte Teile (gleiche Optik, Muster aus den Modellkoordinaten)
+    this.matBelag = this.matBody.clone(); this.matBelag.polygonOffset = true; this.matBelag.polygonOffsetFactor = -3; this.matBelag.polygonOffsetUnits = -60; this.patchBuildings(this.matBelag); // Beläge der Vorgärten, dicht auf dem Gelände
     this.matBodyM = this.matBody.clone(); this.matRoofM = this.matRoof.clone();
     this.patchBuildings(this.matBodyM, true); this.patchBuildings(this.matRoofM, true);
     this.mergedMat = new Map([[this.matBody, this.matBodyM], [this.matRoof, this.matRoofM], [this.matWin, this.matWin]]);
@@ -322,7 +325,7 @@ const S3 = {
     };
     this.matFig.customProgramCacheKey = () => 'figT';
     this.matFigJ = new THREE.MeshLambertMaterial({ vertexColors: true }); // ganz eingefärbt (Publikum in show.js)
-    for (const m of [this.matBody, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matTreeV, this.matHecke, this.matFig, this.matFigJ, this.matGlass, this.matGlassSt]) this.patchSun(m);
+    for (const m of [this.matBody, this.matBelag, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matTreeV, this.matHecke, this.matFig, this.matFigJ, this.matGlass, this.matGlassSt]) this.patchSun(m);
     this.glowTex = radialTexture([[0, 'rgba(255,240,200,1)'], [0.25, 'rgba(255,200,120,0.6)'], [1, 'rgba(255,180,100,0)']]);
     this.lightPoolTex = radialTexture([[0, 'rgba(255,245,215,0.9)'], [0.5, 'rgba(255,235,190,0.35)'], [1, 'rgba(255,230,180,0)']]);
     this.puffTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']], 64);
@@ -852,6 +855,16 @@ const S3 = {
                 k = (0.82 + 0.16 * rp + 0.08 * pn) * (1.0 - 0.18 * bLineP(min(fract(uv.y / 6.0), 1.0 - fract(uv.y / 6.0)) * 6.0, 0.02, 0.04, bpu.y, 6.0)); bH = rp * 0.05; bA = bpu.x / 0.33;
               }
             }
+          } else if (bm == 33 || bm == 34) { // Vorgärten: Pflaster im Halbverband, Splitt und Mulch; im Winter unter Schnee
+            if (uWinter * smoothstep(4.0, 14.0, bSnowAt(vWy)) > 0.5) { float pn = bNoise(uv * 0.5) * 0.6 + bNz(uv * 2.3, bp * 2.3) * 0.4; diffuseColor.rgb = vec3(0.896, 0.922, 0.965); k = 0.97 + 0.04 * pn; bH = pn * 0.35; bA = bp / 1.5; }
+            else if (bm == 33) {
+              vec2 g = uv / vec2(0.3, 0.2); g.x += 0.5 * mod(floor(g.y), 2.0); vec2 f = fract(g); float h = bHz(floor(g), bp, 0.2);
+              float fu = max(bLineP(min(f.x, 1.0 - f.x) * 0.3, 0.004, 0.008, bpu.x, 0.3), bLineP(min(f.y, 1.0 - f.y) * 0.2, 0.004, 0.008, bpu.y, 0.2));
+              diffuseColor.rgb = vColor.rgb; k = (0.66 + 0.68 * h) * (1.0 - 0.45 * fu) * (0.93 + 0.14 * bNz(uv * 0.9, bp)); bH = -fu * 0.02; bA = bp / 0.2;
+            } else {
+              float n1 = bNz(uv * 31.0, bp * 31.0), n2 = bNz(uv * 13.0 + 4.1, bp * 13.0), n3 = bNoise(uv * 0.8 + 2.7);
+              diffuseColor.rgb = vColor.rgb; k = (0.45 + 0.75 * n1 + 0.35 * n2) * (0.88 + 0.24 * n3); bH = (n1 + n2) * 0.02; bA = bp / 0.05;
+            }
           } else if (bm == 32) { // Fassadenpaneele: waagrechte Fugen je Meter, senkrechte Stöße alle 5 m, dazwischen feine Sicken
             float jy = bLineP(min(fract(uv.y), 1.0 - fract(uv.y)), 0.012, 0.024, bpu.y, 1.0), jx = bLineP(min(fract(wa / 5.0), 1.0 - fract(wa / 5.0)) * 5.0, 0.015, 0.03, bpa, 5.0);
             float si = mix(0.5 + 0.5 * cos(uv.y * 62.8318), 0.5, bFade(bpu.y, 0.1));
@@ -909,9 +922,10 @@ const S3 = {
             bT = mix(vec3(0.16, 0.42, 0.14) / max(diffuseColor.rgb, vec3(0.02)), vec3(1.0 + 0.3 * (h - 0.7)), bl);
             bH = bl * 0.6; bA = pf / 0.15;
           } else if (bm == 26) { // Kletterpflanzen: Blattbüschel in der Eckpunktfarbe, dazwischen dunkel
-            vec2 q = (top ? vLp.xz : vec2(wa, uv.y)); float pf = top ? bp : max(bpa, bpu.y);
-            float a = bNz(q * 9.0, pf * 9.0) * 0.55 + bNz(q * 21.0 + 3.1, pf * 21.0) * 0.45, g = bNz(q * 2.1, pf * 2.1);
-            k = 0.45 + 0.95 * smoothstep(0.3, 0.72, a); bT = mix(vec3(0.85, 0.95, 0.8), vec3(1.15, 1.1, 0.8), g); bH = a * 0.12; bA = pf / 0.2;
+            vec2 q = uv; float pf = bp; // nicht wa: bei runden Büschen dreht sich die Normale, wa springt dann um Meter
+            float a = bNz(q * 9.0, pf * 9.0) * 0.4 + bNz(q * 21.0 + 3.1, pf * 21.0) * 0.33 + bNz(q * 46.0 + 1.7, pf * 46.0) * 0.27, g = bNz(q * 2.1, pf * 2.1);
+            k = 0.5 + 0.95 * smoothstep(0.32, 0.68, a); bT = mix(vec3(0.85, 0.95, 0.8), vec3(1.15, 1.1, 0.8), g); bH = a * 0.12; bA = pf / 0.2;
+            float sn = uWinter * smoothstep(5.0, 25.0, bSnowAt(vWy)) * smoothstep(0.3, 0.62, vLn.y + (a - 0.5) * 0.5); if (sn > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.896, 0.922, 0.965), sn); k = mix(k, 1.0, sn); bT = mix(bT, vec3(1.0), sn); } // Schnee liegt oben auf Hecken und Büschen
           } else if (bm == 28) { // Fensterladen mit waagrechten Lamellen: oben hell, unten im Schatten der nächsten
             float f = fract(uv.y / 0.07); k = mix(0.62 + 0.5 * smoothstep(0.05, 0.45, f) * smoothstep(1.02, 0.9, f), 0.95, bFade(bpu.y, 0.07)); bH = f * 0.02; bA = bpu.y / 0.07;
           } else if (bm == 23) { // Markise: Streifen in der Eckpunktfarbe und Weiß (Kante je Bildpunkt geglättet)
@@ -945,13 +959,14 @@ const S3 = {
         // und der Himmel als Spiegelbild, stärker bei flachem Blick (Fresnel). Lambert kennt kein directSpecular.
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         // Streulicht: Wände sehen außer dem blauen Himmel auch die besonnte Straße und die Häuser gegenüber (im Sommer grauer Asphalt, nicht gelbliche Wiese)
-        reflectedLight.indirectDiffuse += uBounce * mix(vec3(2.5, 2.6, 3.4), vec3(1.5), uWinter) * BRDF_Lambert(diffuseColor.rgb) * (1.0 - abs(vLn.y) + 0.6 * max(-vLn.y, 0.0));`) // Untersichten (Vordach, Balkon) sehen den besonnten Boden
+        reflectedLight.indirectDiffuse += uBounce * mix(vec3(2.7, 3.0, 4.7), vec3(1.5), uWinter) * BRDF_Lambert(diffuseColor.rgb) * (1.0 - abs(vLn.y) + 0.6 * max(-vLn.y, 0.0));`) // Untersichten (Vordach, Balkon) sehen den besonnten Boden
         .replace('#include <opaque_fragment>', `float bGlint = 0.0;
-        if (bm == 6 || bm == 12 || bm == 13) {
+        if (bm == 6 || bm == 12 || bm == 13 || bm == 35 || bm == 36) {
           vec3 bV = normalize(vViewPosition); float nv = max(dot(normal, bV), 0.0), fr = pow(1.0 - nv, 5.0);
-          float cF = bm == 6 ? 0.1 + 0.4 * fr : 0.045 + 0.85 * fr; // Blech ist rau: schwächer
+          float cF = bm == 6 ? 0.1 + 0.4 * fr : (bm == 35 ? 0.09 : 0.045) + 0.85 * fr; // Blech ist rau: schwächer
           vec3 bEnv = envSky(transpose(mat3(viewMatrix)) * reflect(-bV, normal), uSkyTop, uSkyHor);
           if (bm == 12) cF *= bGl;
+          if (bm >= 35) { float ry = (transpose(mat3(viewMatrix)) * reflect(-bV, normal)).y, gr = dot(bEnv, vec3(0.3, 0.59, 0.11)); bEnv = mix(vec3(gr * 0.3) * vec3(0.95, 1.0, 0.92), mix(vec3(gr), bEnv, 0.3), smoothstep(0.02, 0.22, ry)); } // in Autoscheiben spiegeln sich unten Häuser und Bäume, darüber blasser Himmel
           outgoingLight = outgoingLight * (1.0 - cF) + bEnv * cF;
           #if NUM_DIR_LIGHTS > 0
             float a2 = bm == 6 ? 0.05 : bm == 12 ? 0.0004 : 0.002, nh = max(dot(normal, normalize(directionalLights[0].direction + bV)), 0.0), dd = nh * nh * (a2 - 1.0) + 1.0;
@@ -963,7 +978,7 @@ const S3 = {
         #include <opaque_fragment>
         gl_FragColor.a = min(gl_FragColor.a, 1.0 - bGlint);`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM13' : 'bld13');
+    mat.customProgramCacheKey = () => (merged ? 'bldM19' : 'bld19');
     mat.needsUpdate = true;
   },
   // Fenster-Shader: Aus einer einzigen Fläche (GB.win: Lage in Metern, Größe, Art) werden Laibung, Rahmen, Flügel, Sprossen, Rollladen,
@@ -1017,7 +1032,7 @@ const S3 = {
               if (a.x * abs(dv.y) > a.y * abs(dv.x) || a.y <= 0.0) wNn = tR * (q.x < 0.0 ? 1.0 : -1.0); else wNn = tU * (q.y < 0.0 ? 1.0 : -1.0);
               vec2 t = abs(raus == a.x ? vec2(q0.x - (q.x < 0.0 ? 0.0 : s.x), dv.x) : vec2(q0.y - (q.y < 0.0 ? 0.0 : s.y), dv.y));
               float tt = clamp(t.x / max(t.y * tief, 1e-4), 0.0, 1.0);
-              diffuseColor.rgb = vec3(0.8, 0.77, 0.7); wGl = 0.0; wEm = vec3(0.0); wAo = 1.0 - 0.4 * tt;
+              diffuseColor.rgb = s.y > 2.2 ? frm : vec3(0.8, 0.77, 0.7); wGl = 0.0; wEm = vec3(0.0); wAo = 1.0 - 0.4 * tt;
             } else {
               #if NUM_DIR_LIGHTS > 0
                 // Schatten von Sturz und Laibung auf Rahmen und Glas
@@ -1029,11 +1044,12 @@ const S3 = {
               // Zimmer hinter der Scheibe
               vec2 c = clamp((g - dv * 0.22 * nah) / s, -0.3, 1.3); float h1 = wH(wSd * 53.0, 1.0), h2 = wH(wSd * 71.0, 2.0), h3 = wH(wSd * 37.0, 5.0), h4 = wH(wSd * 89.0, 7.0);
               vec3 zim = mix(vec3(0.035, 0.034, 0.032), vec3(0.085, 0.07, 0.052), h1) * (1.35 - 0.8 * c.y), stoff = mix(vec3(0.74, 0.72, 0.67), h1 < 0.3 ? vec3(0.6, 0.42, 0.26) : vec3(0.62, 0.62, 0.6), step(0.6, h3));
+              zim *= 0.8;
               float vh = 0.0, falte = mix(0.82 + 0.18 * sin(c.x * s.x * 70.0 + h3 * 9.0), 0.9, smoothstep(0.015, 0.04, px));
               if (h2 < 0.34) vh = smoothstep(0.0, 0.03, abs(c.x - 0.5) - (0.36 - 0.17 * h3)); // Vorhänge an beiden Seiten
               else if (h2 < 0.47) vh = 0.8 * smoothstep(0.02, 0.0, c.y - 0.42 - 0.12 * h3); // Scheibengardine
-              else if (h2 < 0.58) vh = 0.72; // Store über das ganze Fenster
-              vec3 col = mix(zim, stoff * falte * 0.36, vh);
+              else if (h2 < 0.58) vh = 0.5; // Store über das ganze Fenster
+              vec3 col = mix(zim, stoff * falte * 0.27, vh) * vec3(0.8, 0.93, 0.98); // durch das Glas gesehen: dunkler, eine Spur kühler
               float leib = 1.0 - 0.35 * nah * smoothstep(0.12, 0.0, min(min(g.x, s.x - g.x), s.y - g.y)); // am Rand der Scheibe dunkler
               vec3 licht = h4 < 0.6 ? mix(vec3(1.0, 0.95, 0.85), vec3(0.85, 1.15, 1.7), step(0.5, h4)) * mix(0.75 + 0.35 * c.y, 0.95 * falte, vh) * 1.25 : vec3(0.006);
               // Rahmen vorn, dahinter seine Innenkante (dunkler), sonst Glas
@@ -1050,16 +1066,24 @@ const S3 = {
         if (vWin.z > 0.01) normal = normalize((viewMatrix * vec4(wNn, 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= wEm;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.directDiffuse *= wSun; reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse + uBounce * mix(vec3(2.5, 2.6, 3.4), vec3(1.5), uWinter) * BRDF_Lambert(diffuseColor.rgb) * (1.0 - abs(wN.y))) * wAo;`)
+        reflectedLight.directDiffuse *= wSun; reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse + uBounce * mix(vec3(2.7, 3.0, 4.7), vec3(1.5), uWinter) * BRDF_Lambert(diffuseColor.rgb) * (1.0 - abs(wN.y))) * wAo;`)
         .replace('#include <opaque_fragment>', `float wGlint = 0.0;
         if (wGl > 0.01) { // Spiegelbild: Himmel, darunter Häuser und Boden; jede Scheibe steht eine Spur anders
           vec3 kN = normalize(wN + (vec3(wH(wSd * 31.0, 4.0), wH(wSd * 47.0, 6.0), wH(wSd * 59.0, 8.0)) - 0.5) * 0.05), rf = reflect(-wV, kN);
-          vec3 env = envSky(vec3(rf.x, abs(rf.y), rf.z), uSkyTop, uSkyHor); float hl = dot(uSkyHor * uSkyHor, vec3(0.3, 0.59, 0.11));
-          float hz = 0.1 + 0.07 * sin(rf.x * 9.0 + vWp.x * 0.07) + 0.05 * sin(rf.z * 21.0 + vWp.z * 0.05);
-          vec3 bod = mix(vec3(0.17, 0.18, 0.13), vec3(0.34, 0.38, 0.45), uWinter * 0.9) * hl * (0.55 + 0.45 * smoothstep(0.1, -0.35, rf.y));
-          env = mix(env, bod, smoothstep(0.05, -0.05, rf.y - hz));
-          env = mix(env, vec3(dot(env, vec3(0.3, 0.59, 0.11))), 0.4);
-          float F = (0.12 + 0.8 * pow(1.0 - clamp(dot(wV, kN), 0.0, 1.0), 4.0)) * wGl;
+          vec3 env = envSky(vec3(rf.x, abs(rf.y), rf.z), uSkyTop, uSkyHor); float hl = dot(uSkyHor * uSkyHor, vec3(0.3, 0.59, 0.11)), wP = max(wDu.x, wDu.y), fein = 1.0 - smoothstep(0.15, 0.5, wP);
+          env = mix(env, vec3(dot(env, vec3(0.3, 0.59, 0.11))), 0.25);
+          // Gegenüber eine gedachte Häuserzeile in 14 m Abstand: Das Spiegelbild wandert mit dem Blick und läuft über die Scheiben weiter
+          vec3 kT = normalize(cross(vec3(0.0, 1.0, 0.0), wN) + vec3(1e-5, 0.0, 0.0)), zP = vWp + rf * (14.0 / max(dot(rf, wN), 0.12)); float zu = dot(zP, kT) / 11.0, zi = floor(zu), zf = zu - zi, zy = zP.y - vWp.y;
+          float zh = wH(zi, 3.0), first = 0.8 + 3.0 * zh + 2.4 * (1.0 - abs(zf * 2.0 - 1.0)) * step(0.3, zh), weich = 0.25 + 14.0 * wP;
+          vec3 haus = mix(vec3(0.3, 0.29, 0.27), vec3(0.16, 0.13, 0.11), wH(zi, 9.0)) * (zy > first - 2.2 ? 0.6 : 1.0) * hl;
+          // darunter der Boden, nach vorn dunkler, mit weichen Flecken (Beete, Schatten, Spuren)
+          vec2 bp = (vWp + rf * (3.0 / max(-rf.y, 0.08))).xz; float fl = 0.5 + 0.25 * sin(bp.x * 1.3 + 2.0 * sin(bp.y * 0.7)) + 0.25 * sin(bp.y * 1.7 + 1.5 * sin(bp.x * 0.9));
+          vec3 bod = mix(vec3(0.17, 0.18, 0.13), vec3(0.4, 0.46, 0.56), uWinter * 0.9) * hl * mix(1.0, 0.55 + 0.75 * fl, fein) * (0.5 + 0.5 * smoothstep(-0.95, -0.1, rf.y));
+          env = mix(env, haus, (1.0 - smoothstep(first - weich, first + weich, zy)) * (0.35 + 0.65 * fein)); env = mix(env, bod, 1.0 - smoothstep(-3.0 - weich, -3.0 + weich, zy));
+          // schräger Lichtstreif: heller Himmel in der leicht gewölbten Scheibe
+          float sb = fract((vWin.x + vWin.y * 0.55) / 2.6 + dot(wV, kT) * 1.4 + wV.y * 0.8 + wSd * 0.35), streif = smoothstep(0.0, 0.1, sb) * smoothstep(0.46, 0.34, sb) * (0.55 + 0.45 * step(0.12, abs(sb - 0.3))) * step(0.01, vWin.z) * fein;
+          env += (uSkyTop * uSkyTop * 0.2 + uSkyHor * uSkyHor * vec3(0.4, 0.46, 0.46)) * streif;
+          float F = (0.24 + 0.72 * pow(1.0 - clamp(dot(wV, kN), 0.0, 1.0), 4.0)) * wGl;
           outgoingLight = outgoingLight * (1.0 - F) + env * F;
           #if NUM_DIR_LIGHTS > 0
             vec3 hv = normalize(directionalLights[0].direction + (viewMatrix * vec4(wV, 0.0)).xyz); float nh = max(dot((viewMatrix * vec4(kN, 0.0)).xyz, hv), 0.0), dd = nh * nh * (0.0006 - 1.0) + 1.0;
@@ -1070,7 +1094,7 @@ const S3 = {
         // Leuchtkraft in den Alpha-Kanal (1 − Leuchten): daraus macht FX den Lichtschein; ohne Nachbearbeitung wirkungslos
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1.0 - max(min(emissive.r * 0.75 * min(wEm.r, 1.0), 0.95), wGlint);');
     };
-    mat.customProgramCacheKey = () => 'win2';
+    mat.customProgramCacheKey = () => 'win5';
     mat.needsUpdate = true;
   },
   // Rauschtextur für den Gelände-Shader: Das Grundrauschen (vier Oktaven) und die feine Helligkeitsstreuung hat der
@@ -2223,7 +2247,7 @@ const S3 = {
     const fdat = this.forestTex ? this.forestTex.image.data : null, FN = fdat ? this.forestTex.image.width : 0;
     const denAt = (x, z) => (fdat && x >= 0 && z >= 0 && x < WORLD && z < WORLD ? fdat[(Math.floor(z / WORLD * FN) * FN + Math.floor(x / WORLD * FN)) * 2] : 0);
     if (OB) for (let o = 0; o < OB.n; o++) {
-      const x = OB.x[o], z = OB.z[o]; if ((Q.trees < 1 && ((o * 2654435761) >>> 0) / 4294967296 > Q.trees) || denAt(x, z) > 90 || blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK))) continue;
+      const x = OB.x[o], z = OB.z[o]; if ((Q.trees < 1 && ((o * 2654435761) >>> 0) / 4294967296 > Q.trees) || denAt(x, z) > 90 || gartenHier(x, z) || blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK))) continue;
       buckets[Math.min(cn - 1, Math.floor(z / CS)) * cn + Math.min(cn - 1, Math.floor(x / CS))].push(N0 + o);
     }
     const compAt = (k, i) => {
@@ -3074,7 +3098,7 @@ const S3 = {
     const G = this.G, CS = 1600, cn = Math.ceil(WORLD / CS), buckets = new Map();
     this.marks = [];
     const yAt = (o) => { let m = Infinity; for (const [cx, cz] of rectCorners(o)) m = Math.min(m, th(G, cx, cz)); return Math.min(m, th(G, o.x, o.z)); };
-    yAt.boden = (x, z) => th(G, x, z); fassadenAn(G, yAt); formDoppelt(G);
+    yAt.boden = (x, z) => th(G, x, z); formHang(G, yAt); fassadenAn(G, yAt); formDoppelt(G); yAt.nachbar = formNachbarn(G, yAt);
     for (const d of G.decor) {
       if (d.fh || d.dop || kleinWeg(d)) continue; // Haus mit eigenem Modell nach Fotos: syncHouses
       if (d.kind === 'kirche') {
@@ -3190,7 +3214,7 @@ const S3 = {
       const g = this.instModel(m, d.x, d.fy, d.z, d.rot); this.collectStatics(g, true, parts);
       if (g.children.length) glow.push(g);
     }
-    for (const me of this.mergeStatics(parts)) grp.add(me);
+    for (const me of this.mergeStatics(parts)) { grp.add(me); this.feinSort(me); }
     for (const g of glow) grp.add(g);
     for (const [, m] of list) for (const k of ['body', 'roof', 'win']) if (m[k]) m[k].dispose(); // nur Bauteile, gezeichnet wird das zusammengeführte Netz
     this.root.add(grp); this.nightList = null;
@@ -3224,12 +3248,13 @@ const S3 = {
   updateTownDetail(force) {
     const T = this.townCells;
     if (!T || (!force && !this.townBusy && (this.lodTick || 0) % 6)) return;
-    const c = this.cam, R = this.Q.town, on = R > 0 && (this.photo || c.dist < TOWN_LOD.dist);
+    const c = this.cam, R = this.Q.town, on = R > 0 && (this.photo || c.dist < TOWN_LOD.dist), p = this.camera.position, gy = this.photo ? 0 : p.y - c.y; // auch weit vor der Kamera (cam weit weg) keine Kleinteile: Abstand zur Kamera zählt ab weit × Umkreis
     let built = 0, busy = false;
     for (const cl of T.list) {
-      const d = on ? Math.hypot(cl.cx - c.x, cl.cz - c.z) : Infinity;
+      const d = on ? Math.max(Math.hypot(cl.cx - c.x, cl.cz - c.z), this.photo ? 0 : Math.hypot(cl.cx - p.x, gy, cl.cz - p.z) / TOWN_LOD.weit) : Infinity;
       if (cl.meshes && d > R + TOWN_LOD.keep) { for (const me of cl.meshes) { this.root.remove(me); me.geometry.dispose(); } cl.meshes = null; }
-      else if (!cl.meshes && d < R) {
+      else if (cl.meshes) { const v = d < R * 1.1; for (const me of cl.meshes) me.visible = v; } // im Speicher bleibt die Kachel länger, als sie gezeichnet wird
+      else if (d < R) {
         busy = true; // solange etwas fehlt, in jedem Bild weiter (townBusy), sonst nur jedes sechste nachsehen
         if (built) continue;
         built++;
@@ -3242,10 +3267,28 @@ const S3 = {
         cl.job = null;
         const geo = (k) => this.mergeGeos(J.parts.map((q) => q[k]));
         cl.meshes = [new THREE.Mesh(geo('body'), this.matBodyM), new THREE.Mesh(geo('roof'), this.matRoofM), new THREE.Mesh(geo('win'), this.matWin)]; // aLp/aLn je Haus, siehe makeTownBlocks
-        for (const me of cl.meshes) { me.receiveShadow = true; this.root.add(me); }
+        for (const me of cl.meshes) { me.receiveShadow = true; this.root.add(me); this.feinSort(me); }
       } else if (cl.job && d > R + TOWN_LOD.keep) cl.job = null; // angefangen und weit weg: verwerfen
     }
     this.townBusy = busy;
+  },
+  // Netze mit vielen Kleinteilen (Nahstufe der Häuser, Vorgärten): Was die Grafikkarte Zeit kostet, sind die vielen Dreiecke, die
+  // schmaler als ein halber Bildpunkt sind (Kanten von Leisten, Rinnen, Stäben, Blättern). Darum liegen sie nach Dicke sortiert
+  // im Netz, die dicken zuerst, und feinTick zeichnet je nach Abstand nur den vorderen Teil. Nur für Netze ohne Index, höchstens verschoben
+  feinSort(me, px) { // px: eigene Grenze in Bildpunkten (sonst FEIN_PX der Stufe)
+    const g = me.geometry, P = g.attributes.position.array, n = P.length / 9 | 0, z = new Uint8Array(n), zahl = new Array(FEIN.length).fill(0); if (g.index || !n) return me;
+    for (let i = 0, o = 0; i < n; i++, o += 9) {
+      const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2], wx = vx - ux, wy = vy - uy, wz = vz - uz;
+      const a = uy * vz - uz * vy, b = uz * vx - ux * vz, c = ux * vy - uy * vx, d = Math.sqrt((a * a + b * b + c * c) / Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, wx * wx + wy * wy + wz * wz, 1e-9)); // Höhe über der längsten Seite
+      let k = 0; while (d < FEIN[k]) k++; z[i] = k; zahl[k]++;
+    }
+    const ab = []; let s = 0; for (const c of zahl) { ab.push(s); s += c; } const ziel = ab.slice(), nach = new Uint32Array(n); for (let i = 0; i < n; i++) nach[i] = ziel[z[i]]++;
+    for (const k in g.attributes) { const A = g.attributes[k], w = A.itemSize * 3, q = A.array, r = new q.constructor(q.length); for (let i = 0; i < n; i++) for (let j = 0, o = i * w, t = nach[i] * w; j < w; j++) r[t + j] = q[o + j]; A.array = r; }
+    me.userData.fein = ziel.map((v) => v * 3); me.userData.feinPx = px || 0; if (!g.boundingBox) g.computeBoundingBox(); (this.feinL || (this.feinL = new Set())).add(me); return me;
+  },
+  feinTick() {
+    if (!this.feinL || !this.feinL.size) return; const c = this.camera, h = this.renderer.domElement.height || 720, q = FEIN_PX[this.quality] || 1.2, m = 2 * Math.tan(c.fov * Math.PI / 360) / h / (c.zoom || 1);
+    for (const me of this.feinL) { if (!me.parent) { this.feinL.delete(me); continue; } const d = me.geometry.boundingBox.distanceToPoint(this._v.copy(c.position).sub(me.position)) * m * (this.photo ? 0.35 : Math.min(q, me.userData.feinPx || q)); let k = 0; while (k < FEIN.length - 1 && FEIN[k] > d) k++; const z = me.userData.fein[k]; if (me.geometry.drawRange.count !== z) me.geometry.setDrawRange(0, z); }
   },
   // Geometrien gleicher Art (ohne Index, Float32-Attribute) zu einer zusammenfügen; fehlt einer ein Attribut (aMat, wenn
   // ein Teil nur das einfache Material nutzt), gilt dort 0
@@ -3312,9 +3355,10 @@ const S3 = {
   },
   buildTraffic() {
     const mk = (geo, n) => { const im = new THREE.InstancedMesh(geo, this.matBody, n); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.root.add(im); return im; };
-    const car = makeCar();
-    this.carMesh = mk(car.paint, 60); // Lack: je Auto eingefärbt
-    this.carRest = mk(car.rest, 60); this.carRest.castShadow = false; // Scheiben, Räder, Lichter: feste Farben
+    const car = makeAuto('kombi', 1), box = new GB(); // Urlauber: Kombi mit Skibox auf der Reling
+    for (const x of [0, -1.0]) box.box(0.06, 0.05, 1.1, x, 1.5, 0, 0x1c1f24); box.mt(MT.LACK).ext([[-1.3, 1.55], [0.2, 1.55], [0.42, 1.65], [0.15, 1.78], [-1.2, 1.8], [-1.34, 1.7]], 0.68, 0x2b2f36);
+    this.carMesh = mk(car.lack, 60); // Lack: je Auto eingefärbt
+    this.carRest = mk(car.rest, 60); this.carRest.castShadow = false; this.carBox = mk(box.build(), 60); this.carBox.castShadow = false; // Scheiben, Räder, Lichter: feste Farben
     this.busMesh = mk(makeBus(), 8);
     const t = makeTrain();
     this.train = new THREE.Group();
@@ -3425,10 +3469,10 @@ const S3 = {
       const L = place(a, -2.2);
       if (a.d >= L) a.dead = true;
       if (hid) continue;
-      c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
+      c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.carBox.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
     }
     this.cars = this.cars.filter((a) => !a.dead);
-    this.flushInst(this.carMesh, n); this.flushInst(this.carRest, n);
+    this.flushInst(this.carMesh, n); this.flushInst(this.carRest, n); this.flushInst(this.carBox, n);
     n = 0;
     for (const b of this.buses) {
       const L = (RT.roads[b.h] || RT.roads[0]).len;
@@ -5500,7 +5544,7 @@ const S3 = {
     this.legacy = v === true || v === 'alt';
     this.sunObj = v === 'vert' ? 'vert' : v === 'ohne' ? 'off' : 'frag';
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
-    for (const m of [this.matBody, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matFig, this.matFigJ, this.terrainMat, this.cliffMat, this.ribbonMat]) if (m) m.needsUpdate = true;
+    for (const m of [this.matBody, this.matBelag, this.matRoof, this.matBodyM, this.matRoofM, this.matWin, this.matTree, this.matFig, this.matFigJ, this.terrainMat, this.cliffMat, this.ribbonMat]) if (m) m.needsUpdate = true;
   },
   // Höhen rund um das Spielgelände (Panorama) als grobes Raster, einmal je Spiel
   sunOutside() {
@@ -6370,7 +6414,7 @@ const S3 = {
     if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }
     this.updateLiftLod();
     this.updateTownDetail();
-    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.gruenStep(); this.kleinStep(); this.sportStep(); this.autoStep();
+    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.gruenStep(); this.kleinStep(); this.sportStep(); this.autoStep(); this.feinTick();
     this.bgEnd = 0;
     this.updateLighting(dt);
     this.updateShadowCasters();

@@ -236,26 +236,31 @@ Object.assign(S3, {
     for (const b of this.brueckL || []) { const dx = x - b.cx, dz = z - b.cz, u = dx * b.ux + dz * b.uz; if (Math.abs(u) < b.h && Math.abs(dz * b.ux - dx * b.uz) < b.b) return lerp(b.y0, b.y1, u / b.h / 2 + 0.5) + 0.02; }
     return null;
   },
-  // geparkte Autos (Standplätze aus dem Luftbild): Instanzen in Reichweite, neu verteilt, wenn die Kamera 60 m weiter ist
+  // geparkte Autos (Standplätze aus dem Luftbild, Modelle aus autos.js): Instanzen je Karosserie und Stufe, neu verteilt, wenn sich
+  // die Kamera nennenswert bewegt hat (nah am Boden früher). Handys und Tablets bekommen die Nahstufe nicht
   autoStep() {
     const O = CURMAP && CURMAP.gruen, R = O ? this.gruenR() * 0.8 : 0;
-    if (!R) { if (this.autoN) { for (const m of this.autoN) this.drop(m); this.autoN = null; } return; }
-    const p = this.camera.position, key = this.G.season + this.gruenVer, N = 500;
-    if (!this.autoN || !this.autoN[0].parent) {
-      const g = this.modelCache.parkauto || (this.modelCache.parkauto = makeParkAuto()); g.lack.shared = g.rest.shared = true;
-      this.autoN = [g.lack, g.rest].map((geo) => { const m = new THREE.InstancedMesh(geo, this.matBody, N); m.frustumCulled = false; m.count = 0; m.castShadow = geo === g.lack; m.receiveShadow = true; this.root.add(m); m.setColorAt(0, new THREE.Color(1, 1, 1)); return m; }); this.autoK = null;
+    if (!R) { if (this.autoN) { for (const m of this.autoN) if (m) for (const i of m) this.drop(i); this.autoN = null; } return; }
+    const p = this.camera.position, key = this.G.season + this.gruenVer, A = this.autoK;
+    if (!this.autoN || this.autoN.some((m) => m && !m[0].parent)) { this.autoN = []; this.autoK = null; }
+    else if (A && A.key === key && A.O === O && Math.hypot(A.x - p.x, A.y - p.y, A.z - p.z) < A.weg) return;
+    this.autoK = { key, O, x: p.x, y: p.y, z: p.z, weg: clamp((p.y - this.groundH(p.x, p.z)) * 0.5, 8, 60) };
+    const L = [], m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c, hier = gartenAutos(), n = new Array(AUTO_ARTEN.length * 3).fill(0), MAX = [24, 140, 300], mob = this.isMobile(), S1 = this.photo ? AUTO_STUFE[1] : Math.min(AUTO_STUFE[1], this.Q.close + 30);
+    for (const a of [...O.autos, ...hier]) { const d = Math.hypot(a[0] - p.x, a[1] - p.z); if (d < R && this.ortFrei(a[0], a[1]) && (hier.includes(a) || !gartenHier(a[0], a[1]))) L.push([Math.hypot(d, p.y - this.groundH(a[0], a[1])), a]); }
+    L.sort((a, b) => a[0] - b[0]); const je = [0, 0, 0];
+    for (const [d, [x, z, w, f, art]] of L) {
+      const h = hash01(Math.round(x * 2), Math.round(z * 2), 75), um = art === undefined && h < 0.5 ? Math.PI : 0, a = art !== undefined ? AUTO_ARTEN.indexOf(art) : [0, 1, 0, 2, 1, 3, 0, 1][Math.floor(hash01(Math.round(x * 2), Math.round(z * 2), 76) * 8)];
+      let st = d < AUTO_STUFE[0] && !mob ? 0 : d < S1 ? 1 : 2; while (st < 2 && je[st] >= MAX[st]) st++; if (je[st] >= MAX[st]) continue; je[st]++;
+      const k = a * 3 + st, N = this.autoN[k] || (this.autoN[k] = this.autoNetz(AUTO_ARTEN[a], st, MAX[st])), i = n[k]++;
+      const dx = Math.cos(w) * 1.4, dz = Math.sin(w) * 1.4, y = this.groundH(x, z), ya = this.groundH(x + dx, z + dz), yb = this.groundH(x - dx, z - dz);
+      e.set(0, -w + um, Math.atan2(um ? yb - ya : ya - yb, 2.8), 'YXZ'); q.setFromEuler(e); e.order = 'XYZ'; m.compose(v.set(x, (y * 2 + ya + yb) / 4 + 0.03, z), q, s); N[0].setMatrixAt(i, m); N[1].setMatrixAt(i, m);
+      c.set(ORT.autos[f] || ORT.autos[2]); this.setInstCol(N[0], i, c.r, c.g, c.b);
     }
-    const A = this.autoK; if (A && A.key === key && A.O === O && Math.hypot(A.x - p.x, A.y - p.y, A.z - p.z) < 60) return;
-    this.autoK = { key, O, x: p.x, y: p.y, z: p.z };
-    const L = [], [la, re] = this.autoN, m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c;
-    for (const a of O.autos) { const d = Math.hypot(a[0] - p.x, a[1] - p.z); if (d < R && this.ortFrei(a[0], a[1])) L.push([d, a]); }
-    L.sort((a, b) => a[0] - b[0]); const n = Math.min(N, L.length);
-    for (let i = 0; i < n; i++) {
-      const [x, z, w, f] = L[i][1], um = hash01(Math.round(x * 2), Math.round(z * 2), 75) < 0.5 ? Math.PI : 0, dx = Math.cos(w) * 1.6, dz = Math.sin(w) * 1.6, y = this.groundH(x, z), ya = this.groundH(x + dx, z + dz), yb = this.groundH(x - dx, z - dz);
-      e.set(0, -w + um, Math.atan2(um ? yb - ya : ya - yb, 3.2), 'YXZ'); q.setFromEuler(e); e.order = 'XYZ'; m.compose(v.set(x, (y * 2 + ya + yb) / 4 + 0.03, z), q, s); la.setMatrixAt(i, m); re.setMatrixAt(i, m);
-      c.set(ORT.autos[f] || ORT.autos[2]); this.setInstCol(la, i, c.r, c.g, c.b);
-    }
-    this.flushInst(la, n); this.flushInst(re, n);
+    this.autoN.forEach((N, k) => { if (N) { this.flushInst(N[0], n[k]); this.flushInst(N[1], n[k]); } });
+  },
+  autoNetz(art, st, max) {
+    const mk = 'auto' + art + st, g = this.modelCache[mk] || (this.modelCache[mk] = makeAuto(art, st)); g.lack.shared = g.rest.shared = true;
+    return [g.lack, g.rest].map((geo, i) => { const m = new THREE.InstancedMesh(geo, this.matBody, max); m.frustumCulled = false; m.count = 0; m.castShadow = !i; m.receiveShadow = true; this.root.add(m); if (!i) m.setColorAt(0, new THREE.Color(1, 1, 1)); return m; });
   },
   // Hecken und Büsche: je Kachel von 256 m ein Netz, in Reichweite der Kamera gebaut (Zeitscheiben), weiter weg freigegeben
   gruenR() { const Q = this.Q; return !Q.close || this.lowMem ? 0 : Q.std ? (this.isMobile() ? 550 : 900) : 450; },
@@ -284,7 +289,7 @@ Object.assign(S3, {
     const nh = T.h.length, n = nh + T.b.length, B = J.B, winter = this.G.season === 'winter';
     for (; J.i < n; J.i++) {
       const q = J.i < nh ? T.h[J.i] : T.b[J.i - nh], x = q[0], z = q[1], h1 = hash01(Math.round(x * 2), Math.round(z * 2), 71), h2 = hash01(Math.round(x * 2), Math.round(z * 2), 72);
-      if ((this.ortFrei && !this.ortFrei(x, z)) || !sportFrei(x, z)) continue;
+      if ((this.ortFrei && !this.ortFrei(x, z)) || !sportFrei(x, z) || gartenHier(x, z)) continue;
       const F = winter ? (h1 < (J.i < nh ? 0.55 : 0.3) ? ORT.heckeWinter[0] : ORT.heckeWinter[1]) : ORT.hecke[Math.floor(h1 * ORT.hecke.length)];
       if (winter && J.i >= nh && F === ORT.heckeWinter[1] && q[2] < 1) continue; // kleine kahle Sträucher verschwinden im Schnee
       if (J.i < nh) this.heckeBau(B, q, F, h2); else this.buschBau(B, q, F, h1, h2);
@@ -313,15 +318,6 @@ Object.assign(S3, {
   },
 });
 // geparktes Auto, sparsam (rund 150 Dreiecke): Lack wird je Auto eingefärbt; Fenster, Räder und Lichter fest
-function makeParkAuto() {
-  const P = new GB(), B = new GB(), dk = 0x1a1c20, glas = 0x27313b;
-  P.ext([[-2.05, 0.3], [2.0, 0.3], [2.08, 0.62], [1.95, 0.86], [0.95, 1.0], [-1.95, 1.04], [-2.1, 0.9]], 1.78, 0xffffff); P.box(1.6, 0.06, 1.4, -0.5, 1.5, 0, 0xffffff);
-  B.ext([[0.95, 1.0], [0.28, 1.51], [-1.32, 1.51], [-1.88, 1.03]], 1.56, glas);
-  for (const x of [-1.28, 1.3]) for (const s of [-1, 1]) hcyl(B, 0.33, 0.24, x, 0.33, s * 0.8, 0x141518, 'z', 8);
-  B.box(4.12, 0.14, 1.7, 0, 0.2, 0, dk);
-  for (const s of [-1, 1]) { B.box(0.06, 0.13, 0.36, 2.02, 0.66, s * 0.64, 0xe9e6d8); B.box(0.06, 0.15, 0.3, -2.06, 0.76, s * 0.68, 0xa51c1c); }
-  return { lack: P.build(), rest: B.build() };
-}
 // Netzbauer für Hecken und Büsche (Attribute wie TB in models.js)
 class Gruen {
   constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.f = []; this.i = []; }

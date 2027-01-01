@@ -60,7 +60,7 @@ const KLEIN_LICHT = { ab: 34, alt: [6595, 5815, 175], orte: [[6500, 5750, 1150],
 
 // Bauhilfe: alles in Metern um den Fuß des Gegenstands, Vorderseite +z
 class Klein {
-  constructor() { this.B = new GB(); this.W = new GB(); this.M = new THREE.Matrix4(); this.f = 1; }
+  constructor() { this.B = new GB(); this.W = new GB(); this.F = new GB(); this.M = new THREE.Matrix4(); this.f = 1; }
   an(x, y, z, ry, f = 1) { this.M.makeRotationY(ry); if (f !== 1) this.M.scale(_kv.set(f, f, f)); this.M.setPosition(x, y, z); return this; }
   geo(g, c, m, x, y, z, rx, ry, rz, G = this.B) { G.mt(m); G.add(g, c, this.M.clone().multiply(G.mat(x, y, z, ry, rx, rz))); G.mt(MT.PLAIN); return this; }
   bx(w, h, d, x, y, z, c, m = MT.PLAIN, rx = 0, ry = 0, rz = 0) { return this.geo(new THREE.BoxGeometry(w, h, d), c, m, x, y + h / 2, z, rx, ry, rz); }
@@ -267,6 +267,7 @@ Object.assign(S3, {
     const um = M.id === 'donautal' ? (q) => q : friUm, T = new Map(), S = 256, drin = (x, z) => x > 20 && z > 20 && x < WORLD - 20 && z < WORLD - 20;
     const da = (art, x, z, zu, ry) => { if (!drin(x, z)) return; const k = Math.floor(z / S) * 256 + Math.floor(x / S); let L = T.get(k); if (!L) T.set(k, (L = [])); L.push([art, x, z, zu, ry]); };
     for (const art in KLEIN) for (const e of KLEIN[art]) { const [x, z] = um(e); da(art, x, z, e[2]); }
+    const TG = (T.garten = new Map()); for (const [x, z, zu] of gartenListe(um)) { if (!drin(x, z)) continue; const k = Math.floor(z / GARTEN_S) * 1024 + Math.floor(x / GARTEN_S); let L = TG.get(k); if (!L) TG.set(k, (L = [])); L.push(['garten', x, z, zu, 0]); } // Vorgärten (gaerten.js): eigene, kleinere Kacheln mit zwei Stufen
     for (const [cx, cz, R] of KLEIN_LICHT.orte) {
       const [ox, oz] = um([cx, cz]), [ax, az] = um(KLEIN_LICHT.alt), ist = [];
       for (const r of M.roads) {
@@ -314,25 +315,35 @@ Object.assign(S3, {
   },
   // je Bild: Kacheln in Reichweite bauen (eine Zeitscheibe), ferne freigeben
   kleinStep() {
-    const O = this.kleinPrep(), R = O ? this.gruenR() : 0, L = this.kleinT || (this.kleinT = new Map());
-    if (this.kleinO !== O || !R) { for (const g of L.values()) if (g.grp) this.drop(g.grp); L.clear(); this.kleinO = O; if (!R) return; }
+    const O = this.kleinPrep(), R = O ? this.gruenR() : 0, L = this.kleinT || (this.kleinT = new Map()), LG = this.kleinG || (this.kleinG = new Map());
+    if (this.kleinO !== O || !R) { for (const M of [L, LG]) { for (const g of M.values()) if (g.grp) this.drop(g.grp); M.clear(); } this.kleinO = O; if (!R) return; }
     const p = this.camera.position, key = this.G.season + this.gruenVer + '/' + (this.levelsSeen || 0), S = 256; let best = null;
     const i0 = Math.max(0, Math.floor((p.x - R) / S)), i1 = Math.floor((p.x + R) / S), j0 = Math.max(0, Math.floor((p.z - R) / S)), j1 = Math.floor((p.z + R) / S);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const k = j * 256 + i, T = O.get(k); if (!T) continue; const x = (i + 0.5) * S, z = (j + 0.5) * S, d = Math.hypot(x - p.x, z - p.z) - S * 0.7; if (d > R) continue;
-      let g = L.get(k); if (!g) L.set(k, (g = { grp: null, key: '', job: null, x, z })); if (g.key !== key && (!best || d < best.d)) best = { g, T, d };
+      let g = L.get(k); if (!g) L.set(k, (g = { grp: null, key: '', job: null, x, z })); if (g.key !== key && (!best || d < best.d)) best = { g, T, d, key };
     }
     for (const [k, g] of L) if (Math.hypot(g.x - p.x, g.z - p.z) - S * 0.7 > R * 1.25) { if (g.grp) this.drop(g.grp); L.delete(k); }
+    // Vorgärten: nah mit Blättern, Halmen und allen Stäben, weiter weg einfacher gebaut (gartenGrob); die alte Kachel bleibt stehen, bis die neue fertig ist
+    const RF = this.photo ? 1e9 : this.Q.close + 25;
+    for (const [k, T] of O.garten) {
+      const x = ((k % 1024) + 0.5) * GARTEN_S, z = (Math.floor(k / 1024) + 0.5) * GARTEN_S, d = Math.hypot(x - p.x, z - p.z) - GARTEN_S * 0.7; let g = LG.get(k);
+      if (d > R * (g ? 1.25 : 1)) { if (g) { if (g.grp) this.drop(g.grp); LG.delete(k); } continue; }
+      if (!g) { LG.set(k, (g = { grp: null, key: '', job: null, x, z, y: this.groundH(x, z), fein: false })); }
+      const e = Math.hypot(Math.max(0, d), p.y - g.y); g.fein = e < RF * (g.fein ? 1.25 : 1);
+      const ks = key + (g.fein ? 'f' : 'g'); if (g.key !== ks && (!best || d < best.d)) best = { g, T, d, key: ks, grob: !g.fein };
+    }
     this.kleinOffen = !!best; if (!best) return;
-    const g = best.g, T = best.T, until = this.bgUntil(2.5); if (!g.job || g.job.key !== key) g.job = { key, i: 0, k: new Klein() };
+    // mindestens gut 1 ms je Bild: sonst kommt nach einem Wechsel der Jahreszeit, wenn alles nachlädt, nur ein Stück je Bild dazu
+    const g = best.g, T = best.T, until = Math.max(this.bgUntil(2.5), performance.now() + 1.2); if (!g.job || g.job.key !== best.key) g.job = { key: best.key, i: 0, k: new Klein() }; gartenGrob = !!best.grob;
     for (const J = g.job; J.i < T.length; J.i++) {
       if (J.i && performance.now() > until) return;
-      const e = T[J.i], [x, z, ry] = this.kleinOrt(e), h = hash01(Math.round(x), Math.round(z), 91); if (!this.kleinFrei(x, z, e[0] === 'laterne' ? 0.3 : 0.1) || (e[0] !== 'pavillon' && inLake(x, z))) continue;
+      const e = T[J.i], [x, z, ry] = this.kleinOrt(e), h = hash01(Math.round(x), Math.round(z), 91); if (!(e[0] === 'garten' || this.kleinFrei(x, z, e[0] === 'laterne' ? 0.3 : 0.1)) || (e[0] !== 'pavillon' && inLake(x, z))) continue;
       J.k.an(x, this.groundH(x, z) - 0.03, z, ry); KLEIN_BAU[e[0]](J.k, h, e[3]);
     }
-    if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new THREE.Group()); g.key = key; g.job = null;
-    if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); } if (!k.W.empty) grp.add(new THREE.Mesh(k.W.build(), this.matWin));
-    grp.updateMatrixWorld(true); grp.traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true;
+    if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new THREE.Group()); g.key = best.key; g.job = null;
+    if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); } if (!k.W.empty) grp.add(new THREE.Mesh(k.W.build(), this.matWin)); if (!k.F.empty) { const m = new THREE.Mesh(k.F.build(), this.matBelag); m.receiveShadow = true; grp.add(m); }
+    grp.updateMatrixWorld(true); grp.traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true; for (const m of grp.children) this.feinSort(m, 0.8);
   },
   // Großes: Masten, Leitungen, Bahnbrücken und Turm; neu, wenn sich Gelände oder Gebautes ändert (syncAll)
   kleinFern() {

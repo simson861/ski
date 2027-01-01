@@ -4,11 +4,19 @@
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
   { v: '3.25.0', items: [
+    '🏘️ Jetzt ist fast ganz Fridingen dran: Über 1.100 Häuser zeigen nach Straßenbildern ihre echten Farben, Fenster, Haustüren samt Treppe, Garagentore, Läden und Balkone, viele davon auf mehreren Seiten',
+    '🏡 Zwei ganze Wohnstraßen in Fridingen, Unterm Risifelsen und die Bangeltstraße, sind Haus für Haus nachgebaut: Giebel, Balkone, Vordächer, Garagen und Kamine wie in echt, davor Vorgärten mit Pflaster, Bruchsteinmauern, Treppen und Zäunen, Hecken, Sträucher, Obstbäume und Gräser',
+    '🚗 Richtige Autos: Kompaktwagen, Kombis, SUVs und Vans mit gewölbtem Blech, spiegelnden Scheiben, Alufelgen, Scheinwerfern, Türfugen und Außenspiegeln parken vor den Häusern und fahren auf den Straßen',
+    '🪴 Leben vor der Haustür: Büsche, Hecken und Pflanzkübel an den Hauswänden, Mülltonnen in Blau, Gelb und Braun, Geländer an Treppen und Balkonen',
+    '🪟 Fenster sehen jetzt aus wie Glas: Himmel, Boden und die Häuser gegenüber spiegeln sich darin, schräge Lichtstreifen ziehen beim Vorbeischauen über die Scheiben, und die Zimmer dahinter liegen im Dunkeln',
+    '🚪 Fassaden mit mehr Details: Haustüren mit Zarge, Griff, Glas und Briefkasten, Garagentore mit Lamellen, offene Garagen und Carports, Schaufenster und Glasgiebel, durch die man ins Haus sieht, Ziegelvordächer, Dachrinnen und Sparrenköpfe',
+    '🎨 Viele Fassaden in Fridingen noch einmal mit den Fotos verglichen und berichtigt: Wandfarben, Tore, Fachwerk, Holzverkleidungen, Giebel und Balkone',
+    '🏠 Dächer näher am Original: echte Dachfarben, fehlende Gauben ergänzt, und viele Traufen sitzen jetzt auf der richtigen Höhe',
     '📷 Rund 80 Häuser in Fridingen entlang der Durchgangsstraße, der Donau und am südlichen Ortsrand tragen jetzt ihre echte Fassade: Farben, Fenster, Tore, Läden und Balkone nach 360-Grad-Straßenfotos',
     '🌤️ Hauswände im Schatten sind im Sommer heller und nicht mehr gelblich, weil die besonnte Straße sie mit anleuchtet',
     '🏗️ Neu nach Fotos: das Holzhaus mit Glasgiebel und Balkon, das weiße Gebäude mit der Glasfront am Ortsrand, die Kläranlage mit ihren bewachsenen Türmen, der Steuerstand am Sägewerk, dazu Tankstellendach und der alte Stadel an der Ziegelhütte',
     '🏭 Große Gebäude mit viel mehr Details: Hallen mit Paneelen, Rolltoren, Glaseingang und Fensterbändern, Kiesdächer mit Lichtkuppeln und Lüftern, Regenrinnen und Fallrohre, Wohnblocks mit Balkonen. Auch Schule, Fabrik, Bürohaus und Feuerwehr in Fridingen haben jetzt richtige Fenster, Vordächer und Dachaufbauten',
-    '🧱 Behoben: Bei manchen Häusern im Donautal fehlte ein Stück Wand, sodass man hindurchsehen konnte',
+    '🧱 Behoben: Bei vielen Häusern im Donautal fehlte ein Stück Wand, sodass man hindurchsehen konnte. Auch schiefe Dachspitzen und im Hang versunkene Dächer sind repariert',
     '🏠 Balkone mit Stabgeländer, durch das man hindurchsieht, und Rollläden, die mal ganz, mal halb unten sind',
     '🧹 Aufgeräumt: Einige Häuser im Donautal standen doppelt ineinander, das ist behoben',
   ] },

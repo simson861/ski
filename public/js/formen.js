@@ -18,10 +18,36 @@ function formenLesen(M) {
       for (let k = v(); k > 0; k--) { x += z(); q += z(); y += z(); V.push([x / 10, y / 10, q / 10]); }
       for (let k = v(); k > 0; k--) { const F = { Q: [], e: [] }; T.F.push(F); for (let m = v(); m > 0; m--) { const w = v(); F.Q.push(V[w >> 2]); F.e.push(w & 3); } }
       for (let k = v(); k > 0; k--) T.Z.push({ t: b[p++], f: v(), u0: z() / 10, u1: z() / 10, v0: z() / 10, v1: z() / 10, h: v() / 10 });
+      // Türmchen, die es nicht gibt: Kleine Teile (unter 25 m²) mit Dächern über 65° sind Messfehler, sie bekommen 45°
+      const fl = T.F.reduce((s, F) => s + formFl(F.Q), 0);
+      const st = fl < 25 ? T.F.map((F) => formEbene(F.Q).g) : [0]; if (Math.min(...st) > 2.1) { const u = Math.min(...V.map((q) => q[1])), g = Math.max(...st); for (const q of V) q[1] = u + (q[1] - u) / g; T.Z = []; T.eng = true; }
+    }
+    // Kleiner First dicht an der Wand eines höheren Teils: Dort läuft in Wirklichkeit das Dach bis zur Wand durch (Pultdach)
+    for (const T of h.T) if (T.eng && T.F.length === 2) for (const [A, B] of [T.F, [T.F[1], T.F[0]]]) {
+      const u = Math.min(...A.Q.map((q) => q[1])), tief = (F, k) => F.Q.some((q, i) => F.e[i] === k && q[1] - u < 0.4 && F.Q[(i + 1) % F.Q.length][1] - u < 0.4); if (!tief(A, 1) || !tief(B, 3) || tief(B, 1)) continue;
+      const innen = B.Q.filter((q) => q[1] - u < 0.4), first = B.Q.filter((q) => A.Q.includes(q)), E = formEbene(A.Q), o = (q) => Math.max(-99, ...h.T.flatMap((T2) => (T2 === T ? [] : T2.F.filter((F) => [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([x, z]) => formIn(F.Q, q[0] + x, q[2] + z))).map((F) => formEbene(F.Q).y(q[0], q[2])))));
+      const w = Math.min(...innen.map(o)); if (innen.length < 2 || first.length < 2 || w < u + 0.4) continue;
+      const hoch = Math.min(w, ...innen.map((q) => E.y(q[0], q[2]))), a0 = A.Q.filter((q) => !first.includes(q)), v = (Q) => Q.reduce((s, q) => s + q[0] * E.dx + q[2] * E.dz, 0) / Q.length, va = v(a0), vi = v(innen), t = clamp((va - v(first)) / (va - vi), 0, 1);
+      for (const q of innen) q[1] = hoch; for (const q of first) q[1] = u + (hoch - u) * t; break;
+    }
+    // Schmale Dachstreifen neben einem großen Teil mit gleicher Richtung, aber etwas versetzter Höhe: in dessen Ebene legen
+    if (h.T.length > 1) for (const T of h.T) {
+      if (T.F.length !== 1 || formFl(T.F[0].Q) > 12) continue; const E = formEbene(T.F[0].Q); if (E.g < 0.3) continue;
+      for (const T2 of h.T) for (const F2 of T2 === T ? [] : T2.F) {
+        const E2 = formEbene(F2.Q); if (formFl(F2.Q) < 20 || E2.g < 0.3 || E.dx * E2.dx + E.dz * E2.dz < 0.97) continue;
+        const Q = T.F[0].Q, mx = Q.reduce((s, q) => s + q[0], 0) / Q.length, mz = Q.reduce((s, q) => s + q[2], 0) / Q.length, nah = [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].some(([x, z]) => formIn(F2.Q, mx + x, mz + z));
+        if (nah && Q.every((q) => Math.abs(E2.y(q[0], q[2]) - q[1]) < 1.6)) {
+          const hi = Math.max(...F2.Q.map((q) => q[1])); T.F[0].st = true;
+          for (const q of Q) { q[1] = E2.y(q[0], q[2]); if (q[1] > hi) { const d = (q[1] - hi) / E2.g; q[0] += E2.dx * d; q[2] += E2.dz * d; q[1] = hi; } } // nicht über den First hinaus
+          break;
+        }
+      }
     }
   }
   return M.fo;
 }
+// Grundfläche einer Dachfläche in m²
+const formFl = (Q) => Math.abs(Q.reduce((s, q, i) => { const r = Q[(i + 1) % Q.length]; return s + q[0] * r[2] - r[0] * q[2]; }, 0)) / 2;
 // Ebene einer Dachfläche: Höhe y(x, z), Neigung g, Richtung talwärts (dx, dz)
 function formEbene(Q) {
   let nx = 0, ny = 0, nz = 0;
@@ -31,9 +57,9 @@ function formEbene(Q) {
 }
 // Dachfarbe des Luftbilds (besonnt, blass) → Farbe des Materials: dunkler und kräftiger, dass sie im Spiel in der Sonne wieder so aussieht
 function formDach(c) {
-  const f = (q) => Math.pow(q / 255, 2.2), r = f(c >> 16), g = f((c >> 8) & 255), b = f(c & 255), l = r * 0.3 + g * 0.59 + b * 0.11, k = 0.62 / (1 + 0.55 * l), s = r > b * 1.12 ? 1.5 : 1.2;
+  const f = (q) => Math.pow(q / 255, 2.2), r = f(c >> 16), g = f((c >> 8) & 255), b = f(c & 255), l = r * 0.3 + g * 0.59 + b * 0.11, k = 0.62 / (1 + 0.55 * l), z = smoothstep(1.45, 2.3, r / Math.max(b, 0.004)), s = r > b * 1.12 ? 0.82 + 0.3 * z : 1.1; // verwitterte graubraune Dächer nicht röter machen
   const h = (q) => Math.round(255 * Math.pow(clamp((l + (q - l) * s) * k, 0.004, 1), 1 / 2.2));
-  return (h(r) << 16) | (h(r > b * 1.12 ? g * 0.92 : g) << 8) | h(b);
+  return (h(r) << 16) | (h(r > b * 1.12 ? g * (1 - 0.08 * z) : g) << 8) | h(b);
 }
 // Putzfarben, wo kein Foto die Wand zeigt: ein gutes Drittel weiß bis creme, dazu Sand, Gelb, Apricot, Grau, Salbei und Blaugrau
 const FORM_WAND = [0xf1eee6, 0xede7da, 0xf0ebe0, 0xe6d9bd, 0xe9dcb0, 0xe8cf94, 0xd9d4c8, 0xe3c7a6, 0xdcb98a, 0xc9c6bd, 0xe2bfa6, 0xc6cfd3, 0xcdd3bf, 0xd8a98c, 0xb9b3a7, 0xeee9df];
@@ -51,6 +77,24 @@ function formKasten(q, B, P, nn, t0, t1, y0, y1, o0, o1, c, m) {
   const tx = -nn[2], tz = nn[0];
   q(B, P(t0, y0, o1), P(t1, y0, o1), P(t1, y1, o1), P(t0, y1, o1), nn, c, m); q(B, P(t0, y1, o1), P(t1, y1, o1), P(t1, y1, o0), P(t0, y1, o0), [0, 1, 0], c, m); q(B, P(t1, y0, o1), P(t0, y0, o1), P(t0, y0, o0), P(t1, y0, o0), [0, -1, 0], c, m);
   q(B, P(t0, y0, o0), P(t0, y0, o1), P(t0, y1, o1), P(t0, y1, o0), [tx, 0, tz], c, m); q(B, P(t1, y0, o1), P(t1, y0, o0), P(t1, y1, o0), P(t1, y1, o1), [-tx, 0, -tz], c, m);
+}
+// Unter dem Dachüberstand (Nahstufe): Sparrenköpfe und Fallrohr an der Traufe, Pfettenköpfe am Giebel. h0/h1 = Wandhöhe links/rechts,
+// g = Dachneigung, s = 1 Traufe, 0 Giebel
+function formDachholz({ rohr, q, B, P, nn, L, h0, h1, g, s, c, ri, hh, gb, frei }) {
+  const tx = -nn[2], tz = nn[0], hy = (t) => h0 + (h1 - h0) * t / L, balken = (t, w, y, dy, h, o1) => { // Balken quer zur Wand, dy = Gefälle bis zur Spitze
+    if (!frei(t, y)) return; const u = t - w, v = t + w;
+    q(B, P(u, y - h, 0), P(v, y - h, 0), P(v, y - h - dy, o1), P(u, y - h - dy, o1), [0, -1, 0], c, MT.PLAIN); q(B, P(u, y - h - dy, o1), P(v, y - h - dy, o1), P(v, y - dy, o1), P(u, y - dy, o1), nn, c, MT.PLAIN);
+    q(B, P(u, y - h, 0), P(u, y - h - dy, o1), P(u, y - dy, o1), P(u, y, 0), [tx, 0, tz], c, MT.PLAIN); q(B, P(v, y - h - dy, o1), P(v, y - h, 0), P(v, y, 0), P(v, y - dy, o1), [-tx, 0, -tz], c, MT.PLAIN);
+  };
+  if (s > 0.7 && Math.abs(h1 - h0) < 0.3 && g > 0.1 && g < 1.6) {
+    const n = Math.max(2, Math.round((L - 0.4) / 0.95)); for (let i = 0; i <= n; i++) { const t = 0.2 + (L - 0.4) * i / n; balken(t, 0.045, hy(t) - 0.09, g * 0.42, 0.14, 0.42); }
+    const t = hh & 1 ? 0.2 : L - 0.2, y = hy(t); if (rohr && frei(t, y)) { formKasten(q, B, P, nn, t - 0.045, t + 0.045, gb(t) - 0.2, y - 0.45, 0.02, 0.12, ri, MT.PLAIN); balkenRohr(t, y); }
+  } else if (Math.abs(s) < 0.4 && Math.abs(h1 - h0) > 0.8) for (const f of [0.06, 0.5, 0.95]) { const t = L * (h1 > h0 ? f : 1 - f); balken(t, 0.07, hy(t) - 0.06, 0, 0.2, 0.44); }
+  function balkenRohr(t, y) { // schräges Stück von der Rinne zur Wand
+    const o1 = 0.5, yo = y - g * 0.45 - 0.12, yu = y - 0.5, w = 0.045;
+    q(B, P(t - w, yu - 0.09, 0.05), P(t + w, yu - 0.09, 0.05), P(t + w, yo - 0.09, o1), P(t - w, yo - 0.09, o1), [0, -1, 0], ri, MT.PLAIN);
+    for (const v of [-1, 1]) q(B, P(t + v * w, yu - 0.09, 0.05), P(t + v * w, yo - 0.09, o1), P(t + v * w, yo, o1), P(t + v * w, yu, 0.05), [-v * tx, 0, -v * tz], ri, MT.PLAIN);
+  }
 }
 // Wand einer Halle: Rolltore, Glaseingang mit Vordach und Fensterbänder in Feldern von etwa 6 m. Angenommen, kein Foto zeigt sie
 function formHalle(H) {
@@ -116,6 +160,57 @@ function formDoppelt(G) {
     }
   }
 }
+// Gebäudeteile, die am Hang ganz im Boden stecken würden (das Gelände steigt unter langen Gebäuden stärker als deren Dächer): etwas
+// anheben. Häuser, die nur an der Bergseite tief sitzen, bleiben: Das ist auf den Fotos wirklich so. Dazu Dächer für Häuser, von denen
+// das amtliche Modell nur einen Klotz von 9 m Höhe kennt (formKlotz). Nur für das Bild
+const formKlotz = (f) => f.T.length === 1 && f.T[0].F.length === 1 && Math.abs(f.T[0].F[0].Q[0][1] - 9) < 0.06 && formEbene(f.T[0].F[0].Q).g < 0.02;
+function formHang(G, yAt) {
+  for (const o of G.decor) {
+    if (!o.fo || o.fh) continue; let f = o.foH || (o.foH = o.fo); const y = yAt(o); let n = 0;
+    if (formKlotz(f) && formFl(f.T[0].F[0].Q) < 420) { // angenommen: First längs, ein bis zwei Geschosse
+      const h = o.h & 1023, quer = o.d > o.w, t = quer ? o.w : o.d, e = 3.6 + (h % 5) * 0.55, a = (o.rot || 0) + (quer ? Math.PI / 2 : 0); f = formDachAuf(f, [Math.cos(a), Math.sin(a)], e, e + t / 2 * (0.55 + (h % 7) * 0.05)); n = 1;
+    }
+    const T = f.T.map((T) => { const Q = T.F.flatMap((F) => F.Q), m = (g) => Q.reduce((s, q) => s + g(q), 0) / Q.length, d = m((q) => yAt.boden(o.x + q[0], o.z + q[2])) - y + 2.2 - m((q) => q[1]); if (d < 0.9 || d > 2.6) return T; n++; return { ...T, F: T.F.map((F) => ({ ...F, Q: F.Q.map((q) => [q[0], q[1] + d, q[2]]) })) }; });
+    if (n || o.foHn) { o.fo = n ? { ...f, T } : f; o.fo0 = null; o.foHn = n; }
+  }
+}
+// Dach auf dem Grundriss eines Teils: Firstrichtung r = [x, z], Traufe e0 (links von r) und e1, First f, Versatz des Firsts quer, walm = Neigung auch an den Enden
+function formDachAuf(fo, r, e0, f, e1 = e0, vs = 0, walm = 0) {
+  const P = fo.T[0].F[0].Q, q = [-r[1], r[0]], U = (p) => p[0] * r[0] + p[2] * r[1], V = (p) => p[0] * q[0] + p[2] * q[1], v = P.map(V), u = P.map(U), v0 = Math.min(...v), v1 = Math.max(...v), u0 = Math.min(...u), u1 = Math.max(...u), m = (v0 + v1) / 2 + vs, g0 = (f - e0) / (m - v0), g1 = (f - e1) / (v1 - m);
+  const E = [(p) => f + (V(p) - m) * g0, (p) => f - (V(p) - m) * g1]; if (walm) { const g = Math.max(g0, g1); E.push((p) => e0 + (U(p) - u0) * g, (p) => e0 + (u1 - U(p)) * g); }
+  const F = [];
+  E.forEach((y, i) => { // die Fläche gilt, wo ihre Ebene die tiefste ist
+    let Q = P.map((p) => ({ p: [p[0], 0, p[2]], e: 1 }));
+    E.forEach((w, j) => {
+      if (j === i || !Q.length) return; const R = [], d = (p) => w(p) - y(p);
+      Q.forEach((a, k) => { const b = Q[(k + 1) % Q.length], da = d(a.p), db = d(b.p), sch = () => { const t = da / (da - db); return [a.p[0] + (b.p[0] - a.p[0]) * t, 0, a.p[2] + (b.p[2] - a.p[2]) * t]; }; if (da >= 0) { if (db >= 0) R.push(a); else { R.push(a, { p: sch(), e: 0 }); } } else if (db >= 0) R.push({ p: sch(), e: a.e }); });
+      Q = R.filter((a, k) => { const b = R[(k + 1) % R.length]; return Math.hypot(a.p[0] - b.p[0], a.p[2] - b.p[2]) > 0.05; });
+    });
+    if (Q.length > 2) F.push({ Q: Q.map((a) => [a.p[0], y(a.p), a.p[2]]), e: Q.map((a) => a.e) });
+  });
+  return { ...fo, T: [{ rc: fo.T[0].rc, F, Z: [] }] };
+}
+// Liegt der Punkt (Hausmaße) in der Dachfläche Q?
+function formIn(Q, x, z) { let r = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][2] > z) !== (Q[j][2] > z) && x < (Q[j][0] - Q[i][0]) * (z - Q[i][2]) / (Q[j][2] - Q[i][2]) + Q[i][0]) r = !r; return r; }
+// Dachhöhe (Welt) des höchsten Nachbarhauses über einem Punkt, −Infinity ohne Nachbar: Gemeinsame Wände fehlen in den amtlichen Formen,
+// und wo der Nachbar niedriger ist oder nicht gezeichnet wird, klaffte sonst eine Lücke
+function formNachbarn(G, yAt) {
+  const K = 16, R = new Map(), key = (a, b) => b * 4096 + a;
+  for (const o of G.decor) if (o.fo && !o.fh && !o.dop) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const T of o.fo.T) for (const F of T.F) for (const q of F.Q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
+    const e = { o, y: yAt(o) }; for (let b = Math.floor((o.z + z0) / K); b <= Math.floor((o.z + z1) / K); b++) for (let a = Math.floor((o.x + x0) / K); a <= Math.floor((o.x + x1) / K); a++) { const k = key(a, b), l = R.get(k); if (l) l.push(e); else R.set(k, [e]); }
+  }
+  return (me, x, z) => { let y = -Infinity; for (const { o, y: Y } of R.get(key(Math.floor(x / K), Math.floor(z / K))) || []) if (o !== me && !o.gone) for (const T of o.fo.T) for (const F of T.F) if (formIn(F.Q, x - o.x, z - o.z)) y = Math.max(y, Y + formEbene(F.Q).y(x - o.x, z - o.z)); return y; };
+}
+// Steht der Giebel einer Gaube bündig in der Hauswand (Zwerchgiebel)? Dann ist die Traufe davor unterbrochen
+function formBuendig(F, E, q) { return q.t < 2 && q.v1 > Math.max(...F.Q.map((p) => (p[0] - E.x0) * E.dx + (p[2] - E.z0) * E.dz)) - 0.2; }
+function formLuecken(T, fi, F, E, i) { // Lücken in der Dachkante i als Anteile [von, bis] ab ihrer ersten Ecke
+  if (F.e[i] !== 1 || E.g < 0.2 || !T.Z.length) return [];
+  const a = F.Q[i], b = F.Q[(i + 1) % F.Q.length], L = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1; if (((b[2] - a[2]) * E.dx - (b[0] - a[0]) * E.dz) / L < 0.9) return [];
+  const u = (p) => (p[2] - E.z0) * E.dx - (p[0] - E.x0) * E.dz, v = (p) => (p[0] - E.x0) * E.dx + (p[2] - E.z0) * E.dz, ua = u(a), d = u(b) - ua, r = [];
+  for (const q of T.Z) { if (q.t > 1 || q.f !== fi || q.v1 < v(a) - 0.2) continue; const s = [(q.u0 - ua) / d, (q.u1 - ua) / d].sort((x, y) => x - y), s0 = Math.max(0.01, s[0]), s1 = Math.min(0.99, s[1]); if (s1 - s0 > 0.03) r.push([s0, s1]); }
+  return r.sort((x, y) => x[0] - y[0]).filter((q, k, l) => !k || q[0] > l[k - 1][1] + 0.01);
+}
 function formHaus(Z, o, y0, ST, kern, detail) {
   const { B, R, W } = Z, nix = () => {}, qN = Z.quad, tri = detail ? nix : Z.tri, quad = detail ? nix : Z.quad, fo = o.fo, hh = Math.imul(o.h + 1, 2654435761) >>> 0, sp = ((hh >>> 10) % 1000) / 1000, X = o.x, Y = y0, S = o.z;
   const G2 = (T) => T.F.reduce((s, F) => s + Math.abs(F.Q.reduce((a, q, i) => { const n = F.Q[(i + 1) % F.Q.length]; return a + q[0] * n[2] - n[0] * q[2]; }, 0)) / 2, 0);
@@ -128,6 +223,9 @@ function formHaus(Z, o, y0, ST, kern, detail) {
   const vs = kern || FD || o.w * o.d > 420 ? 9 : ((hh >>> 3) % 100) / 100, holzO = vs < 0.06, holzG = vs < 0.2, hc = [0x7d5a40, 0x5f4a3a, 0x94755a, 0x7d7468][(hh >>> 18) & 3], hm = vs < 0.02 || vs > 0.15 ? MT.SCHINDEL : MT.BOARD;
   const sockel = FD ? 0 : [0x9a958b, 0xaaa294, 0x857f77, 0xb5a78f][(hh >>> 23) & 3], fasche = laeden || kern || FD ? 0 : [0, 0, 0xf6f4ee, 0xb9b2a5, 0xf6f4ee][(hh >>> 11) % 5];
   let tuer = null, balkon = null;
+  // Holz am Dach (Stirnbrett, Sparren, Pfetten) und Rinnen: braun zu braunen Fenstern, sonst weiß oder grau wie auf den Fotos
+  const braun = (c) => (c >> 16) > (c & 255) + 28 && (c >> 16) < 170, dunkel = FD && FD.dc && ((FD.dc >> 16) + ((FD.dc >> 8) & 255) + (FD.dc & 255)) / 3 < 118;
+  const dh = braun(fc) ? [0x6b4a30, 0x7a5638, 0x5a3d2a][(hh >>> 21) % 3] : FD ? (dunkel && (hh >>> 21) % 3 === 0 ? 0x565b60 : 0xe9e5dc) : [0x7a5638, 0xe9e5dc][(hh >>> 21) & 1], ri = braun(dh) && (hh >>> 24) & 1 ? 0x6a4838 : 0x858c90;
   // Große Häuser: Halle (Gewerbe, Paneele und Tore), Wohnblock (ab drei Geschossen, Balkone) oder einfach groß
   const gr = o.w * o.d >= 330 && !kern, tief = Math.min(99, ...fo.T[haupt].F.flatMap((F) => F.Q.map((q) => q[1]))), block = gr && !FD && tief >= 8 && gross <= 800, werk = gr && !FD && !block && (gross > 420 || fo.T[haupt].F.every((F) => formEbene(F.Q).g < 0.12));
   const wm = werk ? [MT.PANEEL, MT.PANEEL, MT.PANEEL, MT.PLASTER][(hh >>> 7) & 3] : um, wf = werk && !fo.wc && wm !== MT.PLASTER ? WERK_WAND[(hh >>> 9) % WERK_WAND.length] : uc, ak = WERK_AKZENT[(hh >>> 20) % WERK_AKZENT.length];
@@ -153,33 +251,45 @@ function formHaus(Z, o, y0, ST, kern, detail) {
     T.F.forEach((F, fi) => {
       const Q = F.Q, n = Q.length, E = Es[fi], flach = E.g < 0.12, ov = flach ? 0.12 : neben ? 0.25 : halle ? 0.3 : 0.5, N = [];
       const dir = Q.map((a, i) => { const b = Q[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1; return [(b[0] - a[0]) / L, (b[2] - a[2]) / L]; });
+      const lue = dir.map((d, i) => formLuecken(T, fi, F, E, i)), ab = (i, s, v) => { const j = (i + 1) % n, x = Q[i][0] + (Q[j][0] - Q[i][0]) * s + dir[i][1] * v, z = Q[i][2] + (Q[j][2] - Q[i][2]) * s - dir[i][0] * v; return [X + x, Y + E.y(x, z) + 0.04, S + z]; };
+      const berg = (d) => F.st && d[1] * E.dx - d[0] * E.dz < -0.7; // Firstkante eines Dachstreifens: kein Überstand
+      // Giebel mit zurückgesetzter Hälfte (Balkon unter dem Dach): Das Dach läuft bis zur Flucht der vorderen Hälfte durch
+      const ovi = Q.map((a, i) => {
+        if (F.e[i] !== 1 || berg(dir[i])) return 0; if (E.g < 0.3 || neben || flach) return ov; const nx = dir[i][1], nz = -dir[i][0]; if (Math.abs(nx * E.dx + nz * E.dz) > 0.25) return ov;
+        const b = Q[(i + 1) % n], v = a[0] * nx + a[2] * nz, hi = Math.max(a[1], b[1]), k = a[1] > b[1] ? a : b; let d = 0; if (Math.abs(a[1] - b[1]) < 0.8) return ov;
+        for (const T2 of fo.T) for (const F2 of T2.F) { if (F2 === F) continue; const E2 = formEbene(F2.Q); if (E2.g < 0.3 || E2.dx * E.dx + E2.dz * E.dz > -0.8) continue; for (const p of F2.Q) if (Math.abs(p[1] - hi) < 0.7 && Math.abs((p[0] - k[0]) * E.dx + (p[2] - k[2]) * E.dz) < 1.2) d = Math.max(d, p[0] * nx + p[2] * nz - v); }
+        return d > 0.4 && d < 4 ? d + ov : ov;
+      });
       for (let i = 0; i < n; i++) {
-        const j = (i + n - 1) % n, a = dir[j], b = dir[i], da = F.e[j] === 1 ? ov : 0, db = F.e[i] === 1 ? ov : 0, cr = a[0] * b[1] - a[1] * b[0]; let x = Q[i][0], z = Q[i][2];
+        const j = (i + n - 1) % n, a = dir[j], b = dir[i], da = ovi[j], db = ovi[i], cr = a[0] * b[1] - a[1] * b[0]; let x = Q[i][0], z = Q[i][2];
         if (da || db) {
           // Schnitt der beiden nach außen (dz, -dx) verschobenen Kanten
           if (Math.abs(cr) > 0.15) { x += (da * b[0] - db * a[0]) / cr * -1; z += (da * b[1] - db * a[1]) / cr * -1; } else { const m = Math.max(da, db); x += b[1] * m; z -= b[0] * m; }
-          const l = Math.hypot(x - Q[i][0], z - Q[i][2]); if (l > 1.4) { x = Q[i][0] + (x - Q[i][0]) * 1.4 / l; z = Q[i][2] + (z - Q[i][2]) * 1.4 / l; }
+          const l = Math.hypot(x - Q[i][0], z - Q[i][2]), lm = Math.max(1.4, da * 1.45, db * 1.45); if (l > lm) { x = Q[i][0] + (x - Q[i][0]) * lm / l; z = Q[i][2] + (z - Q[i][2]) * lm / l; }
         }
         N.push([X + x, Y + E.y(x, z) + 0.04, S + z]);
       }
+      // Dachkante i ohne die Lücken vor bündigen Giebeln, und der Umriss des Dachs mit diesen Einschnitten
+      const kante = (i) => { const r = []; let p = N[i]; for (const [s0, s1] of lue[i]) { r.push([p, ab(i, s0, ovi[i])]); p = ab(i, s1, ovi[i]); } r.push([p, N[(i + 1) % n]]); return r; };
+      const M = N.flatMap((p, i) => [p, ...lue[i].flatMap(([s0, s1]) => [ab(i, s0, ovi[i]), ab(i, s0, 0), ab(i, s1, 0), ab(i, s1, ovi[i])])]);
       const l = Math.hypot(E.g, 1), nn = [E.dx * E.g / l, 1 / l, E.dz * E.g / l], rm = flach ? MT.KIES : werk ? MT.TRAPEZ : ziegel;
-      if (n === 3) tri(R, N[0], N[2], N[1], nn, rc, rm);
-      else for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(N.map((q) => new THREE.Vector2(q[0] - X, q[2] - S)), [])) {
-        const p = N[a], q = N[b], r = N[c], o2 = (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
+      if (M.length === 3) tri(R, N[0], N[2], N[1], nn, rc, rm);
+      else for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(M.map((q) => new THREE.Vector2(q[0] - X, q[2] - S)), [])) {
+        const p = M[a], q = M[b], r = M[c], o2 = (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
         if (o2 > 0) tri(R, p, r, q, nn, rc, rm); else tri(R, p, q, r, nn, rc, rm);
       }
       // Schnee: Wülste an allen freien Dachkanten
-      if (detail) for (let i = 0; i < n; i++) if (F.e[i] === 1) { const d = dir[i], ax = d[1], az = -d[0], j = (i + 1) % n; if (dran(ti, (Q[i][0] + Q[j][0]) / 2 + ax * 0.4, (Q[i][1] + Q[j][1]) / 2, (Q[i][2] + Q[j][2]) / 2 + az * 0.4)) continue; const st = E.g * (ax * E.dx + az * E.dz), au = gr && flach && !neben ? 0.35 : 0, hb = (p) => [p[0], p[1] + au, p[2]]; Z.schnee(hb(N[i]), hb(N[j]), [ax, az], st, (neben ? 0.16 : 0.2) + (st > 0.1 ? 0.07 : 0), hash01(hh % 9973, fi * 9 + i, ti)); }
+      if (detail) for (let i = 0; i < n; i++) if (F.e[i] === 1) { const d = dir[i], ax = d[1], az = -d[0], j = (i + 1) % n; if (dran(ti, (Q[i][0] + Q[j][0]) / 2 + ax * 0.4, (Q[i][1] + Q[j][1]) / 2, (Q[i][2] + Q[j][2]) / 2 + az * 0.4)) continue; const st = E.g * (ax * E.dx + az * E.dz), au = gr && flach && !neben ? 0.35 : 0, hb = (p) => [p[0], p[1] + au, p[2]]; for (const [ka, kb] of kante(i)) Z.schnee(hb(ka), hb(kb), [ax, az], st, (neben ? 0.16 : 0.2) + (st > 0.1 ? 0.07 : 0), hash01(hh % 9973, fi * 9 + i, ti)); }
       // Stirnbrett an Traufe und Ortgang
-      if (detail && !neben) for (let i = 0; i < n; i++) if (F.e[i] === 1) {
-        const a = N[i], b = N[(i + 1) % n], d = dir[i];
+      if (detail && !neben) for (let i = 0; i < n; i++) if (F.e[i] === 1) for (const [a, b] of kante(i)) {
+        const d = dir[i];
         if (gr && flach) { // Attika mit Blechkante
           const c = werk ? ak : 0x8d8f92, j = (i + 1) % n; if (dran(ti, (Q[i][0] + Q[j][0]) / 2 + d[1] * 0.4, Q[i][1], (Q[i][2] + Q[j][2]) / 2 - d[0] * 0.4)) continue;
           const ho = (p, y, r) => [p[0] - d[1] * r, p[1] + y, p[2] + d[0] * r]; qN(B, ho(b, -0.5, 0), ho(a, -0.5, 0), ho(a, 0.35, 0), ho(b, 0.35, 0), [d[1], 0, -d[0]], c, MT.PLAIN);
           qN(B, ho(b, 0.35, 0), ho(a, 0.35, 0), ho(a, 0.35, 0.3), ho(b, 0.35, 0.3), [0, 1, 0], c, MT.PLAIN); qN(B, ho(a, -0.05, 0.3), ho(b, -0.05, 0.3), ho(b, 0.35, 0.3), ho(a, 0.35, 0.3), [-d[1], 0, d[0]], 0x8d8b86, MT.PLAIN); continue;
         }
-        if (gr && Math.abs(a[1] - b[1]) < 0.3 && E.dx * d[1] - E.dz * d[0] > 0.7) { const r = (p, y, u) => [p[0] + d[1] * u, p[1] + y, p[2] - d[0] * u], c = 0x7e868a; qN(B, r(b, -0.2, 0.15), r(a, -0.2, 0.15), r(a, -0.03, 0.15), r(b, -0.03, 0.15), [d[1], 0, -d[0]], c, MT.PLAIN); qN(B, r(b, -0.03, 0.15), r(a, -0.03, 0.15), r(a, -0.03, 0), r(b, -0.03, 0), [0, 1, 0], 0x4a4e50, MT.PLAIN); } // Dachrinne
-        const t = flach ? 0.35 : 0.24, c = flach ? 0x8d8f92 : fc === 0x6b4a30 ? 0x6b4a30 : [0x7a5638, 0xe9e5dc][(hh >>> 21) & 1];
+        if (E.g > 0.1 && Math.abs(a[1] - b[1]) < 0.3 && E.dx * d[1] - E.dz * d[0] > 0.7) { const r = (p, y, u) => [p[0] + d[1] * u, p[1] + y, p[2] - d[0] * u], c = ri; qN(B, r(b, -0.2, 0.15), r(a, -0.2, 0.15), r(a, -0.03, 0.15), r(b, -0.03, 0.15), [d[1], 0, -d[0]], c, MT.PLAIN); qN(B, r(b, -0.03, 0.15), r(a, -0.03, 0.15), r(a, -0.03, 0), r(b, -0.03, 0), [0, 1, 0], 0x4a4e50, MT.PLAIN); } // Dachrinne
+        const t = flach ? 0.35 : 0.24, c = flach ? 0x8d8f92 : dh;
         qN(B, [b[0], b[1] - t, b[2]], [a[0], a[1] - t, a[2]], a, b, [d[1], 0, -d[0]], c, flach ? MT.METAL : MT.PLAIN);
       }
       if (gr && !neben) formAufbau({ B, q: qN, X, Y, S, F, fi, T, ti, E, flach, werk, dran, hh, detail });
@@ -189,21 +299,35 @@ function formHaus(Z, o, y0, ST, kern, detail) {
       const Q = F.Q, n = Q.length;
       for (let i = 0; i < n; i++) {
         const k = F.e[i];
-        if (k !== 1 && k !== 2) { // Innenkante: Grenzt nur ein Stück an einen anderen Teil, fehlt für den Rest sonst die Wand
-          if (detail || fo.T.length < 2) continue; const a = Q[i], b = Q[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L < 1.6) continue;
-          const nx = (b[2] - a[2]) / L, nz = -(b[0] - a[0]) / L, m = Math.min(20, Math.ceil(L / 0.8)), p = (t, y) => [X + b[0] + (a[0] - b[0]) * t, Y + (y ?? b[1] + (a[1] - b[1]) * t), S + b[2] + (a[2] - b[2]) * t]; let s = -1;
+        if (k !== 1 && k !== 2) { // Innenkante: Wand nur, wo der andere Gebäudeteil oder das Nachbarhaus niedriger ist oder fehlt
+          if (detail) continue; const a = Q[i], b = Q[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L < 0.3) continue;
+          const nx = (b[2] - a[2]) / L, nz = -(b[0] - a[0]) / L, m = Math.min(120, Math.ceil(L / 0.6)), p = (t, y) => [X + b[0] + (a[0] - b[0]) * t, Y + (y ?? b[1] + (a[1] - b[1]) * t), S + b[2] + (a[2] - b[2]) * t]; let s = -1, art = 0, tief = 0;
           for (let j = 0; j <= m; j++) {
-            const t = (j + 0.5) / m, x = b[0] + (a[0] - b[0]) * t + nx * 0.4, z = b[2] + (a[2] - b[2]) * t + nz * 0.4, frei = j < m && !dran(-1, x, -99, z);
-            if (frei && s < 0) s = j; else if (!frei && s >= 0) { if (j - s > 1) { const u = s / m, v = j / m, w = Z.boden ? Math.min(-0.6, Z.boden(X + x, S + z) - Y - 1) : -0.6; Z.wand(true); quad(B, p(u, w), p(v, w), p(v), p(u), [nx, 0, nz], werk ? wf : uc, werk ? wm : MT.PLASTER); Z.wand(false); } s = -1; }
+            let c = 0, h = -Infinity; // 0 zu, 1 frei bis zum Boden, 2 Stufe über einem niedrigeren Dach
+            if (j < m) {
+              const t = (j + 0.5) / m; h = Infinity;
+              for (const w of [0.1, 0.35]) { // zwei Abstände: Auch hinter einem schmalen Spalt fehlt die Wand
+                const x = b[0] + (a[0] - b[0]) * t + nx * w, z = b[2] + (a[2] - b[2]) * t + nz * w; let y = Z.nachbar ? Z.nachbar(o, X + x, S + z) - Y : -Infinity;
+                for (const T2 of fo.T) for (const F2 of T2.F) if (F2 !== F && formIn(F2.Q, x, z)) y = Math.max(y, formEbene(F2.Q).y(x, z));
+                h = Math.min(h, y);
+              }
+              c = h === -Infinity ? 1 : b[1] + (a[1] - b[1]) * t - h > 0.12 ? 2 : 0;
+            }
+            if (c !== art) {
+              if (art) { const u = s / m, v = j / m, x = X + b[0] + (a[0] - b[0]) * (u + v) / 2 + nx * 0.4, z = S + b[2] + (a[2] - b[2]) * (u + v) / 2 + nz * 0.4, w = art === 2 ? tief - 0.4 : Z.boden ? Math.min(-0.6, Z.boden(x, z) - Y - 1) : -0.6; Z.wand(true); quad(B, p(u, w), p(v, w), p(v), p(u), [nx, 0, nz], werk ? wf : uc, werk ? wm : MT.PLASTER); Z.wand(false); }
+              s = j; art = c; tief = Infinity;
+            }
+            if (c === 2) tief = Math.min(tief, h);
           }
           continue;
         }
         const a = Q[i], b = Q[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L < 0.1) continue;
         const tx = (b[0] - a[0]) / L, tz = (b[2] - a[2]) / L, nn = [tz, 0, -tx], mn = Math.min(a[1], b[1]), P = (t, y, off = 0) => [X + b[0] - tx * t + tz * off, Y + y, S + b[2] - tz * t - tx * off]; // t von links (außen gesehen) nach rechts
         const wk = ti * 10000 + fi * 100 + i, e = FA && FA.k.get(wk);
+        if (detail && k === 1 && !gr && !neben && L > 2.4 && mn > 2) formDachholz({ rohr: !FD || FD.rr !== 0, q: qN, B, P, nn, L, h0: b[1], h1: a[1], g: Es[fi].g, s: Es[fi].dx * nn[0] + Es[fi].dz * nn[2], c: dh, ri, hh: hh + wk, gb: (t) => (Z.boden ? Z.boden(P(t, 0, 0.3)[0], P(t, 0, 0.3)[2]) - Y : 0), frei: (t, y) => !formLuecken(T, fi, F, Es[fi], i).some(([s0, s1]) => 1 - t / L > s0 - 0.02 && 1 - t / L < s1 + 0.02) && !dran(ti, P(t, 0, 0.45)[0] - X, y, P(t, 0, 0.45)[2] - S) && !fo.T.some((T2) => T2.F.some((F2) => F2 !== F && formIn(F2.Q, P(t, 0, 0.25)[0] - X, P(t, 0, 0.25)[2] - S))) /* am Rücksprung liegt dort schon das nächste Dach */ && !(Z.nachbar && Z.nachbar(o, P(t, 0, 0.45)[0], P(t, 0, 0.45)[2]) > Y + y - 1) });
         if (e) { fassadeWand({ B, R, W, tri, quad, qN, tN: Z.tri, wand: Z.wand }, e, P, nn, detail); if (e.s.D !== undefined) continue; }
         const gb = Z.boden ? Z.boden(X + (a[0] + b[0]) / 2 + nn[0] * 0.5, S + (a[2] + b[2]) / 2 + nn[2] * 0.5) - Y : 0; // Boden vor dieser Wand: am Hang liegt er bergseits höher als die Nullhöhe
-        let yu = -0.6; if (gr && Z.boden) for (const p of [a, b]) yu = Math.min(yu, Z.boden(X + p[0] + nn[0] * 0.3, S + p[2] + nn[2] * 0.3) - Y - 0.5, gb - 0.5); // am Hang reichen lange Wände bis in den Boden
+        let yu = -0.6; if (Z.boden) for (const p of [a, b]) yu = Math.min(yu, Z.boden(X + p[0] + nn[0] * 0.3, S + p[2] + nn[2] * 0.3) - Y - 0.5, gb - 0.5); // am Hang reichen lange Wände bis in den Boden
         const gieb = holzG && !neben && Math.abs(a[1] - b[1]) > 1.2 && giebY[ti] > 2.4 && giebY[ti] < 90, oben = um === MT.FACH ? !neben && mn > 4.6 : (holzO && !neben && mn > 4.6) || gieb, split = oben, ys = split ? (um === MT.FACH || (holzO && mn > 4.6) ? 3.3 : giebY[ti]) : yu;
         const oc = um !== MT.FACH && split ? hc : uc, om = um !== MT.FACH && split ? hm : um; Z.wand(true); if (!e) {
         if (split) quad(B, P(0, yu), P(L, yu), P(L, ys), P(0, ys), nn, wc, MT.PLASTER);
@@ -277,21 +401,27 @@ function formHaus(Z, o, y0, ST, kern, detail) {
         qN(R, [K[0][0], t, K[0][1]], [K[1][0], t, K[1][1]], [K[2][0], t, K[2][1]], [K[3][0], t, K[3][1]], [0, 1, 0], 0x6a6764, MT.PLATZ); { const r2 = r + 0.05, C = (a, b, y) => [p[0] + a, y, p[2] + b], S4 = [[-1, 1], [1, 1], [1, -1], [-1, -1]]; for (let i = 0; i < 4; i++) { const a = S4[i], b = S4[(i + 1) % 4]; qN(R, C(a[0] * r2, a[1] * r2, t - 0.03), C(b[0] * r2, b[1] * r2, t - 0.03), C(b[0] * r * 0.7, b[1] * r * 0.7, t + 0.16), C(a[0] * r * 0.7, a[1] * r * 0.7, t + 0.16), [(a[0] + b[0]) * 0.42, 0.55, (a[1] + b[1]) * 0.42], PAL.snow, MT.SCHNEE); } qN(R, C(-r * 0.7, r * 0.7, t + 0.16), C(r * 0.7, r * 0.7, t + 0.16), C(r * 0.7, -r * 0.7, t + 0.16), C(-r * 0.7, -r * 0.7, t + 0.16), [0, 1, 0], PAL.snow, MT.SCHNEE); } continue; // Schneehaube
       }
       // Gaube: Front bei v1 (talwärts), Höhe h über dem Dach; hinten läuft sie ins Dach
-      const w = q.u1 - q.u0, tief = Math.max(0.8, q.v1 - q.v0), h = Math.min(q.h, E.g * tief * 0.97), yv = P(q.u0, q.v1, 0)[1], gc = FD && FD.dg ? FD.dg : (hh >>> 24) % 5 < 2 ? wc : rc, gm = gc === wc || (FD && FD.dg) ? MT.PLASTER : MT.SCHINDEL, vn = q.v1;
+      const w = q.u1 - q.u0, tief = Math.max(0.8, q.v1 - q.v0), h = Math.min(q.h, E.g * tief * 0.97), yv = P(q.u0, q.v1, 0)[1], gc = FD && FD.dg ? FD.dg : (hh >>> 24) % 5 < 2 ? wc : rc, gm = gc === wc || (FD && FD.dg) ? MT.PLASTER : MT.SCHINDEL, bund = formBuendig(T.F[q.f], E, q), vn = q.v1 + (bund && FA ? 0.09 : 0); // bündiger Giebel: in der Flucht der genauen Wand
       const pt = (u, v, y) => { const p = P(u, v, 0); p[1] = y; return p; };
       if (q.t === 0) { // Giebel: First in der Mitte, Traufen an den Seiten
         const he = Math.max(h * 0.35, h - w * 0.42), yf = yv + h, ye = yv + he, um0 = (q.u0 + q.u1) / 2, vb = vn - h / E.g, ve = vn - he / E.g, fr = vn + 0.25, ue = 0.22, sn = (h - he) / (w / 2);
         const L0 = pt(q.u0, vn, yv), R0 = pt(q.u1, vn, yv), L1 = pt(q.u0, vn, ye), R1 = pt(q.u1, vn, ye), T1 = pt(um0, vn, yf);
-        quad(B, R0, L0, L1, R1, fn, gc, gm); tri(B, R1, L1, T1, fn, gc, gm);
+        { const u = bund ? 0.25 : 0; quad(B, up(R0, yv - u), up(L0, yv - u), L1, R1, fn, gc, gm); } tri(B, R1, L1, T1, fn, gc, gm);
         tri(B, L0, pt(q.u0, ve, ye), L1, [-sl[0], 0, -sl[2]], gc, gm); tri(B, R0, R1, pt(q.u1, ve, ye), sl, gc, gm);
         const s2 = Math.hypot(sn, 1), yl = ye - ue * sn;
         for (const s of [-1, 1]) { const u = s < 0 ? q.u0 - ue : q.u1 + ue, a = pt(u, fr, yl), b = pt(um0, fr, yf), c = pt(um0, vb, yf), d = pt(u, vn - (yl - yv) / E.g, yl), m = [s * sl[0] * sn / s2, 1 / s2, s * sl[2] * sn / s2]; if (s < 0) quad(R, a, d, c, b, m, rc, ziegel); else quad(R, a, b, c, d, m, rc, ziegel); if (detail) { Z.schnee(a, d, [sl[0] * s, sl[2] * s], sn, 0.16, 0.3 + s * 0.1, 9); Z.schnee(a, b, [fn[0], fn[2]], 0, 0.14, 0.6 + s * 0.1, 9); } }
       } else { // Schleppgaube
         const s = clamp(E.g - h / tief, 0.03, E.g * 0.6), vb = vn - h / (E.g - s), yf = yv + h, L0 = pt(q.u0, vn, yv), R0 = pt(q.u1, vn, yv), L1 = pt(q.u0, vn, yf), R1 = pt(q.u1, vn, yf), yb = yf + s * (vn - vb), s2 = Math.hypot(s, 1);
-        quad(B, R0, L0, L1, R1, fn, gc, gm); tri(B, L0, pt(q.u0, vb, yb), L1, [-sl[0], 0, -sl[2]], gc, gm); tri(B, R0, R1, pt(q.u1, vb, yb), sl, gc, gm);
+        { const u = bund ? 0.25 : 0; quad(B, up(R0, yv - u), up(L0, yv - u), L1, R1, fn, gc, gm); } tri(B, L0, pt(q.u0, vb, yb), L1, [-sl[0], 0, -sl[2]], gc, gm); tri(B, R0, R1, pt(q.u1, vb, yb), sl, gc, gm);
         const a = pt(q.u0 - 0.15, vn + 0.25, yf - 0.25 * s + 0.05), b = pt(q.u1 + 0.15, vn + 0.25, yf - 0.25 * s + 0.05), c = pt(q.u1 + 0.15, vb, yb + 0.05), d = pt(q.u0 - 0.15, vb, yb + 0.05); quad(R, b, a, d, c, [E.dx * s / s2, 1 / s2, E.dz * s / s2], rc, ziegel); if (detail) Z.schnee(a, b, [E.dx, E.dz], s, 0.17, hash01(hh % 9973, Math.round(q.u0 * 10) + 500, 6));
       }
-      const hw = q.t === 0 ? Math.max(h * 0.35, h - w * 0.42) + 0.25 : h, wy = Math.min(1.1, hw - 0.35), nf = Math.max(1, Math.round(w / 1.7)), y1 = yv + Math.max(0.15, hw - wy - 0.2);
+      if (q.t === 0 && q.nf === 9) { // verglaster Giebel: Fensterband unter der Traufe, darüber Glas bis zum First, Holz dazwischen
+        if (detail) { const he = Math.max(h * 0.35, h - w * 0.42), um = (q.u0 + q.u1) / 2, k = (h - he) / (w / 2), a = 0.22, vf = vn + 0.05, ho = (u) => yv + he + (w / 2 - Math.abs(u - um)) * k - 0.2, n = Math.max(2, Math.round((w - a * 2) / 1.1)) & ~1 || 2, st = 0.05, y0 = yv + 0.18;
+          for (let i = 0; i < n; i++) { const s = q.u0 + a + (w - 2 * a) * i / n + st, t = q.u0 + a + (w - 2 * a) * (i + 1) / n - st, yo = Math.max(y0 + 0.05, ho(s)), yt = Math.max(y0 + 0.05, ho(t)); qN(W, pt(t, vf, y0), pt(s, vf, y0), pt(s, vf, yo), pt(t, vf, yt), fn, PAL.glassD, 0); } }
+        continue;
+      }
+      const hw = q.t === 0 ? Math.max(h * 0.35, h - w * 0.42) + 0.25 : h, wy = Math.min(1.1, hw - 0.35), nf = q.nf || Math.max(1, Math.round(w / 1.7)), y1 = yv + (bund ? -0.15 : Math.max(0.15, hw - wy - 0.2));
+      if (q.ob && !detail) { const c = (q.u0 + q.u1) / 2, y = yv + h - w * 0.2 - 0.85; W.win(pt(c + 0.27, vn + 0.05, y), pt(c - 0.27, vn + 0.05, y), pt(c - 0.27, vn + 0.05, y + 0.6), pt(c + 0.27, vn + 0.05, y + 0.6), fn, fc, 0.54, 0.6, fenArt(1, 1), 0.3); } // kleines Fenster unter dem First
       if (wy > 0.35) for (let i = 0; i < nf; i++) { const c = q.u0 + (i + 0.5) * w / nf, f = Math.min(0.5, w / nf / 2 - 0.15); if (f > 0.15 && !detail) W.win(pt(c + f, vn + 0.05, y1), pt(c - f, vn + 0.05, y1), pt(c - f, vn + 0.05, y1 + wy), pt(c + f, vn + 0.05, y1 + wy), fn, fc, f * 2, wy, fenArt(f > 0.35 ? 2 : 1, 1), hash01(i, hh % 9973, Math.round(q.u0 * 10) + 500)); }
     }
   });

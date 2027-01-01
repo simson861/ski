@@ -6,7 +6,7 @@ const _col = new THREE.Color();
 // 15–23 (ab 3.2): Zierbretter in drei Arten, Fachwerk, Schindelfassade, rotes Ziegel- und graues Schieferdach, Blumenkasten,
 // gestreifte Markise – alles Muster im Gebäude-Shader (S3.patchBuildings), kostet keine zusätzlichen Flächen
 const MT = { PLAIN: 0, LOG: 1, BOARD: 2, STONE: 3, PLASTER: 4, ROOF: 5, METAL: 6, SNOW: 7, CONCRETE: 8, DECK: 9, ASPHALT: 10, SAND: 11, GLAS: 12, LACK: 13, POLSTER: 14,
-  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24, DACH: 25, LAUB: 26, BIBER: 27, LADEN: 28, SCHNEE: 29, KIES: 30, TRAPEZ: 31, PANEEL: 32 }; // 30 Flachdach mit Kies und Bahnen, 31 Blechdach (Rippen talwärts), 32 Fassadenpaneele von Hallen; // 28 Lamellenladen, 29 Schneewulst (verschwindet ohne Schnee)
+  ZIER: 15, ZIER2: 16, ZIER3: 17, FACH: 18, SCHINDEL: 19, ROOF_R: 20, ROOF_G: 21, BLUMEN: 22, MARKISE: 23, PLATZ: 24, DACH: 25, LAUB: 26, BIBER: 27, LADEN: 28, SCHNEE: 29, KIES: 30, TRAPEZ: 31, PANEEL: 32, PFLASTER: 33, SPLITT: 34, AUTOGLAS: 35, AUTOLACK: 36 }; // 30 Flachdach mit Kies und Bahnen, 31 Blechdach (Rippen talwärts), 32 Fassadenpaneele von Hallen, 33 Hofpflaster (Steine 30 × 20 cm in wechselndem Grau), 34 Splitt und Rindenmulch in Beeten, 35 Scheiben, Leuchten und Felgen der Autos (Glanz wie Lack, spiegelt stärker), 36 Autolack (spiegelt blasser als LACK, sonst wird Schwarz blau); // 28 Lamellenladen, 29 Schneewulst (verschwindet ohne Schnee)
 // Fensterläden je Haus; dieselben Farben stehen für die Fernstufe im Fenster-Shader (S3.patchWindows, lad)
 const LADEN = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620, 0x6b7a3a, 0x7a5a3a];
 // Kennzahl eines Fensters für GB.win: n Flügel, r Scheibenreihen (7 = ein Kämpfer auf zwei Dritteln), rollo 0–4 Viertel geschlossen
@@ -1776,7 +1776,7 @@ function makeTownBlocks(items, yAt, detail = false) {
     cur = { x: o.x, z: o.z, ux, uz, y0 }; world = false;
     if (o.fo) { // echte Form (formen.js); die Nahstufe lässt das einfache Haus stehen und ergänzt Fenster, Kamine, Dachkanten
       const kern = !ST.kern || ST.kern.some((q) => Math.hypot(o.x - q[0], o.z - q[1]) < q[2]);
-      formHaus({ B, R, W, tri, quad, schnee, wand: (an) => { world = an; }, boden: yAt.boden }, o, yAt(o), ST, kern, detail);
+      formHaus({ B, R, W, tri, quad, schnee, wand: (an) => { world = an; }, boden: yAt.boden, nachbar: yAt.nachbar }, o, yAt(o), ST, kern, detail);
       continue;
     }
     const H = o.eH ?? (o.big ? clamp(6 + o.w * o.d / 160, 9, 17) : 5.2 + (o.h % 3) * 1.25); // eH, rise: amtliche Maße (M.houseH)
@@ -2108,36 +2108,6 @@ function makeTrain() {
   };
   car(0, 18, true); car(-20, 20); car(-41, 20); car(-62, 20, false, true);
   return { body: B.build(), win: W.build() };
-}
-// Auto (fährt nach +x): {paint} wird je Instanz eingefärbt, {rest} (Scheiben, Räder, Lichter, Dachbox) behält seine Farben
-function makeCar() {
-  const P = new GB(), B = new GB();
-  const dk = 0x1c1f24, glass = 0x232c36, wh = 0xffffff;
-  // Karosserie mit Motorhaube und Heck, Dach und Säulen
-  P.ext([[-2.08, 0.34], [2.0, 0.34], [2.1, 0.62], [2.02, 0.9], [0.95, 1.06], [-1.95, 1.08], [-2.1, 0.95]], 1.8, wh);
-  P.box(1.68, 0.07, 1.62, -0.52, 1.63, 0, wh);
-  for (const s of [-1, 1]) {
-    P.box(0.09, 0.84, 0.09, 0.61, 0.94, s * 0.76, wh, 0, 0, 0.768); P.box(0.09, 0.79, 0.09, -1.62, 0.97, s * 0.76, wh, 0, 0, -0.722);
-    P.box(0.12, 0.1, 0.18, 0.8, 1.04, s * 0.97, wh);
-  }
-  P.box(0.1, 0.6, 1.6, -0.45, 1.06, 0, wh);
-  B.ext([[0.9, 1.06], [0.32, 1.66], [-1.36, 1.66], [-1.88, 1.07]], 1.56, glass);
-  // Räder mit Radkästen und Felgen
-  for (const x of [-1.3, 1.3]) {
-    hcyl(B, 0.47, 1.83, x, 0.4, 0, dk, 'z', 14);
-    for (const s of [-1, 1]) { hcyl(B, 0.37, 0.26, x, 0.37, s * 0.8, 0x15161a, 'z', 12); hcyl(B, 0.2, 0.28, x, 0.37, s * 0.8, 0x9aa3ad, 'z', 8); }
-  }
-  // Stoßfänger, Kühlergrill, Lichter, Kennzeichen, Schweller, Türfuge und Griffe
-  B.box(0.14, 0.22, 1.84, 2.06, 0.34, 0, dk); B.box(0.14, 0.22, 1.84, -2.06, 0.34, 0, dk);
-  B.box(0.06, 0.16, 0.9, 2.08, 0.6, 0, dk); B.box(3.9, 0.16, 1.6, 0, 0.22, 0, dk); B.box(1.9, 0.1, 1.83, 0, 0.34, 0, dk);
-  for (const s of [-1, 1]) { B.box(0.08, 0.14, 0.34, 2.06, 0.68, s * 0.66, 0xfff3c4); B.box(0.06, 0.16, 0.3, -2.08, 0.8, s * 0.68, 0xc21f1f); }
-  B.box(0.03, 0.12, 0.5, 2.125, 0.4, 0, 0xf4f4f4); B.box(0.03, 0.12, 0.5, -2.125, 0.4, 0, 0xf4f4f4);
-  B.box(0.025, 0.56, 1.815, -0.45, 0.48, 0, dk);
-  for (const x of [-0.15, -1.1]) B.box(0.16, 0.04, 1.825, x, 0.94, 0, dk);
-  // Dachträger mit Skibox
-  for (const x of [0, -1.0]) B.box(0.06, 0.06, 1.4, x, 1.7, 0, dk);
-  B.ext([[-1.3, 1.76], [0.15, 1.76], [0.3, 1.86], [0.1, 1.98], [-1.2, 2.0], [-1.32, 1.9]], 0.62, 0x2b2f36);
-  return { paint: P.build(), rest: B.build() };
 }
 // Skibus (fährt nach +x, Türen rechts = +z)
 function makeBus() {
