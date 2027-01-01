@@ -32,6 +32,7 @@ const FIG_LOD = { near: 80, mid: 350 }; // Meter zur Kamera je Figur: Nahmodell 
 const LIFT_LOD = { near: 350, far: 2500, pylon: 700, station: 1200 };
 const LOWMEM_DAYS = 14; // so lange nach einem Absturz bleibt ein Handy oder Tablet auf der sparsamen Grafik
 const TERRAIN_TILES = 8; // Gelände in 8×8 Kacheln (Sichtbarkeitsprüfung je Kachel)
+const ORT_NAH = 70; // m: so nah bekommen die Laubbäume der Orte ihr feines Modell (ortTeilen)
 const TREE_CHUNK = 320;  // Wald-Chunks in Metern
 const IMP_W = 9, IMP_H = 16; // Rahmen der Baum-Fernbilder in Metern (alle Arten)
 const BCELL = 320;       // Zellgröße für zusammengeführte Gebäude in Metern
@@ -2166,6 +2167,7 @@ const S3 = {
         const f = (this.treeGeo['f' + k + (w ? 'w' : 's')] = makeTreeFill(k, w)); f.shared = true;
       }
       for (const w of [true, false]) { const g = (this.treeGeo['bush' + (w ? 'w' : 's')] = makeBush(w)); g.shared = true; }
+      if (!this.isMobile()) for (const w of [true, false]) { const g = (this.treeGeo['o' + (w ? 'w' : 's')] = makeTreeOrt(w)); g.shared = true; }
       this.treeGeo.boulder = makeRock(); this.treeGeo.boulder.shared = true;
       this.treeGeo.shrub = makeShrub(); this.treeGeo.shrub.shared = true;
     }
@@ -2383,13 +2385,22 @@ const S3 = {
     this.treeMake = {
       near: (ch) => {
         ch.nears = [];
-        ch.byKind.forEach((lk, kind) => {
+        const teile = ch.byKind.map((lk, kind) => [kind, lk]); // Laubbäume der Orte haben am Rechner ein feineres Modell (makeTreeOrt)
+        if (this.treeGeo.os) { const ort = ch.byKind[3].filter((k) => k >= N0); if (ort.length) { teile[3][1] = ch.byKind[3].filter((k) => k < N0); teile.push(['o', ort]); } }
+        teile.forEach(([kind, lk]) => {
           if (!lk.length) return;
           const near = meshOf(kind, lk.length);
           lk.forEach((k, idx) => { place(k); near.setMatrixAt(idx, m); near.setColorAt(idx, c); });
           near.castShadow = Q.treeShadow;
           near.computeBoundingSphere();
           this.treeGroup.add(near); ch.nears.push(near);
+          if (kind === 'o') { // dazu dasselbe Feld mit dem einfachen Modell: ortTeilen verteilt die Bäume nach Abstand
+            const weit = meshOf(3, lk.length);
+            weit.castShadow = near.castShadow; weit.boundingSphere = near.boundingSphere.clone();
+            this.treeGroup.add(weit); ch.nears.push(weit);
+            ch.ort = { fein: near, weit, m: near.instanceMatrix.array.slice(), c: near.instanceColor.array.slice(), x: 1e9, z: 0, y: 0 };
+            weit.setColorAt(0, c); this.ortTeilen(ch.ort);
+          }
         });
       },
       comp: (ch) => {
@@ -2408,7 +2419,7 @@ const S3 = {
           this.treeGroup.add(cm); ch.comps.push(cm);
         }
       },
-      free: (ch) => { for (const o of [...(ch.nears || []), ...(ch.comps || [])]) { this.treeGroup.remove(o); o.dispose(); } ch.nears = ch.comps = null; },
+      free: (ch) => { for (const o of [...(ch.nears || []), ...(ch.comps || [])]) { this.treeGroup.remove(o); o.dispose(); } ch.nears = ch.comps = ch.ort = null; },
     };
     const kindN = new Array(TREE_KINDS).fill(0);
     buckets.forEach((list, bi) => {
@@ -2563,6 +2574,20 @@ const S3 = {
   },
   // 3D-Baum nur, wenn er auf dem Bildschirm größer als ca. Q.treePx Pixel ist (mit Hysterese gegen Flackern);
   // Baumschatten nur für Chunks innerhalb der Schattenkamera
+  // Laubbäume der Orte: bis ORT_NAH das feine Modell (ein Vielfaches an Dreiecken), dahinter das einfache; neu verteilt,
+  // wenn sich die Kamera ein Stück bewegt hat
+  ortTeilen(o) {
+    const p = this.camera.position;
+    if (Math.hypot(p.x - o.x, p.z - o.z, p.y - o.y) < ORT_NAH / 8) return;
+    o.x = p.x; o.z = p.z; o.y = p.y;
+    const n = o.m.length / 16, R = ORT_NAH * ORT_NAH, N = [0, 0], M = [o.fein, o.weit];
+    for (let i = 0; i < n; i++) {
+      const a = i * 16, x = o.m[a + 12] - p.x, y = o.m[a + 13] - p.y, z = o.m[a + 14] - p.z, w = x * x + y * y + z * z < R ? 0 : 1, k = N[w]++, q = M[w].instanceMatrix.array, f = M[w].instanceColor.array;
+      for (let e = 0; e < 16; e++) q[k * 16 + e] = o.m[a + e];
+      for (let e = 0; e < 3; e++) f[k * 3 + e] = o.c[i * 3 + e];
+    }
+    M.forEach((m, w) => { m.count = N[w]; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
+  },
   updateTreeLod(force) {
     if (!this.treeChunks) return;
     this.lodTick = (this.lodTick || 0) + 1;
@@ -2586,6 +2611,7 @@ const S3 = {
         if (freeN++ < 12 || force) { if (ch.isNear || ch.isComp) { this.treeNear[ch.bi * 4] = this.treeNear[ch.bi * 4 + 1] = 0; changed = true; } this.treeMake.free(ch); ch.isNear = ch.isComp = false; continue; }
         this.lodMore = true;
       }
+      if (near && ch.ort) this.ortTeilen(ch.ort);
       if (near !== ch.isNear) { ch.isNear = near; for (const nm of ch.nears) nm.visible = near; this.treeNear[ch.bi * 4] = near ? 255 : 0; changed = true; }
       // Begleitbäume erst, wenn ein Baum rund dreimal so groß im Bild ist wie an der 3D-Grenze (mit Füllbäumen auf „Hoch“
       // und „Ultra“ etwas früher: deren Fernbilder fallen aus der Nähe als flache Kreuze auf; auf „Mittel“ zu teuer)

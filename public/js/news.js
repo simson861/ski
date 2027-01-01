@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.29.0', items: [
+    '🪟 Fenster eines Stockwerks sitzen in Fridingen jetzt auf einer Höhe und stehen übereinander',
+    '🏠 Fast 200 Häuser sind noch einmal mit Straßenbildern verglichen und berichtigt: Fenster, Rollläden, Türen, Garagentore, Balkone und Gauben',
+    '🌿 Hecken stehen nicht mehr kreuz und quer im Garten, sondern an der Grundstücksgrenze',
+    '🌳 Bäume in den Orten und Gärten haben eine dichte, runde Krone und sind im Winter kahl, mit Ästen und Zweigen',
+    '🌸 Neue Büsche in den Gärten: überhängende, flache und schlanke, manche blühen; Laubsträucher verlieren im Winter ihr Laub',
+  ] },
   { v: '3.28.0', items: [
     '🛣️ Die Straßen in Fridingen, Mühlheim und Beuron sehen aus der Nähe echt aus: Risse, geflickte Gräben, vergossene Nähte, Ölflecken, Staub und Laub am Rand',
     '🧱 Außerhalb der Ortskerne haben die Straßen richtige Bordsteine, vor Einfahrten abgesenkt',

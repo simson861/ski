@@ -667,7 +667,10 @@ function fassadeAn(G, id, D, og, boden) {
     const s = sides[n]; if (!s.E.length) continue;
     s.E.sort((a, b) => b.v - a.v); const m = (s.u0 + s.u1) / 2, vm = s.E[0].v + 0.6; s.B = s.u1 - s.u0;
     s.y = th(G, A.x + s.rx * m + s.nx * vm, A.z + s.rz * m + s.nz * vm); // Boden vor der Seite
-    if (!s.D) continue;
+  }
+  fassadeReihen(sides);
+  for (const n in sides) {
+    const s = sides[n]; if (!s.E.length || !s.D) continue; const vm = s.E[0].v + 0.6;
     // Öffnung: vorderste Wand, auf die sie ganz passt. Ein Haus besteht oft aus mehreren Stücken in einer Flucht (Giebel: zwei Hälften), sie darf über deren Naht reichen
     const oben = (e, u) => e.h0 + (e.h1 - e.h0) * (u - e.u0) / (e.u1 - e.u0) + e.Y, passt = (a, b, y1, v) => {
       let u = a, vor = -99;
@@ -699,6 +702,40 @@ function fassadeAn(G, id, D, og, boden) {
   }
   A.fa.sides = sides; A.fa.raus = raus;
   if (D.ga || D.gw) fassadeGauben(D, A, og, sides);
+}
+// Fenster eines Stockwerks auf eine Linie bringen: Aus schrägen Fotos abgelesen, lagen sie bis zu einem halben Meter auseinander. Je Seite
+// bekommen Fenster, die sich in der Höhe überdecken, denselben Sturz und (bei höchstens 40 cm Unterschied) dieselbe Brüstung, Fenster
+// übereinander dieselbe Achse, fast gleich breite dieselbe Breite. Danach gleicht sich das Stockwerk über Eck an (absolute Höhe, s.y =
+// Boden vor der Seite). Wirklich versetzte Fenster (Treppenhaus, Keller, Giebel) bleiben, ebenso solche an Vorbauten (v)
+function fassadeReihen(sides) {
+  const mitte = (L) => { const a = L.slice().sort((x, y) => x - y); return (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2; }, alle = [];
+  const gruppen = (L, wert, tol) => { const G = []; let g = null; for (const f of L.slice().sort((a, b) => wert(a) - wert(b))) { if (g && wert(f) - wert(g[0]) <= tol) g.push(f); else G.push((g = [f])); } return G; };
+  for (const n in sides) {
+    const s = sides[n]; if (!s.D || !s.D.f || !s.E.length) continue;
+    const L = [], rest = []; for (const q of s.D.f) { if (q[4] && q[4].v) { rest.push(q); continue; } for (const p of typeof q[3] === 'number' ? Array.from({ length: q[3] }, (_, i) => (i + 0.5) / q[3]) : q[3]) L.push({ u: p * s.B, w: q[1], y: q[0], o: q[0] + q[2], x: q[4] }); }
+    for (const g of gruppen(L, (f) => f.w, 0.16)) { const w = mitte(g.map((f) => f.w)); for (const f of g) f.w = w; }
+    // Stockwerke: von oben nach unten; zu einer Reihe gehört, was sich mit ihr mehr als halb überdeckt und dessen Sturz nahe liegt
+    const R = []; for (const f of L.slice().sort((a, b) => b.o - a.o)) { const r = R.find((q) => Math.abs(q.o - f.o) < 0.55 && Math.min(q.o, f.o) - Math.max(q.y, f.y) > 0.5 * Math.min(q.o - q.y, f.o - f.y)); if (r) { r.L.push(f); r.o = mitte(r.L.map((q) => q.o)); r.y = mitte(r.L.map((q) => q.y)); } else R.push({ L: [f], o: f.o, y: f.y, s }); }
+    for (const r of R) {
+      for (const g of gruppen(r.L, (f) => f.y, 0.4)) { const y = mitte(g.map((f) => f.y)); for (const f of g) f.y = Math.min(y, r.o - 0.35); }
+      // dicht unter der Traufe die ganze Reihe absenken, nicht einzelne Fenster
+      let t = 99; for (const e of s.E) if (Math.abs(e.h1 - e.h0) < 0.3 && r.L.some((f) => s.u0 + f.u > e.u0 && s.u0 + f.u < e.u1)) t = Math.min(t, Math.min(e.h0, e.h1) + e.Y - s.y - 0.34);
+      let d = r.o > t && r.o - t < 1.1 ? t - r.o : 0;
+      // ragte die Reihe weit über die Traufe und sitzt dicht darunter schon eine, dann gehört sie zu einer Gaube und steht dort schon
+      if (r.o - t > 0.45 && R.some((q) => q !== r && q.o < r.o && r.y + Math.max(d, -1.1) - q.y < 1.9 && q.L.some((f) => f.o - f.y > 0.75))) { r.weg = true; continue; }
+      // unter dem schrägen Dach rückt die ganze Reihe so weit nach unten, dass auch das äußerste Fenster passt
+      let g = 0; for (const f of r.L) for (const u of [s.u0 + f.u - f.w / 2, s.u0 + f.u + f.w / 2]) { let b = -99; for (const e of s.E) if (u > e.u0 - 0.01 && u < e.u1 + 0.01 && Math.abs(e.h1 - e.h0) >= 0.3) b = Math.max(b, e.h0 + (e.h1 - e.h0) * (u - e.u0) / (e.u1 - e.u0) + e.Y - s.y); if (b > -99) g = Math.max(g, r.o + 0.14 - b); }
+      if (g > 0 && g < 1 && !R.some((q) => q !== r && q.o < r.o && r.y - g < q.o + 0.1)) d = Math.min(d, -g);
+      r.o += d; for (const f of r.L) { f.y = Math.max(0.1, f.y + d); f.o = r.o; } alle.push(r);
+    }
+    for (const r of R) if (r.weg) for (const f of r.L) L.splice(L.indexOf(f), 1);
+    for (const g of gruppen(L, (f) => f.u, 0.36)) { const u = mitte(g.map((f) => f.u)); for (const f of g) { const r = R.find((q) => q.L.includes(f)); if (!r.L.some((q) => q !== f && Math.abs(q.u - u) < (q.w + f.w) / 2 + 0.08)) f.u = u; } }
+    // Fenster, das in eine Tür oder ein Tor ragt: daneben rücken, wenn Platz ist, sonst weglassen
+    for (const q of s.D.t || []) { if ((q[5] || {}).y !== undefined) continue; const u = q[1] * s.B, b = q[2] / 2 + 0.1; for (const f of L.slice()) { const dx = f.u - u, ein = b + f.w / 2 - Math.abs(dx); if (ein <= 0.02 || f.y > q[3] - 0.12) continue; if (f.y > q[3] - 0.45) { f.y = q[3] + 0.06; if (f.o - f.y > 0.3) continue; } const n = f.u + (dx < 0 ? -ein : ein); if (ein < 0.6 && n - f.w / 2 > 0.1 && n + f.w / 2 < s.B - 0.1 && !L.some((g) => g !== f && Math.abs(g.u - n) < (g.w + f.w) / 2 + 0.05 && Math.min(g.o, f.o) > Math.max(g.y, f.y))) f.u = n; else L.splice(L.indexOf(f), 1); } }
+    s.reihen = [L, rest];
+  }
+  for (const g of gruppen(alle, (r) => r.s.y + r.o, 0.4)) { if (g.length < 2) continue; const o = mitte(g.flatMap((r) => r.L.map(() => r.s.y + r.o))); for (const r of g) { const d = o - r.s.y - r.o; if (d > 0 && r.s.E.some((e) => Math.abs(e.h1 - e.h0) < 0.3 && e.h0 + e.Y - r.s.y - 0.3 < r.o + d)) continue; for (const f of r.L) { f.y = Math.max(0.1, f.y + d); f.o += d; } } }
+  for (const n in sides) { const s = sides[n]; if (s.reihen) { s.D = { ...s.D, f: [...s.reihen[0].map((f) => [f.y, f.w, f.o - f.y, [f.u / s.B], f.x]), ...s.reihen[1]] }; s.reihen = null; } }
 }
 // Traufe einer Seite auf die Höhe aus dem Foto setzen (D.te): Das amtliche Modell nimmt gern die Front der Gauben als Traufe. Der First bleibt
 function traufe(G, D, A, og, sides) {

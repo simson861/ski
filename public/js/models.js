@@ -3177,12 +3177,12 @@ class TB {
     }
   }
   // Büschel (Zirbe): verzerrter Ikosaeder, Normalen vom Kronenmittelpunkt aus
-  blob(cx, cy, cz, rx, ry, rz, col, light, crownY) {
-    const g = new THREE.IcosahedronGeometry(1, 0).toNonIndexed(), P = g.attributes.position.array;
+  blob(cx, cy, cz, rx, ry, rz, col, light, crownY, fein = 0) {
+    const g = new THREE.IcosahedronGeometry(1, fein).toNonIndexed(), P = g.attributes.position.array;
     const jit = new Map(); // je Ecke derselbe Versatz: geschlossene Büschel ohne klaffende Kanten
     for (let i = 0; i < P.length; i += 3) {
       const t = i - i % 9, ax = Math.abs(P[t] + P[t + 3] + P[t + 6]), ay = Math.abs(P[t + 1] + P[t + 4] + P[t + 7]), az = Math.abs(P[t + 2] + P[t + 5] + P[t + 8]); // Hauptrichtung der Fläche
-      const jk = Math.round(P[i] * 40) * 10000 + Math.round(P[i + 1] * 40) * 100 + Math.round(P[i + 2] * 40); if (!jit.has(jk)) jit.set(jk, 0.8 + this.r() * 0.4);
+      const jk = Math.round(P[i] * 40) * 10000 + Math.round(P[i + 1] * 40) * 100 + Math.round(P[i + 2] * 40); if (!jit.has(jk)) jit.set(jk, fein ? 0.8 + this.r() * 0.4 : 0.8 + this.r() * 0.4);
       const j = jit.get(jk), x = cx + P[i] * rx * j, y = cy + P[i + 1] * ry * j, z = cz + P[i + 2] * rz * j;
       const ny = P[i + 1], out = Math.hypot(x, z) / 3.2, up = (y - crownY) / 4;
       this.v(x, y, z, P[i] + x * 0.15, ny + 0.2, P[i + 2] + z * 0.15, col, light * clamp(0.62 + out * 0.22 + up * 0.25 + ny * 0.12, 0.45, 1.25), ny > 0.45 ? (ny - 0.45) * 1.6 : 0, ax > ay && ax > az ? z : x, ay > ax && ay > az ? z : y, 2);
@@ -3264,6 +3264,38 @@ function makeTree(kind, winter) {
         }
       }
     }
+  }
+  return T.build();
+}
+// Laubbaum der Orte von nah (Index ab N0 in S3.buildTrees): geschlossene, runde Krone aus vielen Ballen auf einem Kern; im Winter
+// Leitast, Äste und Zweige. Gleiche Maße wie Art 3 (12 m hoch, 3,6 m Halbmesser), damit das Fernbild passt
+function makeTreeOrt(winter) {
+  const T = new TB(winter ? 911 : 907);
+  if (!winter) {
+    T.trunk(0.24, 0.15, 4.2, 7, 0x5b5048);
+    const E = [], n0 = T.p.length / 9, ball = (x, y, z, r, h, col, k) => { E.push([x, y, z, r, h]); T.blob(x, y, z, r, h, r, col, k, 7.2, 1); };
+    ball(0, 7.1, 0, 2.75, 4.0, 0x44692b, 0.62);
+    for (let i = 0; i < 16; i++) {
+      const t = (i + 0.5) / 16, a = i * 2.39996 + T.r() * 0.5, q = Math.sqrt(Math.max(0.03, 1 - ((t - 0.4) / 0.64) ** 2)), b = (2.45 + T.r() * 0.35) * q, r = 1.05 + q * 0.32 + T.r() * 0.35;
+      ball(Math.cos(a) * b, 3.6 + t * 7.5, Math.sin(a) * b, r, r * (0.8 + T.r() * 0.2), i % 3 ? 0x4f7330 : 0x44692b, 0.84 + t * 0.22 + T.r() * 0.08);
+    }
+    // Dreiecke, deren Ecken alle in anderen Ballen stecken, sieht niemand: weg damit
+    const innen = (q, e) => { const x = T.p[q * 3], y = T.p[q * 3 + 1], z = T.p[q * 3 + 2], b = E[e]; return Math.hypot((x - b[0]) / b[3], (y - b[1]) / b[4], (z - b[2]) / b[3]) < 0.84; };
+    const gut = []; for (let t = 0; t < T.p.length / 9; t++) { const e0 = Math.floor((t - n0) / 80); if (t < n0 || ![0, 1, 2].every((i) => E.some((_, e) => e !== e0 && innen(t * 3 + i, e)))) gut.push(t); }
+    for (const [k, w] of [['p', 9], ['n', 9], ['c', 9], ['s', 3], ['f', 9]]) T[k] = gut.flatMap((t) => T[k].slice(t * w, t * w + w));
+    return T.build();
+  }
+  const F = 0x6a6058, E = 0x7a6f66, ast = (a, b, r0, r1, k) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), u = new THREE.Vector3(0, Math.abs(d.y) > 0.9 ? 0 : 1, Math.abs(d.y) > 0.9 ? 1 : 0).cross(d).normalize(), w = d.clone().cross(u);
+    const P = (c, r, i) => { const t = i * 2.0944 + 0.52, n = u.clone().multiplyScalar(Math.cos(t)).addScaledVector(w, Math.sin(t)); return [c[0] + n.x * r, c[1] + n.y * r, c[2] + n.z * r, n.x, n.y, n.z, r === r1 ? E : F, k, Math.max(0, n.y) * 0.5]; };
+    for (let i = 0; i < 3; i++) { const A = P(a, r0, i), B = P(a, r0, i + 1), C = P(b, r1, i + 1), D = P(b, r1, i); T.v(...A); T.v(...B); T.v(...C); T.v(...A); T.v(...C); T.v(...D); }
+  };
+  T.trunk(0.24, 0.15, 4.2, 6, F); ast([0, 4.1, 0], [0.2, 8.4, -0.15], 0.16, 0.08, 0.9); ast([0.2, 8.4, -0.15], [0, 11.9, 0.1], 0.08, 0.02, 1);
+  for (let i = 0; i < 11; i++) {
+    const t = i / 11, a = i * 2.39996, L = (3.5 - Math.abs(t - 0.3) * 3.2) * (0.88 + T.r() * 0.24), y = 3.4 + t * 6.2, hb = Math.min(11.6 - y, 1.5 + t * 1.6 + L * 0.3), c = Math.cos(a), z = Math.sin(a), r = 0.1 - t * 0.045;
+    const P = (v, w = 0) => [c * L * v - z * w, y + hb * (v * 0.7 + v * v * 0.3), z * L * v + c * w];
+    ast(P(0), P(0.5), r, r * 0.65, 0.92); ast(P(0.5), P(1), r * 0.65, r * 0.2, 1);
+    for (let j = 0; j < 5; j++) { const v = 0.34 + j * 0.13, b = P(v), w = (j & 1 ? 1 : -1) * L * (0.42 - j * 0.04), o = P(v + 0.22, w); o[1] = b[1] + hb * (0.25 + T.r() * 0.2); ast(b, o, r * 0.42, r * 0.14, 1.05); }
   }
   return T.build();
 }

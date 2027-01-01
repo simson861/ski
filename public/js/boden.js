@@ -216,7 +216,7 @@ Object.assign(S3, {
   },
   // Lage, Größe und Farbe eines Ortsbaums (buildTrees). Maße der Modelle: Fichte 15,2 m hoch mit 3 m Radius, Laubbaum 12 m mit 3,7 m
   ortBaum(i, v, s, e, c) {
-    const O = CURMAP.gruen, x = O.x[i], z = O.z[i], h = Math.max(2.6, O.h[i]), nadel = O.art[i] === 0, H = nadel ? 15.2 : 12, r = clamp(Math.max(O.r[i], h * 0.17), 0.9, h * (nadel ? 0.3 : 0.75)), h1 = hash01(i, 7, 3), h2 = hash01(i, 8, 5);
+    const O = CURMAP.gruen, x = O.x[i], z = O.z[i], h = Math.max(2.6, O.h[i]), nadel = O.art[i] === 0, H = nadel ? 15.2 : 12, r = clamp(Math.max(O.r[i], h * 0.17), 0.9, h * (nadel ? 0.3 : 0.52)), h1 = hash01(i, 7, 3), h2 = hash01(i, 8, 5);
     e.set(0, h1 * 6.283, 0); v.set(x, th(this.G, x, z) - 0.2, z);
     s.set(r / (nadel ? 3 : 3.6) * (0.95 + h2 * 0.15), h / H, r / (nadel ? 3 : 3.6) * (1.1 - h2 * 0.15));
     const F = ORT.laub[nadel ? 3 : O.f[i]] || ORT.laub[0], j = 0.88 + h2 * 0.24; c.setRGB(F[0] * j * (0.94 + h1 * 0.12), F[1] * j, F[2] * j);
@@ -364,11 +364,12 @@ Object.assign(S3, {
       alt = R;
     }
   },
-  // Busch von nah: bucklige Kuppel aus fünf Ringen
+  // Busch von nah: bucklige Form aus fünf Ringen (BUSCH_F); im Winter stehen Laubsträucher als kahles Gezweig da
   buschNah(B, [x, z, r, h], F, h1, h2) {
-    r = Math.max(0.45, r * 1.05); h = clamp(h, 0.6, 2.8); if (this.G.season === 'winter' && F === ORT.heckeWinter[1]) { r *= 0.72; h *= 0.8; }
-    const y = this.groundH(x, z) - 0.08, n = r > 1 ? 12 : 9, ton = 0.9 + h2 * 0.2, mob = this.isMobile(); let alt = null;
-    for (const [q, t, ny] of [[0.86, 0, 0], [1.1, 0.24, 0], [1.14, 0.5, 0.15], [0.97, 0.76, 0.6], [0.56, 0.98, 1.4]]) {
+    const f0 = buschForm(x, z, r, h, this.G.season === 'winter' && F === ORT.heckeWinter[1]); [r, h] = f0.m;
+    const y = this.groundH(x, z) - 0.08; if (f0.kahl) return gruenKahl(B, x, y, z, r, h, h1, this.isMobile() ? 1 : 2);
+    const n = r > 1 ? 12 : 9, ton = 0.9 + h2 * 0.2, mob = this.isMobile(); let alt = null;
+    for (const [q, t, ny] of f0.nah) {
       const R = []; for (let i = 0; i < n; i++) {
         const a = (i + t) / n * 6.283 + h1 * 6, ca = Math.cos(a), sa = Math.sin(a), rr = r * q * (0.98 + 0.08 * Math.sin(a * 2 + h2 * 9)), f = gruenBuckel(x + ca * rr, y + h * t, z + sa * rr), v = t ? 0.03 + 0.24 * f : 0;
         R.push(B.v(x + ca * (rr + v), y + h * t + (ny > 0.3 ? v : 0), z + sa * (rr + v), ca, ny + 0.08, sa, F, (0.52 + 0.6 * t) * ton * (0.74 + 0.42 * f), ny > 1 ? 0.85 : ny > 0.3 ? 0.5 : 0, 0, 0));
@@ -378,16 +379,67 @@ Object.assign(S3, {
       alt = R;
     }
     const o = B.v(x, y + h * 1.1, z, 0, 1, 0, F, 1.12 * ton, 0.9, 0, 0); for (let i = 0; i < n; i++) B.t(alt[i], o, alt[(i + 1) % n]); if (!mob) for (let i = 0; i < n; i++) B.bueschel(alt[i], o, (i * 0.37 + h1) % 1, (i * 0.61 + h2) % 1);
+    if (f0.bl && this.G.season !== 'winter') gruenBluete(B, x, y, z, r, h, f0, h1);
   },
   // Busch: Halbkugel mit Buckeln (6 Ecken, zwei Ringe und die Kuppe)
   buschBau(B, [x, z, r, h], F, h1, h2) {
-    r = Math.max(0.45, r * 1.05); h = clamp(h, 0.6, 2.8); if (this.G.season === 'winter' && F === ORT.heckeWinter[1]) { r *= 0.72; h *= 0.8; }
-    const y = this.groundH(x, z) - 0.08, n = 6, R = [[], []];
-    for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) { const a = (i + k * 0.5) / n * 6.283 + h1 * 6, j = 0.8 + hash01(i, k, Math.round(x * 5) + 74) * 0.2, rr = r * (k ? 0.78 : 1) * j, ca = Math.cos(a), sa = Math.sin(a); R[k].push(B.v(x + ca * rr, y + (k ? h * 0.72 * j : h * 0.2), z + sa * rr, ca, k ? 0.9 : 0.1, sa, F, (k ? 0.98 : 0.6) * (0.9 + h2 * 0.2), k ? 0.75 : 0, ca * rr + sa * rr, k ? h * 0.8 + rr : h * 0.2)); }
+    const f0 = buschForm(x, z, r, h, this.G.season === 'winter' && F === ORT.heckeWinter[1]); [r, h] = f0.m;
+    const y = this.groundH(x, z) - 0.08, n = 6, R = [[], []], [q0, q1] = f0.fern; if (f0.kahl) return gruenKahl(B, x, y, z, r, h, h1, 0);
+    for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) { const a = (i + k * 0.5) / n * 6.283 + h1 * 6, j = 0.8 + hash01(i, k, Math.round(x * 5) + 74) * 0.2, rr = r * (k ? q1 : q0) * j, ca = Math.cos(a), sa = Math.sin(a); R[k].push(B.v(x + ca * rr, y + (k ? h * 0.72 * j : h * 0.2), z + sa * rr, ca, k ? 0.9 : 0.1, sa, F, (k ? 0.98 : 0.6) * (0.9 + h2 * 0.2), k ? 0.75 : 0, ca * rr + sa * rr, k ? h * 0.8 + rr : h * 0.2)); }
     const o = B.v(x, y + h, z, 0, 1, 0, F, 1.12, 0.9, 0, h * 1.6);
     for (let i = 0; i < n; i++) { const i2 = (i + 1) % n; B.t(R[0][i], R[1][i], R[0][i2]); B.t(R[0][i2], R[1][i], R[1][i2]); B.t(R[1][i], o, R[1][i2]); }
   },
 });
+// Wuchsformen der Büsche: Ringe [Halbmesser, Höhe, Neigung] der feinen Hülle und die beiden Ringe der groben (die feine muss überall größer sein)
+const BUSCH_F = [
+  { nah: [[0.86, 0, 0], [1.1, 0.24, 0], [1.14, 0.5, 0.15], [0.97, 0.76, 0.6], [0.56, 0.98, 1.4]], fern: [1, 0.78], r: 1, h: 1 }, // rund
+  { nah: [[0.42, 0, 0], [0.72, 0.26, -0.2], [1.06, 0.58, -0.1], [1.16, 0.82, 0.5], [0.72, 1.02, 1.4]], fern: [0.6, 0.98], r: 1, h: 1.2 }, // überhängend wie Forsythie und Spiere
+  { nah: [[0.98, 0, 0], [1.16, 0.26, 0.1], [1.12, 0.52, 0.5], [0.86, 0.78, 1], [0.45, 0.97, 1.6]], fern: [1.02, 0.72], r: 1.25, h: 0.55 }, // flaches Polster (Kriechwacholder, Lavendel)
+  { nah: [[0.82, 0, 0], [1.1, 0.22, 0], [1.08, 0.5, 0.1], [0.82, 0.78, 0.35], [0.4, 1, 0.9]], fern: [1, 0.62], r: 0.62, h: 1.35 }, // schlank (Eibe, Säulenwacholder)
+];
+const BUSCH_BL = [[0.75, 0.42, 0.5], [0.8, 0.78, 0.7], [0.78, 0.6, 0.12], [0.42, 0.3, 0.6]]; // Blüten: rosa, weiß, gelb, violett
+// Form, Maße und Blüte eines Buschs aus seiner Lage; kahl = Laubstrauch im Winter
+function buschForm(x, z, r, h, kahl) {
+  const u = hash01(Math.round(x * 2), Math.round(z * 2), 77), i = u < 0.38 ? 0 : u < 0.66 ? 1 : u < 0.86 ? 2 : 3, f = BUSCH_F[i], v = (u * 37) % 1; r = Math.max(0.45, r * 1.05) * f.r; h = clamp(h, 0.6, 2.8) * f.h;
+  return { ...f, m: [r, h], kahl: kahl && i !== 3, bl: i < 3 && v < 0.3 ? BUSCH_BL[Math.floor(v / 0.3 * 4) & 3] : 0 };
+}
+// Blütenstände auf der Hülle: kleine Büschel in Blütenfarbe
+function gruenBluete(B, x, y, z, r, h, f, s) {
+  const n = Math.min(26, Math.round(8 + r * h * 9)), E = [];
+  for (let i = 0; i < n; i++) { const a = i * 2.39996 + s * 6, t = 0.3 + ((i * 0.37 + s) % 1) * 0.66, R = f.nah; let k = 1; while (k < 4 && R[k][1] < t) k++; const q = r * lerp(R[k - 1][0], R[k][0], clamp((t - R[k - 1][1]) / (R[k][1] - R[k - 1][1]), 0, 1)) * 1.1 + 0.06, c = Math.cos(a), d = Math.sin(a); E[0] = B.v(x + c * q, y + h * t, z + d * q, c, 0.5, d, f.bl, 1, 0, 0, 0); E[1] = B.v(x + c * q, y + h * t + 0.05, z + d * q, c, 0.5, d, f.bl, 1, 0, 0, 0); B.bueschel(E[0], E[1], 0.5, (i * 0.61 + s) % 1, 0.75); B.bueschel(E[0], E[1], 0.3, (i * 0.27 + s) % 1, 0.6); }
+}
+// ---------- kahles Gezweig im Winter ----------
+const ZWEIG_F = [[0.075, 0.055, 0.04], [0.1, 0.07, 0.045], [0.06, 0.05, 0.045]];
+// Zweig als dreikantiger Stab von a nach b, oben etwas Schnee
+function gruenZweig(B, a, b, r0, r1, F, k = 1, snow = 0.25) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1, D = d.map((v) => v / l), e = Math.abs(D[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  let u = [e[1] * D[2] - e[2] * D[1], e[2] * D[0] - e[0] * D[2], e[0] * D[1] - e[1] * D[0]]; const m = Math.hypot(...u) || 1; u = u.map((v) => v / m); const w = [D[1] * u[2] - D[2] * u[1], D[2] * u[0] - D[0] * u[2], D[0] * u[1] - D[1] * u[0]], R = [[], []];
+  for (const [j, p, r] of [[0, a, r0], [1, b, r1]]) for (let i = 0; i < 3; i++) { const t = i * 2.0944 + 0.52, c = Math.cos(t), s = Math.sin(t), n = [0, 1, 2].map((q) => u[q] * c + w[q] * s); R[j].push(B.v(p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r, ...n, F, k, n[1] > 0.3 ? snow : 0, 0, 0)); }
+  for (let i = 0; i < 3; i++) { const i2 = (i + 1) % 3; B.q(R[0][i], R[0][i2], R[1][i2], R[1][i]); }
+}
+// Strauch ohne Laub: Ruten aus einem Stock, nach außen geneigt. stufe 0 fern, 1 Handy, 2 nah
+function gruenKahl(B, x, y, z, r, h, s, stufe) {
+  const n = stufe ? 9 + Math.round(r * 5) : 6, F = ZWEIG_F[Math.floor(s * 3) % 3], d = stufe ? 0.011 + r * 0.004 : 0.028;
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.39996 + s * 6, u = Math.sqrt((i + 0.6) / n), g = hash01(i, Math.round(s * 999), 5), hh = h * (1.02 - u * u * 0.38) * (0.85 + g * 0.25), c = Math.cos(a), t = Math.sin(a), P = (v, q = 0) => [x + c * r * u * v - t * q, y + hh * (1 - (1 - v) ** 1.5), z + t * r * u * v + c * q];
+    const M = P(0.5), E = P(1); E[1] = y + hh; if (!stufe) { gruenZweig(B, P(0.08), E, d, d * 0.35, F, 1.1); continue; }
+    gruenZweig(B, P(0.08), M, d, d * 0.72, F, 0.9); gruenZweig(B, M, E, d * 0.72, d * 0.25, F, 1.1);
+    for (let j = 0; j < (stufe > 1 ? 5 : 3); j++) { const v = 0.4 + j * 0.12, A = P(v), q = (j & 1 ? 1 : -1) * r * (0.24 + 0.14 * ((g * 7 + j * 0.3) % 1)); gruenZweig(B, A, [A[0] - t * q + c * r * 0.12, A[1] + h * (0.15 + 0.1 * ((g * 5 + j * 0.4) % 1)), A[2] + c * q + t * r * 0.12], d * 0.5, d * 0.2, F, 1.2); }
+  }
+}
+// Krone ohne Laub: Leitast, daran Äste, Zweige und (stufe 2) Reiser; (x, y, z) = Fuß, st = Höhe des untersten Asts
+function gruenKrone(B, x, y, z, st, h, r, s, stufe) {
+  const F = ZWEIG_F[Math.floor(s * 3) % 3], d = 0.03 + r * 0.022, n = stufe ? 9 + Math.round(r * 2) : 7, T = (v) => [x + Math.sin(v * 3 + s * 9) * 0.05 * r, y + v, z + Math.cos(v * 2.6 + s * 7) * 0.05 * r];
+  const S = [st * 0.9, st + (h - st) * 0.4, st + (h - st) * 0.72, h]; for (let i = 0; i < 3; i++) gruenZweig(B, T(S[i]), T(S[i + 1]), d * [1.25, 0.85, 0.5][i], d * [0.85, 0.5, 0.14][i], F, 0.95);
+  for (let i = 0; i < n; i++) {
+    const t = i / n, a = i * 2.39996 + s * 6, g = hash01(i, Math.round(s * 999), 9), L = r * (1.02 - Math.abs(t - 0.28) * 0.85) * (0.85 + g * 0.3), A = T(st + (h - st) * t * 0.82), c = Math.cos(a), e = Math.sin(a), hb = Math.min(h - A[1] + y, (h - st) * (0.2 + 0.2 * t) + L * 0.35), q = d * (0.62 - t * 0.3);
+    const P = (v, w = 0) => [A[0] + c * L * v - e * w, A[1] + hb * (v * 0.75 + v * v * 0.25), A[2] + e * L * v + c * w]; gruenZweig(B, A, P(0.5), q, q * 0.65, F, 1); gruenZweig(B, P(0.5), P(1), q * 0.65, q * 0.2, F, 1.1); if (!stufe) continue;
+    for (let j = 0; j < 5; j++) {
+      const v = 0.32 + j * 0.14, b = P(v), w = (j & 1 ? 1 : -1) * L * (0.42 - j * 0.04), o = [b[0] - e * w + c * L * 0.24, b[1] + hb * (0.22 + 0.16 * ((g * 9 + j * 0.3) % 1)), b[2] + c * w + e * L * 0.24]; gruenZweig(B, b, o, q * 0.42, q * 0.14, F, 1.15); if (stufe < 2) continue;
+      for (let m = 0; m < 3; m++) { const f = 0.4 + m * 0.25, p = [0, 1, 2].map((i2) => lerp(b[i2], o[i2], f)), k = (m & 1 ? 1 : -1) * L * 0.15; gruenZweig(B, p, [p[0] + c * (k + L * 0.07) - e * L * 0.06, p[1] + L * 0.14, p[2] + e * (k + L * 0.07) + c * L * 0.06], q * 0.2, q * 0.08, F, 1.25, 0.15); }
+    }
+  }
+}
 const GRUEN_S = 32; // Kachel der nahen Hecken in Metern (Teiler von 256)
 // Querschnitt der nahen Hecke: quer (Teil der Breite), Höhe (Teil), Normale quer und hoch
 const HECKE_Q = [[-0.48, 0, -1, 0], [-0.54, 0.28, -1, 0], [-0.54, 0.56, -1, 0.06], [-0.5, 0.82, -0.9, 0.4], [-0.36, 0.98, -0.5, 0.85], [0, 1.02, 0, 1], [0.36, 0.98, 0.5, 0.85], [0.5, 0.82, 0.9, 0.4], [0.54, 0.56, 1, 0.06], [0.54, 0.28, 1, 0], [0.48, 0, 1, 0]];
