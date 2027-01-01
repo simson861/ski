@@ -211,6 +211,29 @@ function formLuecken(T, fi, F, E, i) { // Lücken in der Dachkante i als Anteile
   for (const q of T.Z) { if (q.t > 1 || q.f !== fi || q.v1 < v(a) - 0.2) continue; const s = [(q.u0 - ua) / d, (q.u1 - ua) / d].sort((x, y) => x - y), s0 = Math.max(0.01, s[0]), s1 = Math.min(0.99, s[1]); if (s1 - s0 > 0.03) r.push([s0, s1]); }
   return r.sort((x, y) => x[0] - y[0]).filter((q, k, l) => !k || q[0] > l[k - 1][1] + 0.01);
 }
+// Gliederung leerer Wandflächen (nur Nahstufe, angenommen): schmales Putzband in Deckenhöhe, Entlüftung, Kabelkanal mit Dose,
+// Wandleuchte, Wasserhahn, Satellitenschüssel, Rankgitter. frei(t0, t1, y0, y1) sagt, ob dort keine Öffnung und kein Anbau sitzt;
+// gewohnt: an der Wand sitzen noch die üblichen Fensterreihen (Höhen wie in formHaus), dort bleibt es beim Putzband
+function formBeiwerk({ q, B, foto, P, nn, L, h0, h1, gb, hh, wk, wc, frei, gewohnt }) {
+  const z = (k) => hash01(wk % 9973, k, hh % 9973), mn = Math.min(h0, h1), hy = (t) => h0 + (h1 - h0) * t / L; if (L < 2.5 || mn - gb < 2.3) return;
+  const ton = (f) => { const c = (s) => Math.round(Math.min(255, ((wc >> s) & 255) * f)); return c(16) << 16 | c(8) << 8 | c(0); }, k = (t0, t1, y0, y1, o, c, m = MT.PLAIN) => formKasten(q, B, P, nn, t0, t1, y0, y1, 0.05, o, c, m);
+  // Putzband in Deckenhöhe: an jedem dritten Haus, in Stücken zwischen den Öffnungen
+  if (!foto && (hh >>> 13) % 3 === 0) for (let y = 2.72; y + 0.5 < mn; y += 2.75) if (y > gb + 1.6) { let s = -1; const m = Math.ceil(L / 0.5); for (let i = 0; i <= m; i++) { const ok = i < m && frei(L * i / m, L * (i + 1) / m, y - 0.05, y + 0.2); if (ok && s < 0) s = i; if (!ok && s >= 0) { if (i - s > 2) k(L * s / m, L * i / m, y, y + 0.14, 0.125, ton((hh >>> 16) & 1 ? 1.06 : 0.84), MT.PLASTER); s = -1; } } }
+  if (gewohnt) return;
+  const platz = (w, y0, y1, n) => { for (let i = 0; i < 4; i++) { const t = 0.5 + w / 2 + (L - 1 - w) * z(n + i * 17); if (t + w / 2 < L - 0.3 && hy(t - w / 2) > y1 + 0.3 && hy(t + w / 2) > y1 + 0.3 && frei(t - w / 2 - 0.25, t + w / 2 + 0.25, y0 - 0.1, y1 + 0.1)) return t; } return -1; };
+  let t;
+  if (z(1) < 0.5 && (t = platz(0.16, gb + 2.15, gb + 2.3, 2)) > 0) { k(t - 0.08, t + 0.08, gb + 2.15, gb + 2.3, 0.12, 0xd9d8d2); for (let i = 0; i < 3; i++) k(t - 0.065, t + 0.065, gb + 2.17 + i * 0.045, gb + 2.185 + i * 0.045, 0.128, 0x6a6c6c); } // Lüftungsgitter
+  if (z(3) < 0.35 && (t = platz(0.16, gb + 0.5, gb + 0.9, 4)) > 0) { k(t - 0.08, t + 0.08, gb + 0.6, gb + 0.76, 0.13, 0xe6e6e2); k(t + 0.2, t + 0.24, gb + 0.55, gb + 0.6, 0.22, 0xa8935a); } // Außensteckdose, daneben der Wasserhahn
+  if (z(5) < 0.4 && (t = platz(0.2, gb + 2, gb + 2.35, 6)) > 0) { k(t - 0.07, t + 0.07, gb + 2.02, gb + 2.3, 0.2, 0x33373a); k(t - 0.055, t + 0.055, gb + 2.05, gb + 2.22, 0.21, 0xe9e2c8); } // Wandleuchte
+  if (!foto && L > 4 && z(7) < 0.22 && (t = platz(1.5, gb, gb + 2.3, 8)) > 0) { // Rankgitter mit Kletterpflanze
+    const c = (hh >>> 9) & 1 ? 0x6b5a45 : 0x8a8f92, b = 0.65; for (let i = 0; i < 4; i++) k(t - b + i * b * 2 / 3 - 0.015, t - b + i * b * 2 / 3 + 0.015, gb + 0.1, gb + 2.2, 0.14, c); for (let i = 0; i < 5; i++) k(t - b, t + b, gb + 0.35 + i * 0.42, gb + 0.38 + i * 0.42, 0.15, c);
+    const lc = [0x5b7a3a, 0x4c6b34, 0x7a8a44][(hh >>> 5) % 3]; for (let i = 0; i < 9; i++) { const u = t - b + 0.2 + (2 * b - 0.4) * z(20 + i), v = gb + 0.15 + 1.9 * z(40 + i) * (0.6 + 0.4 * (i % 2)), r = 0.16 + 0.16 * z(60 + i); k(u - r, u + r, v, v + r * 1.7, 0.2 + 0.08 * z(80 + i), lc, MT.LAUB); }
+  }
+  if (!foto && mn - gb > 4.6 && z(9) < 0.14 && (t = platz(0.9, mn - 1.4, mn - 0.5, 10)) > 0) { // Satellitenschüssel
+    k(t - 0.03, t + 0.03, mn - 1.05, mn - 0.95, 0.4, 0x8a8f92); const y = mn - 0.98, r = 0.36, M = P(t, y, 0.42), n = 10; for (let i = 0; i < n; i += 2) { const p = (j) => P(t + Math.cos(j / n * 6.2832) * r, y + Math.sin(j / n * 6.2832) * r, 0.52); q(B, M, p(i), p(i + 1), p(i + 2), nn, 0xd5d6d4, MT.PLAIN); }
+  }
+  if (mn - gb > 4.2 && L > 5 && z(11) < 0.3) { t = z(12) < 0.5 ? 0.42 : L - 0.42; if (frei(t - 0.1, t + 0.1, gb, mn)) { for (let y = gb + 0.3; y < hy(t) - 0.4; y += 1.3) k(t - 0.03, t + 0.03, y, y + 0.05, 0.14, 0x8a8f92); k(t - 0.008, t + 0.008, gb, hy(t) - 0.15, 0.135, 0x9a8f80); } } // Blitzableiter mit Haltern
+}
 function formHaus(Z, o, y0, ST, kern, detail) {
   const { B, R, W } = Z, nix = () => {}, qN = Z.quad, tri = detail ? nix : Z.tri, quad = detail ? nix : Z.quad, fo = o.fo, hh = Math.imul(o.h + 1, 2654435761) >>> 0, sp = ((hh >>> 10) % 1000) / 1000, X = o.x, Y = y0, S = o.z;
   const G2 = (T) => T.F.reduce((s, F) => s + Math.abs(F.Q.reduce((a, q, i) => { const n = F.Q[(i + 1) % F.Q.length]; return a + q[0] * n[2] - n[0] * q[2]; }, 0)) / 2, 0);
@@ -221,7 +244,7 @@ function formHaus(Z, o, y0, ST, kern, detail) {
   const shut = (FD && FD.s) || LADEN[(hh >>> 6) % 6], shM = (hh >>> 15) & 1 ? MT.LADEN : MT.BOARD, fc = (FD && FD.fc) || [0xf4f2ec, 0xf4f2ec, 0x6b4a30, 0x4d5358][(hh >>> 14) & 3], laeden = FD ? !!FD.s : o.w * o.d < 420 && ((hh >>> 9) % 10) < 6;
   // Holz: Giebel oder ganzes Obergeschoss verschalt (Bretter, Schindeln), nur an Wohnhäusern ohne Foto der Fassade
   const vs = kern || FD || o.w * o.d > 420 ? 9 : ((hh >>> 3) % 100) / 100, holzO = vs < 0.06, holzG = vs < 0.2, hc = [0x7d5a40, 0x5f4a3a, 0x94755a, 0x7d7468][(hh >>> 18) & 3], hm = vs < 0.02 || vs > 0.15 ? MT.SCHINDEL : MT.BOARD;
-  const sockel = FD ? 0 : [0x9a958b, 0xaaa294, 0x857f77, 0xb5a78f][(hh >>> 23) & 3], fasche = laeden || kern || FD ? 0 : [0, 0, 0xf6f4ee, 0xb9b2a5, 0xf6f4ee][(hh >>> 11) % 5];
+  const sockel = [0x9a958b, 0xaaa294, 0x857f77, 0xb5a78f][(hh >>> 23) & 3], fasche = laeden || kern || FD ? 0 : [0, 0, 0xf6f4ee, 0xb9b2a5, 0xf6f4ee][(hh >>> 11) % 5];
   let tuer = null, balkon = null;
   // Holz am Dach (Stirnbrett, Sparren, Pfetten) und Rinnen: braun zu braunen Fenstern, sonst weiß oder grau wie auf den Fotos
   const braun = (c) => (c >> 16) > (c & 255) + 28 && (c >> 16) < 170, dunkel = FD && FD.dc && ((FD.dc >> 16) + ((FD.dc >> 8) & 255) + (FD.dc & 255)) / 3 < 118;
@@ -332,6 +355,7 @@ function formHaus(Z, o, y0, ST, kern, detail) {
         const oc = um !== MT.FACH && split ? hc : uc, om = um !== MT.FACH && split ? hm : um; Z.wand(true); if (!e) {
         if (split) quad(B, P(0, yu), P(L, yu), P(L, ys), P(0, ys), nn, wc, MT.PLASTER);
         quad(B, P(0, ys), P(L, ys), P(L, a[1]), P(0, b[1]), nn, werk ? wf : neben ? wc : oc, werk ? wm : neben ? MT.PLASTER : om); }
+        if (detail && !e && !neben && !werk) formBeiwerk({ q: qN, B, P, nn, L, h0: b[1], h1: a[1], gb, hh, wk, wc: split ? wc : uc, frei: () => true, gewohnt: true });
         if (!e && detail && sockel && !neben && um !== MT.FACH) { const h = Math.min(gb + 0.45, mn); if (h > yu + 0.2) qN(B, P(0, yu, 0.05), P(L, yu, 0.05), P(L, h, 0.05), P(0, h, 0.05), nn, sockel, MT.PLASTER); } // Sockelputz
         Z.wand(false);
         if (k !== 1 && !(o.w * o.d >= 330 && !neben && L > 6 && [0.2, 0.5, 0.8].every((t) => !dran(-1, b[0] + (a[0] - b[0]) * t + nn[0] * 0.6, -99, b[2] + (a[2] - b[2]) * t + nn[2] * 0.6)))) continue; // lange freie Wände ohne Dachüberstand bekommen auch Fenster

@@ -3,6 +3,14 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.30.0', items: [
+    '🚪 Haustüren in Fridingen sitzen auf der richtigen Höhe: Wo auf dem Foto nur ein paar Stufen sind, steht keine hohe Treppe mehr',
+    '🏠 Mehrere Häuser haben jetzt den Giebel zur Straße, den sie auch in echt haben',
+    '🪟 Viele Giebelfenster, Türen und Garagentore, die bisher fehlten, sind jetzt da',
+    '🧱 Hauswände haben Struktur: körniger Putz mit Wetterflecken und Regenspuren, abgesetzte Sockel, dazu Lüftungsgitter, Wandleuchten und Blitzableiter',
+    '🪟 Rollläden in Fridingen haben Lamellen und Führungsschienen statt einer glatten Platte',
+    '🌳 Auf „Niedrig“ werden Baumkronen im Gegenlicht nicht mehr schwarz',
+  ] },
   { v: '3.29.0', items: [
     '🪟 Fenster eines Stockwerks sitzen in Fridingen jetzt auf einer Höhe und stehen übereinander',
     '🏠 Fast 200 Häuser sind noch einmal mit Straßenbildern verglichen und berichtigt: Fenster, Rollläden, Türen, Garagentore, Balkone und Gauben',

@@ -305,10 +305,10 @@ const S3 = {
         // Nadeln und Blätter lassen Licht durch, und der Boden wirft welches zurück: Aus der Nähe ist die Schattenseite nicht schwarz
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (hecke && FX.post ? `{ vec3 hP = -vViewPosition, hPx = dFdx(hP), hPy = dFdy(hP), hR1 = cross(hPy, normal), hR2 = cross(normal, hPx); float hD = dot(hPx, hR1); // Laub als Relief
           vec2 hG = clamp(vec2(dFdx(hB), dFdy(hB)) * 0.09 * vFolK, -0.6 * sqrt(abs(hD)), 0.6 * sqrt(abs(hD))); normal = normalize(abs(hD) * normal - sign(hD) * (hG.x * hR1 + hG.y * hR2)); }` : ''))
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += uFolL * BRDF_Lambert(diffuseColor.rgb) * vFolK;');
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += uFolL * BRDF_Lambert(diffuseColor.rgb) * (vFol.z < -0.5 ? 0.0 : max(vFolK, 0.35));');
     };
     this.matTreeV.onBeforeCompile = laub(false); this.matHecke.onBeforeCompile = laub(true);
-    this.matTreeV.customProgramCacheKey = () => 'treeV5'; this.matHecke.customProgramCacheKey = () => 'heckeV8';
+    this.matTreeV.customProgramCacheKey = () => 'treeV6'; this.matHecke.customProgramCacheKey = () => 'heckeV9';
     this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null }, uFloor: { value: 0.45 }, uDicht: { value: 0 }, uConifer: { value: 1 }, uKalk: { value: 0 }, uBounce: { value: new THREE.Color(0, 0, 0) }, uErTex: { value: null }, uRockTex: { value: null }, uDetN: { value: null }, uHt: { value: null }, uHtUV: { value: new THREE.Vector3(1, 0, 0) } };
     this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
@@ -824,8 +824,14 @@ const S3 = {
             bT = mix(vec3(1.0), vec3(1.06, 1.0, 0.88), bHz(c + 7.0, bp, 0.34)); // graue und gelbliche Steine
             bH = mortar * 0.045 + st * 0.03 - po * 0.01; bA = bp / 0.34;
           } else if (bm == 4) { // Putz
-            float n = bNz(uv * 2.5, bp * 2.5) * 0.5 + bNz(uv * 13.0, bp * 13.0) * 0.5;
-            k = (0.95 + 0.07 * n) * (0.95 + 0.09 * bNoise(uv * 0.31 + 3.7)); bH = n * 0.01; bA = bp / 0.4; // ganz flach: Kellenstriche, dazu große, blasse Wetterflecken
+            // Körnung (Kratz- und Reibeputz), Kellenschläge, große Wetterflecken; dazu Regenfahnen, schmal quer zur Wand und lang in der Höhe.
+            // alt: wie verwittert die Wand ist, wechselt von Haus zu Haus (Rauschen über rund 25 m)
+            vec2 pq = top ? uv : vec2(wa, uv.y); float pp = top ? bp : max(bpa, bpu.y), alt = smoothstep(0.25, 0.75, bNoise(vLp.xz * 0.04 + 11.3));
+            float n = bNz(pq * 2.5, pp * 2.5), ko = bNz(pq * 34.0, pp * 34.0) * 0.6 + bNz(pq * 71.0 + 3.1, pp * 71.0) * 0.4, fl = bNoise(pq * vec2(0.31, 0.45) + 3.7);
+            float ra = top ? 0.5 : bNz(vec2(pq.x * 3.3, pq.y * 0.22 + 1.9), pp * 3.3) * 0.65 + bNz(vec2(pq.x * 9.0, pq.y * 0.5 + 7.7), pp * 9.0) * 0.35;
+            k = (0.93 + 0.1 * n) * (0.84 + 0.3 * ko) * (0.93 + 0.13 * fl) * (1.0 - (0.03 + 0.08 * alt) * smoothstep(0.5, 0.85, ra));
+            bT = mix(vec3(1.0), vec3(0.985, 0.975, 0.945), alt * fl);
+            bH = n * 0.01 + ko * 0.006 * (1.0 - smoothstep(0.006, 0.02, pp)); bA = pp / 0.4;
           } else if (bm == 5 || bm == 20 || bm == 21) { // Dach: Schnee, wenn in dieser Höhe genug liegt; sonst Schindeln (20 Ziegelrot, 21 Schiefer)
             float roofSnow = uWinter * smoothstep(6.0, 22.0, bSnowAt(vWy));
             if (roofSnow > 0.5) { if (bm == 20 && vColor.r < 0.7) diffuseColor.rgb *= vec3(0.896, 0.922, 0.965) / max(vColor.rgb, 0.05); float n = bNoise(uv * 0.45) * 0.7 + bNz(uv * 1.6, bp * 1.6) * 0.3; k = 0.97 + 0.04 * n; bH = n * 0.35; bA = bp / 1.5; }
@@ -934,7 +940,7 @@ const S3 = {
             k = 0.58 + 0.8 * smoothstep(0.28, 0.72, a); bT = mix(vec3(0.86, 0.95, 0.84), vec3(1.1, 1.06, 0.84), g); bH = a * 0.12; bA = pf / 0.2;
             float sn = uWinter * smoothstep(5.0, 25.0, bSnowAt(vWy)) * smoothstep(0.3, 0.62, vLn.y + (a - 0.5) * 0.5); if (sn > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.896, 0.922, 0.965), sn); k = mix(k, 1.0, sn); bT = mix(bT, vec3(1.0), sn); } // Schnee liegt oben auf Hecken und Büschen
           } else if (bm == 28) { // Fensterladen mit waagrechten Lamellen: oben hell, unten im Schatten der nächsten
-            float f = fract(uv.y / 0.07); k = mix(0.62 + 0.5 * smoothstep(0.05, 0.45, f) * smoothstep(1.02, 0.9, f), 0.95, bFade(bpu.y, 0.07)); bH = f * 0.02; bA = bpu.y / 0.07;
+            float f = fract(uv.y / 0.07); k = mix(0.62 + 0.5 * smoothstep(0.05, 0.45, f) * smoothstep(1.02, 0.9, f), 0.95, bFade(bpu.y, 0.07)); k *= 1.0 - 0.3 * bLineP(min(fract(uv.y / 0.28), 1.0 - fract(uv.y / 0.28)) * 0.28, 0.008, 0.016, bpu.y, 0.28); bH = f * 0.02; bA = bpu.y / 0.07;
           } else if (bm == 23) { // Markise: Streifen in der Eckpunktfarbe und Weiß (Kante je Bildpunkt geglättet)
             float d = abs(fract(wa / 0.5 - 0.25) - 0.5) * 0.5;
             float st = mix(1.0 - bSt(0.125, 0.125, d, bpa), 0.5, bFade(bpa, 0.5));

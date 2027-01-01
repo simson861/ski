@@ -24,7 +24,7 @@
 //     Extras der Fenster: ag = Absturzgeländer vor bodentiefen Fenstern, ro/rf herabgelassener Rollladen (Anteil, Farbe); der Türen: bo = Bogenfeld in dieser Farbe
 //     (b mit { zd: 1 } = Vordach mit Ziegeln in dieser Höhe statt eines Balkons)
 //     b: Balkone [links, rechts, Höhe, Tiefe, Farbe, Extras: ge = offenes Stabgeländer, m Muster (12 Glas), bl Blumen, da Dach], k: Vorbauten [links, rechts, von, bis, Tiefe, Farbe, { la: 1 } = Laube mit Treppe, { pu: n } = Vordach mit n Giebelchen, { tu: 1 } = Uhrtürmchen auf dem Dach (Tiefe negativ)], g: Grün [links, rechts, von, bis, Farbe, vor]
-// Türen und Tore stehen auf dem Boden an ihrer Stelle (an der Straße am Hang); mit y hängen sie höher und bekommen eine Treppe, ab 2,7 m nicht mehr (Luke, Balkontür).
+// Türen und Tore stehen auf dem Boden an ihrer Stelle (an der Straße am Hang); mit y (ab dem Boden vor der Mitte der Seite) hängen sie höher und bekommen eine Treppe, ab 2,7 m nicht mehr (Luke, Balkontür).
 // Alle Höhen zählen in Metern ab dem Boden vor der Mitte dieser Seite. Extras überschreiben r, s, fc, k (Flügel), b (Blumenkasten) usw.
 const FASSADEN = {
   // ---- Mühlheim: Landesstraße unter dem Oberen Tor (Nordseite von West nach Ost, dann Südseite)
@@ -677,26 +677,38 @@ function fassadeAn(G, id, D, og, boden) {
       for (let n = 0; n < 6 && u < b - 0.02; n++) { let g = null; for (const e of s.E) if (e.u0 <= u + 0.12 && e.u1 > u + 0.05 && Math.abs(e.v - v) < 0.6 && (!g || e.v > g.v)) g = e; if (!g) return null; const c = Math.min(b, g.u1); if (Math.min(oben(g, u), oben(g, c)) < s.y + y1 - 0.02) return null; vor = Math.max(vor, g.v); u = c; }
       return vor;
     };
+    const spaeter = [];
     const setz = (t, q, u, w, y0, y1) => {
       const a = u - w / 2, b = u + w / 2;
       for (const e of s.E) {
         if (u < e.u0 || u > e.u1) continue; const vor = passt(a, b, y1, e.v); if (vor === null) continue;
         const m = (u - e.u0) / (e.u1 - e.u0) * e.L, d = s.y - e.Y; e.list.push({ t, q, c: m, y: y0 + d, d, vor: Math.max(0, vor - e.v) }); return;
       }
-      // knapp daneben: in die Wand einpassen, die dort steht (verschoben, wenn nötig schmaler oder niedriger)
-      let g = null; for (const e of s.E) if (u > e.u0 - 0.5 && u < e.u1 + 0.5 && (!g || (Math.min(u - e.u0, e.u1 - u) > -0.01) - (Math.min(u - g.u0, g.u1 - u) > -0.01) > 0)) g = e;
-      if (g) {
-        const w2 = Math.min(w, g.u1 - g.u0 - 0.2), u2 = Math.max(g.u0 + 0.1 + w2 / 2, Math.min(g.u1 - 0.1 - w2 / 2, u)), o1 = Math.min(oben(g, u2 - w2 / 2), oben(g, u2 + w2 / 2)) - s.y - 0.08, h2 = Math.min(y1 - y0, o1 - y0);
-        const y2 = h2 < (y1 - y0) * 0.75 && t === 'f' ? Math.max(0.3, o1 - (y1 - y0)) : y0, h3 = Math.min(y1 - y0, o1 - y2);
-        if (w2 > w * 0.55 && h3 > (y1 - y0) * 0.6 && Math.abs(u2 - u) < 1.2 && Math.abs(y2 - y0) < 1.1 && !g.list.some((q) => Math.abs(q.c - (u2 - g.u0)) < (q.q[t === 'f' && q.t === 'f' ? 1 : 2 - (q.t === 'f')] + w2) / 2 - 0.05 && q.y - (s.y - g.Y) < y2 + h3 && q.y - (s.y - g.Y) + 1 > y2)) {
-          const q2 = q.slice(), d = s.y - g.Y; if (t === 'f') { q2[1] = w2; q2[2] = h3; } else { q2[2] = w2; q2[3] = Math.min(q[3], h3); } g.list.push({ t, q: q2, c: (u2 - g.u0) / (g.u1 - g.u0) * g.L, y: y2 + d, d, vor: 0 }); return;
-        }
+      spaeter.push([t, q, u, w, y0, y1]);
+    };
+    // Passt sie nicht (Wand im amtlichen Modell niedriger oder schmaler als auf dem Foto), zuletzt in die Wand einpassen, die dort steht:
+    // verschoben, wenn nötig schmaler oder niedriger, aber nie über eine andere Öffnung
+    const einpassen = (t, q, u, w, y0, y1) => {
+      const W = s.E.map((e) => [e, Math.min(u + w / 2, e.u1) - Math.max(u - w / 2, e.u0)]).filter((k) => k[1] > Math.min(0.5, w * 0.4) || (u > k[0].u0 - 0.5 && u < k[0].u1 + 0.5)).sort((a, b) => b[1] - a[1] || b[0].v - a[0].v), h = y1 - y0;
+      for (const [g] of W) {
+        const w2 = Math.min(w, g.u1 - g.u0 - 0.2), u2 = Math.max(g.u0 + 0.1 + w2 / 2, Math.min(g.u1 - 0.1 - w2 / 2, u)), o1 = Math.min(oben(g, u2 - w2 / 2), oben(g, u2 + w2 / 2)) - s.y - 0.08, d = s.y - g.Y, c = (u2 - g.u0) / (g.u1 - g.u0) * g.L;
+        if (w2 < w * 0.5 || w2 < 0.35 || Math.abs(u2 - u) > Math.max(1.2, w * 0.6)) continue;
+        if (t === 'f' && Math.abs(g.h1 - g.h0) < 0.3 && y1 - o1 > 0.7) continue; // weit über der Traufe: gehört zu einer Gaube oder einem Quergiebel
+        // freier Raum unter dem Dach: über der höchsten Öffnung darunter
+        let ab = t === 'f' ? Math.max(0.3, y0 - 1.9) : y0, frei = true;
+        for (const k of g.list) { const f = k.t === 'f', b = f ? k.q[1] : k.q[2], y = k.y - d + (f ? 0 : (k.q[5] || {}).y || 0), o = y + (f ? k.q[2] : k.q[3]); if (Math.abs(k.c - c) >= (b + w2) / 2 + 0.08) continue; if (t === 'f' && o < y0 + h * 0.4) ab = Math.max(ab, o + 0.25); else if (y < y1 && o > y0 - 0.1) frei = false; }
+        const h2 = Math.min(h, o1 - ab), y2 = t === 'f' ? Math.max(ab, Math.min(y0, o1 - h2)) : y0; if (!frei || h2 < Math.max(0.35, h * (t === 'f' ? 0.5 : 0.6))) continue;
+        const q2 = q.slice(); if (t === 'f') { q2[1] = w2; q2[2] = h2; } else { q2[2] = w2; q2[3] = Math.min(q[3], h2); } g.list.push({ t, q: q2, c, y: y2 + d, d, vor: 0 }); return;
       }
       raus.push(`${id} ${n} ${t} ${(u - s.u0).toFixed(1)}/${s.B.toFixed(1)} bis ${y1.toFixed(1)}`);
     };
     const hoch = (o) => (o && o.v ? -99 : 0); // an einem Vorbau: Wandhöhe egal
     for (const q of s.D.f || []) for (const p of typeof q[3] === 'number' ? Array.from({ length: q[3] }, (_, i) => (i + 0.5) / q[3]) : q[3]) setz('f', q, s.u0 + p * s.B, q[1], q[0], q[0] + q[2] + hoch(q[4]));
-    for (const q of s.D.t || []) { const u = s.u0 + q[1] * s.B, g = th(G, A.x + s.rx * u + s.nx * vm, A.z + s.rz * u + s.nz * vm) - s.y; setz('t', q, u, q[2], g, g + q[3] + ((q[5] || {}).y || 0)); }
+    for (const q of s.D.t || []) { const u = s.u0 + q[1] * s.B, g = th(G, A.x + s.rx * u + s.nx * vm, A.z + s.rz * u + s.nz * vm) - s.y, x = q[5] || {};
+      // y zählt wie alle Höhen ab dem Boden vor der Mitte der Seite: Am Hang steht die Tür dort oft schon fast auf dem Boden
+      const y = x.y === undefined ? 0 : x.y - g < 0.3 ? 0 : x.y - g, q2 = x.y === undefined ? q : [...q.slice(0, 5), { ...x, y }];
+      setz('t', q2, u, q[2], g, g + q[3] + y); }
+    for (const k of spaeter) einpassen(...k);
     // was vor der Wand auf dem Boden steht: Pflanzen, Kübel, Tonnen
     s.vor = []; for (const k of ['p', 'pt', 'tn']) for (const q of s.D[k] || []) { const p = k === 'p' ? (q[0] + q[1]) / 2 : q[0], u = s.u0 + p * s.B; let e = null; for (const f of s.E) if (u >= f.u0 - 0.01 && u <= f.u1 + 0.01) { e = f; break; } if (e) s.vor.push({ k, q, p, e, g: (t) => th(G, A.x + s.rx * (s.u0 + t * s.B) + s.nx * (e.v + 0.5), A.z + s.rz * (s.u0 + t * s.B) + s.nz * (e.v + 0.5)) - e.Y }); }
   }
@@ -725,7 +737,7 @@ function fassadeReihen(sides) {
       if (r.o - t > 0.45 && R.some((q) => q !== r && q.o < r.o && r.y + Math.max(d, -1.1) - q.y < 1.9 && q.L.some((f) => f.o - f.y > 0.75))) { r.weg = true; continue; }
       // unter dem schrägen Dach rückt die ganze Reihe so weit nach unten, dass auch das äußerste Fenster passt
       let g = 0; for (const f of r.L) for (const u of [s.u0 + f.u - f.w / 2, s.u0 + f.u + f.w / 2]) { let b = -99; for (const e of s.E) if (u > e.u0 - 0.01 && u < e.u1 + 0.01 && Math.abs(e.h1 - e.h0) >= 0.3) b = Math.max(b, e.h0 + (e.h1 - e.h0) * (u - e.u0) / (e.u1 - e.u0) + e.Y - s.y); if (b > -99) g = Math.max(g, r.o + 0.14 - b); }
-      if (g > 0 && g < 1 && !R.some((q) => q !== r && q.o < r.o && r.y - g < q.o + 0.1)) d = Math.min(d, -g);
+      if (g > 0 && g < 1.7 && !R.some((q) => q !== r && q.o < r.o && r.y - g < q.o + 0.1)) d = Math.min(d, -g);
       r.o += d; for (const f of r.L) { f.y = Math.max(0.1, f.y + d); f.o = r.o; } alle.push(r);
     }
     for (const r of R) if (r.weg) for (const f of r.L) L.splice(L.indexOf(f), 1);
@@ -812,7 +824,7 @@ function fassadeWand(Z, e, P, nn, detail) {
   const P0 = P, mt = (m) => (typeof m === 'number' ? m || MT.PLASTER : m ? MT[m] : MT.PLASTER); // Material als Zahl oder Name: MT gibt es erst nach dem Laden dieser Datei
   wand(true);
   // ---- Wandflächen: Sockel, Wand, andersfarbige Teile, Gefache
-  const so = S.so === undefined ? D.so : S.so, ys = so ? so[0] + d : -1.2, FW = S.h || [], voll = FW.length === 1 && FW[0][1] > 90 && FW[0][2] <= 0 && FW[0][3] >= 1;
+  const c0 = S.c || w, mu = (n) => Math.round(((c0 >> n) & 255) * 0.74) << n, so = S.so !== undefined ? S.so : D.so !== undefined ? D.so : detail && !S.m && Math.min(e.h0, e.h1) - d > 2.3 ? [0.32, mu(16) | mu(8) | mu(0)] : 0, /* ohne Angabe ein schmaler Sockel in dunklerem Ton der Wand */ ys = so ? so[0] + d : -1.2, FW = S.h || [], voll = FW.length === 1 && FW[0][1] > 90 && FW[0][2] <= 0 && FW[0][3] >= 1;
   if (so) stueck(0, L, -1.2, ys, o0, so[1], mt(so[2]));
   if (!voll || FW[0][0] + d > ys) stueck(0, L, ys, voll ? FW[0][0] + d : 99, o0, S.c || w, mt(S.m));
   for (const [y0, y1, a, b, c, m] of S.w || []) stueck(U(a), U(b), y0 + d, y1 + d, o0 + (detail ? 0.012 : 0.03), c, mt(m));
@@ -833,13 +845,17 @@ function fassadeWand(Z, e, P, nn, detail) {
       }
       if (r) feld(c - hw - rb, c + hw + rb, y - rb, y + h + rb, 0.15, r);
       if (sh && !zu) for (const v of [-1, 1]) { const m = c + v * (hw + rb + lw / 2 + 0.03); feld(m - lw / 2, m + lw / 2, y - 0.04, y + h + 0.04, 0.17, sh, wahl('sm') || MT.BOARD); }
-      if (zu) { const g = [zu >> 16, zu >> 8 & 255, zu & 255]; feld(c - hw, c + hw, y, y + h, 0.18, zu, Math.max(...g) - Math.min(...g) < 26 ? MT.LADEN : MT.BOARD); continue; } // graue und weiße: Rollladen, sonst Läden oder Luke aus Brettern
+      if (zu) { const g = [zu >> 16, zu >> 8 & 255, zu & 255]; const ro = Math.max(...g) - Math.min(...g) < 26; feld(c - hw, c + hw, y, y + h, 0.18, zu, ro ? MT.LADEN : MT.BOARD);
+        if (ro) { // Führungsschienen, Schlussleiste, Schatten unter dem Sturz, Fensterbank
+          const sc = dunkler(zu, 0.72), ra = Math.min(0.045, hw * 0.2); for (const v of [-1, 1]) feld(c + v * (hw - ra / 2) - ra / 2, c + v * (hw - ra / 2) + ra / 2, y, y + h, 0.2, fc); feld(c - hw + ra, c + hw - ra, y + h - 0.07, y + h, 0.19, 0x4a4a48); feld(c - hw + ra, c + hw - ra, y + 0.01, y + 0.07, 0.195, sc);
+          if (h < 1.9 && wahl('fb') !== 0) Kasten(c - hw - 0.08, c + hw + 0.08, y - rb - 0.07, y - rb, 0.12, 0.25, wahl('fb') || 0xcfcac0);
+        } continue; } // graue und weiße: Rollladen, sonst Läden oder Luke aus Brettern
       const k = wahl('k') || (bw > 1.5 ? 3 : bw > 0.72 ? 2 : 1);
       W.win(P(c - hw, y, 0.175), P(c + hw, y, 0.175), P(c + hw, y + h, 0.175), P(c - hw, y + h, 0.175), nn, fc, bw, h, fenArt(k, wahl('sp') || 1), hash01(Math.round(c * 20), Math.round(y * 20), Math.round(e.o.x + e.u0 * 3)));
       // Fensterbank, Blumenkasten
       const fb = wahl('fb'); if (fb !== 0) { Kasten(c - hw - 0.1, c + hw + 0.1, y - rb - 0.08, y - rb, 0.12, 0.24, fb || 0xcfcac0); if (!wahl('b')) { const a = c - hw - 0.09, b = c + hw + 0.09, u = y - rb - 0.01; qN(R, P(a, u, 0.26), P(b, u, 0.26), P(b, u + 0.08, 0.22), P(a, u + 0.08, 0.22), nn, PAL.snow, MT.SCHNEE); qN(R, P(a, u + 0.08, 0.22), P(b, u + 0.08, 0.22), P(b, u + 0.11, 0.155), P(a, u + 0.11, 0.155), [0, 1, 0], PAL.snow, MT.SCHNEE); } }
       if (wahl('b')) { Kasten(c - hw - 0.05, c + hw + 0.05, y - 0.02, y + 0.2, 0.2, 0.44, 0x6b4a30); Kasten(c - hw - 0.12, c + hw + 0.12, y + 0.12, y + 0.42, 0.22, 0.5, wahl('b'), MT.BLUMEN); }
-      if (x.ro) feld(c - hw, c + hw, y + h * (1 - x.ro), y + h, 0.195, x.rf || 0xd4d5d2, MT.PLAIN); // herabgelassener Rollladen (Anteil)
+      if (x.ro) { const rf = x.rf || 0xd4d5d2, u = y + h * (1 - x.ro), ra = Math.min(0.045, hw * 0.2); feld(c - hw, c + hw, u, y + h, 0.195, rf, MT.LADEN); feld(c - hw, c + hw, u, u + 0.06, 0.2, dunkler(rf, 0.72)); feld(c - hw, c + hw, y + h - 0.06, y + h, 0.2, 0x4a4a48); for (const v of [-1, 1]) feld(c + v * (hw - ra / 2) - ra / 2, c + v * (hw - ra / 2) + ra / 2, u, y + h, 0.205, fc); } // herabgelassener Rollladen (Anteil)
       if (x.gi) { const gc = 0x3a3e42, n = Math.max(2, Math.round(bw / 0.13)); for (let i = 1; i < n; i++) feld(c - hw + bw * i / n - 0.01, c - hw + bw * i / n + 0.01, y, y + h, 0.235, gc); for (const q of [0.25, 0.75]) feld(c - hw, c + hw, y + h * q - 0.012, y + h * q + 0.012, 0.24, gc); } // Gitter vor Kellerfenstern
       if (x.ag) { const gc = x.ag === 1 ? 0x5a5f64 : x.ag, a = c - hw - 0.06, b = c + hw + 0.06, n = Math.max(3, Math.round((b - a) / 0.13)); for (const h of [0.06, 0.95]) Kasten(a, b, y + h, y + h + 0.04, 0.27, 0.31, gc); for (let i = 0; i <= n; i++) feld(a + (b - a - 0.02) * i / n, a + (b - a - 0.02) * i / n + 0.02, y + 0.06, y + 0.97, 0.29, gc); for (const t of [a, b - 0.04]) for (const h of [0.2, 0.85]) Kasten(t, t + 0.04, y + h, y + h + 0.04, 0.1, 0.29, gc); }
     } else {
@@ -972,7 +988,7 @@ function fassadeWand(Z, e, P, nn, detail) {
   }
   // Balkon: Platte, Brüstung, auf Wunsch Dach (da), Stützen (st) und verglaste oder verbretterte Rückseite
   function balkon([a, b, yb, ti, c, x = {}]) {
-    const t0 = U(a), t1 = U(b), y = yb + d, v0 = x.v || 0.09, hb = x.h || 1, platte = x.m === undefined && (c >> 16) <= (c & 255) + 24, m = platte ? MT.PLAIN : x.m === undefined ? MT.BOARD : x.m, G0 = detail ? Kasten : null;
+    const t0 = U(a), t1 = U(b), y = yb + d, v0 = x.v || 0.09, hb = x.h || 1, platte = x.m === undefined && (c >> 16) <= (c & 255) + 24, m = platte ? MT.PLASTER : x.m === undefined ? MT.BOARD : x.m, G0 = detail ? Kasten : null;
     if (x.zd) { // Vordach mit Ziegeln auf Streben, an der Wand höher
       const y1 = y + 0.28 + ti * 0.42, dc = x.dc || (D.dc || e.o.fo.T[0].rc || 0x8a5440), l = Math.hypot(0.42, 1), n = [nn[0] * 0.42 / l, 1 / l, nn[2] * 0.42 / l]; Q(Z.R, P(t0, y, ti + 0.1), P(t1, y, ti + 0.1), P(t1, y1, 0.05), P(t0, y1, 0.05), n, dc, MT.DACH);
       if (detail) { Kasten(t0, t1, y - 0.14, y - 0.01, ti, ti + 0.09, 0x6b4a30, MT.BOARD); for (const t of [t0 + 0.05, t1 - 0.17]) { Kasten(t, t + 0.12, y - 0.13, y - 0.02, 0.08, ti, 0x6b4a30, MT.BOARD); for (let i = 0; i < 4; i++) Kasten(t + 0.02, t + 0.1, y - 0.85 + i * 0.19, y - 0.6 + i * 0.19, 0.08 + ti * 0.6 * i / 4, 0.24 + ti * 0.6 * i / 4, 0x6b4a30, MT.BOARD); } }
@@ -1004,6 +1020,11 @@ function fassadeWand(Z, e, P, nn, detail) {
     const h2 = x.da || x.ph || x.st; if (h2) for (let i = 0, n = Math.max(1, Math.round((t1 - t0) / 2.6)); i <= n; i++) { const t = t0 + (t1 - t0 - 0.14) * i / n; G0(t, t + 0.14, x.st === 1 ? 0 : y, y + (x.da || x.ph || 0), v0 + ti - 0.14, v0 + ti, x.sc || c); }
     if (x.da) { const y2 = y + x.da; Q(Z.R, P(t0 - 0.2, y2, v0 + ti + 0.3), P(t1 + 0.2, y2, v0 + ti + 0.3), P(t1 + 0.2, y2 + 0.6, 0), P(t0 - 0.2, y2 + 0.6, 0), [nn[0] * 0.3, 0.95, nn[2] * 0.3], x.dc || 0x8a5440, MT.DACH); }
     if (x.wa) feld(t0, t1, y, y + (x.da || 2.4), v0 + 0.03, x.wa, MT.BOARD);
+  }
+  // ---- Übrige Fläche gliedern (formBeiwerk): nur an verputzten Wänden und nur, wo nichts vom Foto sitzt
+  if (detail && !S.m && !S.h && !formKlotz(e.o.fo) && !(S.k && S.k.length)) {
+    const belegt = [...e.list.map((it) => { const w = it.q[it.t === 'f' ? 1 : 2] / 2 + 0.15, h = it.q[it.t === 'f' ? 2 : 3]; return [it.c - w - (it.t === 'f' ? 0.45 : 0.5), it.c + w + (it.t === 'f' ? 0.45 : 0.5), it.y - 0.25, it.y + h + 0.5]; }), ...(S.b || []).map((q) => [U(q[0]), U(q[1]), q[2] + d - 0.4, q[2] + d + 2.3]), ...(S.w || []).map((q) => [U(q[2]), U(q[3]), q[0] + d, q[1] + d]), ...(S.v || []).map((q) => [U(q[0]), U(q[1]), -9, 99])];
+    formBeiwerk({ q: qN, B, P: P0, nn, L, h0: e.h0, h1: e.h1, gb: d, hh: Math.imul(e.o.h + 1, 2654435761) >>> 0, wk: Math.round(e.u0 * 7 + e.v * 131 + 5000), wc: S.c || w, foto: e.list.length > 0, frei: (a, b, y0, y1) => !belegt.some(([p, q, u, v]) => p < b && q > a && u < y1 && v > y0) });
   }
 }
 // Fachwerk: Schwelle, Riegel, Rähm und Pfosten, in den Eckfeldern Streben. x: r Riegelhöhen (sonst je Geschoss Brust und Sturz), p Pfostenabstand, k Strebenart
