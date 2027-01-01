@@ -3,12 +3,14 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.32.1', items: [
+    '📝 Neuigkeiten zu 3.32.0 berichtigt: Ein Hinweis auf schnelleres Laden im Winter stimmte so nicht',
+  ] },
   { v: '3.32.0', items: [
     '🛷 Neben jeder Pistenraupen-Garage steht jetzt ein Skidoo (im Winter) oder ein Quad (im Sommer): anklicken, aufsteigen und durch Ort, Wald und Berge fahren',
     '🎥 Zwei Ansichten beim Fahren: aus der Sicht des Fahrers oder schräg von hinten – umschalten mit dem Knopf oben oder der Taste V, umsehen durch Ziehen mit Maus oder Finger',
     '🏍️ Jeder Untergrund fährt sich anders: Asphalt greift, Wiese rutscht, Tiefschnee bremst, auf Eis wird der Bremsweg lang. Wer zu schnell in die Kurve geht, kippt um; im tiefen Fluss säuft der Motor ab',
     '🔦 Mit Licht in der Nacht, Spuren im Schnee, Staubfahne, Motorklang und einer Anzeige, die Tempo, Drehzahl und Strecke zeigt',
-    '⚡ Donautal und Fridingen laden im Winter deutlich schneller; auf manchen Geräten fiel dabei die Grafik aus',
   ] },
   { v: '3.31.0', items: [
     '🏞️ Für Admins: „Landschaft prüfen“ auf der Startseite zeigt jede Karte ohne Skigebiet, im Sommer und im Winter, zu jeder Uhrzeit',

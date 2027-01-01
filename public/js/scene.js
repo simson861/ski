@@ -1808,7 +1808,7 @@ const S3 = {
     this.freeOsm();
     const c = document.createElement('canvas'); c.width = c.height = TEX;
     // auf dem Prozessor malen: die vielen Kacheln aus ortMalen hielten sonst im Winter die Grafikkarte bis zu 20 s auf,
-    // und der Browser verwarf den WebGL-Kontext
+    // und der Browser verwarf den WebGL-Kontext (beobachtet mit Chromium unter WSL)
     const x = c.getContext('2d', { willReadFrequently: true }); if (!x) return null;
     const k = TEX / WORLD, M = CURMAP, N = M.mask.n;
     x.lineCap = 'round'; x.lineJoin = 'round';
