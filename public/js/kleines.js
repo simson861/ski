@@ -12,10 +12,35 @@ const ALTFRID = (() => {
   for (const p of [[5460, 4781], [5496, 4760], [5512, 4732], [5402, 4742], [5418, 4752], [5436, 4760], [5426, 4736], [5446, 4744], [5466, 4752], [5452, 4726], [5470, 4732], [5486, 4738], [5440, 4708], [5462, 4708], [5482, 4714]]) L.push([...p, 't']);
   for (const p of [[5496, 4676], [5486, 4666], [5474, 4657], [5448, 4694], [5456, 4692]]) L.push([...p, 'm']); return L;
 })();
+// Mäuerchen mit Geländer und Blumenkästen zwischen Fahrbahn und Parkstreifen: Linienzug, je 2,5 m ein Stück
+const STRASSENGEL = [[[6675.5, 5554], [6671, 5598], [6666.5, 5627], [6663.4, 5640]]];
+const gelStuecke = () => { const L = []; for (const z of STRASSENGEL) { let rest = 0, n = 0; for (let i = 0; i < z.length - 1; i++) { const [a, b] = z[i], [c, d] = z[i + 1], l = Math.hypot(c - a, d - b); let t = rest; for (; t < l; t += 2.5) L.push([a + (c - a) * t / l, b + (d - b) * t / l, n++ % 3]); rest = t - l; } } return L; };
+// Stützmauer am Hang der Landesstraße in Mühlheim, Laternen und Poller vor der Kreuzung
+const linie = (P, s) => { const L = []; for (let i = 0; i < P.length - 1; i++) { const [a, b] = P[i], [c, d] = P[i + 1], n = Math.round(Math.hypot(c - a, d - b) / s); for (let k = 0; k < n; k++) L.push([a + (c - a) * (k + 0.5) / n, b + (d - b) * (k + 0.5) / n]); } return L; };
+// Bäume [x, z, Höhe, Radius, Farbe] und geparkte Autos [x, z, Winkel, Lack], die in den Daten aus dem Luftbild fehlen (bodenPrep hängt sie an)
+// Wohnstraße in der Mühlheimer Unterstadt: Einfassung der Vorgärten neben der Fahrbahn. neben(i, a, b, quer) = Strecke am Abschnitt i, a und b Meter ab
+// dessen Anfang, quer Meter neben der Mitte (− = Nordwestseite)
+const UNTERSTADT = [[2645, 5152], [2831, 4950], [2960, 4821], [3024, 4771]];
+const neben = (i, a, b, q) => { const [x0, z0] = UNTERSTADT[i], [x1, z1] = UNTERSTADT[i + 1], l = Math.hypot(x1 - x0, z1 - z0), c = (x1 - x0) / l, s = (z1 - z0) / l; return [a, b].map((t) => [x0 + c * t - s * q, z0 + s * t + c * q]); };
+const einfassung = (art, ...P) => linie(P, 2).map((p) => [...p, art]);
+const ORT_DAZU = {
+  // Hecken [Höhe, Linienzug]
+  hecke: [[1.8, neben(0, 26, 37, -3.8)], [1.8, neben(0, 58.5, 73, -4.1)], [1.8, neben(0, 82, 105, -4.1)], [1.6, neben(0, 175, 197, -3.9)], [1, neben(0, 198, 219, -3.8)], [1.4, neben(0, 250, 270, -3.8)], [1.7, neben(1, 84, 92, -3.9)], [1.8, neben(1, 97, 109, -3.9)], [1.5, neben(1, 82, 99, 5)], [1.6, neben(1, 111, 124, 5)], [1.4, neben(1, 161, 173, 5.6)], [1.5, neben(2, 8, 20, -5.6)]],
+  baum: [[6667.6, 5599.5, 6.2, 2.1, 3], [6664.6, 5617.5, 5.8, 2, 3], [6660.6, 5640, 6, 2.2, 3]],
+  auto: [...[[41, 6.7, 0], [49.5, 6.2, 3], [52.3, 6.3, 2], [54.8, 6.3, 1], [66.5, 6.3, 0], [69, 6.2, 3], [71.5, 6.2, 4], [61, -6, 2], [73, -6, 5]].map(([t, q, f]) => [...neben(1, t, t, q)[0], Math.PI / 4, f]), [...neben(1, 83.5, 83.5, 2.5)[0], Math.PI * 0.75, 2],
+    [6666.6, 5605, 1.668, 0], [6665.4, 5611.5, 1.668, 5], [6663.7, 5627, 1.668, 1], [6662.3, 5634.6, 1.7, 2]],
+};
 const KLEIN = {
+  laterne: [[3290, 5490, 'a'], [3305, 5486, 'a'], [3322, 5486, 'a'], [3339, 5505.5, 'a']],
+  // Fahrbahnmarkierung: Strecke [Abschnitt, a, quer a, b, quer b] in der Unterstadt, je Strich Mitte und [halber Weg x, z, Breite]
+  strich: [[0, 57.6, -1.4, 57.6, 1.1], [0, 225.6, -1.7, 225.6, 1], [0, 225.6, 1, 229.2, 1], [1, 57.4, -2, 57.4, 0.4], [1, 57.4, 0.4, 60.8, 0.4], [1, 88, 1.1, 91.8, 1.1], [1, 91.8, 1.1, 91.8, 3], [1, 161.4, 1.5, 163.2, 1.5], [1, 162.3, 1.5, 162.3, 3.4], [1, 166, 1.5, 168, 1.5], [1, 167, 1.5, 167, 3.4], [1, 170.2, 1.5, 172.4, 1.5], [1, 172.4, 1.5, 172.4, 3.4],
+    ...[0, 1, 2, 3].flatMap((i) => [[0, 108.3 + i * 1.7, -2.4, 109.2 + i * 1.7, -2.4], [0, 221.3 + i * 1.3, -2.6, 222 + i * 1.3, -2.6]]), ...[0, 1, 2, 3, 4].map((i) => [1, 122.8 + i * 1.5, -2.4, 123.7 + i * 1.5, -2.4])].flatMap(([i, a, p, b, q]) => { const [A] = neben(i, a, a, p), [B] = neben(i, b, b, q), n = Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 1.6), dx = (B[0] - A[0]) / n, dz = (B[1] - A[1]) / n; return Array.from({ length: n }, (_, k) => [A[0] + dx * (k + 0.5), A[1] + dz * (k + 0.5), [dx / 2, dz / 2, 0.13]]); }),
+  // Zusatz bei zaun: p Granitpalisaden, d dunkles Mäuerchen mit Betonpfosten, g Steinkörbe und Holzfelder im Wechsel, b liegende Bretter, l stehende Latten, m Stabmatten, s Sandsteinmauer
+  zaun: [...einfassung('p', ...neben(0, 58.5, 73, -3.35)), ...einfassung('p', ...neben(0, 82, 104, -3.35)), ...einfassung('d', ...neben(0, 139, 160, -3.4)), ...einfassung('g', ...neben(0, 228, 249, -3.45)), ...einfassung('b', ...neben(1, 6, 20, -3.4)), ...einfassung('l', ...neben(1, 20, 30, -3.4)), ...einfassung('m', ...neben(1, 30, 46, -3.4)), ...einfassung('s', ...neben(1, 156, 176, -3.4)), ...einfassung('s', ...neben(2, 6, 22, -4.6))],
+  gel: gelStuecke(), ortstafel: [[6643.5, 5662], [3298, 5488, 'm'], [3300.5, 5487, 'm']], stuetz: linie([[3062.2, 5652.4], [3182.2, 5552.6], [3212.4, 5535.9], [3277, 5509.4]], 2.4), poller: linie([[3325.5, 5489.5], [3337, 5501.5]], 2.2),
   // Freibad: Planschbecken, Spielgerät im Sand, Sonnenschirme am Kiosk (Zusatz: Farbe)
   plansch: [[5884.7,6088.8]], spiel: [[5886.7,6122.4]],
-  schirm: [[7955.6,4820,0x2a4f9a], [7953.4,4842.6,0x2a4f9a], [7951.4,4849,0x2a4f9a], [5962,6118,0xf3f1ea], [5969.5,6120,0xf3f1ea], [5973.5,6118,0xf3f1ea], [5971,6124.5,0xf3f1ea], [5967,6126.5,0xf3f1ea], [5963.5,6124,0xd9694a], [5960,6128.5,0xf3f1ea], [5957.5,6131,0xf3f1ea], [5955.5,6132.8,0xd9694a]],
+  schirm: [[6657.2,5628.6,0x2a4f9a], [6658.2,5624.8,0x2a4f9a], [7955.6,4820,0x2a4f9a], [7953.4,4842.6,0x2a4f9a], [7951.4,4849,0x2a4f9a], [5962,6118,0xf3f1ea], [5969.5,6120,0xf3f1ea], [5973.5,6118,0xf3f1ea], [5971,6124.5,0xf3f1ea], [5967,6126.5,0xf3f1ea], [5963.5,6124,0xd9694a], [5960,6128.5,0xf3f1ea], [5957.5,6131,0xf3f1ea], [5955.5,6132.8,0xd9694a]],
   // Info-Pavillon an der Donauversickerung, Spielplatz am Berggasthof
   pavillon: [[6577.6,6899.2]], kletter: [[7961,4818.5]],
   // Altfridingen: w überwachsener Randwall, t Schutthügel eines Turms oder Hauses, m Mauerbrocken
@@ -39,7 +64,7 @@ const KLEIN = {
   bildstock: [[7117,6763], [5939,4640], [7015,6064], [6016,3955], [6798,6059], [7003,6069], [7446,4343], [5386,7161.5,'k']],
   // Zusatz bei stein: e trauernder Engel, sonst Gedenkstein
   // Barbaraweg: helle Felsbrocken am Straßenrand vor den Gärten (Zusatz: Größe)
-  brocken: [[5731.8,5317.5,0.5], [5733.6,5320,0.45], [5735.6,5322.2,0.6], [5738,5324.6,0.5], [5740.6,5326.6,0.45], [5743.5,5328,0.6], [5746.6,5328.8,0.5], [5750,5329.2,0.45], [5753.4,5329.2,0.55], [5757,5328.8,0.5], [5760.6,5328.2,0.45], [5764,5327.4,0.5], [5767.4,5326.6,0.45], [5770.8,5325.9,0.5], [5742.2,5322.4,0.8], [5752.4,5322.6,0.75], [5782,5321.6,0.5], [5785.6,5320.2,0.5], [5788.8,5318.2,0.55], [5791.4,5315.6,0.5], [5767.8,5285.6,0.5], [5770.6,5286.2,0.55], [5773.4,5285.4,0.5], [5776,5284,0.5], [5764.8,5262.6,0.5], [5766.6,5266,0.5], [5768.8,5269.2,0.5]],
+  brocken: [...linie(neben(0, 119, 134, -3.6), 1.4).map(([x, z], i) => [x, z, 0.5 + (i * 7 % 5) * 0.05]), [5731.8,5317.5,0.5], [5733.6,5320,0.45], [5735.6,5322.2,0.6], [5738,5324.6,0.5], [5740.6,5326.6,0.45], [5743.5,5328,0.6], [5746.6,5328.8,0.5], [5750,5329.2,0.45], [5753.4,5329.2,0.55], [5757,5328.8,0.5], [5760.6,5328.2,0.45], [5764,5327.4,0.5], [5767.4,5326.6,0.45], [5770.8,5325.9,0.5], [5742.2,5322.4,0.8], [5752.4,5322.6,0.75], [5782,5321.6,0.5], [5785.6,5320.2,0.5], [5788.8,5318.2,0.55], [5791.4,5315.6,0.5], [5767.8,5285.6,0.5], [5770.6,5286.2,0.55], [5773.4,5285.4,0.5], [5776,5284,0.5], [5764.8,5262.6,0.5], [5766.6,5266,0.5], [5768.8,5269.2,0.5]],
   stein: [[9050,5438], [7113,6761,'e'], [9049,5517], [8628,4640], [4937,5276], [5463,4726], [7916,4479]],
 };
 // Großes. hoch: 110-kV-Leitung (Gittermasten), mittel: 20-kV-Leitungen (Betonmasten), bahn: Fachwerkbrücken [x0, z0, x1, z1, Bogenhöhe]
@@ -55,8 +80,8 @@ const KLEIN_FERN = {
   weg: [[6825, 5986], [6781, 5204]], // Häuser der Karte, die hier als Bauwerk stehen (Grotte) oder zur Fassade daneben gehören (sb31)
   bahn: [[6426, 4443.7, 6318.3, 4404.9, 9], [5365.7, 4199, 5279.3, 4242.2, 8], [8930, 2896.7, 8859, 2972.7, 9], [7453.2, 4411.9, 7428.2, 4416.4, 0]],
 };
-// Straßenlaternen: Abstand (m), Umkreis der alten Laternen (Altstadt) und der Gemeinden [x, z, Radius]
-const KLEIN_LICHT = { ab: 34, alt: [6595, 5815, 175], orte: [[6500, 5750, 1150], [3330, 5330, 900]] };
+// Straßenlaternen: Abstand (m), Umkreis der alten Laternen (Altstadt), der Tellerleuchten (Unterstadt von Mühlheim) und der Gemeinden [x, z, Radius]
+const KLEIN_LICHT = { ab: 34, alt: [6595, 5815, 175], teller: [2830, 4940, 330], orte: [[6500, 5750, 1150], [3330, 5330, 900]] };
 
 // Bauhilfe: alles in Metern um den Fuß des Gegenstands, Vorderseite +z
 class Klein {
@@ -83,9 +108,39 @@ class Klein {
 const _kv = new THREE.Vector3();
 
 // Gegenstände: (k, h Zufall 0…1, Zusatz)
-const KL_FEST = { plansch: -0.67, spiel: 0.28, schirm: 0.55, pavillon: 4.155, kletter: 0 }; // feste Drehung statt Ausrichtung zur Straße
+const KL_FEST = { strich: 0, plansch: -0.67, spiel: 0.28, schirm: 0.55, pavillon: 4.155, kletter: 0 }; // feste Drehung statt Ausrichtung zur Straße
 const kleinSchirm = (k, x, z, r, c, y = 0) => { k.cy(0.035, 0.035, 2.3, 6, x, y, z, 0xd8d8d4); k.geo(new THREE.ConeGeometry(r, 0.55, 8), c, MT.PLAIN, x, y + 2.45, z, 0, 0, 0); };
 const KLEIN_BAU = {
+  gel(k, h, n) { // Betonsockel, Geländer aus Rohr, Kästen auf der Seite der Parkplätze (−z); im Winter Tannengrün statt Blumen
+    const c = 0x46564e, w = S3.G.season === 'winter'; k.bx(2.52, 0.34, 0.24, 0, 0, 0, 0xb4b0a6); k.bx(2.52, 0.05, 0.3, 0, 0.34, 0, 0xc4c0b6);
+    k.bx(2.52, 0.06, 0.06, 0, 1.2, 0, c); k.bx(2.52, 0.04, 0.04, 0, 0.78, 0, c); k.bx(0.06, 0.86, 0.06, -1.2, 0.36, 0, c); if (n === 2) return;
+    k.bx(1.5, 0.2, 0.24, 0.05, 0.92, -0.16, 0x5c4433);
+    for (let i = 0; i < 9; i++) { const q = (h * 13 + i * 0.37 + n * 0.21) % 1, b = !w && i % 2; k.geo(new THREE.IcosahedronGeometry(b ? 0.11 : 0.16, 0), b ? [0xc8203a, 0xe0527a, 0xd8342c, 0xf0ece4][Math.floor(q * 4)] : w ? 0x2c4a30 : 0x44702f, b ? MT.PLAIN : MT.LAUB, -0.6 + i * 0.165, 1.16 + q * 0.1 + (b ? 0.05 : 0), -0.18 + (q - 0.5) * 0.12, q * 3, q * 5, 0); }
+  },
+  stuetz(k, h, a, x, z, ry) { // Betonmauer, so hoch wie der Hang dahinter (−z = bergseitig)
+    const s = Math.sin(ry), c = Math.cos(ry), y = S3.groundH(x, z), t = Math.max(...[1.2, 2.5].map((d) => S3.groundH(x - s * d, z - c * d))) - y, H = clamp(t + 0.35, 0.7, 2.8);
+    k.bx(2.46, H + 0.6, 0.3, 0, -0.6, 0, 0x8d8c84, MT.PLASTER); k.bx(2.46, 0.08, 0.36, 0, H, 0, 0x9b9a92); k.bx(0.03, H, 0.01, 1.2, 0, 0.152, 0x6f6e68);
+  },
+  strich(k, h, [a, b, w], x, z) { // liegt auf der Fahrbahn; im Winter unter Schnee
+    if (S3.G.season === 'winter') return;
+    const l = Math.hypot(a, b), n = [-b / l * w / 2, a / l * w / 2], y0 = S3.groundH(x, z) - 0.03, E = [[-a - n[0], -b - n[1]], [-a + n[0], -b + n[1]], [a + n[0], b + n[1]], [a - n[0], b - n[1]]].map(([u, v]) => [u, S3.groundH(x + u, z + v) + 0.045 - y0, v]), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...E[0], ...E[1], ...E[2], ...E[0], ...E[2], ...E[3]], 3)); k.geo(g, 0xdcdcd6, MT.PLAIN, 0, 0, 0);
+  },
+  zaun(k, h, a) { // Stück von 2 m, Vorderseite zur Straße
+    if (a === 'p') { for (let i = 0; i < 8; i++) { const q = (h * 17 + i * 0.37) % 1; k.bx(0.23, 0.85 + q * 0.3, 0.2, -0.875 + i * 0.25, -0.3, 0, q > 0.5 ? 0xb4b1ab : 0xa5a29c, MT.STONE); } return; }
+    if (a === 'd') { k.bx(2.02, 0.75, 0.2, 0, -0.2, 0, 0x3c3c3f); if (h > 0.55) { k.bx(0.4, 1.15, 0.4, 0, -0.2, 0, 0x9d9789, MT.STONE); k.geo(new THREE.IcosahedronGeometry(0.24, 0), 0x3f6a34, MT.LAUB, 0, 1.12, 0, 0, 0, 0); } return; }
+    if (a === 'g') { k.bx(0.8, 2, 0.32, -0.6, -0.2, 0, 0xaca89f, MT.STONE); k.bx(1.2, 1.75, 0.06, 0.4, 0, 0, 0x5a4332, MT.BOARD); k.bx(0.06, 2, 0.1, 0.98, -0.2, 0, 0x5b6064); return; }
+    if (a === 'b') { for (let i = 0; i < 6; i++) k.bx(2, 0.24, 0.05, 0, 0.08 + i * 0.26, 0, i % 2 ? 0xa58f76 : 0x957f68); k.bx(0.1, 1.75, 0.1, 0.95, -0.1, 0.02, 0x8a745e); return; }
+    if (a === 'l') { for (let i = 0; i < 14; i++) k.bx(0.09, 1.45, 0.03, -0.93 + i * 0.143, 0.08, 0.03, i % 3 ? 0x9a6a48 : 0x8c5f40); for (const y of [0.35, 1.2]) k.bx(2, 0.08, 0.05, 0, y, -0.02, 0x7e5438); return; }
+    if (a === 'm') { const c = 0x34403c; k.bx(0.06, 1.3, 0.06, -0.98, -0.1, 0, c); for (let i = 1; i < 10; i++) k.bx(0.015, 1.1, 0.015, -0.98 + i * 0.2, 0.05, 0, c); for (const y of [0.08, 0.4, 0.75, 1.12]) k.bx(2, 0.02, 0.03, 0, y, 0, c); return; }
+    k.bx(2.02, 0.75, 0.3, 0, -0.3, 0, 0xa29780, MT.STONE); k.bx(2.02, 0.07, 0.38, 0, 0.45, 0, 0xa8a49a);
+  },
+  poller(k) { k.cy(0.075, 0.085, 0.95, 8, 0, 0, 0, 0x565b60); k.cy(0.05, 0.1, 0.08, 8, 0, 0.95, 0, 0x565b60); },
+  ortstafel(k, h, art) { // Sammelwegweiser im roten Rahmen; 'm' = Mühlheimer Tafel an grauen Pfosten
+    if (art === 'm') { for (const x of [-0.75, 0.75]) k.cy(0.05, 0.05, 2.3, 6, x, 0, 0, 0x4c5155); for (let i = 0; i < 6; i++) { k.bx(1.5, 0.24, 0.04, 0, 0.8 + i * 0.25, 0.03, i < 2 ? 0x1f86c4 : 0xd8d2b4); k.bx(0.95, 0.05, 0.01, -0.05, 0.9 + i * 0.25, 0.055, i < 2 ? 0xe8eef0 : 0x5a564c); } return; }
+    const r = 0xc02a2a; for (const x of [-0.85, 0.85]) k.bx(0.12, 2.5, 0.12, x, 0, 0, r); k.bx(1.82, 0.1, 0.12, 0, 2.42, 0, r);
+    for (const [y, c] of [[1.95, r], [1.55, 0x2f6fae], [1.15, r]]) { k.bx(1.58, 0.32, 0.05, 0, y, 0, c); k.bx(1.1, 0.06, 0.01, 0.1, y + 0.13, 0.03, 0xf2f0ea); }
+  },
   wall(k, h, art) { // Zahl der Steine nach Zufall, halb im Boden
     const mo = [0x465029, 0x4f5732, 0x3f4826][Math.floor(h * 3) % 3], S = (n, r, y) => { for (let i = 0; i < n; i++) { const a = (h * 9 + i * 2.4) % 6.28, q = r * (0.35 + ((h * 31 + i * 7) % 5) / 8), s = 0.4 + ((h * 17 + i * 3) % 4) * 0.14; k.bx(s * 1.3, s * 0.8, s, Math.cos(a) * q * (art === 'w' ? 1.6 : 1), y - (art === 't' ? q * 0.3 : 0), Math.sin(a) * q * (art === 'w' ? 0.4 : 1), i % 3 ? 0xa39c8c : 0x8d8a72, MT.PLAIN, 0.3 * Math.sin(i * 3), a, 0.25 * Math.cos(i * 5)); } };
     if (art === 't') { k.cy(1.6, 4.2, 1.9, 9, 0, -0.7, 0, mo); S(9, 2.6, 0.95); } else if (art === 'm') { k.bx(3, 2, 0.9, 0, -0.7, 0, 0xaea695, MT.STONE, 0, 0, 0.04); k.bx(1.4, 1, 0.85, -0.6, 1.2, 0, 0xaea695, MT.STONE, 0, 0, -0.06); S(5, 1.8, 0); } else { k.geo(new THREE.CylinderGeometry(1.7, 1.8, 6.6, 7), mo, MT.PLAIN, 0, -0.75, 0, 0, 0, Math.PI / 2); S(7, 1.9, 0.6); }
@@ -203,6 +258,9 @@ const KLEIN_BAU = {
       const c = 0x24282b; k.cy(0.09, 0.13, 0.7, 8, 0, 0, 0, c); k.cy(0.045, 0.07, 2.5, 6, 0, 0.7, 0, c); k.cy(0.09, 0.05, 0.12, 6, 0, 3.15, 0, c); k.li(0.27, 0.42, 0.27, 0, 3.3, 0); k.geo(new THREE.ConeGeometry(0.29, 0.26, 4), c, MT.PLAIN, 0, 3.85, 0, 0, Math.PI / 4, 0); k.bx(0.05, 0.16, 0.05, 0, 3.95, 0, c);
       for (const x of [-0.15, 0.15]) for (const z of [-0.15, 0.15]) k.bx(0.03, 0.44, 0.03, x, 3.28, z, c); return;
     }
+    if (art === 't') { // Tellerleuchte auf rotbraunem Mast
+      const c = 0x7a4a44; k.cy(0.05, 0.065, 3.9, 6, 0, 0, 0, c); k.cy(0.09, 0.07, 0.12, 8, 0, 3.85, 0, 0xb8bcbe); k.cy(0.14, 0.12, 0.38, 8, 0, 3.97, 0, 0xe4e6e4); k.cy(0.46, 0.5, 0.05, 12, 0, 4.38, 0, 0xc6cacb); k.cy(0.1, 0.44, 0.1, 12, 0, 4.43, 0, 0xc6cacb); k.li(0.2, 0.02, 0.2, 0, 4.35, 0); return;
+    }
     const c = 0x8b9194; k.cy(0.055, 0.085, 5.2, 6, 0, 0, 0, c); k.bx(0.06, 0.06, 0.85, 0, 5.15, 0.38, c); k.bx(0.2, 0.09, 0.55, 0, 5.12, 0.95, 0x6b7174); k.li(0.15, 0.02, 0.45, 0, 5.1, 0.95);
   },
 };
@@ -269,14 +327,14 @@ Object.assign(S3, {
     for (const art in KLEIN) for (const e of KLEIN[art]) { const [x, z] = um(e); da(art, x, z, e[2]); }
     const TG = (T.garten = new Map()); for (const [x, z, zu] of gartenListe(um)) { if (!drin(x, z)) continue; const k = Math.floor(z / GARTEN_S) * 1024 + Math.floor(x / GARTEN_S); let L = TG.get(k); if (!L) TG.set(k, (L = [])); L.push(['garten', x, z, zu, 0]); } // Vorgärten (gaerten.js): eigene, kleinere Kacheln mit zwei Stufen
     for (const [cx, cz, R] of KLEIN_LICHT.orte) {
-      const [ox, oz] = um([cx, cz]), [ax, az] = um(KLEIN_LICHT.alt), ist = [];
+      const [ox, oz] = um([cx, cz]), [ax, az] = um(KLEIN_LICHT.alt), [tx, tz] = um(KLEIN_LICHT.teller), ist = [];
       for (const r of M.roads) {
         if (r.w < 4) continue; let rest = 12, s = r.p.length % 2 ? 1 : -1;
         for (let i = 0; i < r.p.length - 1; i++) {
           const [x0, z0] = r.p[i], [x1, z1] = r.p[i + 1], l = Math.hypot(x1 - x0, z1 - z0); if (l < 0.5) continue; const ux = (x1 - x0) / l, uz = (z1 - z0) / l; let t = rest;
           for (; t < l; t += KLEIN_LICHT.ab) {
             const q = r.w / 2 + 1.7, x = x0 + ux * t - uz * q * s, z = z0 + uz * t + ux * q * s; if (Math.hypot(x - ox, z - oz) > R || Maps.onRoad(M, x, z, 0.4) || ist.some((p) => Math.abs(p[0] - x) + Math.abs(p[1] - z) < 24)) continue;
-            ist.push([x, z]); da('laterne', x, z, Math.hypot(x - ax, z - az) < KLEIN_LICHT.alt[2] ? 'a' : 'n', Math.atan2(uz * s, -ux * s)); s = -s;
+            ist.push([x, z]); da('laterne', x, z, Math.hypot(x - ax, z - az) < KLEIN_LICHT.alt[2] ? 'a' : Math.hypot(x - tx, z - tz) < KLEIN_LICHT.teller[2] ? 't' : 'n', Math.atan2(uz * s, -ux * s)); s = -s;
           }
           rest = t - l;
         }
@@ -298,7 +356,7 @@ Object.assign(S3, {
       if (an) {
         const [d, t] = distSeg(x, z, s[0], s[1], s[2], s[3]), px = s[0] + (s[2] - s[0]) * t, pz = s[1] + (s[3] - s[1]) * t; let nx = x - px, nz = z - pz, l = Math.hypot(nx, nz);
         if (l < 0.3) { l = Math.hypot(s[2] - s[0], s[3] - s[1]) || 1; nx = -(s[3] - s[1]) / l; nz = (s[2] - s[0]) / l; } else { nx /= l; nz /= l; }
-        const min = s[4] + (art === 'bus' ? 0.9 : art === 'weiser' ? 0.7 : 1.3); if (d < min) { x = px + nx * min; z = pz + nz * min; } ry = Math.atan2(-nx, -nz);
+        const min = s[4] + (art === 'bus' ? 0.9 : art === 'weiser' ? 0.7 : art === 'gel' || art === 'zaun' ? 0.45 : 1.3); if (d < min) { x = px + nx * min; z = pz + nz * min; } ry = Math.atan2(-nx, -nz);
       }
       if (art === 'bank' && zu != null) ry = Math.PI - zu * Math.PI / 180;
       else if (!an) { const gx = th(this.G, x + 8, z) - th(this.G, x - 8, z), gz = th(this.G, x, z + 8) - th(this.G, x, z - 8); ry = Math.hypot(gx, gz) > 0.4 ? Math.atan2(-gx, -gz) : hash01(Math.round(x), Math.round(z), 5) * 6.28; }
@@ -339,7 +397,7 @@ Object.assign(S3, {
     for (const J = g.job; J.i < T.length; J.i++) {
       if (J.i && performance.now() > until) return;
       const e = T[J.i], [x, z, ry] = this.kleinOrt(e), h = hash01(Math.round(x), Math.round(z), 91); if (!(e[0] === 'garten' || this.kleinFrei(x, z, e[0] === 'laterne' ? 0.3 : 0.1)) || (e[0] !== 'pavillon' && inLake(x, z))) continue;
-      J.k.an(x, this.groundH(x, z) - 0.03, z, ry); KLEIN_BAU[e[0]](J.k, h, e[3]);
+      J.k.an(x, this.groundH(x, z) - 0.03, z, ry); KLEIN_BAU[e[0]](J.k, h, e[3], x, z, ry);
     }
     if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new THREE.Group()); g.key = best.key; g.job = null;
     if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); } if (!k.W.empty) grp.add(new THREE.Mesh(k.W.build(), this.matWin)); if (!k.F.empty) { const m = new THREE.Mesh(k.F.build(), this.matBelag); m.receiveShadow = true; grp.add(m); }

@@ -36,6 +36,11 @@ Object.assign(Maps, {
       p += 2; for (let i = 0; i < nb; i++, p += 3) T.b.push([X + (D[p] + 0.5) / 2, Z + (D[p + 1] + 0.5) / 2, (D[p + 2] >> 4) * 0.15, (D[p + 2] & 15) / 5]);
       const na = u16(p); p += 2; for (let i = 0; i < na; i++, p += 3) autos.push([X + (D[p] + 0.5) / 2, Z + (D[p + 1] + 0.5) / 2, (D[p + 2] >> 3) / 31 * Math.PI, D[p + 2] & 7]);
     }
+    if (M.id === 'donautal' || M.id === 'fridingen') { // von Hand ergänzt (kleines.js)
+      const um = M.id === 'donautal' ? (q) => q : friUm;
+      if (typeof ORT_DAZU !== 'undefined') { for (const q of ORT_DAZU.baum) { const [x, z] = um(q); bx.push(x); bz.push(z); bh.push(q[2]); br.push(q[3]); bf.push(q[4]); } for (const q of ORT_DAZU.auto) { const [x, z] = um(q); if (!autos.some((a) => Math.hypot(a[0] - x, a[1] - z) < 2.3)) autos.push([x, z, q[2], q[3]]); }
+        for (const [h, P] of ORT_DAZU.hecke) for (let i = 0; i < P.length - 1; i++) { const [a, b] = um(P[i]), [c, d] = um(P[i + 1]), l = Math.hypot(c - a, d - b), n = Math.ceil(l / 9); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = a + (c - a) * t, z = b + (d - b) * t, tk = (z >> 8) * 256 + (x >> 8); if (!tile.has(tk)) tile.set(tk, { h: [], b: [] }); tile.get(tk).h.push([x, z, l / n + 0.3, 0.9, h, Math.atan2(d - b, c - a)]); } } }
+    }
     const nB = bx.length, art = new Uint8Array(nB);
     // Nadelbaum: dunkel und deutlich höher als breit; sonst Laubbaum
     for (let i = 0; i < nB; i++) art[i] = (bf[i] === 3 || bf[i] === 5) && bh[i] > br[i] * 3.5 && bh[i] > 7 || bf[i] && bh[i] > br[i] * 6 && bh[i] > 9 ? 0 : 3;
@@ -66,7 +71,7 @@ Object.assign(Maps, {
 });
 // Belag an der Stelle p: rgb = Farbe (linear), a = Deckkraft. gHart = Anteil befestigter Flächen (ohne Wiesenrelief)
 const ORT_GLSL = `
-  uniform sampler2D uOrt; uniform vec3 uOrtC; float gHart = 0.0, gFahr = 0.0, gWas = 0.0, gOrt = 0.0; // Anteile: befestigt, geräumt, Wasser, überhaupt erfasst
+  uniform sampler2D uOrt; uniform vec3 uOrtC, uOrtA; float gHart = 0.0, gFahr = 0.0, gWas = 0.0, gOrt = 0.0; // Anteile: befestigt, geräumt, Wasser, überhaupt erfasst
   float oHash(vec2 p) { uvec2 q = uvec2(ivec2(floor(p)) + 32768); uint h = q.x * 1597334677u ^ q.y * 3812015801u; h = (h ^ (h >> 15)) * 2246822519u; return float(h >> 8) / 16777216.0; }
   float oNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(oHash(i), oHash(i + vec2(1.0, 0.0)), f.x), mix(oHash(i + vec2(0.0, 1.0)), oHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -99,19 +104,25 @@ const ORT_GLSL = `
       vec3 a = mix(vec3(0.168, 0.171, 0.176), vec3(0.214, 0.216, 0.218), clamp(tn5 * 0.6 + n1 * 0.4, 0.0, 1.0)) * (0.96 + 0.08 * n2 + 0.16 * n3 * fein);
       vec2 fl = floor(p / vec2(7.0, 5.0)); float fh = oHash(fl); vec2 fp = (fract(p / vec2(7.0, 5.0)) - 0.5) * vec2(7.0, 5.0);
       if (fh > 0.8) a *= 1.0 - 0.13 * (1.0 - smoothstep(0.0, 0.1 + fw, max(abs(fp.x) - 0.8 - fh, abs(fp.y) - 2.6 + 2.0 * fh)));
+      if (fein > 0.0 && A.x > 0.9) {
+        // Kanaldeckel: gusseiserner Ring mit Betonfüllung, höchstens einer je 17 m, nur wo ringsum Gehwege und Höfe liegen
+        vec2 kz = floor(p / 17.0), km = (kz + 0.2 + 0.6 * vec2(oHash(kz + 11.0), oHash(kz + 57.0))) * 17.0; float kd = distance(p, km);
+        if (kd < 0.5) { vec4 ko = textureLod(uOrt, km / ${ORT.fenster}.0, 0.0); vec4 ku = textureLod(uOrt, km / ${ORT.fenster}.0, 5.0); if (ko.r > 0.9 && ko.g + ko.b + ko.a < 0.1 && ku.g + ku.b > 0.25) { float e = 0.01 + fw; vec3 de = mix(vec3(0.2, 0.19, 0.175), vec3(0.085), max(smoothstep(0.24, 0.24 + e, kd), step(kd, 0.05))); a = mix(a, de, (1.0 - smoothstep(0.33, 0.33 + e, kd)) * fein); } }
+      }
       c += a * A.x;
     }
     if (A.y > 0.01) { // Pflaster der Altstadt: rötlichgraue Steine
       vec2 st = oStein(p, vec2(0.24, 0.16), fw);
       c += mix(vec3(0.205, 0.148, 0.122), vec3(0.3, 0.215, 0.175), clamp(st.y * 0.75 + n1 * 0.3, 0.0, 1.0)) * (0.94 + 0.12 * tn5) * (1.0 - 0.42 * st.x) * A.y;
     }
-    if (A.z > 0.01) { // Gehweg: graue Platten
-      vec2 st = oStein(p + 0.07, vec2(0.4, 0.4), fw);
-      c += mix(vec3(0.255, 0.252, 0.242), vec3(0.325, 0.318, 0.302), clamp(st.y * 0.5 + n1 * 0.5, 0.0, 1.0)) * (1.0 - 0.3 * st.x) * A.z;
+    if (A.z > 0.01) { // Gehweg: in der Altstadt graue Platten, sonst feiner Asphalt, wärmer und heller als die Fahrbahn
+      vec2 st = oStein(p + 0.07, vec2(0.4, 0.4), fw); float pl = 1.0 - smoothstep(uOrtA.z - 8.0, uOrtA.z, distance(p, uOrtA.xy));
+      vec3 as = mix(vec3(0.205, 0.196, 0.186), vec3(0.248, 0.238, 0.227), clamp(tn5 * 0.5 + n1 * 0.5, 0.0, 1.0)) * (0.97 + 0.06 * n2 + 0.2 * n3 * fein);
+      c += mix(as, mix(vec3(0.255, 0.252, 0.242), vec3(0.325, 0.318, 0.302), clamp(st.y * 0.5 + n1 * 0.5, 0.0, 1.0)) * (1.0 - 0.3 * st.x), pl) * A.z;
     }
     if (A.w > 0.01) { // Höfe und Einfahrten: heller Kies, stellenweise Betonpflaster
       float be = smoothstep(0.5, 0.56, tn5); vec2 st = oStein(p, vec2(0.3, 0.2), fw);
-      vec3 ki = mix(vec3(0.245, 0.236, 0.215), vec3(0.325, 0.315, 0.29), clamp(n1 * 0.6 + n2 * 0.4 + n3 * 0.5 * fein, 0.0, 1.0));
+      vec3 ki = mix(vec3(0.245, 0.236, 0.215), vec3(0.325, 0.315, 0.29), clamp(0.12 + n1 * 0.55 + n2 * 0.2 + n3 * 0.75 * fein, 0.0, 1.0));
       c += mix(ki, mix(vec3(0.25, 0.246, 0.236), vec3(0.33, 0.323, 0.308), st.y) * (1.0 - 0.35 * st.x), be) * A.w;
     }
     if (B.w > 0.01) { // Einfahrten und Höfe: Betonpflaster, je Grundstück ein anderer Ton
@@ -125,7 +136,7 @@ const ORT_GLSL = `
       vec3 b = mix(vec3(0.1, 0.082, 0.05) * (0.8 + 0.4 * n2), mix(vec3(0.045, 0.085, 0.022), vec3(0.1, 0.15, 0.045), n1), pf);
       float bh = oHash(p * 5.0 + 91.0); c += mix(b, bh < 0.4 ? vec3(0.62, 0.42, 0.05) : bh < 0.7 ? vec3(0.55, 0.1, 0.12) : vec3(0.6, 0.55, 0.6), bl * 0.8) * B.y;
     }
-    if (B.z > 0.01) c += mix(vec3(0.275, 0.262, 0.24), vec3(0.345, 0.332, 0.308), n2) * B.z; // Bordstein, Streifen
+    if (B.z > 0.01) { vec2 st = oStein(p, vec2(0.17, 0.17), fw); c += mix(vec3(0.275, 0.265, 0.245), vec3(0.345, 0.334, 0.312), clamp(n2 * 0.6 + st.y * 0.4, 0.0, 1.0)) * (1.0 - 0.24 * st.x) * B.z; } // Bordstein, Rinnen und Streifen aus Granitsteinen
     float hart = A.x + A.y + A.z + A.w + B.z + B.w, da = hart + B.x * 0.85 * smoothstep(0.26, 0.44, o.a + (1.0 - B.x)) + B.y; // Ufer (a = 1/4): die Wiese des Spiels bleibt
     gHart = hart * rand; gFahr = clamp((A.x + A.y * 0.8 + A.z * 0.7) / max(hart, 1e-3), 0.0, 1.0); float land = 1.0 - was; da *= land;
     return vec4(c / max(hart + B.x + B.y, 1e-4), da * rand);
@@ -140,7 +151,7 @@ Object.assign(S3, {
   // Fenster auf dieser Stufe? („Minimal“, „Niedrig“ und wenig Speicher: nur die Bodentextur)
   ortAn() { return !!(CURMAP && CURMAP.boden && !this.lowMem && this.Q.close); },
   ortUniforms() {
-    if (!this.ortU) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; this.ortU = { uOrt: { value: t }, uOrtC: { value: new THREE.Vector3(0, 0, 0) } }; }
+    if (!this.ortU) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; this.ortU = { uOrt: { value: t }, uOrtC: { value: new THREE.Vector3(0, 0, 0) }, uOrtA: { value: new THREE.Vector3(-1e5, 0, 1) } }; }
     return this.ortU;
   },
   // Textur selbst anlegen (nur auf der Grafikkarte: 16 MB samt eigener Kopie im Hauptspeicher wären Verschwendung) und three.js unterschieben
@@ -168,10 +179,11 @@ Object.assign(S3, {
   ortStep() {
     if (!this.ortAn()) { if (this.ortW) this.freeOrt(); this.ortOffen = 0; return; }
     const W = this.ortTex(), M = CURMAP, K = ORT.kachel, N = ORT.fenster / K, u = this.ortU.uOrtC.value, c = this.camera.position;
-    if (W.map !== M) { W.ist.fill(-1); W.map = M; u.z = 0; }
+    if (W.map !== M) { W.ist.fill(-1); W.map = M; u.z = 0; const a = M.id === 'donautal' ? KLEIN_LICHT.alt : M.id === 'fridingen' ? [...friUm(KLEIN_LICHT.alt), KLEIN_LICHT.alt[2]] : [-1e5, 0, 1]; this.ortU.uOrtA.value.set(a[0], a[1], a[2] + 25); }
     // Mitte zwischen Kamera und Blickziel, höchstens 330 m vor der Kamera (bei Blicken aus großer Ferne am Ziel)
     const v = this.camera.getWorldDirection(this._ov || (this._ov = new THREE.Vector3())), l = Math.hypot(v.x, v.z) || 1, h = Math.max(2, c.y - this.groundH(c.x, c.z));
-    const z = v.y < -0.02 ? h * l / -v.y : 1e4, f = Math.min(z, 330 + Math.max(0, Math.min(z, 6000) - 700)), mx = c.x + v.x / l * f, mz = c.z + v.z / l * f, i0 = Math.round(mx / K) - N / 2, j0 = Math.round(mz / K) - N / 2;
+    const z = v.y < -0.02 ? h * l / -v.y : 1e4, f = Math.min(z, 330 + Math.max(0, Math.min(z, 6000) - 700) * clamp((h - 120) / 300, 0, 1)), // dicht über dem Boden bleibt die Umgebung der Kamera im Fenster, auch bei waagerechtem Blick
+      mx = c.x + v.x / l * f, mz = c.z + v.z / l * f, i0 = Math.round(mx / K) - N / 2, j0 = Math.round(mz / K) - N / 2;
     u.set((i0 + N / 2) * K, (j0 + N / 2) * K, ORT.fenster);
     let L = null;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i0 + i, b = j0 + j, q = ((b % N) + N) % N * N + ((a % N) + N) % N, k = a < 0 || b < 0 || a > 255 || b > 255 ? -2 : b * 256 + a; if (W.ist[q] !== k) (L || (L = [])).push([Math.hypot(i + 0.5 - N / 2, j + 0.5 - N / 2), q, k]); }

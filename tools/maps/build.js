@@ -554,6 +554,15 @@ async function refreshRocks(R) {
   }
   for (let j = 1; j < nc - 1; j++) for (let i = 1; i < nc - 1; i++) if (!ring[j * nc + i] && (wt[j * n + i] || wt[j * n + i + 1] || wt[(j + 1) * n + i] || wt[(j + 1) * n + i + 1])) ring[j * nc + i] = 1;
   const W = (i, j) => wt[j * n + i];
+  // Neben Straßen: Das Raster (3–6 m) trifft eine Stützmauer oder Böschung mal oben, mal unten und ragte in Zacken auf die Fahrbahn.
+  // Darum bleiben Punkte auf der Fahrbahn höchstens 8 % und bis 3,5 m daneben höchstens 25 % über oder unter ihrem Rand
+  const GS = 64, gr = new Map(); for (const o of M.roads) if (o.w >= 5) for (let k = 0; k + 1 < o.p.length; k++) { const [ax, az] = o.p[k], [bx, bz] = o.p[k + 1], e = [ax, az, bx, bz, o.w / 2]; for (let j = Math.floor((Math.min(az, bz) - 9) / GS); j <= Math.floor((Math.max(az, bz) + 9) / GS); j++) for (let i = Math.floor((Math.min(ax, bx) - 9) / GS); i <= Math.floor((Math.max(ax, bx) + 9) / GS); i++) { const k2 = j * 4096 + i; if (!gr.has(k2)) gr.set(k2, []); gr.get(k2).push(e); } }
+  const hs = (x, z) => {
+    const y = h(x, z), L = gr.get(Math.floor(z / GS) * 4096 + Math.floor(x / GS)); if (!L || isNaN(y)) return y;
+    let bd = 99, b = null; for (const e of L) { const dx = e[2] - e[0], dz = e[3] - e[1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - e[0]) * dx + (z - e[1]) * dz) / l2)), px = e[0] + dx * t, pz = e[1] + dz * t, d = Math.hypot(x - px, z - pz) - e[4]; if (d < bd) { bd = d; b = [px, pz, dx / Math.sqrt(l2), dz / Math.sqrt(l2), e[4]]; } }
+    if (bd > 3.5) return y; const [px, pz, c, v, hw] = b, m = h(px, pz), st = Math.abs(h(px + c * 3, pz + v * 3) - h(px - c * 3, pz - v * 3)) / 6; if (!(st < 0.2)) return y; // Tunnel und Brücken nicht
+    const g = 0.08 * Math.min(bd + hw, hw) + 0.25 * Math.max(0, bd) + 0.05; return Math.max(m - g, Math.min(m + g, y));
+  };
   // Rice-Zahlen mit laufend angepasster Länge
   const bits = []; let cur = 0, nb = 0; const bit = (v) => { cur = cur << 1 | v; if (++nb === 8) { bits.push(cur); cur = 0; nb = 0; } };
   const q = 0.2, code = new Uint8Array(Math.ceil(nc * nc / 2)), cnt = [0, 0, 0, 0, 0];
@@ -563,7 +572,7 @@ async function refreshRocks(R) {
     const r = FELS_R[cl], V = new Int32Array((r + 1) * (r + 1)), k = j * n + i, h00 = H(k), h10 = H(k + 1), h01 = H(k + n), h11 = H(k + n + 1), w00 = W(i, j), w10 = W(i + 1, j), w01 = W(i, j + 1), w11 = W(i + 1, j + 1);
     let mean = 4;
     for (let b = 0; b <= r; b++) for (let a = 0; a <= r; a++) {
-      const u = a / r, v = b / r, bl = (p, s, t, o) => (p * (1 - u) + s * u) * (1 - v) + (t * (1 - u) + o * u) * v, w0 = bl(w00, w10, w01, w11), w = w0 * w0 * (3 - 2 * w0), t = w > 0 ? h((i + u) * cs, (j + v) * cs) : 0;
+      const u = a / r, v = b / r, bl = (p, s, t, o) => (p * (1 - u) + s * u) * (1 - v) + (t * (1 - u) + o * u) * v, w0 = bl(w00, w10, w01, w11), w = w0 * w0 * (3 - 2 * w0), t = w > 0 ? hs((i + u) * cs, (j + v) * cs) : 0;
       const val = w > 0 && !isNaN(t) ? Math.round(w * (t - bl(h00, h10, h01, h11)) / q) : 0, o = b * (r + 1) + a; V[o] = val;
       const L = a ? V[o - 1] : 0, U = b ? V[o - r - 1] : 0, UL = a && b ? V[o - r - 2] : 0, pr = !a ? U : !b ? L : UL >= Math.max(L, U) ? Math.min(L, U) : UL <= Math.min(L, U) ? Math.max(L, U) : L + U - UL;
       const e = val - pr, z = e >= 0 ? 2 * e : -2 * e - 1; let rk = 0; while (rk < 12 && 1 << rk + 1 < mean) rk++; // Teiler aus dem Mittel der letzten Werte

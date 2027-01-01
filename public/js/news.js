@@ -3,7 +3,7 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
-  { v: '3.25.0', items: [
+  { v: '3.26.0', items: [
     '🏘️ Jetzt ist fast ganz Fridingen dran: Über 1.100 Häuser zeigen nach Straßenbildern ihre echten Farben, Fenster, Haustüren samt Treppe, Garagentore, Läden und Balkone, viele davon auf mehreren Seiten',
     '🏡 Zwei ganze Wohnstraßen in Fridingen, Unterm Risifelsen und die Bangeltstraße, sind Haus für Haus nachgebaut: Giebel, Balkone, Vordächer, Garagen und Kamine wie in echt, davor Vorgärten mit Pflaster, Bruchsteinmauern, Treppen und Zäunen, Hecken, Sträucher, Obstbäume und Gräser',
     '🚗 Richtige Autos: Kompaktwagen, Kombis, SUVs und Vans mit gewölbtem Blech, spiegelnden Scheiben, Alufelgen, Scheinwerfern, Türfugen und Außenspiegeln parken vor den Häusern und fahren auf den Straßen',
@@ -19,6 +19,15 @@ const CHANGELOG = [
     '🧱 Behoben: Bei vielen Häusern im Donautal fehlte ein Stück Wand, sodass man hindurchsehen konnte. Auch schiefe Dachspitzen und im Hang versunkene Dächer sind repariert',
     '🏠 Balkone mit Stabgeländer, durch das man hindurchsieht, und Rollläden, die mal ganz, mal halb unten sind',
     '🧹 Aufgeräumt: Einige Häuser im Donautal standen doppelt ineinander, das ist behoben',
+  ] },
+  { v: '3.25.0', items: [
+    '🏘️ Mühlheim nach Straßenbildern: Die Kreuzung unter dem Oberen Tor und die Wohnstraße in der Unterstadt sehen jetzt aus wie beim Durchfahren. Über 50 Häuser haben ihre echten Farben, Dächer, Fenster, Balkone, Rollläden und Garagen',
+    '🪨 Vor den Gärten stehen die richtigen Zäune: Steinkörbe, Holzlatten, Granitpalisaden, Findlinge, Sandsteinmauern und geschnittene Hecken, dazu die Tellerlampen auf ihren roten Masten',
+    '🛣️ Straßen wie in echt: Die Fahrbahnen in allen Orten im Donautal liegen jetzt genau auf dem echten Straßengrundstück, mit Granitrinnen, Gehwegen auf beiden Seiten, Kanaldeckeln und in der Unterstadt auch hell gepflasterten Einmündungen und weißen Markierungen',
+    '🎿 Beim Selbstfahren und im Fotomodus ist der Boden jetzt auch bei flachem Blick scharf. Bisher war er in den Orten verwaschen',
+    '🚗 Geparkte Autos haben aus der Nähe runde Formen, Scheiben, Felgen, Spiegel und Kennzeichen',
+    '🧱 An der Landesstraße in Mühlheim ragen keine Erdzacken mehr in die Fahrbahn, und die Häuser im Donautal sehen in jedem Spiel gleich aus',
+    '🌷 Fridingen: Geländer mit Blumenkästen an der Bahnhofstraße, Straßenbäume, geparkte Autos, der große Wegweiser im roten Rahmen und die Holzlaube am Fachwerkhaus',
   ] },
   { v: '3.24.0', items: [
     '🏘️ Die Bahnhofstraße und die Donaustraße in Fridingen sehen jetzt aus wie beim Durchfahren: über 60 Häuser haben nach Straßenbildern ihre echten Farben, Fenster, Läden, Scheunentore, Garagen und Eingänge bekommen',

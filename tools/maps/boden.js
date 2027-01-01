@@ -151,6 +151,35 @@ function strich(n, A, p, q, b, wert, wenn) {
   }
 }
 
+// Ortsstraße am Straßengrundstück ausrichten: Die Achse aus OSM liegt oft einen Meter daneben. Alle 3 m quer messen, wie weit das Grundstück reicht
+// (Einmündungen auslassen, Median über 27 m), Fahrbahn in die Mitte; ab 7,4 m Breite beidseits ein Gehweg, ab 6,3 m einer. Rückgabe: Stücke { p, w }
+function ausrichten(s, an) {
+  if (s.w > 7) return [s];
+  const Q = [], T = 3;
+  for (let i = 0; i + 1 < s.p.length; i++) {
+    const [x0, z0] = s.p[i], [x1, z1] = s.p[i + 1], l = Math.hypot(x1 - x0, z1 - z0); if (l < 0.5) continue;
+    const c = (x1 - x0) / l, v = (z1 - z0) / l, m = Math.max(1, Math.round(l / T));
+    for (let k = i ? 1 : 0; k <= m; k++) {
+      const x = x0 + (x1 - x0) * k / m, z = z0 + (z1 - z0) * k / m, at = (q) => an(x - v * q, z + c * q); let q0 = null, L = null;
+      for (const q of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2]) if (at(q) === 1) { q0 = q; break; }
+      if (q0 !== null) { let a = q0, b = q0; while (a > -9 && at(a - 0.25) === 1) a -= 0.25; while (b < 9 && at(b + 0.25) === 1) b += 0.25; if (a > -9 && b < 9 && at(a - 0.25) === 0 && at(b + 0.25) === 0 && b - a < 12.5 && b - a > 3) L = [a, b]; }
+      Q.push({ x, z, c, v, L });
+    }
+  }
+  // Gehwege je Messpunkt (0, 1 oder 2 Seiten); Abschnitte unter 40 m bekommen, was daneben gilt, sonst flattert der Rand
+  const med = (V) => { V.sort((a, b) => a - b); return V[V.length >> 1]; }, out = []; let teil = null;
+  for (let i = 0; i < Q.length; i++) {
+    const N = Q.slice(Math.max(0, i - 4), i + 5).filter((q) => q.L), q = Q[i]; q.g = -1;
+    if (N.length > 2) { q.a = med(N.map((e) => e.L[0])); q.b = med(N.map((e) => e.L[1])); const B = q.b - q.a; q.g = B >= 7.4 ? 2 : B >= 6.3 ? 1 : 0; q.r = q.a + q.b > 0 ? -0.7 : 0.7; }
+  }
+  for (const lang of [6, 13]) for (let i = 0; i < Q.length;) { let j = i; while (j < Q.length && Q[j].g === Q[i].g) j++; if (j - i < lang && Q[i].g > 0 && (i || j < Q.length)) { const n = i && j < Q.length ? Math.min(Math.max(Q[i - 1].g, 0), Math.max(Q[j].g, 0)) : i ? Q[i - 1].g : Q[j].g; for (let k = i; k < j; k++) Q[k].g = Math.max(0, Math.min(n, Q[k].b - Q[k].a >= 7.4 ? 2 : 1)); } i = j; }
+  for (let i = 0; i < Q.length; i++) {
+    const q = Q[i]; let m = 0, w = s.w, x = q.x, z = q.z;
+    if (q.g >= 0) { const B = q.b - q.a; m = (q.a + q.b) / 2; if (q.g === 2) w = Math.max(4.8, B - 2 * Math.min(1.7, (B - 4.8) / 2)); else if (q.g === 1) { const E = Math.min(1.7, Math.max(1.2, B - 5)), R = Q.slice(Math.max(0, i - 13), i + 14).reduce((t, e) => t + (e.r || 0), 0) > 0 ? 1 : -1; w = B - E; m += R * E / 2; } else w = B + 0.8; x -= q.v * m; z += q.c * m; }
+    if (teil && Math.abs(teil.w - w) < 0.3) teil.p.push([x, z]); else { if (teil) teil.p.push([x, z]); out.push(teil = { p: [[x, z]], w }); }
+  }
+  return out.filter((t) => t.p.length > 1);
+}
 // ein Block von 512 m (mit Rand): Klassen und Bäume
 function block(D, bx, bz) {
   const RA = 16, n = NB + RA * 2 / ZELLE, x0 = bx * BLOCK - RA, z0 = bz * BLOCK - RA, n2 = n * n, { dop, dom, dgm, zuUtm } = D;
@@ -179,7 +208,7 @@ function block(D, bx, bz) {
   const W = new Float32Array(n2); for (let k = 0; k < n2; k++) W[k] = strasse(k) && !haus[k] && H[k] < 0.6 && lum[k] > 105 && !gruen(k) && lum[k] < 215 ? 1 : 0;
   const Wr = mittel(n, rot, W, 3), A = new Uint8Array(n2), dFahr = new Float32Array(n2).fill(99);
   // Abstand zur Straßenachse (Fahrbahn) in Metern minus halbe Breite
-  for (const s of D.strassen) for (let i = 0; i + 1 < s.p.length; i++) {
+  for (const s0 of D.strassen) for (const s of ausrichten(s0, (x, z) => { const [i, j] = G(x, z); return i < 0 || j < 0 || i >= n || j >= n ? -1 : nutz[(j | 0) * n + (i | 0)] === 1 ? 1 : 0; })) for (let i = 0; i + 1 < s.p.length; i++) {
     const a = G(...s.p[i]), b = G(...s.p[i + 1]), hw = s.w / 2 / ZELLE, r = hw + 14, L = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
     for (let j = Math.max(0, Math.floor(Math.min(a[1], b[1]) - r)); j <= Math.min(n - 1, Math.ceil(Math.max(a[1], b[1]) + r)); j++) for (let q = Math.max(0, Math.floor(Math.min(a[0], b[0]) - r)); q <= Math.min(n - 1, Math.ceil(Math.max(a[0], b[0]) + r)); q++) {
       const t = L ? Math.max(0, Math.min(1, ((q + 0.5 - a[0]) * (b[0] - a[0]) + (j + 0.5 - a[1]) * (b[1] - a[1])) / L)) : 0, d = Math.hypot(q + 0.5 - a[0] - t * (b[0] - a[0]), j + 0.5 - a[1] - t * (b[1] - a[1])) * ZELLE - s.w / 2; if (d < dFahr[j * n + q]) dFahr[j * n + q] = d;
@@ -230,6 +259,8 @@ function block(D, bx, bz) {
   for (let k = 0; k < n2; k++) if (C[k] === K.asphalt && !strasse(k) && !alt2[k] && nutz[k] !== 0) C[k] = K.einfahrt; // Asphaltgrau auf Grundstücken: Einfahrten und Höfe, meist Betonpflaster
   // helle Streifen und Ringe im Altstadtpflaster (regions.js), nur auf befestigtem Boden
   const fest = (k) => !haus[k] && (C[k] === K.pflaster || C[k] === K.asphalt || C[k] === K.gehweg); if (D.pflaster) for (const L of D.pflaster.streifen) for (let i = 0; i + 1 < L.length; i++) strich(n, C, G(...L[i]), G(...L[i + 1]), 0.62, K.band, fest);
+  if (D.pflaster) for (const L of D.pflaster.hell || []) { fuelle(C, n, [L.map((q) => G(...q))], K.band, (k) => strasse(k) && fest(k)); }
+  if (D.pflaster) for (const L of D.pflaster.kies || []) fuelle(C, n, [L.map((q) => G(...q))], K.hof, (k) => !haus[k]);
   return { n, A, B, S, V, C, H, nutz, haus, lum, gr, rot, rgb: [Rr, Gg, Bb], x0, z0 };
 }
 
@@ -290,7 +321,7 @@ const ZU = [0, 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 7, 8, 9, 10];
 // Altstadt aus altstadt.js in Meter dieser Karte
 function umrechnen(P, { proj }) {
   const A = require('./altstadt'), P0 = proj({ lat: 48.015, lon: 8.930, world: 12800 }), u = (q) => P.xz(...P0.ll(...q));
-  return { flaeche: A.flaeche.map(u), asphalt: A.asphalt.map(([L, b]) => [L.map(u), b]), streifen: A.streifen.map((L) => L.map(u)) };
+  return { flaeche: A.flaeche.map(u), asphalt: A.asphalt.map(([L, b]) => [L.map(u), b]), streifen: A.streifen.map((L) => L.map(u)), hell: A.hell.map((L) => L.map(u)), kies: A.kies.map((L) => L.map(u)) };
 }
 // Brücken: wo Straßen und Wege das Wasser kreuzen, als [x0, z0, x1, z1, Breite, Art] (Dezimeter; Art 0 Weg, 1 Straße, 2 mit Mittellinie)
 function bruecken(M, nass) {
