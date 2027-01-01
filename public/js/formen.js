@@ -225,7 +225,7 @@ function formHaus(Z, o, y0, ST, kern, detail) {
   let tuer = null, balkon = null;
   // Holz am Dach (Stirnbrett, Sparren, Pfetten) und Rinnen: braun zu braunen Fenstern, sonst weiß oder grau wie auf den Fotos
   const braun = (c) => (c >> 16) > (c & 255) + 28 && (c >> 16) < 170, dunkel = FD && FD.dc && ((FD.dc >> 16) + ((FD.dc >> 8) & 255) + (FD.dc & 255)) / 3 < 118;
-  const dh = braun(fc) ? [0x6b4a30, 0x7a5638, 0x5a3d2a][(hh >>> 21) % 3] : FD ? (dunkel && (hh >>> 21) % 3 === 0 ? 0x565b60 : 0xe9e5dc) : [0x7a5638, 0xe9e5dc][(hh >>> 21) & 1], ri = braun(dh) && (hh >>> 24) & 1 ? 0x6a4838 : 0x858c90;
+  const dr = FD && FD.dr, dh = dr || (braun(fc) ? [0x6b4a30, 0x7a5638, 0x5a3d2a][(hh >>> 21) % 3] : FD ? (dunkel && (hh >>> 21) % 3 === 0 ? 0x565b60 : 0xe9e5dc) : [0x7a5638, 0xe9e5dc][(hh >>> 21) & 1]), ri = dr ? dr : braun(dh) && (hh >>> 24) & 1 ? 0x6a4838 : 0x858c90;
   // Große Häuser: Halle (Gewerbe, Paneele und Tore), Wohnblock (ab drei Geschossen, Balkone) oder einfach groß
   const gr = o.w * o.d >= 330 && !kern, tief = Math.min(99, ...fo.T[haupt].F.flatMap((F) => F.Q.map((q) => q[1]))), block = gr && !FD && tief >= 8 && gross <= 800, werk = gr && !FD && !block && (gross > 420 || fo.T[haupt].F.every((F) => formEbene(F.Q).g < 0.12));
   const wm = werk ? [MT.PANEEL, MT.PANEEL, MT.PANEEL, MT.PLASTER][(hh >>> 7) & 3] : um, wf = werk && !fo.wc && wm !== MT.PLASTER ? WERK_WAND[(hh >>> 9) % WERK_WAND.length] : uc, ak = WERK_AKZENT[(hh >>> 20) % WERK_AKZENT.length];
@@ -284,13 +284,13 @@ function formHaus(Z, o, y0, ST, kern, detail) {
       if (detail && !neben) for (let i = 0; i < n; i++) if (F.e[i] === 1) for (const [a, b] of kante(i)) {
         const d = dir[i];
         if (gr && flach) { // Attika mit Blechkante
-          const c = werk ? ak : 0x8d8f92, j = (i + 1) % n; if (dran(ti, (Q[i][0] + Q[j][0]) / 2 + d[1] * 0.4, Q[i][1], (Q[i][2] + Q[j][2]) / 2 - d[0] * 0.4)) continue;
+          const c = werk ? ak : dr || 0x8d8f92, j = (i + 1) % n; if (dran(ti, (Q[i][0] + Q[j][0]) / 2 + d[1] * 0.4, Q[i][1], (Q[i][2] + Q[j][2]) / 2 - d[0] * 0.4)) continue;
           const ho = (p, y, r) => [p[0] - d[1] * r, p[1] + y, p[2] + d[0] * r]; qN(B, ho(b, -0.5, 0), ho(a, -0.5, 0), ho(a, 0.35, 0), ho(b, 0.35, 0), [d[1], 0, -d[0]], c, MT.PLAIN);
           qN(B, ho(b, 0.35, 0), ho(a, 0.35, 0), ho(a, 0.35, 0.3), ho(b, 0.35, 0.3), [0, 1, 0], c, MT.PLAIN); qN(B, ho(a, -0.05, 0.3), ho(b, -0.05, 0.3), ho(b, 0.35, 0.3), ho(a, 0.35, 0.3), [-d[1], 0, d[0]], 0x8d8b86, MT.PLAIN); continue;
         }
         if (E.g > 0.1 && Math.abs(a[1] - b[1]) < 0.3 && E.dx * d[1] - E.dz * d[0] > 0.7) { const r = (p, y, u) => [p[0] + d[1] * u, p[1] + y, p[2] - d[0] * u], c = ri; qN(B, r(b, -0.2, 0.15), r(a, -0.2, 0.15), r(a, -0.03, 0.15), r(b, -0.03, 0.15), [d[1], 0, -d[0]], c, MT.PLAIN); qN(B, r(b, -0.03, 0.15), r(a, -0.03, 0.15), r(a, -0.03, 0), r(b, -0.03, 0), [0, 1, 0], 0x4a4e50, MT.PLAIN); } // Dachrinne
-        const t = flach ? 0.35 : 0.24, c = flach ? 0x8d8f92 : dh;
-        qN(B, [b[0], b[1] - t, b[2]], [a[0], a[1] - t, a[2]], a, b, [d[1], 0, -d[0]], c, flach ? MT.METAL : MT.PLAIN);
+        const t = flach ? 0.35 : 0.24, c = flach ? dr || 0x8d8f92 : dh;
+        qN(B, [b[0], b[1] - t, b[2]], [a[0], a[1] - t, a[2]], a, b, [d[1], 0, -d[0]], c, flach && !dr ? MT.METAL : MT.PLAIN);
       }
       if (gr && !neben) formAufbau({ B, q: qN, X, Y, S, F, fi, T, ti, E, flach, werk, dran, hh, detail });
     });

@@ -769,6 +769,41 @@ const ANLAGEN = {
     // Becken mit Plattenrand, roter Schuppen
     { const y = -1.95; Q(-8.6, 3, -6, y, 11.4, 17.8, 0xcfc8bb); anP(g, -8.5, 2.9, 11.5, 17.7, y + 0.02, 0xd9d2c5); Q(-6.6, 2, -6, y + 0.12, 12.4, 16.4, 0xe9e6de); anP(g, -6.4, 1.8, 12.6, 16.2, y + 0.14, 0x86b6da, B, MT.PLAIN); } Q(-14.6, -11, -6, 0.1, 13.6, 16.6, 0xa02a2a, MT.BOARD); anPlatte(g, [[-10.5, 13.2], [-15, 13.2], [-15, 15.1], [-10.5, 15.1]], (x, z) => 0.95 - Math.abs(z - 15.1) * 0.4, d, { ohne: [2], t: 0.14 }); anPlatte(g, [[-10.5, 15.1], [-15, 15.1], [-15, 17], [-10.5, 17]], (x, z) => 0.95 - Math.abs(z - 15.1) * 0.4, d, { ohne: [0], t: 0.14 }); return h.fertig();
   },
+  iw0_f() { // Terrassenhaus mit fünf zurückgestaffelten Geschossen über dem Sockel: zwei weiße Flügel mit grauen Brüstungen, dazwischen die Treppe unter Glas (+z = talwärts, oben an der Straße ein Geschoss)
+    const h = an('iw0_f', 4), B = h.B, w = 0xf4f5f6, gr = 0x59616c, gd = 0x3c424b, f = { f: 0x23272c, si: 0, r: 1 }, Q = (...a) => anQ(h, ...a), GR = [0x4f7238, 0x6f8440, 0x3f6233, 0x6d5a44], H = [2.8, 5.55, 8.3, 11.05, 13.8], D = 16.5;
+    [[-14, -1.2, 19.7], [2.6, 13.9, 18.9]].forEach(([x0, x1, z0], s) => {
+      const Z = [0, 1, 2, 3, 4, 5].map((i) => z0 - i * 5.2), m = (x0 + x1) / 2, sd = s ? 2 : 3, ax = s ? x1 : x0, U = h.teil(m, 0, x1 - x0, 2, 9, 9);
+      // Sockel mit Lüftungsbändern und offener Einfahrt
+      Q(x0, x1, -4, H[0], -19.6, z0 - 0.5, w, MT.PLASTER); const S = h.teil(m, z0 - 1.5, x1 - x0, 2, 9, 9); for (const u of s ? [-3.6, 0, 3.6] : [1, 4.3]) { B.mt(MT.PLAIN); S.wf(B, 0, [[u - 1.4, 1.1], [u + 1.4, 1.1], [u + 1.4, 1.95], [u - 1.4, 1.95]], 0.03, 0x2b2f34); for (let k = 0; k < 4; k++) S.ka(B, 0, u, 1.16 + k * 0.2, 2.8, 0.07, 0.03, 0.09, 0xe6e8ea); }
+      if (!s) { B.mt(MT.PLAIN); S.wf(B, 0, [[-4.4, 0], [-1, 0], [-1, 2.3], [-4.4, 2.3]], 0.03, 0x35393d); S.to(0, -5.3, 0.95, 2.1, 0x8d949b, { m: MT.PLAIN }); }
+      for (let i = 0; i < 5; i++) {
+        const y = H[i], vo = Z[i + 1] + (i < 4 ? -0.9 : -0.6), za = Z[i], yo = i < 4 ? H[i + 1] : D;
+        Q(x0, x1, y, yo, -19.6, vo, w, MT.PLASTER); anP(h, x0 + 0.15, x1 - 0.15, vo, za - 0.15, y + 0.03, 0xa9a49b);
+        // graue Brüstung, vorn durchgehend und seitlich um die Ecke
+        Q(x0 - 0.12, x1 + 0.12, y - 0.35, y + 0.95, za - 0.16, za + 0.12, i % 2 ? gd : gr); for (const x of [x0 - 0.12, x1 - 0.06]) Q(x, x + 0.18, y - 0.35, y + 0.95, vo + 0.1, za - 0.16, i % 2 ? gd : gr);
+        for (let k = 1; k < 4; k++) { const x = lerp(x0, x1, k / 4); Q(x - 0.02, x + 0.02, y - 0.3, y + 0.92, za + 0.12, za + 0.135, 0x9aa1aa); }
+        for (const x of [x0 + 0.1, x1 - 0.16]) { B.mt(MT.GLAS); Q(x, x + 0.06, y + 0.95, y + 2.1, vo + 0.05, vo + 1.7, 0xbcd0d4, MT.GLAS); }
+        // Pflanzen hinter der Brüstung
+        for (let k = 0; k < 9; k++) { const q = (k * 37 + i * 53 + s * 29) % 17 / 17; if (q < 0.3) continue; const x = x0 + 0.5 + k * (x1 - x0 - 1.4) / 9; Q(x, x + 1, y + 0.7, y + 1 + q * 0.6, za - 0.65, za - 0.17, GR[(k * 3 + i) % 4], MT.LAUB); }
+        // Fensterfront zur Terrasse
+        const t = h.teil(m, vo - 2, x1 - x0, 4, 9, 9), l = (x1 - x0) / 2; t.fe(0, [s ? -2.2 : 2.4], y + 0.06, 5, 2.25, { ...f, n: 4 }); t.fe(0, [s ? 2.9 : -2.2], y + 0.06, 2.4, 2.25, { ...f, n: 2 }); if (l > 6) t.fe(0, [-4.9], y + 0.85, 1.3, 1.35, f);
+        if ((i + s * 2) % 3 === 0) { const c = i || s ? 0xe9e6de : 0xe2a53a, a = m - 4.4, b = m + 4.2, P = [h.w3(a, y + 2.1, vo + 2.6), h.w3(b, y + 2.1, vo + 2.6), h.w3(b, y + 2.6, vo + 0.05), h.w3(a, y + 2.6, vo + 0.05)]; B.mt(MT.PLAIN); h.fl(B, P, c); h.fl(B, P.slice().reverse(), c); }
+        if ((i + s) % 2) anTisch(h, m + 2, y, za - 2.6, 0x8a6a4c); else anSchirm(h, m - 3, y, za - 2.4, 0xe9e4d8, i === 2);
+        // Seitenwand: dunkle Fenster, mit dem Hang gestuft
+        for (const d of [1.7, 4.3, 8.2, 11.4, 15]) { const z = vo - d, bo = 733.2 - 720.5 - Math.max(0, z + 12) * 0.5; if (z < -18.6 || y + 0.9 < bo) continue; U.fe(sd, [s ? -z : z], y + (d === 4.3 ? 1.25 : 0.95), d === 4.3 ? 0.8 : 1.15, d === 4.3 ? 0.75 : 1.2, f); }
+        if (i) { const z = vo - 0.9; Q(s ? ax + 0.02 : ax - 0.12, s ? ax + 0.12 : ax - 0.02, H[i - 1], yo - 0.2, z - 0.05, z + 0.05, 0x8d949b); }
+      }
+      // Flachdach mit dunkler Kante, oben an der Straße kleine dunkle Fenster
+      Q(x0 - 0.12, x1 + 0.12, D - 0.02, D + 0.22, -19.75, Z[5] + 0.3, 0x3a3f45); anP(h, x0 + 0.15, x1 - 0.15, -19.5, Z[5] + 0.05, D + 0.24, 0x8a8782, h.R, MT.KIES);
+      const o = h.teil(m, -18.6, x1 - x0, 2, 9, 9); o.fe(1, s ? [-3.6, -0.4] : [-4.2, 0.6], 14.75, 1.5, 1.15, f); B.mt(MT.PLAIN); o.ka(B, 1, s ? -2 : -1.8, 12.4, 0.09, 4, 0.02, 0.1, 0x8d949b);
+    });
+    // Treppenhaus zwischen den Flügeln: gestufte Mitte mit hellem Glasdach, oben offener Eingang mit flachem Giebel und Stufen
+    for (let i = 0; i < 5; i++) { const a = 13.6 - i * 5.2, b = i === 4 ? -15.5 : a - 5.2, y = H[i] + 1.5; Q(-1.2, 2.6, -4, y, b, a, w, MT.PLASTER); B.mt(MT.GLAS); h.fl(B, [h.w3(-1.2, y + 0.25, a), h.w3(2.6, y + 0.25, a), h.w3(2.6, y + 2.6, b), h.w3(-1.2, y + 2.6, b)], 0xd5e6e2); h.fl(B, [h.w3(-1.2, y, a), h.w3(2.6, y, a), h.w3(2.6, y + 0.25, a), h.w3(-1.2, y + 0.25, a)], 0xd5e6e2); B.mt(MT.PLAIN); }
+    const E = h.teil(0.7, 12.6, 3.8, 2, 9, 9); E.to(0, 0, 1.9, 2.3, 0x2b3036, { m: MT.PLAIN, gl: 1 });
+    for (let k = 0; k < 6; k++) Q(-1.1, 2.5, 11.5, 13.8 - k * 0.18, -15.5 - 1.2 - (k + 1) * 0.32, -15.5 - 1.2 - k * 0.32, 0xc3c1bb, MT.PLASTER); Q(-1.2, 2.6, 11.5, 13.8, -16.7, -15.5, 0xc3c1bb, MT.PLASTER);
+    for (const q of [-1, 1]) { const P = [h.w3(0.7, 17.5, -20.6), h.w3(0.7, 17.5, -13), h.w3(0.7 + q * 3.4, 16.85, -13), h.w3(0.7 + q * 3.4, 16.85, -20.6)]; B.mt(MT.PLAIN); h.fl(B, P, 0xe4ece8); h.fl(B, P.slice().reverse(), 0xe4ece8); const e = [h.w3(0.7, 17.3, -20.62), h.w3(0.7, 17.52, -20.62), h.w3(0.7 + q * 3.4, 16.87, -20.62), h.w3(0.7 + q * 3.4, 16.65, -20.62)]; h.fl(B, q > 0 ? e : e.slice().reverse(), 0x9aa1a6); h.fl(B, q > 0 ? e.slice().reverse() : e, 0x9aa1a6); }
+    for (const x of [-1, 2.4]) Q(x, x + 0.06, 13.8, 14.75, -17.9, -16.8, 0xaab0b5); return h.fertig();
+  },
   iw8_f() { // Terrassenhaus am Hang: zwei Reihen gestufter Wohnungen mit einer Treppe dazwischen, jede mit Terrasse, Betonbrüstung und Pflanzen (+z = talwärts)
     const h = an('iw8_f', 9), g = h.teil(-0.55, -1.5, 1, 1, 1, 1), B = h.B, w = 0xf5f4f1, be = 0xb3afa8, f = { f: 0x33302e, si: 0, r: 1 }, Q = (...a) => anQ(g, ...a), GR = [0x4f7238, 0x64823c, 0x3f6233], MK = [0xe8dcc0, 0, 0xf0ead8, 0xd98a3a, 0];
     const H = [9.5, 6.7, 3.9, 1.1, -1.8], S = [[-8, 0.5, -17.8, [-5.3, -0.8, 3.8, 8.3, 12.8, 16.8]], [3.5, 10, -16, [-3.8, 1.1, 5.9, 10.1, 14.9, 19.7]]];
@@ -828,6 +863,7 @@ const ANLAGEN_FERN = (() => {
     hilf_f: { leer: 1 },
     // Ifflinger Weg
     iw9_f: { of: 1, d: MT.DACH, rc: 0x625555, w: 0xf4f3ef, L: 16.6, T: 13.2, cx: -3.6, cz: 1.4, e: 2.7, f: 7.4, q: [[7.3, -5, 8.8, 6.4, 4, 6]] },
+    iw0_f: { of: 1, d: P, rc: 0x8a8782, w: 0xf4f5f6, L: 27.9, T: 12.4, cx: 0, cz: -13.4, e: 16.5, f: 16.6, tief: 4, q: [[-7.6, 11.0, 12.8, 5.2, 5.55, 5.6], [-7.6, 5.8, 12.8, 5.2, 8.3, 8.350000000000001], [-7.6, 0.6, 12.8, 5.2, 11.05, 11.100000000000001], [-7.6, -4.6, 12.8, 5.2, 13.8, 13.850000000000001], [-7.6, 16.4, 12.8, 5.6, 3.6, 3.65], [8.25, 10.2, 11.3, 5.2, 5.55, 5.6], [8.25, 5.0, 11.3, 5.2, 8.3, 8.350000000000001], [8.25, -0.2, 11.3, 5.2, 11.05, 11.100000000000001], [8.25, -5.4, 11.3, 5.2, 13.8, 13.850000000000001], [8.25, 15.6, 11.3, 5.6, 3.6, 3.65]] },
     iw8_f: { of: 1, d: P, rc: 0x6f6a69, w: 0xf5f4f1, L: 18, T: 13, cx: 0.45, cz: -12.6, e: 12.3, f: 12.4, tief: 9, q: [[-4.30, -4.55, 8.5, 4.5, 9.5, 9.55], [-4.30, 0.00, 8.5, 4.6, 6.7, 6.75], [-4.30, 4.55, 8.5, 4.5, 3.9, 3.95], [-4.30, 9.05, 8.5, 4.5, 1.1, 1.15], [6.20, -2.85, 6.5, 4.9, 9.5, 9.55], [6.20, 2.00, 6.5, 4.8, 6.7, 6.75], [6.20, 6.50, 6.5, 4.2, 3.9, 3.95], [6.20, 11.00, 6.5, 4.8, 1.1, 1.15], [0.05, 15.00, 30.0, 5.8, -1.8, -1.75]] },
     iw1_f: { of: 1, d: MT.DACH, rc: 0x6c625b, w: 0xf4f3ef, L: 14.4, T: 8, cz: -1.35, e: 4.6, f: 6, q: [[4.2, 3.9, 5.9, 3, 4.3, 4.4], [-8.85, -3.95, 3.5, 4, 3.3, 4]] }, iw2_f: { of: 1, d: P, rc: 0xc9d3d9, w: 0xf3f1ea, L: 13.2, T: 9, cx: 1.05, cz: 0.05, e: 6.2, f: 6.3, q: [[-7.7, 0.2, 4.6, 8.4, 3.7, 3.8], [7.1, 8.4, 5.8, 8, 2.6, 2.7]] }, iw3_f: { of: 1, d: P, rc: 0x6b625c, w: 0xf4f3ef, L: 13, T: 9, e: 3.8, f: 4.1 }, iw4_f: { of: 1, d: P, rc: 0x7d8a6c, w: 0xf3f3f0, e: 7.7, f: 7.8 },
     iw5_f: { of: 1, d: MT.DACH, rc: 0x71645d, w: 0xf4f3ef, L: 12.2, T: 11.1, cx: -4, cz: -3.7, e: 3.1, f: 4.7, q: [[4, 5.6, 12.4, 6.6, 1.2, 2.8], [6.2, -3.75, 7.9, 9, 1.5, 1.6]] }, iw6_f: { of: 1, d: MT.DACH, rc: 0x71645d, w: 0xf4f3ef, L: 12.8, T: 12.4, cx: -5.4, cz: -3.7, e: 3.5, f: 5.3, q: [[5.1, 4, 13.5, 10.8, 2.3, 3.9]] }, iw7_f: { of: 1, d: MT.DACH, rc: 0x4b4c4f, w: 0xf5f5f3, L: 14.4, T: 10.9, cx: -1.7, cz: 1.15, e: 3.9, f: 5.5, q: [[8.9, -2.95, 7, 7.5, 3, 4]] },

@@ -10,7 +10,7 @@ const QUAL = {
   ultra:   { name: 'Ultra', fol: 340, coarse: 3000, close: 200, dpr: 2.5, shadow: 4096, treeShadow: true, mesh: 2, std: true, trees: 1, lod: 4200, town: 520, haus: 2400, comp: 3, fill: 6, fillM: 3, fillFar: 1800, treePx: 8, sparkle: true, powder: true, tex: 4096 },
 };
 const CARRIER_S = CARRIER_SCALE;
-const HANGHAUS = new Set(['knopf_f', 'tor_f', 'licht_f', 'buehne_f', 'schlossh_f', 'bang_f', 'iw8_f']); // stecken tief im Hang: Die feste Nullhöhe gilt, auch wenn der Boden bergseits viel höher liegt
+const HANGHAUS = new Set(['knopf_f', 'tor_f', 'licht_f', 'buehne_f', 'schlossh_f', 'bang_f', 'iw8_f', 'iw0_f']); // stecken tief im Hang: Die feste Nullhöhe gilt, auch wenn der Boden bergseits viel höher liegt
 // Ortsnamen echter Karten: größte Kameraentfernung (Meter) je Rang: Hauptort, Stadt, Dorf, Weiler
 const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // coarse: ab dieser Entfernung (m) zeichnen Geländekacheln des feinen Netzes (mesh 2) nur jeden zweiten Punkt – in der
@@ -282,26 +282,32 @@ const S3 = {
     this.matHecke = new THREE.MeshLambertMaterial({ vertexColors: true }); // Hecken und Büsche der Orte (boden.js): wie Bäume, aber ohne Wind und in Weltkoordinaten
     const laub = (hecke) => (sh) => {
       Object.assign(sh.uniforms, this.treeSnowU);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + TREE_VERT_HEAD + 'attribute float aSnow; attribute vec3 aFol; varying float vTSnow; varying vec3 vFol; varying float vFolK; uniform float uFolR;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (hecke ? TREE_SNOW.replace('float tsY = 0.0;', 'float tsY = position.y;') : TREE_SNOW) + '\nvTSnow = smoothstep(0.3, 0.85, aSnow * treeSnowF) * 0.88;\n' + (hecke ? '' : TREE_WIND))
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + TREE_VERT_HEAD + 'attribute float aSnow; attribute vec3 aFol; varying float vTSnow; varying vec3 vFol; varying float vFolK; uniform float uFolR;' + (hecke ? 'varying vec3 vHp;' : ''))
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (hecke ? TREE_SNOW.replace('float tsY = 0.0;', 'float tsY = position.y;') : TREE_SNOW) + '\nvTSnow = smoothstep(0.3, 0.85, aSnow * treeSnowF) * 0.88;\n' + (hecke ? 'vHp = position - floor(cameraPosition / 64.0) * 64.0;' : TREE_WIND))
         .replace('#include <project_vertex>', '#include <project_vertex>\nvFol = aFol; vFolK = aFol.z < -0.5 ? 0.0 : 1.0 - smoothstep(uFolR * 0.4, uFolR + 0.001, length(mvPosition.xyz));');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTSnow; varying vec3 vFol; varying float vFolK; uniform sampler2D uFolTex; uniform vec3 uFolL;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTSnow; varying vec3 vFol; varying float vFolK; uniform sampler2D uFolTex; uniform vec3 uFolL;' + (hecke ? 'varying vec3 vHp;' : ''))
         // Aus der Nähe: einzelne Zweige und Blattbüschel aus einer Textur (FX.bakeTiles), Schnee liegt auf den Zweigen statt
         // als Verlauf; am Computer franst der Rand der Etagen aus (discard, am Handy würde das die Tiefenprüfung bremsen)
         .replace('#include <color_fragment>', `#include <color_fragment>
-        float tS = vTSnow; vec2 fDx = dFdx(vFol.xy) * 0.625, fDy = dFdy(vFol.xy) * 0.625;
+        float tS = vTSnow;
+        ${hecke ? `// Blattmuster je nach Flächenrichtung aus der Weltlage, sonst zöge es an Hecken und Büschen lange Streifen
+        vec3 hX = dFdx(vHp) * 0.625, hY = dFdy(vHp) * 0.625, hA = abs(cross(hX, hY)); bool hT = hA.y > max(hA.x, hA.z), hS = hA.x > hA.z;
+        vec2 fUv = hT ? vHp.xz : hS ? vHp.zy : vHp.xy, fDx = hT ? hX.xz : hS ? hX.zy : hX.xy, fDy = hT ? hY.xz : hS ? hY.zy : hY.xy;` : 'vec2 fUv = vFol.xy, fDx = dFdx(vFol.xy) * 0.625, fDy = dFdy(vFol.xy) * 0.625;'}
+        ${hecke ? 'float hB = 0.5; if (vFol.z > 2.5 && vFolK <= 0.004 && dot(vFol.xy, vFol.xy) > 0.5) discard;' : ''}
         if (vFolK > 0.004) {
-          vec4 fT = textureGrad(uFolTex, vFol.xy * 0.625, fDx, fDy); float leaf = step(1.5, vFol.z), b = mix(fT.r, fT.b, leaf);
-          ${FX.post ? 'if (leaf < 0.5 && vFol.z > 0.78 + 0.24 * fT.g + 0.3 * (1.0 - vFolK)) discard;\n          if (leaf > 0.5 && b < (0.98 - 1.55 * abs(dot(normalize(vNormal), normalize(vViewPosition)))) * vFolK) discard; // Laubkronen: der Rand löst sich in Blätter auf' : ''}
+          vec4 fT = textureGrad(uFolTex, fUv * 0.625, fDx, fDy); float leaf = step(1.5, vFol.z), b = mix(fT.r, fT.b, leaf);
+          ${hecke ? `vec4 fV = textureGrad(uFolTex, fUv * 1.73 + 0.37, fDx * 2.77, fDy * 2.77); b = mix(b, fV.b, 0.42); hB = b; if (vFol.z > 2.5 && b < 0.12 + 0.95 * dot(vFol.xy, vFol.xy) * (0.55 + 0.45 * fV.a)) discard; // Blattbüschel: Umriss nach dem Muster` : FX.post ? 'if (leaf < 0.5 && vFol.z > 0.78 + 0.24 * fT.g + 0.3 * (1.0 - vFolK)) discard;\n          if (leaf > 0.5 && b < (0.98 - 1.55 * abs(dot(normalize(vNormal), normalize(vViewPosition)))) * vFolK) discard; // Laubkronen: der Rand löst sich in Blätter auf' : ''}
           diffuseColor.rgb *= mix(1.0, mix(0.45 + 1.25 * b, 0.38 + 1.2 * b, leaf), vFolK);
           tS = mix(tS, smoothstep(0.3, 0.6, tS * 0.72 + b * 0.32 + (fT.a - 0.5) * 0.5) * smoothstep(0.02, 0.25, tS) * 0.95, vFolK);
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96) * (0.82 + 0.18 * vColor.g / max(0.001, max(vColor.r, max(vColor.g, vColor.b)))), tS);`)
         // Nadeln und Blätter lassen Licht durch, und der Boden wirft welches zurück: Aus der Nähe ist die Schattenseite nicht schwarz
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (hecke && FX.post ? `{ vec3 hP = -vViewPosition, hPx = dFdx(hP), hPy = dFdy(hP), hR1 = cross(hPy, normal), hR2 = cross(normal, hPx); float hD = dot(hPx, hR1); // Laub als Relief
+          vec2 hG = clamp(vec2(dFdx(hB), dFdy(hB)) * 0.09 * vFolK, -0.6 * sqrt(abs(hD)), 0.6 * sqrt(abs(hD))); normal = normalize(abs(hD) * normal - sign(hD) * (hG.x * hR1 + hG.y * hR2)); }` : ''))
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += uFolL * BRDF_Lambert(diffuseColor.rgb) * vFolK;');
     };
     this.matTreeV.onBeforeCompile = laub(false); this.matHecke.onBeforeCompile = laub(true);
-    this.matTreeV.customProgramCacheKey = () => 'treeV5'; this.matHecke.customProgramCacheKey = () => 'heckeV5';
+    this.matTreeV.customProgramCacheKey = () => 'treeV5'; this.matHecke.customProgramCacheKey = () => 'heckeV8';
     this.terrU = this.terrU || { uWinter: { value: 1 }, uRockOn: { value: 1 }, uRockTint: { value: 1 }, uForest: { value: null }, uForestCol: { value: new THREE.Color(0.07, 0.13, 0.1) }, uWorld: { value: WORLD }, uTnTex: { value: null }, uFloor: { value: 0.45 }, uDicht: { value: 0 }, uConifer: { value: 1 }, uKalk: { value: 0 }, uBounce: { value: new THREE.Color(0, 0, 0) }, uErTex: { value: null }, uRockTex: { value: null }, uDetN: { value: null }, uHt: { value: null }, uHtUV: { value: new THREE.Vector3(1, 0, 0) } };
     this.sunObj = 'frag'; // Objekte lesen die Schatten je Bildpunkt ('vert': je Eckpunkt)
     this.initSunMask();
@@ -781,7 +787,7 @@ const S3 = {
         float bH = 0.0, bGl = 1.0;
         int bm = int(vMat + 0.5);
         if (bm > 0) {
-          vec3 an = abs(vLn);
+          vec3 an = bm == 26 ? abs(cross(dFdx(vLp), dFdy(vLp))) : abs(vLn); // Laub: wirkliche Fläche, die gerundete Normale zöge das Muster in Streifen
           bool top = an.y > max(an.x, an.z);
           vec2 uv = top ? vLp.xz : (an.x > an.z ? vLp.zy : vLp.xy);
           // wa: Meter entlang der Wand, auch bei gedrehten Wänden in Weltkoordinaten (Ortshäuser)
@@ -924,7 +930,7 @@ const S3 = {
           } else if (bm == 26) { // Kletterpflanzen: Blattbüschel in der Eckpunktfarbe, dazwischen dunkel
             vec2 q = uv; float pf = bp; // nicht wa: bei runden Büschen dreht sich die Normale, wa springt dann um Meter
             float a = bNz(q * 9.0, pf * 9.0) * 0.4 + bNz(q * 21.0 + 3.1, pf * 21.0) * 0.33 + bNz(q * 46.0 + 1.7, pf * 46.0) * 0.27, g = bNz(q * 2.1, pf * 2.1);
-            k = 0.5 + 0.95 * smoothstep(0.32, 0.68, a); bT = mix(vec3(0.85, 0.95, 0.8), vec3(1.15, 1.1, 0.8), g); bH = a * 0.12; bA = pf / 0.2;
+            k = 0.58 + 0.8 * smoothstep(0.28, 0.72, a); bT = mix(vec3(0.86, 0.95, 0.84), vec3(1.1, 1.06, 0.84), g); bH = a * 0.12; bA = pf / 0.2;
             float sn = uWinter * smoothstep(5.0, 25.0, bSnowAt(vWy)) * smoothstep(0.3, 0.62, vLn.y + (a - 0.5) * 0.5); if (sn > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.896, 0.922, 0.965), sn); k = mix(k, 1.0, sn); bT = mix(bT, vec3(1.0), sn); } // Schnee liegt oben auf Hecken und Büschen
           } else if (bm == 28) { // Fensterladen mit waagrechten Lamellen: oben hell, unten im Schatten der nächsten
             float f = fract(uv.y / 0.07); k = mix(0.62 + 0.5 * smoothstep(0.05, 0.45, f) * smoothstep(1.02, 0.9, f), 0.95, bFade(bpu.y, 0.07)); bH = f * 0.02; bA = bpu.y / 0.07;
@@ -978,7 +984,7 @@ const S3 = {
         #include <opaque_fragment>
         gl_FragColor.a = min(gl_FragColor.a, 1.0 - bGlint);`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM19' : 'bld19');
+    mat.customProgramCacheKey = () => (merged ? 'bldM20' : 'bld20');
     mat.needsUpdate = true;
   },
   // Fenster-Shader: Aus einer einzigen Fläche (GB.win: Lage in Metern, Größe, Art) werden Laibung, Rahmen, Flügel, Sprossen, Rollladen,
@@ -3197,7 +3203,7 @@ const S3 = {
       for (const d of s.items) {
         const ux = Math.cos(d.rot), uz = Math.sin(d.rot); let y = -Infinity;
         for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = i * d.w / 4, b = k * d.d / 4; y = Math.max(y, this.surfH(d.x + ux * a - uz * b, d.z + uz * a + ux * b)); }
-        if (d.y0 && y < d.y0 + (HANGHAUS.has(d.fh) ? 10.5 : d.fh.startsWith('wild') ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
+        if (d.y0 && y < d.y0 + (HANGHAUS.has(d.fh) ? 14 : d.fh.startsWith('wild') ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
         if (!(Math.abs(y - d.fy) < 0.02)) { d.fy = y; neu = true; }
       }
       if (!neu) continue;

@@ -132,9 +132,9 @@ const ORT_GLSL = `
     }
     if (B.x > 0.01) c += mix(vec3(0.062, 0.095, 0.028), vec3(0.115, 0.148, 0.05), clamp(n1 * 0.5 + tn5 * 0.45 + (n2 - 0.5) * 0.25 + n3 * 0.35 * fein, 0.0, 1.0)) * B.x; // Rasen
     if (B.y > 0.01) { // Beete: Erde mit Stauden und Gemüse, einzelne Blüten
-      float pf = smoothstep(0.24, 0.5, oNoise(p * 1.7 + 5.0) * 0.6 + n2 * 0.4), bl = fein * step(0.93, oHash(p * 5.0)) * pf;
+      float pf = smoothstep(0.24, 0.5, oNoise(p * 1.7 + 5.0) * 0.6 + n2 * 0.4), bl = fein * step(0.9, oHash(p * 7.0)) * smoothstep(0.42, 0.26, length(fract(p * 7.0) - 0.5)) * pf; // runde Blüten, 10 cm
       vec3 b = mix(vec3(0.1, 0.082, 0.05) * (0.8 + 0.4 * n2), mix(vec3(0.045, 0.085, 0.022), vec3(0.1, 0.15, 0.045), n1), pf);
-      float bh = oHash(p * 5.0 + 91.0); c += mix(b, bh < 0.4 ? vec3(0.62, 0.42, 0.05) : bh < 0.7 ? vec3(0.55, 0.1, 0.12) : vec3(0.6, 0.55, 0.6), bl * 0.8) * B.y;
+      float bh = oHash(p * 7.0 + 91.0); c += mix(b, bh < 0.4 ? vec3(0.62, 0.42, 0.05) : bh < 0.7 ? vec3(0.55, 0.1, 0.12) : vec3(0.6, 0.55, 0.6), bl * 0.8) * B.y;
     }
     if (B.z > 0.01) { vec2 st = oStein(p, vec2(0.17, 0.17), fw); c += mix(vec3(0.275, 0.265, 0.245), vec3(0.345, 0.334, 0.312), clamp(n2 * 0.6 + st.y * 0.4, 0.0, 1.0)) * (1.0 - 0.24 * st.x) * B.z; } // Bordstein, Rinnen und Streifen aus Granitsteinen
     float hart = A.x + A.y + A.z + A.w + B.z + B.w, da = hart + B.x * 0.85 * smoothstep(0.26, 0.44, o.a + (1.0 - B.x)) + B.y; // Ufer (a = 1/4): die Wiese des Spiels bleibt
@@ -276,8 +276,31 @@ Object.assign(S3, {
   },
   // Hecken und Büsche: je Kachel von 256 m ein Netz, in Reichweite der Kamera gebaut (Zeitscheiben), weiter weg freigegeben
   gruenR() { const Q = this.Q; return !Q.close || this.lowMem ? 0 : Q.std ? (this.isMobile() ? 550 : 900) : 450; },
+  // Nah am Betrachter (gruenNahR) liegt über dem groben Netz ein feines: buckliger Umriss, runde Enden, Blattbüschel. Es ist überall
+  // etwas größer als das grobe und verdeckt es, deshalb muss beim Wechsel nichts umgeschaltet werden
+  gruenNahR() { return this.isMobile() ? 45 : Math.min(this.photo ? 130 : 85, this.Q.close + 15); },
+  gruenNah(O, key) {
+    const L = this.gruenN || (this.gruenN = new Map()), p = this.camera.position, S = GRUEN_S, hoch = p.y - this.groundH(p.x, p.z), R = O ? Math.sqrt(Math.max(0, this.gruenNahR() ** 2 - hoch * hoch)) : 0;
+    if (this.gruenNM !== O) { for (const g of L.values()) if (g.mesh) this.drop(g.mesh); L.clear(); this.gruenNM = O; }
+    for (const [k, g] of L) if (!R || Math.hypot(g.x - p.x, g.z - p.z) - S * 0.7 > R * 1.3 + 10) { if (g.mesh) this.drop(g.mesh); L.delete(k); }
+    if (!R) return false;
+    let best = null; const i0 = Math.max(0, Math.floor((p.x - R) / S)), i1 = Math.floor((p.x + R) / S), j0 = Math.max(0, Math.floor((p.z - R) / S)), j1 = Math.floor((p.z + R) / S), m = 256 / S;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const T = O.tile.get(Math.floor(j / m) * 256 + Math.floor(i / m)); if (!T) continue;
+      const d = Math.hypot((i + 0.5) * S - p.x, (j + 0.5) * S - p.z) - S * 0.7; if (d > R) continue;
+      const k = j * 4096 + i; let g = L.get(k);
+      if (!g) { const hier = (q) => Math.floor(q[0] / S) === i && Math.floor(q[1] / S) === j; L.set(k, (g = { mesh: null, key: '', job: null, T: { h: T.h.filter(hier), b: T.b.filter(hier) }, x: (i + 0.5) * S, z: (j + 0.5) * S })); }
+      if (g.key !== key && (!best || d < best.d)) best = { g, d };
+    }
+    if (!best) return false;
+    const g = best.g; if (!g.job || g.job.key !== key) g.job = { key, i: 0, B: new Gruen(), nah: true };
+    if (!this.gruenNetz(g.job, g.T, this.bgUntil(3))) return true;
+    if (g.mesh) this.drop(g.mesh); g.mesh = null; g.key = key; const geo = g.job.B.build(); g.job = null; if (!geo) return true;
+    const me = new THREE.Mesh(geo, this.matHecke); me.receiveShadow = true; me.castShadow = !this.isMobile(); me.matrixAutoUpdate = false; g.mesh = me; this.root.add(me); return true;
+  },
   gruenStep() {
     const O = CURMAP && CURMAP.gruen, R = O ? this.gruenR() : 0, L = this.gruenT || (this.gruenT = new Map());
+    if (this.gruenNah(R ? O : null, this.G.season + this.gruenVer)) { this.gruenOffen = Math.max(1, this.gruenOffen || 0); return; }
     if (this.gruenM !== O || !R) { for (const g of L.values()) if (g.mesh) this.drop(g.mesh); L.clear(); this.gruenM = O; this.gruenOffen = 0; if (!R) return; }
     const p = this.camera.position, key = this.G.season + this.gruenVer, S = 256; let best = null, offen = 0;
     const i0 = Math.max(0, Math.floor((p.x - R) / S)), i1 = Math.floor((p.x + R) / S), j0 = Math.max(0, Math.floor((p.z - R) / S)), j1 = Math.floor((p.z + R) / S);
@@ -302,9 +325,10 @@ Object.assign(S3, {
     for (; J.i < n; J.i++) {
       const q = J.i < nh ? T.h[J.i] : T.b[J.i - nh], x = q[0], z = q[1], h1 = hash01(Math.round(x * 2), Math.round(z * 2), 71), h2 = hash01(Math.round(x * 2), Math.round(z * 2), 72);
       if ((this.ortFrei && !this.ortFrei(x, z)) || !sportFrei(x, z) || gartenHier(x, z)) continue;
-      const F = winter ? (h1 < (J.i < nh ? 0.55 : 0.3) ? ORT.heckeWinter[0] : ORT.heckeWinter[1]) : ORT.hecke[Math.floor(h1 * ORT.hecke.length)];
+      const hr = J.i < nh ? hash01(Math.floor(x / 16), Math.floor(z / 16), 75) : h1; // Hecken: eine Sorte je Grundstück statt je Stück
+      const F = winter ? (hr < (J.i < nh ? 0.55 : 0.3) ? ORT.heckeWinter[0] : ORT.heckeWinter[1]) : ORT.hecke[Math.floor(hr * ORT.hecke.length)];
       if (winter && J.i >= nh && F === ORT.heckeWinter[1] && q[2] < 1) continue; // kleine kahle Sträucher verschwinden im Schnee
-      if (J.i < nh) this.heckeBau(B, q, F, h2); else this.buschBau(B, q, F, h1, h2);
+      if (J.nah) { if (J.i < nh) this.heckeNah(B, q, F, h2); else this.buschNah(B, q, F, h1, h2); } else if (J.i < nh) this.heckeBau(B, q, F, h2); else this.buschBau(B, q, F, h1, h2);
       if ((J.i & 7) === 7 && performance.now() > until) { J.i++; return J.i >= n; }
     }
     return true;
@@ -314,26 +338,75 @@ Object.assign(S3, {
     h = Math.max(0.7, h); let alt = null;
     for (let i = 0; i <= n; i++) {
       const u = (i / n - 0.5) * l, cx = x + dx * u, cz = z + dz * u, y = this.groundH(cx, cz) - 0.08, R = [], ende = i === 0 || i === n ? 0.82 : 1;
-      for (let k = 0; k < 6; k++) { const j = hash01(Math.round(cx * 7), Math.round(cz * 7) + k, 73) - 0.5, b = P[k][0] * w * ende * (1 + j * 0.24), t = P[k][1] * h * (ende < 1 ? 0.93 : 1) * (1 + j * 0.12); R.push(B.v(cx - dz * b, y + t, cz + dx * b, -dz * N[k][0], N[k][1], dx * N[k][0], F, K[k] * (0.94 + h2 * 0.12 + j * 0.16), k === 2 || k === 3 ? 0.85 : k === 1 || k === 4 ? 0.15 : 0, u + x, k === 2 || k === 3 ? P[k][0] * w : t)); }
-      if (alt) for (let k = 0; k < 5; k++) B.q(alt[k], R[k], R[k + 1], alt[k + 1]);
-      if (i === 0) for (let k = 1; k < 5; k++) B.t(R[0], R[k], R[k + 1]); if (i === n) for (let k = 1; k < 5; k++) B.t(R[0], R[k + 1], R[k]);
+      for (let k = 0; k < 6; k++) { const j = hash01(Math.round(cx * 7), Math.round(cz * 7) + k, 73) - 0.5, b = P[k][0] * w * ende * (0.94 + j * 0.12), t = P[k][1] * h * (ende < 1 ? 0.9 : 0.96) * (1 + j * 0.06); R.push(B.v(cx - dz * b, y + t, cz + dx * b, -dz * N[k][0], N[k][1], dx * N[k][0], F, K[k] * (0.94 + h2 * 0.12 + j * 0.16), k === 2 || k === 3 ? 0.85 : k === 1 || k === 4 ? 0.15 : 0, u + x, k === 2 || k === 3 ? P[k][0] * w : t)); }
+      if (alt) for (let k = 0; k < 5; k++) B.q(alt[k], alt[k + 1], R[k + 1], R[k]);
+      if (i === 0) B.kappe(R, true); if (i === n) B.kappe(R);
       alt = R;
     }
+  },
+  // Hecke von nah: alle 60 cm ein Querschnitt mit zusammenhängenden Buckeln, die Enden laufen rund zu
+  heckeNah(B, [x, z, l, w, h, a], F, h2) {
+    const dx = Math.cos(a), dz = Math.sin(a), n = Math.max(2, Math.round(l / 0.6)), nk = HECKE_Q.length, U = [[-l / 2 - 0.42, 0.5], [-l / 2 - 0.24, 0.8]];
+    for (let i = 0; i <= n; i++) U.push([(i / n - 0.5) * l, 1]); U.push([l / 2 + 0.24, 0.8], [l / 2 + 0.42, 0.5]);
+    h = Math.max(0.7, h); let alt = null; const ton = 0.94 + h2 * 0.12, nu = U.length;
+    for (let i = 0; i < nu; i++) {
+      const [u, g] = U[i], cx = x + dx * u, cz = z + dz * u, y = this.groundH(cx, cz) - 0.08, R = [], e = i < 2 ? i - 2 : i > nu - 3 ? i - nu + 3 : 0;
+      for (let k = 0; k < nk; k++) {
+        const [o, t, no, ny] = HECKE_Q[k], b0 = o * w * g, y0 = t * h * (0.72 + 0.28 * g), f = gruenBuckel(cx - dz * b0, y + y0, cz + dx * b0), v = t ? 0.05 + 0.2 * f : 0.05, L = Math.hypot(no, ny, e * 0.7) || 1, na = e * 0.7 / L;
+        const X = -dz * no / L + dx * na, Z = dx * no / L + dz * na, Y = ny / L;
+        R.push(B.v(cx - dz * b0 + X * v, y + y0 + Y * v, cz + dx * b0 + Z * v, X, Y + 0.08, Z, F, (0.5 + 0.62 * Math.min(1, t * 1.15)) * ton * (0.74 + 0.42 * f), ny > 0.9 ? 0.9 : ny > 0.5 ? 0.74 : ny > 0.1 ? 0.3 : 0, 0, 0));
+      }
+      if (alt) for (let k = 0; k < nk - 1; k++) B.q(alt[k], alt[k + 1], R[k + 1], R[k]);
+      if (!i) B.kappe(R, true); if (i === nu - 1) B.kappe(R);
+      if (alt && !this.isMobile()) for (let k = 1; k < nk - 2; k++) for (let m = k > 2 && k < 7 ? 3 : 1; m--;) { const q = hash01(Math.round(cx * 9) + k, Math.round(cz * 9) + m * 50, 81); B.bueschel(m & 1 ? alt[k] : R[k], m & 1 ? R[k + 1] : alt[k + 1], (q * 7.3) % 1, q); }
+      alt = R;
+    }
+  },
+  // Busch von nah: bucklige Kuppel aus fünf Ringen
+  buschNah(B, [x, z, r, h], F, h1, h2) {
+    r = Math.max(0.45, r * 1.05); h = clamp(h, 0.6, 2.8); if (this.G.season === 'winter' && F === ORT.heckeWinter[1]) { r *= 0.72; h *= 0.8; }
+    const y = this.groundH(x, z) - 0.08, n = r > 1 ? 12 : 9, ton = 0.9 + h2 * 0.2, mob = this.isMobile(); let alt = null;
+    for (const [q, t, ny] of [[0.86, 0, 0], [1.1, 0.24, 0], [1.14, 0.5, 0.15], [0.97, 0.76, 0.6], [0.56, 0.98, 1.4]]) {
+      const R = []; for (let i = 0; i < n; i++) {
+        const a = (i + t) / n * 6.283 + h1 * 6, ca = Math.cos(a), sa = Math.sin(a), rr = r * q * (0.98 + 0.08 * Math.sin(a * 2 + h2 * 9)), f = gruenBuckel(x + ca * rr, y + h * t, z + sa * rr), v = t ? 0.03 + 0.24 * f : 0;
+        R.push(B.v(x + ca * (rr + v), y + h * t + (ny > 0.3 ? v : 0), z + sa * (rr + v), ca, ny + 0.08, sa, F, (0.52 + 0.6 * t) * ton * (0.74 + 0.42 * f), ny > 1 ? 0.85 : ny > 0.3 ? 0.5 : 0, 0, 0));
+      }
+      if (alt) for (let i = 0; i < n; i++) { const j = (i + 1) % n; B.t(alt[i], R[i], alt[j]); B.t(alt[j], R[i], R[j]); }
+      if (alt && !mob) for (let i = 0; i < n; i++) for (let m = 2; m--;) { const g = hash01(Math.round(x * 9) + i, Math.round(z * 9) + m * 50, Math.round(t * 50)); B.bueschel(m ? alt[i] : alt[(i + 1) % n], m ? R[(i + 1) % n] : R[i], (g * 7.3) % 1, g); }
+      alt = R;
+    }
+    const o = B.v(x, y + h * 1.1, z, 0, 1, 0, F, 1.12 * ton, 0.9, 0, 0); for (let i = 0; i < n; i++) B.t(alt[i], o, alt[(i + 1) % n]); if (!mob) for (let i = 0; i < n; i++) B.bueschel(alt[i], o, (i * 0.37 + h1) % 1, (i * 0.61 + h2) % 1);
   },
   // Busch: Halbkugel mit Buckeln (6 Ecken, zwei Ringe und die Kuppe)
   buschBau(B, [x, z, r, h], F, h1, h2) {
     r = Math.max(0.45, r * 1.05); h = clamp(h, 0.6, 2.8); if (this.G.season === 'winter' && F === ORT.heckeWinter[1]) { r *= 0.72; h *= 0.8; }
     const y = this.groundH(x, z) - 0.08, n = 6, R = [[], []];
-    for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) { const a = (i + k * 0.5) / n * 6.283 + h1 * 6, j = 0.85 + hash01(i, k, Math.round(x * 5) + 74) * 0.35, rr = r * (k ? 0.78 : 1) * j, ca = Math.cos(a), sa = Math.sin(a); R[k].push(B.v(x + ca * rr, y + (k ? h * 0.72 * j : h * 0.2), z + sa * rr, ca, k ? 0.9 : 0.1, sa, F, (k ? 0.98 : 0.6) * (0.9 + h2 * 0.2), k ? 0.75 : 0, ca * rr + sa * rr, k ? h * 0.8 + rr : h * 0.2)); }
+    for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) { const a = (i + k * 0.5) / n * 6.283 + h1 * 6, j = 0.8 + hash01(i, k, Math.round(x * 5) + 74) * 0.2, rr = r * (k ? 0.78 : 1) * j, ca = Math.cos(a), sa = Math.sin(a); R[k].push(B.v(x + ca * rr, y + (k ? h * 0.72 * j : h * 0.2), z + sa * rr, ca, k ? 0.9 : 0.1, sa, F, (k ? 0.98 : 0.6) * (0.9 + h2 * 0.2), k ? 0.75 : 0, ca * rr + sa * rr, k ? h * 0.8 + rr : h * 0.2)); }
     const o = B.v(x, y + h, z, 0, 1, 0, F, 1.12, 0.9, 0, h * 1.6);
     for (let i = 0; i < n; i++) { const i2 = (i + 1) % n; B.t(R[0][i], R[1][i], R[0][i2]); B.t(R[0][i2], R[1][i], R[1][i2]); B.t(R[1][i], o, R[1][i2]); }
   },
 });
+const GRUEN_S = 32; // Kachel der nahen Hecken in Metern (Teiler von 256)
+// Querschnitt der nahen Hecke: quer (Teil der Breite), Höhe (Teil), Normale quer und hoch
+const HECKE_Q = [[-0.48, 0, -1, 0], [-0.54, 0.28, -1, 0], [-0.54, 0.56, -1, 0.06], [-0.5, 0.82, -0.9, 0.4], [-0.36, 0.98, -0.5, 0.85], [0, 1.02, 0, 1], [0.36, 0.98, 0.5, 0.85], [0.5, 0.82, 0.9, 0.4], [0.54, 0.56, 1, 0.06], [0.54, 0.28, 1, 0], [0.48, 0, 1, 0]];
+// Buckel im Laub, 0…1, aus der Weltlage: benachbarte Hecken gehen ohne Absatz ineinander über
+const gruenBuckel = (x, y, z) => 0.5 + 0.5 * Math.sin(x * 4.1 + 1.4 * Math.sin(z * 2.7 + y * 2.1)) * Math.sin(z * 4.6 + y * 2.3 + 1.2 * Math.sin(x * 2.3 - y * 1.7));
 // geparktes Auto, sparsam (rund 150 Dreiecke): Lack wird je Auto eingefärbt; Fenster, Räder und Lichter fest
 // Netzbauer für Hecken und Büsche (Attribute wie TB in models.js)
 class Gruen {
   constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.f = []; this.i = []; }
   v(x, y, z, nx, ny, nz, F, k, snow, fu, fv) { const l = Math.hypot(nx, ny, nz) || 1; this.p.push(x, y, z); this.n.push(nx / l, ny / l, nz / l); this.c.push(F[0] * k, F[1] * k, F[2] * k); this.s.push(snow); this.f.push(fu % 64, fv % 64, 2); return this.p.length / 3 - 1; }
+  // kleines Blattbüschel zwischen den Eckpunkten a und b (Anteil f): schräge Fläche, deren Rand der Shader nach dem Blattmuster
+  // ausschneidet (aFol.z = 3, aFol.xy = Lage −1…1). Farbe und Schnee wie die Hülle dort, damit es mit ihr verschmilzt
+  bueschel(a, b, f, s, gr = 1) {
+    const p = this.p, n = this.n, c = this.c, m = (A, i) => A[a * 3 + i] * (1 - f) + A[b * 3 + i] * f, nx = m(n, 0), ny = m(n, 1), nz = m(n, 2), w = s * 6.283, g = (0.08 + 0.06 * ((s * 13.7) % 1)) * gr;
+    const l = Math.hypot(nx, nz), tx = l > 0.2 ? -nz / l : 1, tz = l > 0.2 ? nx / l : 0, ux = -ny * tz, uy = nz * -tx + nx * tz, uz = ny * tx, ca = Math.cos(w), sa = Math.sin(w), k = 0.82 + 0.36 * ((s * 29.3) % 1), q = [];
+    const vx = tx * ca + ux * sa, vy = uy * sa, vz = tz * ca + uz * sa, wx = -tx * sa + ux * ca, wy = uy * ca, wz = -tz * sa + uz * ca, F = [m(c, 0), m(c, 1), m(c, 2)], sn = this.s[a] * (1 - f) + this.s[b] * f;
+    for (const [e, d] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const o = (0.25 + d * 0.55) * g; const i = this.v(m(p, 0) + (vx * e + wx * d * 0.8) * g + nx * o, m(p, 1) + (vy * e + wy * d * 0.8) * g + ny * o, m(p, 2) + (vz * e + wz * d * 0.8) * g + nz * o, nx, ny, nz, F, k * (d > 0 ? 1.1 : 0.85), sn, 0, 0); this.f[i * 3] = e; this.f[i * 3 + 1] = d; this.f[i * 3 + 2] = 3; q.push(i); }
+    this.q(q[0], q[1], q[2], q[3]); this.q(q[3], q[2], q[1], q[0]);
+  }
+  // Stirnseite eines Querschnitts in waagrechten Streifen (als Fächer zöge sich der Schnee von oben keilförmig herunter)
+  kappe(R, um) { for (let k = 0, m = R.length - 1; k < m - 1; k++, m--) { const Q = [R[k], R[k + 1], R[m - 1], R[m]]; if (um) Q.reverse(); if (k + 1 === m - 1) this.t(Q[0], Q[1], Q[3]); else this.q(...Q); } }
   t(a, b, c) { this.i.push(a, b, c); }
   q(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
   build() {

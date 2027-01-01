@@ -85,7 +85,7 @@ const KLEIN_LICHT = { ab: 34, alt: [6595, 5815, 175], teller: [2830, 4940, 330],
 
 // Bauhilfe: alles in Metern um den Fuß des Gegenstands, Vorderseite +z
 class Klein {
-  constructor() { this.B = new GB(); this.W = new GB(); this.F = new GB(); this.M = new THREE.Matrix4(); this.f = 1; }
+  constructor() { this.B = new GB(); this.B.gr = null; this.W = new GB(); this.F = new GB(); this.M = new THREE.Matrix4(); this.f = 1; }
   an(x, y, z, ry, f = 1) { this.M.makeRotationY(ry); if (f !== 1) this.M.scale(_kv.set(f, f, f)); this.M.setPosition(x, y, z); return this; }
   geo(g, c, m, x, y, z, rx, ry, rz, G = this.B) { G.mt(m); G.add(g, c, this.M.clone().multiply(G.mat(x, y, z, ry, rx, rz))); G.mt(MT.PLAIN); return this; }
   bx(w, h, d, x, y, z, c, m = MT.PLAIN, rx = 0, ry = 0, rz = 0) { return this.geo(new THREE.BoxGeometry(w, h, d), c, m, x, y + h / 2, z, rx, ry, rz); }
@@ -393,15 +393,16 @@ Object.assign(S3, {
     }
     this.kleinOffen = !!best; if (!best) return;
     // mindestens gut 1 ms je Bild: sonst kommt nach einem Wechsel der Jahreszeit, wenn alles nachlädt, nur ein Stück je Bild dazu
-    const g = best.g, T = best.T, until = Math.max(this.bgUntil(2.5), performance.now() + 1.2); if (!g.job || g.job.key !== best.key) g.job = { key: best.key, i: 0, k: new Klein() }; gartenGrob = !!best.grob;
+    const g = best.g, T = best.T, until = Math.max(this.bgUntil(2.5), performance.now() + 1.2); if (!g.job || g.job.key !== best.key) { g.job = { key: best.key, i: 0, k: new Klein() }; g.job.k.B.gr = new Gruen(); } gartenGrob = !!best.grob;
     for (const J = g.job; J.i < T.length; J.i++) {
       if (J.i && performance.now() > until) return;
       const e = T[J.i], [x, z, ry] = this.kleinOrt(e), h = hash01(Math.round(x), Math.round(z), 91); if (!(e[0] === 'garten' || this.kleinFrei(x, z, e[0] === 'laterne' ? 0.3 : 0.1)) || (e[0] !== 'pavillon' && inLake(x, z))) continue;
       J.k.an(x, this.groundH(x, z) - 0.03, z, ry); KLEIN_BAU[e[0]](J.k, h, e[3], x, z, ry);
     }
     if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new THREE.Group()); g.key = best.key; g.job = null;
+    const laub = k.B.gr.build(); if (laub) { const m = new THREE.Mesh(laub, this.matHecke); m.castShadow = !this.isMobile(); m.receiveShadow = true; grp.add(m); }
     if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); } if (!k.W.empty) grp.add(new THREE.Mesh(k.W.build(), this.matWin)); if (!k.F.empty) { const m = new THREE.Mesh(k.F.build(), this.matBelag); m.receiveShadow = true; grp.add(m); }
-    grp.updateMatrixWorld(true); grp.traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true; for (const m of grp.children) this.feinSort(m, 0.8);
+    grp.updateMatrixWorld(true); grp.traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true; for (const m of grp.children) if (m.material !== this.matHecke) this.feinSort(m, 0.8);
   },
   // Großes: Masten, Leitungen, Bahnbrücken und Turm; neu, wenn sich Gelände oder Gebautes ändert (syncAll)
   kleinFern() {

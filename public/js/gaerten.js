@@ -165,18 +165,18 @@ const GARTEN2 = {
 };
 for (const k in GARTEN2) GARTEN[k] = (GARTEN[k] || []).concat(GARTEN2[k]);
 // Belag: Farbe, Muster, Höhe über dem Boden, Farbe der Kante (0 = keine)
-const GARTEN_BELAG = { p: [0x9b9ea3, 'PFLASTER', 0.09, 0], a: [0x63666c, 'PFLASTER', 0.09, 0], h: [0xb2b2b0, 'PFLASTER', 0.1, 0], g: [0x8b8b8b, 'PFLASTER', 0.09, 0], k: [0x74787f, 'SPLITT', 0.09, 0xa3a3a0], w: [0xd3d3d0, 'SPLITT', 0.09, 0xb5b3ad], m: [0x5e4a40, 'SPLITT', 0.08, 0], r: [0x626f3a, 'SPLITT', 0.08, 0], t: [0x9c7468, 'PFLASTER', 0.09, 0], c: [0xb3a08c, 'PFLASTER', 0.09, 0] };
+const GARTEN_BELAG = { p: [0x9b9ea3, 'PFLASTER', 0.09, 0], a: [0x63666c, 'PFLASTER', 0.09, 0], h: [0xb2b2b0, 'PFLASTER', 0.1, 0], g: [0x8b8b8b, 'PFLASTER', 0.09, 0], k: [0x74787f, 'SPLITT', 0.09, 0xa3a3a0], w: [0xd3d3d0, 'SPLITT', 0.09, 0xb5b3ad], m: [0x5e4a40, 'SPLITT', 0.08, 0], r: [0x626f3a, 'SPLITT', 0.08, 0], t: [0x937b70, 'PFLASTER', 0.09, 0], c: [0xb3a08c, 'PFLASTER', 0.09, 0] };
 let gartenGrob = false; // Fernstufe bauen: ohne Blätter, gröbere Ballen, weniger Halme, Stäbe und Steine (kleinStep)
 const GARTEN_S = 64; // Kantenlänge der Kacheln mit Vorgärten
-const GARTEN_LAUB = { g: 0x64753f, d: 0x64474c, y: 0x7c8049, h: 0x6d7b49, i: 0x50663a, s: 0x64723f, n: 0x5f7a6c, kugel: 0x757f44, t: 0x67723c, b: 0x757742, r: 0x6d5344 };
-const GARTEN_GRAS = { g: [0x8fa85a, 0xb3bd78], r: [0x93a068, 0xd9a2a8], s: [0xb5ab6c, 0xe2cf9a] };
+const GARTEN_LAUB = { g: 0x5f6d43, d: 0x5e4247, y: 0x6f744b, h: 0x6d7b49, i: 0x4d6040, s: 0x64723f, n: 0x5f7a6c, kugel: 0x757f44, t: 0x67723c, b: 0x757742, r: 0x6d5344, l: 0x4c5a3c };
+const GARTEN_GRAS = { f: [0x8f9a5c, 0xe3d0ac], g: [0x8fa85a, 0xb3bd78], r: [0x93a068, 0xd9a2a8], s: [0xb5ab6c, 0xe2cf9a] };
 
 // liegt die Stelle in der Zone, deren Grün hier steht?
 const gartenHier = (() => {
   let M = null, Z = null, B = null;
   return (x, z) => {
-    if (M !== CURMAP) { M = CURMAP; Z = null; if (M && (M.id === 'donautal' || M.id === 'fridingen')) { const um = M.id === 'donautal' ? (q) => q : friUm; Z = GARTEN.zone.map(([a, b, c, d]) => [...um([a, b]), ...um([c, d])]); const X = Z.flatMap((q) => [q[0], q[2]]), Y = Z.flatMap((q) => [q[1], q[3]]), r = GARTEN.breit; B = [Math.min(...X) - r, Math.max(...X) + r, Math.min(...Y) - r, Math.max(...Y) + r]; } }
-    return !!Z && x > B[0] && x < B[1] && z > B[2] && z < B[3] && Z.some((s) => distSeg(x, z, s[0], s[1], s[2], s[3])[0] < GARTEN.breit);
+    if (M !== CURMAP) { M = CURMAP; Z = null; if (M && (M.id === 'donautal' || M.id === 'fridingen')) { const um = M.id === 'donautal' ? (q) => q : friUm; Z = GARTEN.zone.map(([a, b, c, d, r]) => [...um([a, b]), ...um([c, d]), r || GARTEN.breit]); const X = Z.flatMap((q) => [q[0], q[2]]), Y = Z.flatMap((q) => [q[1], q[3]]), r = GARTEN.breit; B = [Math.min(...X) - r, Math.max(...X) + r, Math.min(...Y) - r, Math.max(...Y) + r]; } }
+    return !!Z && x > B[0] && x < B[1] && z > B[2] && z < B[3] && Z.some((s) => distSeg(x, z, s[0], s[1], s[2], s[3])[0] < s[4]);
   };
 })();
 // alle Stücke als Einträge für die Kacheln von kleines.js: [x, z, { a: Art, q: Eintrag mit umgerechneten Punkten }]
@@ -203,15 +203,27 @@ function gartenRaute(B, P, N, c, m = MT.LAUB) {
 const gartenTon = (c, k) => [16, 8, 0].reduce((o, i) => o | Math.min(255, Math.round((c >> i & 255) * k)) << i, 0);
 // Laubkörper um eine senkrechte Achse: Umriss [[Halbmesser, Höhe] …] von unten nach oben, unregelmäßig, unten dunkler
 function gartenLaub(B, x, y, z, U, c, { n = 9, j = 0.16, m = MT.LAUB } = {}) {
+  if (B.gr && m === MT.LAUB) return gartenLaubNetz(B.gr, x, y, z, U, c, n, j);
   if (gartenGrob) { n = Math.max(5, Math.round(n * 0.65)); if (U.length > 5) U = U.filter((_, i) => i % 2 === 0); }
   const R = U.map(([r, h], i) => Array.from({ length: n }, (_, k) => { const a = (k + i * 0.5) / n * 6.2832, f = 1 + (hash01(k + 3, i + 5, Math.round((x + z) * 10) & 1023) - 0.5) * 2 * j; return [x + Math.cos(a) * r * f, y + h + (f - 1) * r * 0.5, z + Math.sin(a) * r * f]; }));
   const h0 = U[0][1], hh = U[U.length - 1][1] - h0 || 1, N = U.map(([r, h], i) => { const a = U[Math.max(0, i - 1)], b = U[Math.min(U.length - 1, i + 1)], dr = b[0] - a[0], dh = b[1] - a[1], l = Math.hypot(dr, dh) || 1; return [dh / l, -dr / l]; }), F = U.map(([, h]) => gartenTon(c, 0.6 + 0.5 * Math.sqrt(Math.max(0, (h - h0) / hh))));
   const v = (i, k) => { const a = (k % n + i * 0.5) / n * 6.2832; gartenEcke(B, R[i][k % n], [Math.cos(a) * N[i][0], N[i][1], Math.sin(a) * N[i][0]], F[i], m); };
   for (let i = 0; i < U.length - 1; i++) for (let k = 0; k < n; k++) { v(i, k); v(i + 1, k); v(i, k + 1); v(i, k + 1); v(i + 1, k); v(i + 1, k + 1); }
 }
+// dasselbe als buckliges Netz mit Blattbüscheln wie die Hecken (Gruen in boden.js, S3.matHecke): so sieht es von nah nach Laub aus und nicht nach Stein
+function gartenLaubNetz(G, x, y, z, U, c, n, j) {
+  _col.set(c); const sa = 1.12, me = (_col.r + _col.g + _col.b) / 3, F = [_col.r, _col.g, _col.b].map((v) => Math.max(0.008, me + (v - me) * sa) * 0.8), grob = gartenGrob, mob = S3.isMobile(), R0 = Math.max(...U.map((u) => u[0])), h0 = U[0][1], hh = U[U.length - 1][1] - h0 || 1, hz = Math.round((x + z) * 10) & 1023;
+  n = grob ? Math.max(5, Math.round(n * 0.65)) : clamp(Math.round(5 + R0 * 6), 7, 13); if (grob && U.length > 5) U = U.filter((_, i) => i % 2 === 0); const bu = Math.min(0.28, R0 * 0.34); let alt = null;
+  U.forEach(([r, h], i) => {
+    const a = U[Math.max(0, i - 1)], b = U[Math.min(U.length - 1, i + 1)], dr = b[0] - a[0], dh = b[1] - a[1], l = Math.hypot(dr, dh) || 1, nr = dh / l, ny = -dr / l, t = (h - h0) / hh, R = [];
+    for (let k = 0; k < n; k++) { const w = (k + i * 0.5) / n * 6.2832, ca = Math.cos(w), si = Math.sin(w), q = r * (1 + (hash01(k + 3, i + 5, hz) - 0.5) * j), f = gruenBuckel(x + ca * q, y + h, z + si * q), v = r > 0.1 ? (f - 0.35) * bu : 0; R.push(G.v(x + ca * (q + v * Math.abs(nr)), y + h + v * ny, z + si * (q + v * Math.abs(nr)), ca * nr, ny, si * nr, F, (0.5 + 0.62 * Math.sqrt(Math.max(0, t))) * (0.72 + 0.46 * f), ny > 0.75 ? 0.85 : ny > 0.25 ? 0.5 : 0, 0, 0)); }
+    if (alt) for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; G.t(alt[k], R[k], alt[k2]); G.t(alt[k2], R[k], R[k2]); if (!grob && !mob) for (let m = R0 > 0.5 ? 2 : 1; m--;) { const g = hash01(hz + k, i * 9 + m * 40, 83); G.bueschel(m ? alt[k2] : alt[k], m ? R[k] : R[k2], (g * 7.3) % 1, g, 1.35 + Math.min(1, R0 * 0.45)); } }
+    alt = R;
+  });
+}
 // Blätter: kleine schräg gestellte Rauten rings um den Laubkörper, sie brechen den glatten Umriss auf; n Stück, s Größe
 function gartenBlatt(B, x, y, z, r, h, c, n, s = 0.13) {
-  if (gartenGrob || S3.isMobile()) return; n = Math.round(n * 0.62); s *= 1.15; // auf Handys nur der Laubkörper
+  if (B.gr || gartenGrob || S3.isMobile()) return; n = Math.round(n * 0.62); s *= 1.15; // auf Handys nur der Laubkörper
   for (let i = 0; i < n; i++) {
     const a = i * 2.39996, t = (i + 0.5) / n, u = hash01(i, Math.round(x * 7) & 1023, 31), w = hash01(i, Math.round(z * 7) & 1023, 37), q = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t * 1.9 - 0.85), 2.4)), 0.5) * r * (0.95 + u * 0.16), ca = Math.cos(a), sa = Math.sin(a), p = [x + ca * q, y + h * (0.04 + t * 0.9), z + sa * q];
     const e = [ca, (t - 0.3) * 1.3, sa], l = Math.hypot(...e), N = e.map((v) => v / l), g = s * (0.7 + w * 0.7), k = (w - 0.5) * 2, T = [-sa * g + ca * g * 0.4 * k, g * 0.5 * k, ca * g + sa * g * 0.4 * k], V = [ca * g * 0.75, g * (0.75 - u * 0.9), sa * g * 0.75], f = gartenTon(c, 0.62 + 0.55 * t + (u - 0.5) * 0.4);
@@ -299,7 +311,7 @@ const GARTEN_BAU = {
     const y = S.groundH(x, z) - 0.05, wi = S.G.season === 'winter', kahl = wi && 'gdyh'.includes(art), c = kahl ? 0x7d6a58 : GARTEN_LAUB[art], u = hash01(Math.round(x * 3), Math.round(z * 3), 21); if (kahl) { h *= 0.85; r *= 0.8; }
     if (art === 'n') { k.an(x, y, z, 0); k.cy(0.1, 0.16, 1.2, 7, 0, 0, 0, 0x6b5a48); for (let i = 0; i < 9; i++) { const t = i / 9, a = r * (1 - t * 0.9); gartenLaub(k.B, x, y + 0.5 + t * h * 0.9, z, [[a, 0], [a * 0.9, h * 0.03], [a * 0.45, h * 0.12], [0.03, h * 0.17]], gartenTon(c, 0.9 + (i % 2) * 0.15), { n: 11, j: 0.22 }); } return; }
     if (art === 's' || (art === 'i' && h > 1.2)) { gartenLaub(k.B, x, y, z, [[r * 0.6, 0], [r, h * 0.16], [r * 0.95, h * 0.45], [r * 0.6, h * 0.78], [0.03, h]], gartenTon(c, 0.92 + u * 0.16), { n: 8 }); gartenBlatt(k.B, x, y, z, r * 0.92, h * 0.9, c, Math.round(50 + h * 22), 0.055); return; }
-    if (h > 3) { for (let i = 0; i < 5; i++) k.an(x, y, z, i * 1.3).st([0, 0, 0], [0.35, h * 0.5, 0.1], 0.03, 0x6b5a48); for (let i = 0; i < 11; i++) { const a = i * 2.4, t = i / 11, q = r * (0.75 - Math.abs(t - 0.35) * 0.7); gartenLaub(k.B, x + Math.cos(a) * q, y + 0.35 + t * h * 0.72, z + Math.sin(a) * q, gartenKugel(r * 0.55, h * 0.26), gartenTon(c, 0.85 + t * 0.3), { n: 8, j: 0.24 }); } gartenBlatt(k.B, x, y + 0.4, z, r * 1.08, h * 0.92, c, 560, 0.11); return; }
+    if (h > 3) { for (let i = 0; i < 5; i++) k.an(x, y, z, i * 1.3).st([0, 0, 0], [0.35, h * 0.5, 0.1], 0.03, 0x6b5a48); for (let i = 0; i < 11; i++) { const a = i * 2.4, t = i / 11, e = h > r * 2.4 ? 0.5 : 1, q = r * (0.75 - Math.abs(t - 0.35) * 0.7) * e; gartenLaub(k.B, x + Math.cos(a) * q, y + 0.35 + t * h * 0.72, z + Math.sin(a) * q, gartenKugel(r * (e < 1 ? 0.78 - t * 0.2 : 0.6), h * 0.28), gartenTon(c, 0.85 + t * 0.3), { n: 8, j: 0.24 }); } gartenBlatt(k.B, x, y + 0.4, z, r * 1.08, h * 0.92, c, 560, 0.11); return; }
     gartenLaub(k.B, x, y, z, gartenKugel(r * 0.95, h * 0.94), gartenTon(c, 0.92 + u * 0.16), { n: 9, j: art === 'i' ? 0.05 : 0.2 }); gartenBlatt(k.B, x, y, z, r, h, c, Math.round(clamp(r * h * 150, 30, 190)), art === 'i' ? 0.035 : 0.045 + r * 0.04); if (art === 'i' || h < 0.75) return;
     for (let i = 0; i < 4; i++) { const a = i * 1.57 + u * 3, q = r * 0.5; gartenLaub(k.B, x + Math.cos(a) * q, y + h * (0.12 + 0.12 * i % 0.4), z + Math.sin(a) * q, gartenKugel(r * 0.55, h * 0.66), gartenTon(c, 0.88 + i * 0.07), { n: 7, j: 0.22 }); }
     if (art === 'h' && !wi) for (let i = 0; i < 11; i++) { const a = i * 2.4, t = 0.35 + (i % 4) * 0.19, q = r * Math.sqrt(1 - (t - 0.4) ** 2) * 0.98; gartenLaub(k.B, x + Math.cos(a) * q, y + h * t, z + Math.sin(a) * q, gartenKugel(0.13, 0.2), 0xe9e3cd, { n: 5, m: MT.PLAIN }); }
@@ -312,7 +324,7 @@ const GARTEN_BAU = {
       if (art !== 'g' && i % 2 === 0) gartenLaub(B, x + dx * w * 0.62, y + hh * 0.93, z + dz * w * 0.62, [[0.012, 0], [0.018 + h * 0.009, h * 0.07], [0.006, h * 0.19]], gartenTon(f, 0.82 + 0.3 * hash01(i, 9, 2)), { n: 4, m: MT.PLAIN });
     }
   },
-  findling(k, S, [x, z, a]) { k.an(x, S.groundH(x, z), z, x); k.fels(a, 0, a * 0.3, 0, 0.7, 0xb4b1a8); },
+  findling(k, S, [x, z, a]) { k.an(x, S.groundH(x, z), z, x); k.fels(a * 0.85, 0, a * 0.24, 0, 0.7, 0xa3a097); },
   bank(k, S, [x, z, ry, c]) {
     k.an(x, S.groundH(x, z) + 0.05, z, ry); for (let i = 0; i < 4; i++) k.bx(1.6, 0.035, 0.09, 0, 0.42, -0.16 + i * 0.115, c, MT.BOARD); for (let i = 0; i < 3; i++) k.bx(1.6, 0.09, 0.03, 0, 0.55 + i * 0.13, -0.24 - i * 0.03, c, MT.BOARD);
     for (const s of [-0.72, 0.72]) { k.bx(0.06, 0.44, 0.06, s, 0, 0.18, c); k.bx(0.06, 0.92, 0.06, s, 0, -0.22, c, MT.PLAIN, -0.1); k.bx(0.06, 0.05, 0.46, s, 0.62, -0.02, c); }
@@ -321,8 +333,16 @@ const GARTEN_BAU = {
   trog(k, S, [x, z, ry]) { const y = S.groundH(x, z); k.an(x, y, z, ry); k.bx(0.55, 0.62, 1.7, 0, -0.05, 0, 0x55595f); k.bx(0.47, 0.02, 1.6, 0, 0.565, 0, 0x4a3a30); for (const d of [-0.5, 0, 0.5]) { const a = [x + Math.sin(ry) * d, z + Math.cos(ry) * d]; for (let i = 0; i < 9; i++) { const w = i * 2.4; k.an(a[0], y + 0.55, a[1], w).st([0, 0, 0], [0.16 + 0.02 * i, 0.55 + 0.05 * (i % 4), 0], 0.012, i % 2 ? 0xb4503c : 0x8a3f3a, MT.PLAIN, 3); } } },
   hydrant(k, S, [x, z]) { k.an(x, S.groundH(x, z), z, 0); k.cy(0.09, 0.1, 0.75, 8, 0, 0, 0, 0xc23a30); k.cy(0.12, 0.12, 0.12, 8, 0, 0.75, 0, 0xc23a30); k.bx(0.38, 0.1, 0.1, 0, 0.55, 0, 0xb5bcc0); },
   pumpe(k, S, [x, z]) { k.an(x, S.groundH(x, z), z, 0.4); k.cy(0.27, 0.23, 0.42, 10, 0, 0, 0, 0x5a4030, MT.BOARD); k.cy(0.285, 0.285, 0.03, 10, 0, 0.3, 0, 0x2d3032); k.cy(0.05, 0.06, 0.7, 7, 0, 0.42, 0, 0x26292c); k.bx(0.05, 0.05, 0.25, 0, 0.9, 0.14, 0x26292c); k.bx(0.035, 0.5, 0.035, 0, 0.78, -0.13, 0x26292c, MT.PLAIN, 0.3); },
+  holz(k, S, [x, z, ry]) { // Brennholzstapel mit Plane
+    k.an(x, S.groundH(x, z), z, ry); for (let r = 0; r < 7; r++) for (let i = 0; i < (gartenGrob ? 1 : 9); i++) { const f = hash01(i, r, 41); if (gartenGrob) k.bx(1.8, 0.18, 0.9, 0, r * 0.19, 0, 0x9a7a58); else k.bx(0.18, 0.17, 0.85 + f * 0.1, (i - 4) * 0.2 + (r & 1) * 0.05, r * 0.19, 0, gartenTon(0xa88662, 0.78 + f * 0.4)); }
+    k.bx(2, 0.05, 1.05, 0, 1.34, 0, 0x4f9a9c);
+  },
+  wohnmobil(k, S, [x, z, ry]) { // Wohnmobil von der Seite, ohne Marke: Aufbau, Alkoven, Fahrerhaus, Fenster, Räder
+    k.an(x, S.groundH(x, z) + 0.05, z, ry); const w = 0xece9e0, b = 0xcfc5b0, d = 0x24282d; k.bx(5.3, 1.75, 2.2, 0.5, 0.95, 0, b, MT.PLASTER); k.bx(5.35, 0.45, 2.25, 0.5, 0.5, 0, w); k.bx(6.3, 0.35, 2.15, 0, 2.66, 0, w); k.bx(1, 0.55, 2.1, -2.6, 2.15, 0, w); k.bx(1.5, 0.95, 1.95, -2.9, 0.45, 0, w); k.bx(0.8, 0.8, 1.85, -2.5, 1.35, 0, d); k.bx(0.35, 0.3, 1.9, -3.72, 0.35, 0, 0x4a4e53);
+    for (const s of [-1, 1]) { for (const [u, l] of [[-1.3, 0.75], [0, 0.75], [1.1, 0.6], [2.2, 0.75]]) k.bx(l, 0.5, 0.04, u, 1.75, s * 1.11, d); k.bx(4.9, 0.08, 0.02, 0.5, 1.45, s * 1.11, 0x8b8272); for (const u of [-2.9, 1.9]) { k.geo(new THREE.CylinderGeometry(0.34, 0.34, 0.24, gartenGrob ? 8 : 16), 0x1d1f21, MT.PLAIN, u, 0.34, s * 0.95, Math.PI / 2, 0, 0); if (!gartenGrob) k.geo(new THREE.CylinderGeometry(0.19, 0.19, 0.26, 10), 0xb9bdc1, MT.PLAIN, u, 0.34, s * 0.95, Math.PI / 2, 0, 0); } }
+  },
   mast(k, S, [x, z]) { k.an(x, S.groundH(x, z), z, 0); k.cy(0.03, 0.045, 6.5, 6, 0, 0, 0, 0xc9cdd0); k.geo(new THREE.SphereGeometry(0.06, 7, 5), 0xc9cdd0, MT.PLAIN, 0, 6.52, 0, 0, 0, 0); },
-  tonnen(k, S, [x, z, ry, art]) { const F = { b: [0x2f4f86, 0x2f4f86], g: [0x33363a, 0xd8b22c], k: [0x33363a, 0x5b4433], s: [0x33363a, 0x33363a] }; k.an(x, S.groundH(x, z) + 0.05, z, ry); [...art].forEach((a, i) => { const u = (i - (art.length - 1) / 2) * 0.66, [c, d] = F[a]; k.bx(0.5, 0.92, 0.55, u, 0.05, 0, c); k.bx(0.58, 0.09, 0.66, u, 0.97, 0, d); k.bx(0.4, 0.06, 0.05, u, 1, -0.35, d); k.bx(0.52, 0.18, 0.18, u, 0, -0.26, 0x1c1d1f); }); },
+  tonnen(k, S, [x, z, ry, art]) { const F = { b: [0x2f4f86, 0x2f4f86], g: [0x33363a, 0xd8b22c], k: [0x33363a, 0x5b4433], s: [0x33363a, 0x33363a] }; k.an(x, S.groundH(x, z) + 0.05, z, ry); [...art].forEach((a, i) => { const u = (i - (art.length - 1) / 2) * 0.66, [c, d] = F[a] || F.s; k.bx(0.5, 0.92, 0.55, u, 0.05, 0, c); k.bx(0.58, 0.09, 0.66, u, 0.97, 0, d); k.bx(0.4, 0.06, 0.05, u, 1, -0.35, d); k.bx(0.52, 0.18, 0.18, u, 0, -0.26, 0x1c1d1f); }); },
   spielturm(k, S, [x, z, ry]) { const h = 0x9a7648; k.an(x, S.groundH(x, z), z, ry); for (const a of [-0.75, 0.75]) for (const b of [-0.75, 0.75]) k.bx(0.1, 2.9, 0.1, a, 0, b, h); k.bx(1.7, 0.08, 1.7, 0, 1.2, 0, h, MT.BOARD); for (const s of [-1, 1]) k.bx(0.05, 0.75, 1.6, s * 0.78, 1.25, 0, h, MT.BOARD); k.da(2, 1.9, 0.6, 2.75, 0x7a5a3a, MT.BOARD); k.bx(0.5, 0.05, 2.6, 0.2, 0.55, 1.85, 0x3f6f9a, MT.PLAIN, 0.48); },
   schaukel(k, S, [x, z, ry]) { const h = 0xa88656; k.an(x, S.groundH(x, z), z, ry); for (const s of [-1.6, 1.6]) for (const v of [-0.95, 0.95]) k.st([s, 0, v], [s, 2.2, 0], 0.05, h, MT.PLAIN, 5); k.bx(3.5, 0.11, 0.11, 0, 2.16, 0, h); for (const u of [-0.7, 0.7]) { for (const v of [-0.2, 0.2]) k.bx(0.015, 1.7, 0.015, u + v, 0.5, 0, 0xd0cdc4); k.bx(0.46, 0.03, 0.2, u, 0.48, 0, 0x33363a); } },
   garage(k, S, [x, z, ry, c, tor]) { // Betongarage mit Sektionaltor, von vorn gesehen nach +z

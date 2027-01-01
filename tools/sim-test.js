@@ -872,7 +872,7 @@ const HARNESS = String.raw`(() => {
       f.gap = naht(Gf);
       f.hoch = []; for (const d of Gf.decor) if (d.fh && d.y0) { // feste Nullhöhe (Kloster, Burgen): höchster Boden unter dem Haus liegt in der Nähe
         let hi = -1e9; const c = Math.cos(d.rot), q = Math.sin(d.rot); for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) hi = Math.max(hi, th(Gf, d.x + c * d.w * a / 8 - q * d.d * b / 8, d.z + q * d.w * a / 8 + c * d.d * b / 8));
-        if (hi < d.y0 - 2.5 || hi > d.y0 + (d.fh === 'iw8_f' ? 10.5 : 9)) f.hoch.push(d.fh + ' ' + (hi - d.y0).toFixed(1));
+        if (hi < d.y0 - 2.5 || hi > d.y0 + (d.fh === 'iw0_f' ? 14 : d.fh === 'iw8_f' ? 10.5 : 9)) f.hoch.push(d.fh + ' ' + (hi - d.y0).toFixed(1));
       }
       for (const k of F.list) {
         const i = k % F.nc, j = (k - i) / F.nc, q = F.r[k], g = j * MF.hn + i, sg = F.sag; if (F.cl[k] > 2) f.rock++;

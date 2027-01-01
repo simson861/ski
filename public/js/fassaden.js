@@ -4,7 +4,7 @@
 //
 // Eintrag: at = Mitten der Häuser (Karte „donautal“), die zusammen ein Haus bilden (das Kataster teilt manche). Dann
 //   w Wandfarbe, so [Höhe, Farbe] Sockel, r Umrahmung der Fenster (0 = keine), s Fensterläden, fc Rahmenfarbe, bk Balkenfarbe,
-//   gf Gefachfarbe, dg Farbe der Gaubenfront, nt Tor einer Garage daneben, rc Dachfarbe zu sd, dc Dachfarbe wie im Luftbild (blass) statt der erfassten, alle auch Garagen,
+//   dr Farbe von Dachrand, Stirnbrett und Rinnen, gf Gefachfarbe, dg Farbe der Gaubenfront, nt Tor einer Garage daneben, rc Dachfarbe zu sd, dc Dachfarbe wie im Luftbild (blass) statt der erfassten, alle auch Garagen,
 //   sd = [[längs, quer, Länge, Tiefe, Traufe −, Traufe +, First, quer? (1 oder Drehung), Gauben?, Dachfarbe?] …] Satteldächer statt der amtlichen Form (wo sie nicht
 //     stimmt); quer = 1: um 90° gedreht, sonst Winkel; Gauben [Dachseite 0/1, von, bis ab dem Ende der Fläche, Abstand vom First, Höhe, Art 0 Giebel/1 Schlepp]
 //   m = Muster der Wand (2 Bretter, 3 Stein; Zahl oder Name wie in MT, z. B. 'BOARD'), auch als letzter Wert bei so und w
@@ -784,7 +784,8 @@ function fassadeWand(Z, e, P, nn, detail) {
   if (detail) for (const q of FW) fassadeFachwerk(q, { D, e, L, d, U, hy, P, nn, qN, B, stueck: (t0, t1, y0, y1, c) => stueck(t0, t1, y0, y1, 0.125, c, MT.PLAIN) });
   // ---- Fenster, Türen, Tore
   for (const it of e.list) {
-    const q = it.q, x = (it.t === 'f' ? q[4] : q[5]) || {}, c = it.c, y = it.y;
+    const q = it.q, x = (it.t === 'f' ? q[4] : q[5]) || {}, c = it.c; let y = it.y;
+    if (it.t === 'f' && !x.v && Math.abs(e.h1 - e.h0) < 0.3) { const o = Math.min(e.h0, e.h1) - 0.34 - y - q[2]; if (o < 0) y += Math.max(-0.5, o); } // dicht unter der Traufe: sonst stünde der Rahmen durchs Dach
     const vv = (x.v || 0) + it.vor; P = vv ? (t, h, off) => P0(t, h, off + vv) : P0;
     const wahl = (k) => (x[k] !== undefined ? x[k] : k !== 'b' && k !== 'k' && S[k] !== undefined ? S[k] : D[k]);
     if (it.t === 'f') {

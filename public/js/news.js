@@ -3,6 +3,15 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.27.0', items: [
+    '🏡 Das Wohngebiet Dickenloch in Fridingen ist nachgebaut: Rund 200 Häuser am Hang haben nach Straßenbildern ihre echten Farben, Fenster, Balkone, Türen und Garagen',
+    '🪴 Davor liegen echte Vorgärten: Pflaster, Mauern, Böschungen, Hecken, Blumenbeete, Obstbäume, Thujen und Blaufichten, dazu Treppen, Zäune, Brennholz, Mülltonnen, Autos und ein Wohnmobil',
+    '🏢 Neu: das große weiße Terrassenhaus am Hang mit fünf Stufen, grauen Brüstungen, bepflanzten Terrassen und der Treppe unter Glas',
+    '🏘️ Auch der Rest von Fridingen ist Haus für Haus durchgesehen: Über 900 weitere Häuser haben nach Straßenbildern berichtigte Fassaden und eigene Vorgärten mit Pflaster, Mauern, Zäunen, Sträuchern und Bäumen',
+    '🔍 Rund 750 Häuser sind danach noch einmal neben dem Foto geprüft und nachgebessert: Fenster, Gauben, Türen, Balkone, Dachfarben und Läden sitzen jetzt genauer',
+    '🌿 Büsche und kleine Bäume in den Vorgärten haben richtiges Laub mit Blattbüscheln statt glatter Kugeln',
+    '🌳 Hecken sehen endlich wie Hecken aus: dicht, rund und buschig mit kleinen Blättern statt wie Aufsteller aus Pappe. Im Winter liegt oben eine Schneehaube',
+  ] },
   { v: '3.26.0', items: [
     '🏘️ Jetzt ist fast ganz Fridingen dran: Über 1.100 Häuser zeigen nach Straßenbildern ihre echten Farben, Fenster, Haustüren samt Treppe, Garagentore, Läden und Balkone, viele davon auf mehreren Seiten',
     '🏡 Zwei ganze Wohnstraßen in Fridingen, Unterm Risifelsen und die Bangeltstraße, sind Haus für Haus nachgebaut: Giebel, Balkone, Vordächer, Garagen und Kamine wie in echt, davor Vorgärten mit Pflaster, Bruchsteinmauern, Treppen und Zäunen, Hecken, Sträucher, Obstbäume und Gräser',
