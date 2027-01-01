@@ -245,6 +245,15 @@ canvas + .sub, .tabbody canvas { width: 100%; display: block; }
 #viewbar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #viewbar .btn { margin: 0; flex-shrink: 0; }
 body.photo #viewbar { display: none; }
+/* Landschaft prüfen (land.js): nur die Leiste unten, kein Spielstand oben */
+body.land #hud, body.land #hint, body.land #tray, body.land #sheet { display: none !important; }
+body.land #viewbar { flex-wrap: wrap; justify-content: center; border-radius: 24px; padding: 8px 12px; gap: 8px; width: max-content; }
+#s-season:not([hidden]) { margin: 4px 0; }
+#viewbar .land-tabs { flex: 0 0 auto; }
+#viewbar .land-ort { max-width: 150px; padding: 8px 10px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font: inherit; font-size: 13px; }
+#viewbar .land-zeit { display: flex; align-items: center; gap: 6px; }
+#viewbar .land-zeit small { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+#viewbar .land-zeit input { width: 110px; }
 .fame-opt { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); margin: 4px 0; }
 .fame-opt input { width: 18px; height: 18px; }
 .s-col { display: flex; flex-direction: column; gap: 10px; }

@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.30.0';
+const GAME_VERSION = '3.31.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 // Auto-Grafik (Game.autoQuality): erst nach UP_WAIT Sekunden ruckelfreiem Lauf eine Stufe hinauf; misslingt der Versuch, der
@@ -343,6 +343,7 @@ const Game = {
     $('#s-fame').onclick = () => News.fame();
     $('#s-guestbook').onclick = () => News.guestbook();
     $('#s-admin').onclick = () => Admin.open();
+    $('#s-land').onclick = () => Land.open();
     $('#s-news').onclick = () => News.show();
     const snd = () => { $('#s-sound').textContent = Sound.on ? '🔊 Ton an' : '🔇 Ton aus'; };
     $('#s-sound').onclick = () => { Sound.toggle(); snd(); UI.updateSoundBtn(); };
@@ -351,7 +352,9 @@ const Game = {
   // Gebietsauswahl: fiktiver Berg oder echtes Skigebiet
   async pickArea(mode) {
     $('#s-main').hidden = true; $('#s-area').hidden = false;
-    $('#s-area-title').textContent = mode === 'sandbox' ? 'Freies Bauen – Gebiet wählen' : 'Karriere – Gebiet wählen';
+    const land = mode === 'land', so = $('#s-season'); // Landschaft prüfen (land.js): statt der Zubringer wählt man die Jahreszeit
+    so.hidden = !land; so.innerHTML = ''; if (land) so.appendChild(Land.tabs());
+    $('#s-area-title').textContent = land ? 'Landschaft prüfen – Gebiet wählen' : mode === 'sandbox' ? 'Freies Bauen – Gebiet wählen' : 'Karriere – Gebiet wählen';
     const list = $('#s-area-list');
     list.innerHTML = '<p class="muted small">Gebiete werden geladen …</p>';
     const maps = await Maps.list();
@@ -363,6 +366,7 @@ const Game = {
       const b = el('button', 'area');
       b.innerHTML = '<span class="ai">' + it.icon + '</span><span class="at"><b>' + escapeHtml(it.name) + '</b><small>' + escapeHtml(it.sub) + '</small><span class="meta">' + escapeHtml(it.meta) + '</span></span>';
       b.onclick = async () => {
+        if (land) { Land.start(it.id, it.name); return; }
         // neuer Spielstand: erster freier Platz, sonst fragen, welcher überschrieben wird
         const n = await Slots.forNew();
         if (!n) return;
@@ -371,7 +375,7 @@ const Game = {
       list.appendChild(b);
     }
     if (!maps.length) list.insertAdjacentHTML('beforeend', '<p class="muted small">Echte Gebiete sind gerade nicht erreichbar (offline?).</p>');
-    $('#s-feed-row').hidden = !maps.length;
+    $('#s-feed-row').hidden = land || !maps.length;
   },
   // frac (0…1): Fortschrittsbalken unter dem Text; ohne Angabe nur der Kreisel
   loading(on, text, frac) {
@@ -416,7 +420,7 @@ const Game = {
     $('#s-old').hidden = !Store.get('gipfelglueck-save-v1') || has;
     const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
     $('#s-install').hidden = standalone || location.protocol === 'file:';
-    $('#s-admin').hidden = !(Cloud.user && Cloud.user.admin);
+    $('#s-admin').hidden = $('#s-land').hidden = !(Cloud.user && Cloud.user.admin);
     $('#s-guestbook').hidden = !Cloud.user; // nur angemeldet
     // Knopfraster: bei ungerader Zahl sichtbarer Knöpfe nimmt der letzte die ganze Breite
     const vis = [...document.querySelectorAll('.s-grid .btn')].filter((b) => !b.hidden);
@@ -525,17 +529,19 @@ const Game = {
     let bar = $('#viewbar');
     // Ansehen-Modus: Die Zeit läuft im normalen Tempo weiter – ohne Pause, Zeitraffer und Vorspulen
     document.body.classList.toggle('viewing', !!this.viewing);
+    document.body.classList.toggle('land', !!(this.viewing && this.viewing.land));
     if (!this.viewing) { if (bar) bar.hidden = true; return; }
     if (!bar) {
       bar = el('div', '', ''); bar.id = 'viewbar';
       document.body.appendChild(bar);
     }
+    if (this.viewing.land) { Land.bar(bar); bar.hidden = false; $('#toolbar').hidden = true; return; }
     bar.innerHTML = '<span>👀 Skigebiet von <b>' + escapeHtml(this.viewing.name) + '</b> · ' + escapeHtml(Slots.mapName(this.G && this.G.map)) + ' <small>– nur ansehen</small></span>';
     bar.appendChild(btn('Zurück', () => this.endView(), 'primary'));
     bar.hidden = false;
     $('#toolbar').hidden = true;
   },
-  endView() { const adm = this.viewing && this.viewing.admin; this.viewing = null; this.viewUi(); UI.cancelTool(); UI.closeSheet(); this.showStart(); if (adm) Admin.open(); },
+  endView() { const adm = this.viewing && this.viewing.admin, land = this.viewing && this.viewing.land; this.viewing = null; this.viewUi(); UI.cancelTool(); UI.closeSheet(); this.showStart(); if (adm) Admin.open(); if (land) Land.open(); },
   // während des Spiels zu einem anderen Spielstand wechseln: aktuellen vorher speichern
   switchSlot(n) {
     if (this.G && !this.demo) this.save();

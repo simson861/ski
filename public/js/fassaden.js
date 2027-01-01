@@ -1008,7 +1008,10 @@ function fassadeWand(Z, e, P, nn, detail) {
       for (const t of [t0, t1 - 0.05]) G0(t, t + 0.05, y + hb - 0.05, y + hb, v0, v0 + ti, c);
       return;
     }
-    if (!detail) { const vf = v0 + ti - (x.ql ? 0.05 : 0); Q(B, P(t0, y - 0.2, vf), P(t1, y - 0.2, vf), P(t1, y + hb, vf), P(t0, y + hb, vf), nn, x.ql ? dunkler(c, 0.6) : c, x.ql ? MT.PLAIN : m); Q(B, P(t0, y + hb, v0 + ti), P(t1, y + hb, v0 + ti), P(t1, y + hb - 0.6, v0), P(t0, y + hb - 0.6, v0), [0, 1, 0], 0x8f8a80, 0); return; }
+    if (!detail) { const vf = v0 + ti - (x.ql ? 0.05 : 0); Q(B, P(t0, y - 0.2, vf), P(t1, y - 0.2, vf), P(t1, y + hb, vf), P(t0, y + hb, vf), nn, x.ql ? dunkler(c, 0.6) : c, x.ql ? MT.PLAIN : m); Q(B, P(t0, y + hb, v0 + ti), P(t1, y + hb, v0 + ti), P(t1, y + hb - 0.6, v0), P(t0, y + hb - 0.6, v0), [0, 1, 0], 0x8f8a80, 0);
+      // Seiten und Unterseite: sonst sieht man von schräg vorn in den hohlen Balkon (schwarze Dreiecke)
+      const sx = -nn[2], sz = nn[0], sc = x.ql ? dunkler(c, 0.6) : c, sm = x.ql ? MT.PLAIN : m; Q(B, P(t0, y - 0.2, v0), P(t0, y - 0.2, vf), P(t0, y + hb, vf), P(t0, y + hb, v0), [sx, 0, sz], sc, sm); Q(B, P(t1, y - 0.2, vf), P(t1, y - 0.2, v0), P(t1, y + hb, v0), P(t1, y + hb, vf), [-sx, 0, -sz], sc, sm);
+      Q(B, P(t0, y - 0.2, v0), P(t1, y - 0.2, v0), P(t1, y - 0.2, vf), P(t0, y - 0.2, vf), [0, -1, 0], 0xb5b0a6, 0); return; }
     if (x.ql) { // Brüstung aus waagrechten Latten mit Fugen
       G0(t0, t1, y - 0.2, y, v0, v0 + ti, x.pl || 0xb5b0a6); const n = Math.max(3, Math.round(hb / 0.17)), lh = hb / n;
       for (let i = 0; i < n; i++) { const u = y - 0.05 + i * lh; G0(t0, t1, u, u + lh * 0.78, v0 + ti - 0.03, v0 + ti, c); for (const t of [t0, t1 - 0.03]) G0(t, t + 0.03, u, u + lh * 0.78, v0, v0 + ti, c); }

@@ -953,6 +953,7 @@ const UI = {
   onTap(px, py) {
     const G = this.G; if (!G) return;
     if (Photo.active) { Photo.tap(px, py); return; }
+    if (Game.viewing && Game.viewing.land) return; // Landschaft prüfen: nichts zum Antippen
     $('#tray').hidden = true;
     const t = this.tool;
     if (!t) { this.select(px, py); return; }

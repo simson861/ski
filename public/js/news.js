@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.31.0', items: [
+    '🏞️ Für Admins: „Landschaft prüfen“ auf der Startseite zeigt jede Karte ohne Skigebiet, im Sommer und im Winter, zu jeder Uhrzeit',
+    '🌲 Ferne Bäume werden nicht mehr schwarz, wenn man sie von hinten sieht – Wälder wirken dadurch gleichmäßiger',
+    '🏠 Balkone haben auch aus der Ferne und auf „Niedrig“ geschlossene Seiten statt schwarzer Dreiecke',
+  ] },
   { v: '3.30.0', items: [
     '🚪 Haustüren in Fridingen sitzen auf der richtigen Höhe: Wo auf dem Foto nur ein paar Stufen sind, steht keine hohe Treppe mehr',
     '🏠 Mehrere Häuser haben jetzt den Giebel zur Straße, den sie auch in echt haben',

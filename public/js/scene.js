@@ -827,8 +827,11 @@ const S3 = {
             // Körnung (Kratz- und Reibeputz), Kellenschläge, große Wetterflecken; dazu Regenfahnen, schmal quer zur Wand und lang in der Höhe.
             // alt: wie verwittert die Wand ist, wechselt von Haus zu Haus (Rauschen über rund 25 m)
             vec2 pq = top ? uv : vec2(wa, uv.y); float pp = top ? bp : max(bpa, bpu.y), alt = smoothstep(0.25, 0.75, bNoise(vLp.xz * 0.04 + 11.3));
-            float n = bNz(pq * 2.5, pp * 2.5), ko = bNz(pq * 34.0, pp * 34.0) * 0.6 + bNz(pq * 71.0 + 3.1, pp * 71.0) * 0.4, fl = bNoise(pq * vec2(0.31, 0.45) + 3.7);
-            float ra = top ? 0.5 : bNz(vec2(pq.x * 3.3, pq.y * 0.22 + 1.9), pp * 3.3) * 0.65 + bNz(vec2(pq.x * 9.0, pq.y * 0.5 + 7.7), pp * 9.0) * 0.35;
+            float n = bNz(pq * 2.5, pp * 2.5), ko = 0.5, fl = bNoise(pq * vec2(0.31, 0.45) + 3.7);
+            float ra = 0.5;
+            // nur rechnen, was noch größer als ein Bildpunkt ist: Körnung bis rund 25 m, feine Fahnen bis rund 90 m Abstand
+            if (pp < 0.0235) ko = bNz(pq * 34.0, pp * 34.0) * 0.6 + (pp < 0.0112 ? bNz(pq * 71.0 + 3.1, pp * 71.0) : 0.5) * 0.4;
+            if (!top && pp < 0.24) ra = bNz(vec2(pq.x * 3.3, pq.y * 0.22 + 1.9), pp * 3.3) * 0.65 + (pp < 0.088 ? bNz(vec2(pq.x * 9.0, pq.y * 0.5 + 7.7), pp * 9.0) : 0.5) * 0.35;
             k = (0.93 + 0.1 * n) * (0.84 + 0.3 * ko) * (0.93 + 0.13 * fl) * (1.0 - (0.03 + 0.08 * alt) * smoothstep(0.5, 0.85, ra));
             bT = mix(vec3(1.0), vec3(0.985, 0.975, 0.945), alt * fl);
             bH = n * 0.01 + ko * 0.006 * (1.0 - smoothstep(0.006, 0.02, pp)); bA = pp / 0.4;
@@ -2566,6 +2569,8 @@ const S3 = {
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKind = aKind;\n' + TREE_SNOW + '\nvTreeSnow = treeSnowF;\n#ifdef USE_MAP\nvMapUv.x = (vMapUv.x + aKind) / ' + (TREE_KINDS * 2) + '.0;\n#endif')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TREE_WIND);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSnowTex; varying float vTreeSnow;')
+        // Die Normale zeigt auf beiden Seiten nach oben: three.js dreht sie auf Rückseiten um, dann wären von hinten gesehene Bäume schwarz
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
         .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\ndiffuseColor.rgb = mix(diffuseColor.rgb * 0.85, vec3(0.78, 0.82, 0.88), smoothstep(0.15, 0.6, texture2D(uSnowTex, vMapUv).r * vTreeSnow) * 0.8);\n#endif');
       sh.vertexShader = sh.vertexShader
         .replace('#include <project_vertex>', `#include <project_vertex>
@@ -2574,7 +2579,7 @@ const S3 = {
         // r: Chunk zeigt 3D-Bäume; g: Chunk zeigt Begleit- und Füllbäume in 3D (aKind ab TREE_KINDS = Füllbaum)
         if ((aKind > ${TREE_KINDS - 0.5} ? tNr.g : tNr.r) > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`);
     };
-    mat.customProgramCacheKey = () => 'impostor4';
+    mat.customProgramCacheKey = () => 'impostor5';
     this.patchSun(mat);
     mat.needsUpdate = true;
   },
