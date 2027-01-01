@@ -34,7 +34,7 @@ const MAP_CLIFF = 'donautal'; // Felswände aus OSM (Stiegelesfels)
 
 // Frischer Kontext mit fest gesätem Zufall (rnd ist beim Laden an Math.random gebunden)
 function load(seed, part) {
-  const src = (part === 'boden' ? [...FILES, 'fassaden', 'fassaden2', 'fassaden3', 'boden'] : FILES).filter((f) => FILES.includes(f) || fs.existsSync(path.join(DIR, f + '.js'))).map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
+  const src = (part === 'boden' ? [...FILES, 'fassaden', 'fassaden2', 'fassaden3', 'strassen', 'boden'] : FILES).filter((f) => FILES.includes(f) || fs.existsSync(path.join(DIR, f + '.js'))).map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
   let s = seed;
   const M = Object.create(Math);
   M.random = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };

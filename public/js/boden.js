@@ -80,6 +80,8 @@ const ORT_GLSL = `
     vec2 q = p / s; q.x += 0.5 * mod(floor(q.y), 2.0); vec2 f = abs(fract(q) - 0.5) * s, c = s * 0.5 - f; float d = min(c.x, c.y);
     return vec2((1.0 - smoothstep(0.008, 0.012 + fw, d)) * clamp(min(s.x, s.y) / (fw * 3.0) - 0.4, 0.0, 1.0), mix(0.5, oHash(q), clamp(min(s.x, s.y) / (fw * 4.0) - 0.5, 0.0, 1.0)));
   }
+  uniform highp sampler2D uStr; uniform vec3 uStrC;
+${STRASSE_GLSL}
   vec4 ortBoden(vec2 p, float dist, float tn, float tn5, float winter) {
     vec2 d = abs(p - uOrtC.xy); float rand = 1.0 - smoothstep(uOrtC.z * 0.42, uOrtC.z * 0.49, max(d.x, d.y));
     if (rand <= 0.0) return vec4(0.0);
@@ -98,16 +100,16 @@ const ORT_GLSL = `
     float fw = max(length(dFdx(p)), length(dFdy(p))), nah = 1.0 - smoothstep(0.4, 1.6, fw);
     if (nah > 0.0) { vec4 A2 = A * A, B2 = B * B; A2 *= A2; B2 *= B2; A = mix(A, A2, nah); B = mix(B, B2, nah); }
     float s = dot(A, vec4(1.0)) + dot(B, vec4(1.0)) + 1e-5; A /= s; B /= s;
-    float n1 = oNoise(p * 0.55), n2 = oNoise(p * 3.1), fein = 1.0 - smoothstep(0.02, 0.12, fw), n3 = fein > 0.0 ? oHash(p * 26.0) - 0.5 : 0.0;
+    float n1 = oNoise(p * 0.55), n2 = oNoise(p * 3.1), fein = 1.0 - smoothstep(0.02, 0.12, fw), n3 = fein > 0.0 ? (oNoise(p * 38.0) - 0.5) * 1.3 : 0.0;
     vec3 c = vec3(0.0);
     if (A.x > 0.01) { // Asphalt: grau, ausgebleicht, mit Flicken und Rissen
       vec3 a = mix(vec3(0.168, 0.171, 0.176), vec3(0.214, 0.216, 0.218), clamp(tn5 * 0.6 + n1 * 0.4, 0.0, 1.0)) * (0.96 + 0.08 * n2 + 0.16 * n3 * fein);
       vec2 fl = floor(p / vec2(7.0, 5.0)); float fh = oHash(fl); vec2 fp = (fract(p / vec2(7.0, 5.0)) - 0.5) * vec2(7.0, 5.0);
       if (fh > 0.8) a *= 1.0 - 0.13 * (1.0 - smoothstep(0.0, 0.1 + fw, max(abs(fp.x) - 0.8 - fh, abs(fp.y) - 2.6 + 2.0 * fh)));
-      if (fein > 0.0 && A.x > 0.9) {
-        // Kanaldeckel: gusseiserner Ring mit Betonfüllung, höchstens einer je 17 m, nur wo ringsum Gehwege und Höfe liegen
-        vec2 kz = floor(p / 17.0), km = (kz + 0.2 + 0.6 * vec2(oHash(kz + 11.0), oHash(kz + 57.0))) * 17.0; float kd = distance(p, km);
-        if (kd < 0.5) { vec4 ko = textureLod(uOrt, km / ${ORT.fenster}.0, 0.0); vec4 ku = textureLod(uOrt, km / ${ORT.fenster}.0, 5.0); if (ko.r > 0.9 && ko.g + ko.b + ko.a < 0.1 && ku.g + ku.b > 0.25) { float e = 0.01 + fw; vec3 de = mix(vec3(0.2, 0.19, 0.175), vec3(0.085), max(smoothstep(0.24, 0.24 + e, kd), step(kd, 0.05))); a = mix(a, de, (1.0 - smoothstep(0.33, 0.33 + e, kd)) * fein); } }
+      vec2 sd = abs(p - uStrC.xy); if (fw < 0.35 && max(sd.x, sd.y) < uStrC.z * 0.42) { // Lage auf der Fahrbahn aus dem Straßenraster (strassen.js): Linien, Deckel, Risse, Schmutz
+        vec4 t = texelFetch(uStr, ivec2(mod(floor(p / ${STRASSE.zelle}.0), ${STRASSE.n}.0)), 0);
+        if (t.w > 0.0) { float sc = floor(t.z / 8.0 + 0.5), si = t.z - sc * 8.0, hb = floor((t.w + 0.5) / 36000.0); vec2 sq = p - t.xy, sr = vec2(cos(si), sin(si));
+          a = mix(a, strasse(a, dot(sq, vec2(-sr.y, sr.x)), dot(sq, sr) + (t.w - hb * 36000.0) * 0.01, hb * 0.1, mod(sc, 8.0), floor(sc / 8.0), p, fw, 1.0), smoothstep(0.55, 0.85, A.x)); }
       }
       c += a * A.x;
     }
@@ -136,7 +138,7 @@ const ORT_GLSL = `
       vec3 b = mix(vec3(0.1, 0.082, 0.05) * (0.8 + 0.4 * n2), mix(vec3(0.045, 0.085, 0.022), vec3(0.1, 0.15, 0.045), n1), pf);
       float bh = oHash(p * 7.0 + 91.0); c += mix(b, bh < 0.4 ? vec3(0.62, 0.42, 0.05) : bh < 0.7 ? vec3(0.55, 0.1, 0.12) : vec3(0.6, 0.55, 0.6), bl * 0.8) * B.y;
     }
-    if (B.z > 0.01) { vec2 st = oStein(p, vec2(0.17, 0.17), fw); c += mix(vec3(0.275, 0.265, 0.245), vec3(0.345, 0.334, 0.312), clamp(n2 * 0.6 + st.y * 0.4, 0.0, 1.0)) * (1.0 - 0.24 * st.x) * B.z; } // Bordstein, Rinnen und Streifen aus Granitsteinen
+    if (B.z > 0.01) { vec2 st = oStein(p, vec2(0.17, 0.17), fw); float bs = smoothstep(0.55, 0.8, kante) + 1.0 - smoothstep(uOrtA.z - 8.0, uOrtA.z, distance(p, uOrtA.xy)); c += bs < 1.0 ? mix(vec3(0.205, 0.198, 0.186), vec3(0.245, 0.238, 0.224), n2) * (1.0 - 0.18 * smoothstep(0.5, 0.8, n1)) * B.z : mix(vec3(0.275, 0.265, 0.245), vec3(0.345, 0.334, 0.312), clamp(n2 * 0.6 + st.y * 0.4, 0.0, 1.0)) * (1.0 - 0.24 * st.x) * B.z; } // Bordstein, Rinnen und Streifen aus Granitsteinen
     float hart = A.x + A.y + A.z + A.w + B.z + B.w, da = hart + B.x * 0.85 * smoothstep(0.26, 0.44, o.a + (1.0 - B.x)) + B.y; // Ufer (a = 1/4): die Wiese des Spiels bleibt
     gHart = hart * rand; gFahr = clamp((A.x + A.y * 0.8 + A.z * 0.7) / max(hart, 1e-3), 0.0, 1.0); float land = 1.0 - was; da *= land;
     return vec4(c / max(hart + B.x + B.y, 1e-4), da * rand);

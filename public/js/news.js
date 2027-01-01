@@ -3,6 +3,12 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.28.0', items: [
+    '🛣️ Die Straßen in Fridingen, Mühlheim und Beuron sehen aus der Nähe echt aus: Risse, geflickte Gräben, vergossene Nähte, Ölflecken, Staub und Laub am Rand',
+    '🧱 Außerhalb der Ortskerne haben die Straßen richtige Bordsteine, vor Einfahrten abgesenkt',
+    '⚙️ Neu auf der Fahrbahn: Schachtdeckel, Wasserkappen und Straßenabläufe, dazu Mittellinien auf den Hauptstraßen und Wartelinien an den Einmündungen',
+    '🚗 Auch die Landstraßen aller echten Karten zeigen jetzt Risse, Flicken und abgefahrene Spuren',
+  ] },
   { v: '3.27.0', items: [
     '🏡 Das Wohngebiet Dickenloch in Fridingen ist nachgebaut: Rund 200 Häuser am Hang haben nach Straßenbildern ihre echten Farben, Fenster, Balkone, Türen und Garagen',
     '🪴 Davor liegen echte Vorgärten: Pflaster, Mauern, Böschungen, Hecken, Blumenbeete, Obstbäume, Thujen und Blaufichten, dazu Treppen, Zäune, Brennholz, Mülltonnen, Autos und ein Wohnmobil',

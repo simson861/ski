@@ -1185,7 +1185,7 @@ const S3 = {
       const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true;
       this.contourU = { uContour: { value: 0 }, uCMask: { value: t }, uCSet: { value: new THREE.Vector3(1, 0, 0) } };
     }
-    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU, ...this.snowU, ...this.ortUniforms() } : o.snow ? { ...this.snowU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? (o.fels ? 0.75 : 1) } };
+    const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU, ...this.snowU, ...this.ortUniforms(), ...this.strUniforms() } : o.snow ? { ...this.snowU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? (o.fels ? 0.75 : 1) } };
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle, snow = !!o.snow, drift = !!o.drift && !!o.forest, cliff = !!o.cliff, fels = !!o.fels, ero = forest && !cliff;
     mat.onBeforeCompile = (sh) => {
@@ -4426,17 +4426,18 @@ const S3 = {
     if (this.roadMat && this.roadMat.userData.q === key) return this.roadMat;
     const o = { polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -4 }; // knapp unter dem Pistenband (−2/−6)
     const mat = this.Q.std ? new THREE.MeshStandardMaterial({ ...o, roughness: 0.92, metalness: 0 }) : new THREE.MeshLambertMaterial(o);
-    const U = { uWinter: this.terrU.uWinter, uSnowTab: this.snowU.uSnowTab, ...this.ortUniforms() };
+    const U = { uWinter: this.terrU.uWinter, uSnowTab: this.snowU.uSnowTab, ...this.ortUniforms(), ...this.strUniforms() };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRd; varying vec4 vRd; varying float vRy; varying vec2 vRp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRd = aRd; vRy = position.y; vRp = position.xz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec4 vRd; varying float vRy; varying vec2 vRp; uniform float uWinter; uniform sampler2D uOrt; uniform vec3 uOrtC;
+        varying vec4 vRd; varying float vRy; varying vec2 vRp; uniform float uWinter; uniform sampler2D uOrt; uniform vec3 uOrtC, uStrC;
         ${SNOW_TAB_GLSL('uSnowTab', 'rSnowAt')}
         float rHash(vec2 p) { uvec2 q = uvec2(ivec2(floor(p)) + 32768); uint h = q.x * 1597334677u ^ q.y * 3812015801u; h = (h ^ (h >> 15)) * 2246822519u; return float(h >> 8) / 16777216.0; }
         float rNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), f.x), mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+        ${STRASSE_GLSL}
         // Linie der Breite w um d = 0, kantenweich; schmaler als ein Bildpunkt: blasser statt flimmernd
         float rLine(float d, float w) { float fw = fwidth(d) + 1e-4; return (1.0 - smoothstep(w * 0.5 - fw, w * 0.5 + fw, abs(d))) * clamp(w / (fw * 2.0), 0.0, 1.0); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -4457,7 +4458,8 @@ const S3 = {
           } else {
             bool clear = kind > 1.5; // ab Kreisstraße geräumt
             c = vec3(0.172, 0.174, 0.179) * (0.9 + 0.2 * n1) * (0.95 + 0.1 * n2);
-            c = mix(c, c * 0.8, smoothstep(0.66, 0.72, rNoise(vec2(u * 0.35, v * 0.12)))); // Flicken
+            float pw = max(length(dFdx(vRp)), length(dFdy(vRp)));
+            if (pw < 0.35) c = strasse(c, u, v, hw, min(floor(kind + 0.1), 2.0) + (kind > 2.5 ? 0.4 : 0.0), floor(hw * 7.0), vRp, pw, 0.0); else c = mix(c, c * 0.8, smoothstep(0.66, 0.72, rNoise(vec2(u * 0.35, v * 0.12)))); // Risse, Flicken, Schmutz (strassen.js); weit weg nur Flicken
             c = mix(c, vec3(0.235, 0.225, 0.2), smoothstep(hw - 0.35, hw, au)); // abgefahrener Rand
             float mk = 0.0;
             if (kind > 2.5) mk = max(mk, rLine(au - (hw - 0.45), 0.15)); // Randlinien
@@ -4476,14 +4478,14 @@ const S3 = {
           // in den Orten zeichnet der Geländeshader den echten Belag (boden.js), hier bleiben nur die Mittellinie der Bundes- und Landesstraßen und außerorts die Randlinien
           if (uOrtC.z > 0.5) {
             vec2 od = abs(vRp - uOrtC.xy); vec4 o = texture2D(uOrt, vRp / ${ORT.fenster}.0);
-            if (max(od.x, od.y) < uOrtC.z * 0.46 && max(o.r, max(o.g, o.b)) + o.a > 0.4) { float ml = max(rLine(u, 0.13) * step(fract(v / 9.0), 0.4), fract(kind) > 0.12 ? rLine(au - (hw - 0.4), 0.13) : 0.0); if (kind < 2.5 || snow > 0.5 || ml < 0.1) discard; c = mix(vec3(0.19), vec3(0.6, 0.6, 0.58), min(ml * 1.3, 1.0)); }
+            if (max(od.x, od.y) < uOrtC.z * 0.46 && max(o.r, max(o.g, o.b)) + o.a > 0.4) { float ml = max(rLine(u, 0.13) * step(fract(v / 9.0), 0.4), fract(kind) > 0.12 ? rLine(au - (hw - 0.4), 0.13) : 0.0); vec2 sd = abs(vRp - uStrC.xy); if (kind < 2.5 || snow > 0.5 || ml < 0.1 || (fract(kind) < 0.12 && max(sd.x, sd.y) < uStrC.z * 0.42)) discard; c = mix(vec3(0.19), vec3(0.6, 0.6, 0.58), min(ml * 1.3, 1.0)); }
           }
           // Schneewall neben geräumten Straßen: weiß; ohne Schnee nicht da
           if (au > hw + 0.01) { if (snow < 0.5) discard; c = mix(vec3(0.8, 0.83, 0.9), vec3(0.9, 0.92, 0.97), n2); }
           diffuseColor.rgb = c;
         }`);
     };
-    mat.customProgramCacheKey = () => 'road5';
+    mat.customProgramCacheKey = () => 'road6';
     this.patchSun(mat);
     mat.userData.q = key;
     if (this.roadMat) this.roadMat.dispose();
@@ -4553,7 +4555,7 @@ const S3 = {
   },
   // fehlen in Reichweite noch Kacheln (Prüfwerkzeuge warten darauf)?
   roadsPending() {
-    if (this.ortOffen || this.gruenOffen) return true;
+    if (this.ortOffen || this.strOffen || this.gruenOffen) return true;
     if (!this.roadT) return false;
     const R = this.roadR(), p = this.camera.position, key = this.G.season + this.quality + this.roadVer;
     return this.roadT.some((t) => t.list.length && t.key !== key && Math.hypot(t.x - p.x, t.z - p.z) - t.half < R);
@@ -6420,7 +6422,7 @@ const S3 = {
     if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }
     this.updateLiftLod();
     this.updateTownDetail();
-    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.gruenStep(); this.kleinStep(); this.sportStep(); this.autoStep(); this.feinTick();
+    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.strStep(); this.gruenStep(); this.kleinStep(); this.sportStep(); this.autoStep(); this.feinTick();
     this.bgEnd = 0;
     this.updateLighting(dt);
     this.updateShadowCasters();
