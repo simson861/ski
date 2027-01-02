@@ -65,8 +65,8 @@ const Fahrt = {
         if (x < 260 || z < 260 || x > WORLD - 260 || z > WORLD - 260 || tslope(G, x, z) > 0.3 || inLake(x, z, 3) || treesNear(G, x, z, 3).length || obs.some((o) => pointInRect(o, x, z, 2))) continue;
         const M = CURMAP; let w = r + tslope(G, x, z) * 60, h = 0;
         if (M && M.segGrid) { if (Maps.onRoad(M, x, z, 1)) continue; if (!Maps.onRoad(M, x, z, 5)) w += 40; }
-        if (M && M.gruen && this.dicht(x, z)) continue;
         if (best && best.w <= w) continue;
+        if (M && M.gruen && this.dicht(x, z)) continue;
         const [gx, gz] = tgrad(G, x, z); h = M && M.segGrid && Maps.roadSeg ? this.entlang(M, x, z) : Math.atan2(gx, -gz); best = { x, z, h, y: this.hoch(x, z), w };
       }
       if (best && best.w < r) break;
@@ -128,6 +128,16 @@ const Fahrt = {
     const glasNah = glas.clone(); S3.patchSun(glasNah); glasNah.opacity = 0.13;
     return (this.mats = { glas, koerperNah: nah(koerper, 'fahrt-nah'), glasNah: nah(glasNah, 'fahrt-glas'), anzeigeNah: nah(new THREE.MeshBasicMaterial({ fog: false }), 'fahrt-anz') });
   },
+  // Die Shader der Fahrersicht übersetzt der Browser beim allerersten Mal eine Sekunde und länger. Angemeldet werden sie, sobald ein Fahrzeug
+  // in der Nähe steht. Bis sie fertig sind, bleibt die Ansicht von hinten (bis 3.32 stand das Bild so lange still)
+  fertig() {
+    if (!this.P) {
+      const W = this.stoffe(), E = S3.renderer.properties, L = [W.koerperNah, W.glasNah, W.anzeigeNah]; if (!W.anzeigeNah.map) W.anzeigeNah.map = S3.leerTex(0);
+      S3.anmelden(L.map((m) => [m, 0]), true); this.P = L.flatMap((m) => [...E.get(m).programs.values()]);
+    }
+    return this.P.every((p) => p.isReady());
+  },
+  sicht(r) { r.fp = this.innen && this.fertig(); this.stoffwahl(); this.kameraZiel(1); },
   netz(g, mat, eltern, y) { const m = new THREE.Mesh(g, mat); m.castShadow = mat === S3.matBody; m.receiveShadow = true; if (y) m.position.set(...y); eltern.add(m); return m; },
   lage(grp, x, y, z, h, nick = 0, roll = 0) { grp.position.set(x, y, z); grp.rotation.set(-nick, Math.PI / 2 - h, roll, 'YXZ'); },
   // abgestellte Fahrzeuge in Kameranähe zeigen (aus S3.frame)
@@ -141,7 +151,7 @@ const Fahrt = {
       if (this.parkt.has(k)) continue;
       const m = this.modell(art), g = new THREE.Group(); this.netz(m.steht, S3.matBody, g); if (m.glas) this.netz(m.glas, this.stoffe().glas, g).renderOrder = 4;
       g.scale.setScalar(FAHR.s); const [n, r] = q.nick === undefined ? this.hang(q.x, q.z, q.h, art) : [q.nick, q.roll]; this.lage(g, q.x, q.y, q.z, q.h, q.key && q.key[0] === 'b' ? 0 : n, q.key && q.key[0] === 'b' ? 0 : r);
-      g.userData.art = art; g.userData.q = q; S3.root.add(g); this.parkt.set(k, g);
+      g.userData.art = art; g.userData.q = q; S3.root.add(g); this.parkt.set(k, g); this.fertig();
     }
   },
   hang(x, z, h, art) { const A = FZ[art].achse[0], s = FZ[art].spur, c = Math.cos(h), n = Math.sin(h), H = (a, b) => this.hoch(x + c * a - n * b, z + n * a + c * b); return [Math.atan2(H(A, 0) - H(-A, 0), 2 * A), -Math.atan2(H(0, s) - H(0, -s), 2 * s)]; },
@@ -172,14 +182,14 @@ const Fahrt = {
     const art = this.art(G); Track.ride('fahren', { type: art });
     Ride.enter(); S3.photo = false; // Nahstufen nur rings ums Fahrzeug: überall wie im Fotomodus wäre im Ort zu langsam
     if (Game.viewing && Game.viewing.land) G.speed = 0; // dort steht die Zeit
-    this.leiste(art); this.aufbau(art); this.setze(p); this.platzP = p;
+    this.leiste(art); this.aufbau(art); this.setze(p); this.platzP = p; this.fertig();
     Ride.r.ende = false; S3.ride = Ride.r; this.zeigen(); this.kameraZiel(1); this.hud(true);
   },
   setze(p) {
     const G = Game.G, art = this.art(G), q = this.ort(p);
     Ride.r = { kfz: art, platz: p.key, season: G.season, x: q.x, z: q.z, y: q.y, h: q.h, camH: q.h, v: 0, vx: 0, vz: 0, vy: 0, u: 0, w: 0, gier: 0, lenk: 0, gas: 0, bre: 0, steer: 0, brake: 0, lean: 0, fall: 0, off: false, lift: null, ci: 0,
       nick: 0, roll: 0, wank: 0, wankV: 0, fed: 0, fedV: 0, nickF: 0, aF: 0, aL: 0, luft: 0, kipp: 0, sturz: 0, seite: 1, hand: 0, rueck: 0, dreh: 0, rad: 0, rpm: 0, heb: 0, km: 0, t: 0, vmax: 0, grund: 'weg', U: FAHR.grund[art].weg, tief: 0,
-      trocken: { x: q.x, z: q.z, h: q.h }, fp: this.innen, eyeY: 0, lookY: 0, pitch: 0, slow: 1, hm: 0, blickX: 0, blickY: 0, blickT: 0, pid: null };
+      trocken: { x: q.x, z: q.z, h: q.h }, fp: this.innen && this.fertig(), eyeY: 0, lookY: 0, pitch: 0, slow: 1, hm: 0, blickX: 0, blickY: 0, blickT: 0, pid: null };
     const r = Ride.r; S3.ride = r; this.um = null; this.sammeln(r.x, r.z); this.stand(r, true); r.y = Math.max(r.gy, q.y - 0.05); Ride.keys.clear(); Ride.touch.clear(); Ride.padOn.clear(); Ride.tilt.zero = null; this.spurLos();
   },
   neu() { if (!Ride.r) return; const r = Ride.r; if (r.platz !== 'hier') this.wo.delete(r.platz); this.setze(this.platzP); this.kameraZiel(1); this.stoffwahl(); this.hud(true); },
@@ -197,7 +207,7 @@ const Fahrt = {
       : '← → lenken · ↑ Gas · ↓ Bremse, im Stand rückwärts · Leertaste ' + (art === 'quad' ? 'Handbremse' : 'Vollbremsung') + ' · V Ansicht · Maus ziehen: umsehen · R Stellplatz · Esc absteigen';
   },
   knopf() { const v = Ride.bar && Ride.bar.querySelector('.rd-view'); if (!v) return; const i = this.innen; v.innerHTML = ICON('camera') + '<span>' + (i ? 'Fahrersicht' : 'Von hinten') + '</span>'; v.title = i ? 'Zur Ansicht schräg von hinten' : 'Zur Sicht des Fahrers'; v.setAttribute('aria-label', 'Ansicht wechseln, jetzt: ' + (i ? 'Fahrersicht' : 'von hinten')); },
-  ansicht() { this.innen = !this.innen; const r = Ride.r; r.fp = this.innen; r.blickX = r.blickY = 0; this.knopf(); this.stoffwahl(); this.kameraZiel(1); },
+  ansicht() { this.innen = !this.innen; const r = Ride.r; r.blickX = r.blickY = 0; this.knopf(); this.sicht(r); },
 
   aufbau(art) {
     const m = this.modell(art), F = FZ[art], W = this.stoffe(), grp = new THREE.Group(), auf = new THREE.Group(), k = (this.k = { grp, auf, art, raeder: [], ski: [], raupe: [], koerper: [] }), K = (g, e, y) => { const n = this.netz(g, S3.matBody, e, y); n.frustumCulled = false; k.koerper.push(n); return n; };
@@ -214,7 +224,7 @@ const Fahrt = {
     const punkt = (p, farbe, s0) => { const s = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: S3.glowTex, color: farbe, depthWrite: false, transparent: true, opacity: 0, fog: false }))); s.position.set(...p); s.scale.set(s0, s0, 1); auf.add(s); return s; };
     k.rueck = F.schluss.map((p) => punkt(p, 0xff2a18, 0.5));
     k.schein = F.licht.map((p) => punkt([p[0], p[1], p[2] + 0.12], 0xfff2d8, 1.1));
-    S3.root.add(grp); this.lichtNetz(k); this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
+    grp.userData.bewegt = true; S3.root.add(grp); this.lichtNetz(k); this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
   },
   stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), fp = r ? r.fp : this.innen; if (!k) return; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp; },
 
@@ -308,6 +318,7 @@ const Fahrt = {
     const r = Ride.r, G = Game.G;
     if (G.season !== r.season) { Ride.stop(); return; }
     if (!$('#modal').hidden) { this.ton(null); return; }
+    if (r.fp !== this.innen && this.fertig()) this.sicht(r);
     this.sammeln(r.x, r.z);
     const [g, heb, tief] = this.untergrund(r); r.grund = g; r.U = FAHR.grund[r.kfz][g]; r.heb += (heb - r.heb) * Math.min(1, dt * 7); r.off = false; r.t += dt;
     if (r.fall <= 0) this.eingabe(r, dt); this.gaeste(r);

@@ -2,7 +2,7 @@
 'use strict';
 // Prüfwerkzeug für die 3D-Modelle (Entwicklungswerkzeug, läuft in der CI, keine Abhängigkeiten).
 // 1. Zusammenhang: Bewegliche Modelle (Fahrzeuge, Figuren, Rettung, Pistenraupe) bestehen aus einem Stück. Jeder Aufruf
-//    von GB.add/GB.round/GB.merge ist ein Teil; zwei Teile gelten als verbunden, wenn ihre Oberflächen sich auf EPS nahe
+//    von GB.add/GB.quader/GB.round/GB.merge ist ein Teil; zwei Teile gelten als verbunden, wenn ihre Oberflächen sich auf EPS nahe
 //    kommen oder durchdringen. Was übrig bleibt, sind „lose Gruppen“ mit Lage, Größe und Abstand zum Rest.
 // 2. Dreiecksgrenzen: je Modell und Detailstufe eine Obergrenze (LIMITS); Überschreitung ist ein Fehler.
 // Gebäude und Stationen sind von der Zusammenhangsprüfung ausgenommen (Tische, Schilder und Laternen stehen dort
@@ -50,7 +50,7 @@ const harness = `
     if (!depth) (this.parts || (this.parts = [])).push([s, this.pos.length / 9]);
     return r;
   };
-  for (const k of ['add', 'round', 'merge']) GB.prototype[k] = note(GB.prototype[k]);
+  for (const k of ['add', 'quader', 'round', 'merge']) GB.prototype[k] = note(GB.prototype[k]);
   const build0 = GB.prototype.build;
   GB.prototype.build = function () { const g = build0.call(this); g.userData.parts = this.parts || []; return g; };
 
@@ -199,6 +199,14 @@ const harness = `
   for (const [n, f] of [['Skidoo', makeSkidoo], ['Quad', makeQuad]]) { const m = f(); for (const k in m) [].concat(m[k]).forEach((g, i) => { if (g) check(n + ' ' + k + (Array.isArray(m[k]) ? ' ' + i : ''), [g], k === 'fest' ? 'fahrzeugFest' : 'fahrzeugTeil', k === 'fest'); }); }
   check('Laubbusch', [makeShrub()], 'busch', false);
   check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
+  // GB.merge mit einer Vorlage, deren Ecken geteilt sind (S3.teilen setzt einen Index, sobald sie auch als Instanz dient): muss dasselbe
+  // ergeben wie ohne. Sonst steht vor der Garage eine zerrissene Pistenraupe
+  {
+    const g = makeCat(), n = g.attributes.position.count, h = new THREE.BufferGeometry(), I = []; for (let i = 0; i < n; i++) I.push(n - 1 - i);
+    for (const k in g.attributes) { const a = g.attributes[k], w = a.itemSize, r = new Float32Array(n * w); for (let i = 0; i < n; i++) for (let j = 0; j < w; j++) r[i * w + j] = a.array[(n - 1 - i) * w + j]; h.setAttribute(k, new THREE.BufferAttribute(r, w)); }
+    h.setIndex(I); const q = [g, h].map((x) => { const B = new GB(); B.merge(x, B.mat(1, 2, 3, 0.4)); return [B.pos, B.nor, B.col].join(); });
+    if (q[0] !== q[1]) { bad++; out.push('✗ GB.merge: Vorlage mit geteilten Ecken wird falsch eingefügt'); }
+  }
   // Stationen: nur Dreiecksgrenze (Schilder, Säulen und Laternen stehen absichtlich frei)
   for (const type of Object.keys(LIFTS)) {
     if (LIFTS[type].station !== 'modern') continue;

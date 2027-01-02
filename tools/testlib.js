@@ -56,7 +56,10 @@ function reporter() {
   const results = [];
   return {
     results,
-    check(name, ok, detail) { results.push({ name, ok, detail }); console.log((ok ? '✔' : '✘') + ' ' + name + ' – ' + detail); },
+    check(name, ok, detail) {
+      if (typeof name !== 'string') throw new Error('check(Name, Ergebnis, Einzelheit): Reihenfolge vertauscht bei „' + ok + '“'); // sonst gälte der Name als Ergebnis: immer bestanden
+      results.push({ name, ok, detail }); console.log((ok ? '✔' : '✘') + ' ' + name + ' – ' + detail);
+    },
     finish() {
       const bad = results.filter((r) => !r.ok);
       console.log(bad.length ? '\n' + bad.length + ' von ' + results.length + ' Prüfungen fehlgeschlagen.' : '\nAlle ' + results.length + ' Prüfungen bestanden.');

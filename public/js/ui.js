@@ -2661,42 +2661,98 @@ function drawChart(cv, vals, col, signed, fixedMax) {
   ctx.fillStyle = '#5b4a3e'; ctx.font = '10px system-ui'; ctx.fillText(signed ? fmtMoney(top) : fmtNum(top), 2, 10);
 }
 
-// Vorschaubilder der Gebäude (einmal mit three.js gerendert)
+// Vorschaubilder der Gebäude und Lifte, je einmal gezeichnet: mit dem Zeichner der Szene in einen kleinen Bildpuffer.
+// Bis 3.32 malte sie ein zweiter WebGLRenderer. Der musste alle Shader der Gebäude noch einmal übersetzen, und das Spiel stand beim ersten
+// Öffnen der Bauleiste bis zu vier Sekunden still. Jetzt meldet S3.bereit die Shader an (vorab), übersetzt wird nebenher, die Bilder
+// entstehen im Leerlauf (vorrat). Wer die Leiste vorher öffnet, sieht sie in den nächsten Bildern auftauchen, ohne dass etwas stockt
 const Thumbs = {
-  cache: {},
+  cache: {}, size: 112, viele: 10, offen: [], P: null,
   init() {
-    if (this.r) return;
-    const size = 112;
-    this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-    this.r.setSize(size, size); this.r.setPixelRatio(1);
+    if (this.scene) return;
     this.scene = new THREE.Scene();
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
     const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1, 2, 1.6); this.scene.add(d);
     this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
+    this.seil = new THREE.LineBasicMaterial({ color: 0x333333 });
+    // isXRRenderTarget: Farbraum wie auf dem Bildschirm (siehe FX.mainRT)
+    this.rt = new THREE.WebGLRenderTarget(this.size * this.viele, this.size, { samples: Math.min(4, S3.renderer.capabilities.maxSamples || 4), generateMipmaps: false, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' });
+    this.rt.isXRRenderTarget = true;
   },
-  shot(key, grp, look, focus) {
-    if (!this.cache[key]) {
-      this.init();
-      this.scene.add(grp);
-      const box = new THREE.Box3().setFromObject(grp), sz = box.getSize(new THREE.Vector3());
-      const c = focus ? focus.c : box.getCenter(new THREE.Vector3());
-      const R = focus ? focus.R : Math.max(sz.x, sz.y, sz.z) * (look || 1.25) + 1;
-      this.cam.position.set(c.x + R * 0.75, c.y + R * 0.55, c.z + R * 1.05); this.cam.lookAt(c);
-      this.r.render(this.scene, this.cam);
-      this.cache[key] = this.r.domElement.toDataURL();
-      this.scene.remove(grp);
+  // etwas auf einen Platz im Bildpuffer zeichnen: ohne Tonwertkurve, auf durchsichtigem Grund
+  mit(fn, platz = 0) {
+    const R = S3.renderer, rt = R.getRenderTarget(), tm = R.toneMapping, c = R.getClearColor(new THREE.Color()), a = R.getClearAlpha(), n = this.size;
+    this.init(); this.rt.viewport.set(platz * n, 0, n, n); this.rt.scissor.set(platz * n, 0, n, n); this.rt.scissorTest = true; R.setRenderTarget(this.rt); R.toneMapping = THREE.NoToneMapping; R.setClearColor(0, 0);
+    try { return fn(R); } finally { R.toneMapping = tm; R.setClearColor(c, a); R.setRenderTarget(rt); }
+  },
+  // Shader der Bilder anmelden, ohne auf sie zu warten
+  vorab() {
+    this.init();
+    const E = S3.renderer.properties, M = [S3.matBody, S3.matRoof, S3.matWin, S3.matGlassSt, S3.matGlass], l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]), this.seil);
+    this.P = new Set(this.mit(() => { S3.anmelden([...M, l].map((m) => [m, 0]), true, this.scene); return [...M, this.seil].map((m) => E.get(m).currentProgram); }));
+  },
+  bereit() { if (!this.P) this.vorab(); for (const p of this.P) if (!p.isReady()) return false; return !Game.ctxLost; },
+  // ein Modell auf seinen Platz zeichnen
+  shot(platz, grp, look, focus) {
+    this.init(); this.scene.add(grp);
+    const box = new THREE.Box3().setFromObject(grp), sz = box.getSize(new THREE.Vector3());
+    const c = focus ? focus.c : box.getCenter(new THREE.Vector3());
+    const R = focus ? focus.R : Math.max(sz.x, sz.y, sz.z) * (look || 1.25) + 1;
+    this.cam.position.set(c.x + R * 0.75, c.y + R * 0.55, c.z + R * 1.05); this.cam.lookAt(c);
+    try { this.mit((r) => r.render(this.scene, this.cam), platz); } finally { this.scene.remove(grp); }
+  },
+  // die ersten m Plätze auslesen, erst wenn die Grafikkarte so weit ist, und alle auf einmal: Jedes Auslesen hält das Spiel an, bis
+  // sie ihre Warteschlange abgearbeitet hat, einzeln waren das am ausgelasteten PC über eine Sekunde. Liefert die Adressen der Bilder
+  async lesen(m) {
+    const n = this.size, b = n * m, px = await S3.renderer.readRenderTargetPixelsAsync(this.rt, 0, 0, b, n, new Uint8Array(b * n * 4)), aus = [];
+    const cv = this.cv || (this.cv = document.createElement('canvas')); cv.width = cv.height = n;
+    const g = cv.getContext('2d', { willReadFrequently: true }); // im Hauptspeicher: toDataURL wartet sonst wieder auf die Grafikkarte
+    for (let q = 0; q < m; q++) {
+      // steht auf dem Kopf, und die Farben sind mit der Deckung malgenommen
+      const im = g.createImageData(n, n), o = im.data;
+      for (let y = 0, i = 0; y < n; y++) for (let x = 0, s = ((n - 1 - y) * b + q * n) * 4; x < n; x++, i += 4, s += 4) { const k = px[s + 3] ? 255 / px[s + 3] : 0; o[i] = px[s] * k; o[i + 1] = px[s + 1] * k; o[i + 2] = px[s + 2] * k; o[i + 3] = px[s + 3]; }
+      g.putImageData(im, 0, 0); aus.push(cv.toDataURL());
     }
-    const img = new Image(); img.src = this.cache[key]; img.className = 'thumb';
+    return aus;
+  },
+  // Bild zum Schlüssel; fehlt es, wird es nachgereicht
+  img(key) {
+    const img = new Image(); img.className = 'thumb';
+    if (this.cache[key]) img.src = this.cache[key]; else { this.offen.push([key, img]); this.los(); }
     return img;
   },
-  building(type) {
-    if (this.cache[type]) return this.shot(type);
-    const m = S3.model('b-' + type, () => makeBuilding(type));
-    return this.shot(type, S3.instModel(m, 0, 0, 0, -0.5, { ghost: true }), 0.95);
+  los() { if (!this.an) { this.an = true; requestAnimationFrame(() => this.weiter()); } },
+  // wartende Bilder zeichnen: wenige Millisekunden je Bild des Spiels, und erst, wenn die Shader fertig sind
+  weiter() {
+    this.an = false;
+    if (this.offen.length && !this.malt && this.bereit()) {
+      const K = [...new Set(this.offen.map((o) => o[0]))].filter((k) => !this.cache[k] && !this.fehlt[k]); if (K.length) this.male(K);
+      this.offen = this.offen.filter(([k, img]) => { if (this.cache[k]) img.src = this.cache[k]; return !this.cache[k] && !this.fehlt[k]; });
+    }
+    if (this.offen.length) this.los();
   },
-  lift(type) {
-    const key = 'l-' + type;
-    if (this.cache[key]) return this.shot(key);
+  fehlt: {}, pech: 0, // ließ sich nicht zeichnen; misslungene Versuche beim Auslesen
+  // so viele der Bilder, wie in 6 ms gehen (mindestens eines), nebeneinander zeichnen und zusammen auslesen
+  async male(K) {
+    const t0 = performance.now(), L = []; this.malt = true;
+    try {
+      for (const k of K) {
+        if (L.length >= this.viele || (L.length && performance.now() - t0 > 6)) break;
+        try { if (k.startsWith('l-')) this.seilbahn(k.slice(2), L.length); else this.gebaeude(k, L.length); L.push(k); } catch (e) { if (Game.ctxLost) return; this.fehlt[k] = true; console.error('Vorschaubild ' + k, e); }
+      }
+      if (L.length) (await this.lesen(L.length)).forEach((u, i) => { this.cache[L[i]] = u; });
+    } catch (e) { if (++this.pech > 3) { for (const k of L) this.fehlt[k] = true; console.error('Vorschaubilder', e); } // sonst neuer Versuch: Meist ging die Grafik mittendrin verloren
+    } finally { this.malt = false; }
+  },
+  // Leerlauf (Startbildschirm, Pause): ein fehlendes Bild zeichnen
+  vorrat() {
+    if (this.voll || this.malt || S3.lowMem || Game.viewing || !this.bereit()) return;
+    for (const k of [...Object.keys(BUILDINGS), ...Object.keys(LIFTS).map((t) => 'l-' + t)]) if (!this.cache[k] && !this.fehlt[k]) { this.male([k]); return; }
+    this.voll = true;
+  },
+  building(type) { return this.img(type); },
+  lift(type) { return this.img('l-' + type); },
+  gebaeude(type, platz) { this.shot(platz, S3.instModel(S3.model('b-' + type + 1, () => makeBuilding(type, 1)), 0, 0, 0, -0.5, { ghost: true }), 0.95); },
+  seilbahn(type, platz) {
     const def = LIFTS[type], grp = new THREE.Group();
     if (def.carrier === 'belt') grp.add(S3.instModel(S3.model('st-' + type + 'b' + def.color, () => makeStation(type, false, def.color)), 0, 0, 0, 0, { ghost: true }));
     else {
@@ -2706,15 +2762,15 @@ const Thumbs = {
       if (m.glass) { const g = new THREE.Mesh(m.glass, S3.matGlass); g.rotation.y = rot; grp.add(g); }
       if (!def.rail) {
         const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-6, 0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(6, -0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot)]);
-        grp.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0x333333 })));
+        grp.add(new THREE.Line(lg, (this.init(), this.seil)));
       }
     }
     // Sessel: auf den Sitz zoomen (das lange Gehänge würde ihn sonst winzig machen)
     if (def.carrier === 'chair' || def.carrier === 'kombi') {
       const y = -(STATION_H[def.station] - 0.5) / CARRIER_SCALE;
-      return this.shot(key, grp, 0.85, { c: new THREE.Vector3(0, y + 0.4, 0), R: def.seats * 0.65 * 1.25 + 2.4 });
+      this.shot(platz, grp, 0.85, { c: new THREE.Vector3(0, y + 0.4, 0), R: def.seats * 0.65 * 1.25 + 2.4 }); return;
     }
-    return this.shot(key, grp, 0.85);
+    this.shot(platz, grp, 0.85);
   },
 };
 

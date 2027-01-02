@@ -72,6 +72,11 @@ function felsRes(F, q, tx, tz) {
   const r = F.r[q], u = tx * r, w = tz * r, a = Math.min(r - 1, Math.floor(u)), b = Math.min(r - 1, Math.floor(w)), x = u - a, y = w - b, o = F.cell[q] + b * (r + 1) + a, v = F.v;
   return (v[o] * (1 - x) + v[o + 1] * x) * (1 - y) + (v[o + r + 1] * (1 - x) + v[o + r + 2] * x) * y;
 }
+// dasselbe an der Stelle (x, z) der Karte, 0 ohne Fels
+function felsAbw(F, x, z) {
+  const fx = x / F.cs, fz = z / F.cs, i = Math.min(F.nc - 1, Math.max(0, Math.floor(fx))), j = Math.min(F.nc - 1, Math.max(0, Math.floor(fz))), q = j * F.nc + i;
+  return F.cell[q] === -1 ? 0 : felsRes(F, q, fx - i, fz - j);
+}
 // am Rand zu einem gröber aufgelösten Nachbarfeld auf dessen Punkte zwingen (kein Spalt)
 function felsEdge(F, k) {
   const { nc, r, cell, v } = F, n = r[k];
@@ -124,10 +129,13 @@ function felsSync(G) {
 }
 // Neigung des Felsens am Ort (0 außerhalb): echtes Gelände der Karte über 4 m, ohne die Bauten des Spielers
 function felsSteil(x, z) {
-  const F = CURMAP && CURMAP.fels; if (!F) return 0;
-  const M = CURMAP, h = (a, b) => { const fx = clamp(a / F.cs, 0, F.nc - 0.001), fz = clamp(b / F.cs, 0, F.nc - 0.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * M.hn + i, H = M.H, q = j * F.nc + i; return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + M.hn] * (1 - tx) + H[k + M.hn + 1] * tx) * tz + (F.cell[q] === -1 ? 0 : felsRes(F, q, tx, tz)); };
-  if (F.cell[Math.floor(z / F.cs) * F.nc + Math.floor(x / F.cs)] === undefined || F.cell[Math.floor(z / F.cs) * F.nc + Math.floor(x / F.cs)] === -1) return 0;
-  return Math.hypot(h(x + 2, z) - h(x - 2, z), h(x, z + 2) - h(x, z - 2)) / 4;
+  const M = CURMAP, F = M && M.fels; if (!F) return 0;
+  const c = F.cell[Math.floor(z / F.cs) * F.nc + Math.floor(x / F.cs)]; if (c === undefined || c === -1) return 0;
+  return Math.hypot(felsKarte(M, F, x + 2, z) - felsKarte(M, F, x - 2, z), felsKarte(M, F, x, z + 2) - felsKarte(M, F, x, z - 2)) / 4;
+}
+function felsKarte(M, F, x, z) { // Höhe der Karte mit Fels, ohne die Bauten des Spielers
+  const fx = clamp(x / F.cs, 0, F.nc - 0.001), fz = clamp(z / F.cs, 0, F.nc - 0.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * M.hn + i, H = M.H, q = j * F.nc + i;
+  return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + M.hn] * (1 - tx) + H[k + M.hn + 1] * tx) * tz + (F.cell[q] === -1 ? 0 : felsRes(F, q, tx, tz));
 }
 // Höhe für Wege: im Fels das Raster (der Weg wird hergerichtet, felsSync), sonst th
 function thWeg(G, x, z) { return G.fels ? thRaw(G, x, z) : th(G, x, z); }
@@ -225,7 +233,8 @@ function waterBlocksPath(x, z) {
 // echte Karten: Seen und Flüsse sperren statt des Bergsees
 function inLake(x, z, pad = 0) {
   if (CURMAP) return !!Maps.maskAt(CURMAP, CURMAP.water, x, z) || (pad > 0 && (Maps.maskAt(CURMAP, CURMAP.water, x + pad, z) || Maps.maskAt(CURMAP, CURMAP.water, x - pad, z) || Maps.maskAt(CURMAP, CURMAP.water, x, z + pad) || Maps.maskAt(CURMAP, CURMAP.water, x, z - pad)));
-  return Math.hypot(x - LAKE.x, (z - LAKE.z) * 1.25) < LAKE.r + 15 + pad;
+  const dx = x - LAKE.x, dz = (z - LAKE.z) * 1.25, R = LAKE.r + 15 + pad;
+  return dx < R && dx > -R && dz < R && dz > -R && Math.hypot(dx, dz) < R; // zuerst das Rechteck: beim Aufbau millionenfach gefragt
 }
 // echte Karten: bestehende Häuser und Straßen sperren
 function inVillage(x, z) {

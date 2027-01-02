@@ -126,10 +126,19 @@ const ROCK_FRAG = `
     float h = pf * 0.3 + a.x * 0.2 + b.x * 0.14 + c.x * 0.07 + bank * 0.17 + fb(p, 20, 60) * 0.2;
     return h * mix(1.0, 0.72 + 0.28 * a.y, op) * mix(1.0, 0.8 + 0.2 * b.y, oq) * (0.93 + 0.07 * c.y);
   }
+  void main() { // Höhe (0…2) auf drei Bytes verteilt, im vierten das grobe Rauschen: Die Neigung bildet der zweite Durchgang
+    float h = clamp(hgt(vUv) * 0.5, 0.0, 0.999999); vec3 b = fract(h * vec3(1.0, 255.0, 65025.0)); b.xy -= b.yz / 255.0;
+    gl_FragColor = vec4(b, fb(vUv, 5, 80));
+  }`;
+// Zweiter Durchgang: Neigung aus den vier Nachbarpunkten. Die Höhe fünfmal im selben Shader zu rechnen ergibt dasselbe Bild, aber
+// Windows übersetzte ihn dann fast vier Sekunden lang
+const ROCK_FRAG2 = `
+  uniform sampler2D uH;
+  float ht(ivec2 p) { return dot(texelFetch(uH, p & 511, 0).rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)) * 2.0; }
   void main() {
-    float e = 1.0 / 512.0, h = hgt(vUv);
-    vec2 g = vec2(hgt(vUv + vec2(e, 0.0)) - hgt(vUv - vec2(e, 0.0)), hgt(vUv + vec2(0.0, e)) - hgt(vUv - vec2(0.0, e))) / (2.0 * e);
-    gl_FragColor = vec4(clamp(g * 0.045 + 0.5, 0.0, 1.0), clamp((h - 0.5) * 1.7 + 0.5, 0.0, 1.0), fb(vUv, 5, 80));
+    ivec2 p = ivec2(gl_FragCoord.xy); float h = ht(p);
+    vec2 g = vec2(ht(p + ivec2(1, 0)) - ht(p - ivec2(1, 0)), ht(p + ivec2(0, 1)) - ht(p - ivec2(0, 1))) * 256.0;
+    gl_FragColor = vec4(clamp(g * 0.045 + 0.5, 0.0, 1.0), clamp((h - 0.5) * 1.7 + 0.5, 0.0, 1.0), texelFetch(uH, p, 0).a);
   }`;
 
 // ---------- Nadeln und Laub ----------
@@ -353,6 +362,8 @@ const FX = {
   post: false,     // Bild läuft über eigene Bildpuffer (Computer); Handys zeichnen direkt auf den Bildschirm
   film: true,      // Schalter „Filmeffekte“ im Menü (Umgebungsverdeckung, Lichtstrahlen, Lichtschein, Bewegungsunschärfe)
   mats: {}, rts: {}, frameN: 0,
+  trocken: false,  // Bild rechnen, aber nur die Shader anmelden statt zu zeichnen (S3.bereit in shader.js)
+  offen: new Map(), // Vorberechnungen auf der Grafikkarte, die das nächste gezeichnete Bild braucht (spaeter, nachholen)
 
   init(S) {
     this.S = S; this.R = S.renderer;
@@ -385,6 +396,16 @@ const FX = {
   // neue Stufe oder Schalter: alle Puffer weg (entstehen bei Bedarf neu), fehlende Shader übersetzen
   reset() { this.free(Object.keys(this.rts)); this.skyU.uCl.value = null; this.skyU.uClOn.value = 0; this.clLast = null; if (this.S.G) this.warm(); },
   pass(mat, target) { const R = this.R; this.quad.material = mat; R.setRenderTarget(target); R.render(this.scene, this.cam); },
+  // Vorberechnete Texturen erst kurz vor dem nächsten Bild füllen: Bis dahin sind ihre Shader nebenher fertig geworden. Sofort
+  // gezeichnet, hielte jede den Aufbau an. Kommt dieselbe noch einmal (neues Spiel), gilt nur die letzte
+  // (weg gibt dann frei, was die überholte noch hielt)
+  spaeter(key, fn, weg) { const o = this.offen.get(key); if (o && o.weg) o.weg(); this.offen.set(key, { fn, weg }); },
+  nachholen() {
+    if (!this.offen.size) return;
+    const R = this.R, prev = R.getRenderTarget(), L = [...this.offen.values()]; this.offen.clear();
+    for (const o of L) { o.fn(); if (o.weg) o.weg(); }
+    R.setRenderTarget(prev);
+  },
 
   // ---------- Erosionsrelief ----------
   bakeErosion() {
@@ -396,12 +417,12 @@ const FX = {
       this.er = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
       this.er.texture.anisotropy = Math.min(4, R.capabilities.getMaxAnisotropy());
     }
-    const m = this.mat('ero', () => EROSION_FRAG, () => ({ uH: { value: null }, uN: { value: HN }, uWorld: { value: 1 }, uLam: { value: 160 }, uOct: { value: 4 }, uAmp: { value: 0.75 } })), u = m.uniforms;
-    u.uH.value = ht; u.uWorld.value = WORLD; u.uLam.value = clamp(WORLD / 40, 150, 260); u.uOct.value = size >= 2048 ? 4 : size >= 1024 ? 3 : 2;
-    const prev = R.getRenderTarget();
-    this.pass(m, this.er); R.setRenderTarget(prev);
-    ht.dispose(); u.uH.value = null;
-    U.uErTex.value = this.er.texture;
+    const m = this.eroMat(), u = m.uniforms, world = WORLD, er = this.er;
+    this.spaeter('ero', () => {
+      u.uH.value = ht; u.uWorld.value = world; u.uLam.value = clamp(world / 40, 150, 260); u.uOct.value = size >= 2048 ? 4 : size >= 1024 ? 3 : 2;
+      this.pass(m, er); u.uH.value = null;
+    }, () => ht.dispose());
+    U.uErTex.value = er.texture;
     // Geländehöhe für Spiegelungen im Wasser und Lichtstrahlen: über Meereshöhe BASE_ALT, halbe Genauigkeit reicht dafür
     const hf = new Uint16Array(HN * HN); for (let i = 0; i < hf.length; i++) hf[i] = THREE.DataUtils.toHalfFloat(H[i] - BASE_ALT);
     if (!this.htTex) { this.htTex = new THREE.DataTexture(hf, HN, HN, THREE.RedFormat, THREE.HalfFloatType); this.htTex.minFilter = this.htTex.magFilter = THREE.LinearFilter; }
@@ -415,8 +436,11 @@ const FX = {
     if (!fresh && !S.tnLost) return;
     const make = (n) => { const t = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); t.texture.anisotropy = this.post ? 4 : 1; return t; };
     if (fresh) { this.rk = make(512); this.nd = make(256); }
-    const prev = R.getRenderTarget();
-    this.pass(this.mat('rock', () => ROCK_FRAG, () => ({})), this.rk); this.pass(this.mat('needle', () => NEEDLE_FRAG, () => ({})), this.nd); R.setRenderTarget(prev);
+    this.spaeter('kacheln', () => {
+      const h = new THREE.WebGLRenderTarget(512, 512, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), m = this.rockMat2();
+      this.pass(this.rockMat(), h); m.uniforms.uH.value = h.texture; this.pass(m, this.rk); m.uniforms.uH.value = null; h.dispose();
+      this.pass(this.needleMat(), this.nd);
+    });
     S.terrU.uRockTex.value = this.rk.texture; S.treeSnowU.uFolTex.value = this.nd.texture;
   },
 
@@ -483,6 +507,8 @@ const FX = {
   },
   draw() {
     const S = this.S, R = this.R, cam = S.camera;
+    if (this.trocken) { R.setRenderTarget(null); R.compile(S.scene, cam); return; }
+    this.nachholen();
     R.info.autoReset = false; if (!Bench.on) R.info.reset();
     this.frameN++;
     R.getDrawingBufferSize(this.skyU.uClRes.value);
@@ -505,6 +531,10 @@ const FX = {
     this.prevVP.copy(this.vp);
   },
   // Materialien der Durchgänge
+  eroMat() { return this.mat('ero', () => EROSION_FRAG, () => ({ uH: { value: null }, uN: { value: HN }, uWorld: { value: 1 }, uLam: { value: 160 }, uOct: { value: 4 }, uAmp: { value: 0.75 } })); },
+  rockMat() { return this.mat('rock', () => ROCK_FRAG, () => ({})); },
+  rockMat2() { return this.mat('rock2', () => ROCK_FRAG2, () => ({ uH: { value: null } })); },
+  needleMat() { return this.mat('needle', () => NEEDLE_FRAG, () => ({})); },
   cloudMat(steps, mob) { return this.mat('cloud' + steps, () => CLOUD_FRAG(steps, mob ? 2 : 3), () => ({ uInv: { value: this.invVP }, uEye: { value: new THREE.Vector3() }, uSunD: { value: new THREE.Vector3() }, uSunC: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uHorC: { value: new THREE.Color() }, uOff: { value: new THREE.Vector4() }, uB: { value: new THREE.Vector3() }, uCov: { value: null }, uN3: { value: null }, uHist: { value: null }, uPrev: { value: new THREE.Matrix4() }, uKeep: { value: 0 }, uJit: { value: 0 } })); },
   aoMat(n) { return this.mat('ao' + n, () => AO_FRAG(n), () => ({ ...DEPTH_U(), uPx: VEC2() })); },
   aoBlurMat() { return this.mat('aoBlur', () => AO_BLUR, () => ({ ...DEPTH_U(), tA: { value: null }, uPx: VEC2() })); },

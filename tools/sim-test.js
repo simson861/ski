@@ -34,7 +34,7 @@ const MAP_CLIFF = 'donautal'; // Felswände aus OSM (Stiegelesfels)
 
 // Frischer Kontext mit fest gesätem Zufall (rnd ist beim Laden an Math.random gebunden)
 function load(seed, part) {
-  const src = (part === 'boden' ? [...FILES, 'fassaden', 'fassaden2', 'fassaden3', 'strassen', 'boden'] : FILES).filter((f) => FILES.includes(f) || fs.existsSync(path.join(DIR, f + '.js'))).map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
+  const src = (part === 'boden' ? [...FILES, 'fassaden', 'fassaden2', 'fassaden3', 'fassaden4', 'fassaden5', 'strassen', 'boden'] : FILES).filter((f) => FILES.includes(f) || fs.existsSync(path.join(DIR, f + '.js'))).map((f) => fs.readFileSync(path.join(DIR, f + '.js'), 'utf8')).join('\n;\n');
   let s = seed;
   const M = Object.create(Math);
   M.random = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
@@ -52,6 +52,7 @@ function load(seed, part) {
   ctx.__part = part; ctx.__reseed = reseed;
   ctx.__mapJson = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP + '.json'), 'utf8');
   ctx.__mapJsonW = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_WATER + '.json'), 'utf8');
+  if (part === 'boden') ctx.__mapJsonF = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', 'fridingen.json'), 'utf8');
   ctx.__mapJsonC = fs.readFileSync(path.join(__dirname, '..', 'public', 'data', 'maps', MAP_CLIFF + '.json'), 'utf8');
   return ctx;
 }
@@ -926,7 +927,13 @@ const HARNESS = String.raw`(() => {
     for (let i = 0; i < O.n; i++) { if (!(O.h[i] > 1 && O.h[i] < 52 && O.r[i] > 0)) b.bad++; if (haus(O.x[i], O.z[i], 1.5)) b.imHaus++; }
     for (const [x, z] of O.autos) { if (haus(x, z, 1.5)) b.autoHaus++; if (Maps.bodenAt(M, x, z) === 8) b.autoWiese++; }
     for (const t of O.tile.values()) { b.hecken += t.h.length; for (const h of t.h) if (!h.every(Number.isFinite) || h[2] > 64) b.bad++; }
-    if (typeof fassadenAn === 'function') b.fassade = fassadenAn(G, (o) => th(G, o.x, o.z));
+    if (typeof fassadenAn === 'function') {
+      b.fassade = fassadenAn(G, (o) => th(G, o.x, o.z));
+      // die kleine Karte Fridingen nutzt dieselben Einträge, kennt aber nicht für jedes Haus eine amtliche Form (Ladefehler aus 3.25.0)
+      const MF = Maps.prepare(JSON.parse(__mapJsonF)); Maps.cache[MF.id] = MF; const GF = newGame('sandbox', 11, { map: MF });
+      try { b.fassadeF = fassadenAn(GF, (o) => th(GF, o.x, o.z)).length; } catch (e) { b.fassadeF = String(e && e.stack || e).split('\n').slice(0, 2).join(' '); }
+      setWorld(M);
+    }
     if (__klein) { // Kleinteile: gültige Orte auf der Karte; Häuser, die ein Bauwerk ersetzt, gibt es wirklich
       const K = eval('(() => {' + __klein.replace(';({', '; return ({') + '})()'), P = Object.values(K.KLEIN).flat(); b.klein = P.length;
       b.kleinWeg = P.filter((p) => !(p[0] > 0 && p[1] > 0 && p[0] < M.world && p[1] < M.world && Number.isFinite(th(G, p[0], p[1])))).length + K.KLEIN_FERN.weg.filter(([x, z]) => !G.decor.some((d) => Math.hypot(d.x - x, d.z - z) < 3)).length;
@@ -1019,9 +1026,10 @@ check('Felswände: oberhalb natürliches Gelände', FW.upBad === 0, FW.upBad + '
 check('Felswände: Baumliste wie ohne Felswände', FW.sameTrees, FW.trees + ' Bäume');
 check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
 { const B = R.boden;
-  if (B && B.fassade) check(!B.fassade.length, 'Fassaden: jeder Eintrag findet sein Haus', B.fassade.length ? 'ohne Haus: ' + B.fassade.join(', ') : 'alle zugeordnet');
-  if (B && B.sportHub != null) check(B.sport === 0 && B.sportHub < 2.5, 'Sportplatz: Rasen eben, ohne Haus und ohne lebenden Baum', B.sport + ' im Weg, Höhenunterschied ' + B.sportHub.toFixed(2) + ' m');
-  if (B && B.klein) check(B.kleinWeg === 0, 'Kleinteile: alle auf der Karte, ersetzte Häuser vorhanden', B.klein + ' Stück, daneben ' + B.kleinWeg);
+  if (B && B.fassade) check('Fassaden: jeder Eintrag findet sein Haus', !B.fassade.length, B.fassade.length ? 'ohne Haus: ' + B.fassade.join(', ') : 'alle zugeordnet');
+  if (B && B.fassadeF !== undefined) check('Fassaden: auch auf der Karte Fridingen ohne Fehler', typeof B.fassadeF === 'number', typeof B.fassadeF === 'number' ? B.fassadeF + ' Einträge liegen außerhalb' : B.fassadeF);
+  if (B && B.sportHub != null) check('Sportplatz: Rasen eben, ohne Haus und ohne lebenden Baum', B.sport === 0 && B.sportHub < 2.5, B.sport + ' im Weg, Höhenunterschied ' + B.sportHub.toFixed(2) + ' m');
+  if (B && B.klein) check('Kleinteile: alle auf der Karte, ersetzte Häuser vorhanden', B.kleinWeg === 0, B.klein + ' Stück, daneben ' + B.kleinWeg);
   check('Boden der Orte: jede Kachel lesbar, nur bekannte Beläge', B.n > 900 && B.bad === 0 && B.art[1] > 0 && B.art[2] > 0 && B.art[5] > 0, B.n + ' Kacheln, fehlerhaft ' + B.bad);
   check('Boden der Orte: Pflaster in der Altstadt, Donau an ihrem Platz', (B.stelle[0] === 2 || B.stelle[0] === 7), 'Klassen ' + B.stelle.join(', '));
   check('Boden der Orte: Bäume und geparkte Autos stehen nicht in Häusern', B.baum > 30000 && B.autos > 1000 && B.imHaus < B.baum * 0.002 && B.autoHaus < B.autos * 0.01 && B.autoWiese === 0, B.imHaus + ' von ' + B.baum + ' Bäumen, ' + B.autoHaus + ' von ' + B.autos + ' Autos, im Wasser ' + B.autoWiese);

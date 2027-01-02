@@ -419,6 +419,15 @@ function distSeg(px, pz, ax, az, bx, bz) {
   const u = clamp(((px - ax) * dx + (pz - az) * dz) / L, 0, 1);
   return [Math.hypot(ax + dx * u - px, az + dz * u - pz), u];
 }
+// distSeg(…)[0] < r, genau dasselbe Ergebnis, nur ohne Feld und fast immer ohne Math.hypot: Beim Laden einer Karte fragen
+// das Hunderttausende Hecken, Bäume und Bodenpunkte
+function nahSeg(px, pz, ax, az, bx, bz, r) {
+  const e = r + 1e-6;
+  if ((px < ax - e && px < bx - e) || (px > ax + e && px > bx + e) || (pz < az - e && pz < bz - e) || (pz > az + e && pz > bz + e)) return false;
+  const dx = bx - ax, dz = bz - az, u = clamp(((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+  const x = ax + dx * u - px, z = az + dz * u - pz, q = x * x + z * z, rr = r * r;
+  return r > 0 && (q < rr * (1 - 1e-9) || (q < rr * (1 + 1e-9) && Math.hypot(x, z) < r));
+}
 // Schnittpunkt zweier Strecken A–B und C–D in der Ebene: [Anteil auf A–B, Anteil auf C–D] oder null
 function segCross(ax, az, bx, bz, cx, cz, dx, dz) {
   const rx = bx - ax, rz = bz - az, sx = dx - cx, sz = dz - cz, den = rx * sz - rz * sx;
@@ -433,8 +442,14 @@ function distToPath(p, x, z) {
   let best = 1e9, bk = 0;
   const P = p.pts;
   for (let k = 0; k < P.length - 1; k++) {
-    if (Math.abs(P[k].x - x) > 200 && Math.abs(P[k].z - z) > 200) continue;
-    const [d, u] = distSeg(x, z, P[k].x, P[k].z, P[k + 1].x, P[k + 1].z);
+    const a = P[k], b = P[k + 1];
+    if (Math.abs(a.x - x) > 200 && Math.abs(a.z - z) > 200) continue;
+    // liegt schon das umschließende Rechteck weiter weg als das bisher nächste Stück, kann es nicht näher sein
+    const e = best + 1e-6;
+    if ((x < a.x - e && x < b.x - e) || (x > a.x + e && x > b.x + e) || (z < a.z - e && z < b.z - e) || (z > a.z + e && z > b.z + e)) continue;
+    const dx = b.x - a.x, dz = b.z - a.z, u = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1), vx = a.x + dx * u - x, vz = a.z + dz * u - z;
+    if (vx * vx + vz * vz > best * best * (1 + 1e-9)) continue;
+    const d = Math.hypot(vx, vz);
     if (d < best) { best = d; bk = u < 0.5 ? k : k + 1; }
   }
   return [best, bk];

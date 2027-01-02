@@ -3,6 +3,14 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.33.0', items: [
+    '🚀 Das Spiel startet schneller, vor allem beim allerersten Mal. Auch Karten echter Gebiete laden schneller',
+    '🏘️ Rund um die Kamera stehen Häuser, Gärten, Bäume und Straßen etwa doppelt so schnell da, auch in der Pause – und das Bild ruckelt dabei weniger',
+    '🔨 Die Bauleiste öffnet sich sofort. Bisher stand das Spiel still, wenn man die Lifte zum ersten Mal aufgeklappt hat',
+    '🛷 Auch der erste Wechsel in die Fahrersicht von Skidoo und Quad hält das Spiel nicht mehr an',
+    '🗺️ Die Karte von Fridingen lädt wieder. Seit 3.25.0 blieb sie beim Laden hängen',
+    '🪨 Die Schatten von Felsblöcken flackern nicht mehr',
+  ] },
   { v: '3.32.1', items: [
     '📝 Neuigkeiten zu 3.32.0 berichtigt: Ein Hinweis auf schnelleres Laden im Winter stimmte so nicht',
   ] },

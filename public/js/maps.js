@@ -20,7 +20,7 @@ const Maps = {
     return (this.cache[id] = M);
   },
   prepare(M) {
-    const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+    const b64 = (s) => { const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < a.length; i++) a[i] = t.charCodeAt(i); return a; };
     const hq = new Uint16Array(b64(M.heights).buffer), n = M.hn;
     M.H = new Float32Array(n * n); for (let i = 0; i < hq.length; i++) M.H[i] = hq[i] / 4;
     const N = M.mask.n, unbit = (s) => { const b = b64(s), m = new Uint8Array(N * N); for (let i = 0; i < m.length; i++) m[i] = (b[i >> 3] >> (i & 7)) & 1; return m; };
@@ -61,8 +61,10 @@ const Maps = {
     }
     // Talboden: wenig über dem tiefsten Punkt der Umgebung (ca. 1 km) und eher flach
     const cell = M.world / (n - 1), rad = Math.max(2, Math.round(900 / cell)), tmp = new Float32Array(n * n), lo = new Float32Array(n * n);
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let m = Infinity; for (let q = Math.max(0, i - rad); q <= Math.min(n - 1, i + rad); q++) m = Math.min(m, M.H[j * n + q]); tmp[j * n + i] = m; }
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let m = Infinity; for (let q = Math.max(0, j - rad); q <= Math.min(n - 1, j + rad); q++) m = Math.min(m, tmp[q * n + i]); lo[j * n + i] = m; }
+    // gleitendes Minimum über 2 · rad + 1 Werte ab Stelle o im Abstand d: das Minimum bleibt, bis es aus dem Fenster fällt oder ein kleineres kommt
+    const gleit = (A, B, o, d) => { let at = -1, m = Infinity; for (let i = 0; i < n; i++) { const a = Math.max(0, i - rad), b = Math.min(n - 1, i + rad); if (at < a) { m = Infinity; for (let q = a; q <= b; q++) if (A[o + q * d] <= m) { m = A[o + q * d]; at = q; } } else if (A[o + b * d] <= m) { m = A[o + b * d]; at = b; } B[o + i * d] = m; } };
+    for (let j = 0; j < n; j++) gleit(M.H, tmp, j * n, 1);
+    for (let i = 0; i < n; i++) gleit(tmp, lo, i, n);
     // nur Talböden auf Höhe des Hauptorts oder bei Ortschaften (keine flachen Almböden hoch oben)
     const hAt = (x, z) => M.H[Math.round(clamp(z / cell, 0, n - 1)) * n + Math.round(clamp(x / cell, 0, n - 1))];
     const towns = M.places.filter((p) => p.kind === 'town' || p.kind === 'village').map((p) => ({ x: p.x, z: p.z, y: hAt(p.x, p.z) }));
@@ -127,15 +129,16 @@ const Maps = {
     const nc = M.hn - 1, bytes = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a; };
     const code = bytes(F.c), D = bytes(F.d), cell = new Int32Array(nc * nc).fill(-1), r = new Uint8Array(nc * nc), cl = new Uint8Array(nc * nc), list = [];
     let len = 0; for (let k = 0; k < nc * nc; k++) { const c = code[k >> 1] >> (k & 1) * 4 & 15; if (!c) continue; cl[k] = c; r[k] = FELS_R[c]; cell[k] = len; len += (r[k] + 1) ** 2; list.push(k); }
-    const v = new Float32Array(len), V = new Int32Array(33 * 33); let p = 0;
-    const bit = () => { const b = D[p >> 3] >> 7 - (p & 7) & 1; p++; return b; };
+    const v = new Float32Array(len), V = new Int32Array(33 * 33); let p = 0, acc = 0, nb = 0; // acc: die nächsten nb Bits, linksbündig
     for (const k of list) {
       const n = r[k] + 1, o0 = cell[k]; let mean = 4;
       for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
         const o = b * n + a, L = a ? V[o - 1] : 0, U = b ? V[o - n] : 0, UL = a && b ? V[o - n - 1] : 0, pr = !a ? U : !b ? L : UL >= Math.max(L, U) ? Math.min(L, U) : UL <= Math.min(L, U) ? Math.max(L, U) : L + U - UL;
         let rk = 0; while (rk < 12 && 1 << rk + 1 < mean) rk++;
-        let z = 0; while (z < 24 && bit()) z++;
-        for (let m = z === 24 ? (z = 0, 16) : rk; m > 0; m--) z = z << 1 | bit();
+        while (nb <= 24) { acc |= D[p++] << 24 - nb; nb += 8; }
+        let z = Math.clz32(~acc), m = rk; // Einsen bis zur ersten Null (ab 24: 16 Bits am Stück), dann m Bits
+        if (z < 24) { acc <<= z + 1; nb -= z + 1; } else { acc <<= 24; nb -= 24; z = 0; m = 16; }
+        if (m) { while (nb <= 24) { acc |= D[p++] << 24 - nb; nb += 8; } z = z << m | acc >>> 32 - m; acc <<= m; nb -= m; }
         mean += (z * 1.4 + 0.6 - mean) * 0.125;
         V[o] = pr + (z & 1 ? -(z + 1) / 2 : z / 2); v[o0 + o] = V[o] * F.q;
       }
@@ -145,19 +148,18 @@ const Maps = {
     // Absenkung des groben Netzes: an Rasterpunkten im Inneren so viel, dass es überall unter dem Fels liegt
     const hn = M.hn, sag = (G.sag = new Float32Array(hn * hn)), inn = new Uint8Array(hn * hn);
     for (let j = 1; j < nc; j++) for (let i = 1; i < nc; i++) if (r[(j - 1) * nc + i - 1] && r[(j - 1) * nc + i] && r[j * nc + i - 1] && r[j * nc + i]) { inn[j * hn + i] = 1; sag[j * hn + i] = 2; }
-    for (let it = 0; it < 40; it++) {
-      let bad = 0;
-      for (const k of list) {
-        const i = k % nc, j = (k - i) / nc, g = j * hn + i, C = [g, g + 1, g + hn, g + hn + 1], q = r[k], st = Math.max(1, q >> 4), W = C.map((c) => inn[c]); if (!(W[0] || W[1] || W[2] || W[3])) continue;
-        for (let b = 0; b <= q; b += st) for (let a = 0; a <= q; a += st) {
-          const x = a / q, y = b / q, w = [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y], res = v[cell[k] + b * (q + 1) + a];
-          let s = 0, e = 0, e2 = 0; for (let m = 0; m < 4; m++) { s += w[m] * sag[C[m]]; e += w[m] * W[m]; e2 += w[m] * w[m] * W[m]; }
-          const need = Math.max(0, -res) + 1.8 * e - s; if (need <= 0.01 || e2 < 1e-4) continue;
-          bad++; for (let m = 0; m < 4; m++) if (W[m]) sag[C[m]] += Math.min(60, need * 1.05 * w[m] / e2);
-        }
+    const senke = (k) => { // ein Feld: true, wenn noch etwas fehlte
+      const i = k % nc, j = (k - i) / nc, c0 = j * hn + i, c1 = c0 + 1, c2 = c0 + hn, c3 = c2 + 1, q = r[k], st = Math.max(1, q >> 4), W0 = inn[c0], W1 = inn[c1], W2 = inn[c2], W3 = inn[c3]; let bad = false;
+      for (let b = 0; b <= q; b += st) for (let a = 0; a <= q; a += st) {
+        const x = a / q, y = b / q, w0 = (1 - x) * (1 - y), w1 = x * (1 - y), w2 = (1 - x) * y, w3 = x * y, res = v[cell[k] + b * (q + 1) + a];
+        const s = w0 * sag[c0] + w1 * sag[c1] + w2 * sag[c2] + w3 * sag[c3], e = w0 * W0 + w1 * W1 + w2 * W2 + w3 * W3, need = Math.max(0, -res) + 1.8 * e - s; if (need <= 0.01) continue;
+        const e2 = w0 * w0 * W0 + w1 * w1 * W1 + w2 * w2 * W2 + w3 * w3 * W3; if (e2 < 1e-4) continue;
+        bad = true; if (W0) sag[c0] += Math.min(60, need * 1.05 * w0 / e2); if (W1) sag[c1] += Math.min(60, need * 1.05 * w1 / e2); if (W2) sag[c2] += Math.min(60, need * 1.05 * w2 / e2); if (W3) sag[c3] += Math.min(60, need * 1.05 * w3 / e2);
       }
-      if (!bad) break;
-    }
+      return bad;
+    };
+    let offen = list.filter((k) => { const i = k % nc, g = (k - i) / nc * hn + i; return inn[g] || inn[g + 1] || inn[g + hn] || inn[g + hn + 1]; });
+    for (let it = 0; it < 40 && offen.length; it++) offen = offen.filter(senke); // die Absenkung wächst nur: Wo nichts mehr fehlt, fehlt auch später nichts
     G.near = new Uint8Array(nc * nc);
     for (const k of list) { const i = k % nc, j = (k - i) / nc; for (let b = Math.max(0, j - 1); b <= Math.min(nc - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(nc - 1, i + 1); a++) G.near[b * nc + a] = 1; }
   },
@@ -247,7 +249,7 @@ const Maps = {
       const cx = (i + 0.5) * cell, cz = (j + 0.5) * cell; cellIdx[j * nc + i] = list.length;
       for (const ln of lines) {
         const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - 200 * kc || cx > bx1 + 200 * kc || cz < bz0 - 200 * kc || cz > bz1 + 200 * kc) continue;
-        for (let s = ln.s0; s < ln.s1; s++) if (distSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3])[0] < 200 * kc) list.push(s);
+        for (let s = ln.s0; s < ln.s1; s++) if (nahSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3], 200 * kc)) list.push(s);
       }
       list.push(-1);
     }
@@ -256,7 +258,7 @@ const Maps = {
     for (let k = 0; k < D.length; k++) if (D[k]) { const pi = k % n, pj = Math.floor(k / n); for (let j = Math.max(0, pj - 2); j <= Math.min(nc - 1, pj + 1); j++) for (let i = Math.max(0, pi - 2); i <= Math.min(nc - 1, pi + 1); i++) nearC[j * nc + i] = 1; }
     M.cl = { D, S, cell: cellIdx, list: Int32Array.from(list), lines, nc, cs: cell, near: nearC, kc };
     // Felder ohne Wand darin, deren Ecken und Mitte auf derselben Seite liegen: ohne Seitentest (-1 talseitig, -3 bergseitig)
-    const C = M.cl, near = (cx, cz) => { for (const ln of lines) { const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - cell || cx > bx1 + cell || cz < bz0 - cell || cz > bz1 + cell) continue; for (let s = ln.s0; s < ln.s1; s++) if (distSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3])[0] < cell * 0.75) return true; } return false; };
+    const C = M.cl, near = (cx, cz) => { for (const ln of lines) { const [bx0, bz0, bx1, bz1] = ln.box; if (cx < bx0 - cell || cx > bx1 + cell || cz < bz0 - cell || cz > bz1 + cell) continue; for (let s = ln.s0; s < ln.s1; s++) if (nahSeg(cx, cz, S[s * 6], S[s * 6 + 1], S[s * 6 + 2], S[s * 6 + 3], cell * 0.75)) return true; } return false; };
     for (let j = 0; j < nc; j++) for (let i = 0; i < nc; i++) {
       if (cellIdx[j * nc + i] < 0) continue;
       const sd = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].map(([a, b]) => this.cliffSide(C, (i + a) * cell, (j + b) * cell) < 0);
@@ -287,7 +289,7 @@ const Maps = {
     const g = M.segGrid, i = Math.floor(x / g.GS), j = Math.floor(z / g.GS);
     if (i < 0 || j < 0 || i >= g.gn || j >= g.gn) return false;
     const c = g.cells.get(j * g.gn + i);
-    if (c) for (const [ax, az, bx, bz, hw] of c) if (hw * 2 >= minW && distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
+    if (c) for (const s of c) if (s[4] * 2 >= minW && nahSeg(x, z, s[0], s[1], s[2], s[3], s[4] + pad)) return true;
     return false;
   },
   // liegt (x, z) auf einem Feldweg (plus Abstand pad)?
@@ -296,7 +298,7 @@ const Maps = {
     const i = Math.floor(x / g.GS), j = Math.floor(z / g.GS);
     if (i < 0 || j < 0 || i >= g.gn || j >= g.gn) return false;
     const c = g.cells.get(j * g.gn + i);
-    if (c) for (const [ax, az, bx, bz, hw] of c) if (distSeg(x, z, ax, az, bx, bz)[0] < hw + pad) return true;
+    if (c) for (const s of c) if (nahSeg(x, z, s[0], s[1], s[2], s[3], s[4] + pad)) return true;
     return false;
   },
   // nächstes Straßen- oder Gleisstück an (x, z): [ax, az, bx, bz, halbe Breite] oder null (Parameter wie onRoad)

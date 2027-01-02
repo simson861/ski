@@ -65,21 +65,28 @@ const STRASSE_GLSL = `
 Object.assign(S3, {
   // 256 × 256, wiederholt sich: r weiches Rauschen (Zellen zu 8 Punkten), g Abstand zur Grenze unregelmäßiger Vielecke (Zellen zu 16 Punkten), b Zufall je Punkt
   strRauschen() {
-    const n = 256, D = new Uint8Array(n * n * 4), h = (x, y, m, s) => hash01(((x % m) + m) % m, ((y % m) + m) % m, s), P = (x, y) => [x + 0.15 + 0.7 * h(x, y, 16, 501), y + 0.15 + 0.7 * h(x, y, 16, 502)];
+    const n = 256, D = new Uint8Array(n * n * 4), H = new Float64Array(1024), PX = new Float64Array(256), PZ = new Float64Array(256); // Zufall je Zelle vorab
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) H[y * 32 + x] = hash01(x, y, 500);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { PX[y * 16 + x] = 0.7 * hash01(x, y, 501); PZ[y * 16 + x] = 0.7 * hash01(x, y, 502); }
+    const A = new Float64Array(9), S = new Float64Array(9), T = new Float64Array(9); // die neun nächsten Punkte: Abstand², Lage zum Bildpunkt
     for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++, o += 4) {
-      const x = (i + 0.5) / 8, y = (j + 0.5) / 8, a = Math.floor(x), b = Math.floor(y), u = (x - a) ** 2 * (3 - 2 * (x - a)), v = (y - b) ** 2 * (3 - 2 * (y - b));
-      D[o] = 255 * lerp(lerp(h(a, b, 32, 500), h(a + 1, b, 32, 500), u), lerp(h(a, b + 1, 32, 500), h(a + 1, b + 1, 32, 500), u), v);
-      const q = x / 2, w = y / 2, c = Math.floor(q), d = Math.floor(w), N = []; for (let f = -2; f <= 2; f++) for (let e = -2; e <= 2; e++) { const [s, t] = P(c + e, d + f); N.push([(s - q) ** 2 + (t - w) ** 2, s - q, t - w]); }
-      N.sort((s, t) => s[0] - t[0]); let m = 1; for (let k = 1; k < 9; k++) { const dx = N[k][1] - N[0][1], dy = N[k][2] - N[0][2], l = Math.hypot(dx, dy) || 1; m = Math.min(m, ((N[k][1] + N[0][1]) * dx + (N[k][2] + N[0][2]) * dy) / 2 / l); }
+      const x = (i + 0.5) / 8, y = (j + 0.5) / 8, a = Math.floor(x), b = Math.floor(y), u = (x - a) ** 2 * (3 - 2 * (x - a)), v = (y - b) ** 2 * (3 - 2 * (y - b)), a1 = (a + 1) & 31, b1 = (b + 1) & 31;
+      D[o] = 255 * lerp(lerp(H[b * 32 + a], H[b * 32 + a1], u), lerp(H[b1 * 32 + a], H[b1 * 32 + a1], u), v);
+      const q = x / 2, w = y / 2, c = Math.floor(q), d = Math.floor(w); A.fill(Infinity);
+      for (let f = -2; f <= 2; f++) for (let e = -2; e <= 2; e++) {
+        const z = ((d + f) & 15) * 16 + ((c + e) & 15), s = c + e + 0.15 + PX[z] - q, t = d + f + 0.15 + PZ[z] - w, r = s * s + t * t; if (r >= A[8]) continue;
+        let k = 8; while (k > 0 && A[k - 1] > r) { A[k] = A[k - 1]; S[k] = S[k - 1]; T[k] = T[k - 1]; k--; } A[k] = r; S[k] = s; T[k] = t;
+      }
+      let m = 1; for (let k = 1; k < 9; k++) { const dx = S[k] - S[0], dy = T[k] - T[0], l = Math.hypot(dx, dy) || 1; m = Math.min(m, ((S[k] + S[0]) * dx + (T[k] + T[0]) * dy) / 2 / l); }
       D[o + 1] = 255 * Math.min(1, m * 2); D[o + 2] = 255.99 * hash01(i, j, 503); D[o + 3] = 255;
     }
     const t = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
   },
   strUniforms() {
-    if (!this.strU) { const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; this.strU = { uStr: { value: t }, uStrC: { value: new THREE.Vector3(0, 0, 0) }, uStrN: { value: this.strRauschen() } }; }
+    if (!this.strU) { const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; this.strU = { uStr: { value: t }, uStrC: { value: new THREE.Vector3(0, 0, 0) }, uStrN: { get value() { return S3.strRt || (S3.strRt = S3.strRauschen()); } } }; } // Tabelle erst bauen, wenn ein Shader sie liest: Die Fantasiekarte braucht sie nicht
     return this.strU;
   },
-  // Abschnitte einer Straße [x, z, Richtung, Länge, Anfang längs, halbe Breite, Art]: höchstens 10 m lang, auf die Mitte des
+  // Abschnitte einer Straße [x, z, Richtung, Länge, Anfang längs, halbe Breite, Art, Nummer, cos, sin der Richtung]: höchstens 10 m lang, auf die Mitte des
   // wirklichen Asphalts gerückt (die Linien der Karte liegen bis zu 2 m daneben)
   strTeile(R, nr) {
     if (R.teile) return R.teile;
@@ -90,7 +97,7 @@ Object.assign(S3, {
     const W = P.map(([x, z], i) => { const [nx, nz] = N[i]; let m = 0; if (!ist(x, z)) { m = [0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2].find((q) => ist(x + nx * q, z + nz * q)); if (m === undefined) return null; } let a = m, b = m; while (b - m < 8 && ist(x + nx * (b + 0.25), z + nz * (b + 0.25))) b += 0.25; while (m - a < 8 && ist(x + nx * (a - 0.25), z + nz * (a - 0.25))) a -= 0.25; const h = (b - a) / 2; return h > hw0 + 1.6 || h < 1.4 ? null : [(a + b) / 2, h]; }); // breiter: Einmündung oder Platz
     const G = W.map((_, i) => { let s = 0, h = 0, n = 0; for (let k = Math.max(0, i - 2); k <= Math.min(W.length - 1, i + 2); k++) if (W[k]) { s += W[k][0]; h += W[k][1]; n++; } return n ? [s / n, h / n] : [0, hw0]; });
     const Q = P.map((p, i) => [p[0] + N[i][0] * G[i][0], p[1] + N[i][1] * G[i][0]]), T = []; let v = 0;
-    for (let i = 0; i < Q.length - 1; i++) { const dx = Q[i + 1][0] - Q[i][0], dz = Q[i + 1][1] - Q[i][1], l = Math.hypot(dx, dz); if (l < 0.05) continue; T.push([Q[i][0], Q[i][1], Math.atan2(dz, dx), l, v, (G[i][1] + G[i + 1][1]) / 2, R.art, nr]); v += l; }
+    for (let i = 0; i < Q.length - 1; i++) { const dx = Q[i + 1][0] - Q[i][0], dz = Q[i + 1][1] - Q[i][1], l = Math.hypot(dx, dz); if (l < 0.05) continue; const w = Math.atan2(dz, dx); T.push([Q[i][0], Q[i][1], w, l, v, (G[i][1] + G[i + 1][1]) / 2, R.art, nr, Math.cos(w), Math.sin(w)]); v += l; }
     R.teile = T; if (R.art > 2 || !T.length) return T;
     // mündet die Straße in eine Landes- oder Bundesstraße: Wartelinie am Fahrbahnrand; dort zählt v ab der Linie
     for (const ende of [1, 0]) {
@@ -109,10 +116,16 @@ Object.assign(S3, {
   // Straßenabschnitt an (x, z) aus einer Liste: Hauptstraßen gehen an Einmündungen vor; liefert [Abschnitt, Abstand]
   strBei(L, x, z) {
     let b = null, bw = 1e9, bd = 0;
-    for (const t of L) { const c = Math.cos(t[2]), s = Math.sin(t[2]), dx = x - t[0], dz = z - t[1], l = clamp(dx * c + dz * s, 0, t[3]), d = Math.hypot(dx - c * l, dz - s * l); if (d > t[5] + 3) continue; const w = d - (t[6] > 2 && t[6] < 5 && d < t[5] + 0.3 ? 100 * t[6] : 0); if (w < bw) { bw = w; b = t; bd = d; } }
+    for (const t of L) { const d = this.strAbst(t, x - t[0], z - t[1]); if (d < 0) continue; const w = d - (t[6] > 2 && t[6] < 5 && d < t[5] + 0.3 ? 100 * t[6] : 0); if (w < bw) { bw = w; b = t; bd = d; } }
     return b ? [b, bd] : null;
   },
-  strListe(k) { const K = STRASSE.kachel, x0 = (k % 256) * K - 12, z0 = Math.floor(k / 256) * K - 12, L = []; for (const R of this.strO.get(k) || []) for (const t of this.strTeile(R, R.nr)) { const x = t[0], z = t[1]; if (x > x0 - 10 && x < x0 + K + 34 && z > z0 - 10 && z < z0 + K + 34) L.push(t); } return L; },
+  // Abstand eines Punkts zum Abschnitt t (dx, dz ab seinem Anfang), −1 = weiter als 3 m neben der Fahrbahn
+  strAbst(t, dx, dz) {
+    const r = t[5] + 3, l = clamp(dx * t[8] + dz * t[9], 0, t[3]), x = dx - t[8] * l, z = dz - t[9] * l;
+    if (x * x + z * z > (r + 0.01) * (r + 0.01)) return -1; const d = Math.hypot(x, z); return d > r ? -1 : d;
+  },
+  // Abschnitte rund um die Kachel k. Ist die Zeit um (bis), bevor alle Straßen darin zerlegt sind: null, im nächsten Bild geht es weiter
+  strListe(k, bis) { const K = STRASSE.kachel, x0 = (k % 256) * K - 12, z0 = Math.floor(k / 256) * K - 12, L = []; let neu = 0; for (const R of this.strO.get(k) || []) { if (bis && !R.teile && neu++ && performance.now() > bis) return null; for (const t of this.strTeile(R, R.nr)) { const x = t[0], z = t[1]; if (x > x0 - 10 && x < x0 + K + 34 && z > z0 - 10 && z < z0 + K + 34) L.push(t); } } return L; },
   // je Bild: Raster um die Kamera nachführen (eine oder mehrere Kacheln, rund 2 ms), danach Bordsteine
   strStep() {
     const U = this.strUniforms(), C = U.uStrC.value; this.strOffen = 0;
@@ -122,12 +135,15 @@ Object.assign(S3, {
     const T = this.strT, O = this.ortU.uOrtC.value; C.set(O.x, O.y, n * STRASSE.zelle); const i0 = Math.round(O.x / K) - N / 2, j0 = Math.round(O.y / K) - N / 2; let L = null;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i0 + i, b = j0 + j, q = ((b % N) + N) % N * N + ((a % N) + N) % N, k = a < 0 || b < 0 ? -2 : b * 256 + a; if (T.ist[q] !== k) (L || (L = [])).push([Math.hypot(i + 0.5 - N / 2, j + 0.5 - N / 2), q, k]); }
     if (!L) { this.randStep(); return; }
-    L.sort((a, b) => a[0] - b[0]); const until = performance.now() + 2; this.strOffen = L.length + 1; // + 1: die Bordsteine folgen erst danach
+    L.sort((a, b) => a[0] - b[0]); const until = this.bgUntil(2); this.strOffen = L.length + 1; // + 1: die Bordsteine folgen erst danach
     for (const [, q, k] of L) {
-      const X = (q % N) * m, Y = Math.floor(q / N) * m, S = k >= 0 ? this.strListe(k) : [], D = T.D; for (let j = 0; j < m; j++) D.fill(0, ((Y + j) * n + X) * 4, ((Y + j) * n + X + m) * 4);
-      // nur Zellen nahe an einem Abschnitt rechnen
-      if (S.length) { const x0 = (k % 256) * K, z0 = Math.floor(k / 256) * K, an = new Uint8Array(m * m); for (const t of S) { const r = t[5] + 3, x1 = t[0] + Math.cos(t[2]) * t[3], z1 = t[1] + Math.sin(t[2]) * t[3]; for (let j = Math.max(0, Math.floor((Math.min(t[1], z1) - r - z0) / 2)); j <= Math.min(m - 1, Math.floor((Math.max(t[1], z1) + r - z0) / 2)); j++) for (let i = Math.max(0, Math.floor((Math.min(t[0], x1) - r - x0) / 2)); i <= Math.min(m - 1, Math.floor((Math.max(t[0], x1) + r - x0) / 2)); i++) an[j * m + i] = 1; }
-        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { if (!an[j * m + i]) continue; const e = this.strBei(S, x0 + i * 2 + 1, z0 + j * 2 + 1); if (!e) continue; const t = e[0], o = ((Y + j) * n + X + i) * 4; D[o] = t[0]; D[o + 1] = t[1]; D[o + 2] = t[2] + 8 * (t[6] + 8 * (t[7] % 31)); D[o + 3] = Math.round((t[4] % 360) * 100) % 36000 + 36000 * Math.round(Math.min(9.5, t[5]) * 10); } }
+      const X = (q % N) * m, Y = Math.floor(q / N) * m, S = k >= 0 ? this.strListe(k, until) : [], D = T.D; if (!S) break; for (let j = 0; j < m; j++) D.fill(0, ((Y + j) * n + X) * 4, ((Y + j) * n + X + m) * 4);
+      // je Abschnitt nur die Zellen in seiner Nähe rechnen; je Zelle gewinnt derselbe Abschnitt wie in strBei
+      if (S.length) { const x0 = (k % 256) * K, z0 = Math.floor(k / 256) * K, an = new Int16Array(m * m).fill(-1), W = new Float64Array(m * m);
+        S.forEach((t, nr) => { const r = t[5] + 3, x1 = t[0] + Math.cos(t[2]) * t[3], z1 = t[1] + Math.sin(t[2]) * t[3], vor = t[6] > 2 && t[6] < 5 ? 100 * t[6] : 0, i0 = Math.max(0, Math.floor((Math.min(t[0], x1) - r - x0) / 2)), i1 = Math.min(m - 1, Math.floor((Math.max(t[0], x1) + r - x0) / 2));
+          for (let j = Math.max(0, Math.floor((Math.min(t[1], z1) - r - z0) / 2)), j1 = Math.min(m - 1, Math.floor((Math.max(t[1], z1) + r - z0) / 2)); j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = this.strAbst(t, x0 + i * 2 + 1 - t[0], z0 + j * 2 + 1 - t[1]); if (d < 0) continue; const w = vor && d < t[5] + 0.3 ? d - vor : d, c = j * m + i; if (an[c] < 0 || w < W[c]) { an[c] = nr; W[c] = w; } } });
+        const C = S.map((t) => [t[2] + 8 * (t[6] + 8 * (t[7] % 31)), Math.round((t[4] % 360) * 100) % 36000 + 36000 * Math.round(Math.min(9.5, t[5]) * 10)]);
+        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const c = an[j * m + i]; if (c < 0) continue; const t = S[c], o = ((Y + j) * n + X + i) * 4; D[o] = t[0]; D[o + 1] = t[1]; D[o + 2] = C[c][0]; D[o + 3] = C[c][1]; } }
       T.ist[q] = k; this.strOffen--; if (performance.now() > until) break;
     }
     if (this.strOffen < 2 || (this.strTick = (this.strTick || 0) + 1) % 8 === 0) T.tex.needsUpdate = true;
@@ -153,7 +169,8 @@ Object.assign(S3, {
   randBau(g, until) {
     const J = g.job, M = CURMAP, K = STRASSE.kachel, n = ORT.n, r = 4, w = n + 2 * r, x0 = (g.k % 256) * K, z0 = Math.floor(g.k / 256) * K;
     if (J.s === 0) {
-      const F = (J.F = new Float32Array(w * w)); for (let j = 0; j < w; j++) { const z = z0 + (j - r + 0.5) / 2; for (let i = 0; i < w; i++) F[j * w + i] = Maps.bodenAt(M, x0 + (i - r + 0.5) / 2, z) === 1 ? 1 : 0; }
+      const F = (J.F = new Float32Array(w * w)), T = Maps.bodenTeil(M, g.k); // die eigene Kachel am Stück, nur den Rand einzeln
+      for (let j = 0; j < w; j++) { const z = z0 + (j - r + 0.5) / 2, in_ = T && j >= r && j < n + r; for (let i = 0; i < w; i++) { if (in_ && i === r) { for (let o = (j - r) * n, e = o + n; o < e; o++, i++) F[j * w + i] = T[o] === 1 ? 1 : 0; } F[j * w + i] = Maps.bodenAt(M, x0 + (i - r + 0.5) / 2, z) === 1 ? 1 : 0; } }
       J.L = this.strListe(g.k); J.s = 1; return false;
     }
     if (J.s === 1) {
@@ -164,7 +181,7 @@ Object.assign(S3, {
     if (J.s === 2) {
       // Grenzlinien je Zelle (marching squares), Asphalt liegt links; verkettet über die Kanten des Gitters
       const F = J.F, V = new Map(), ecke = (a, b) => { const k = Math.min(a, b) * 2 + (Math.abs(a - b) === 1 ? 0 : 1); return k; }, ort = (k) => { const a = k >> 1, b = k & 1 ? a + w : a + 1, t = (0.5 - F[a]) / (F[b] - F[a] || 1e-6), i = a % w, j = Math.floor(a / w); return [x0 + (i + (k & 1 ? 0 : t) - r + 0.5) / 2, z0 + (j + (k & 1 ? t : 0) - r + 0.5) / 2]; };
-      for (let j = r - 1; j < w - r; j++) for (let i = r - 1; i < w - r; i++) { const a = j * w + i, C = [a, a + 1, a + 1 + w, a + w], s = C.map((q) => F[q] > 0.5); if (s[0] === s[1] && s[1] === s[2] && s[2] === s[3]) continue; const ein = [], aus = []; for (let q = 0; q < 4; q++) { const u = s[q], v = s[(q + 1) % 4]; if (u && !v) ein.push(ecke(C[q], C[(q + 1) % 4])); else if (!u && v) aus.push(ecke(C[q], C[(q + 1) % 4])); } for (let q = 0; q < ein.length; q++) V.set(ein[q], aus[q]); }
+      for (let j = r - 1; j < w - r; j++) for (let i = r - 1; i < w - r; i++) { const a = j * w + i, v0 = F[a] > 0.5; if (v0 === F[a + 1] > 0.5 && v0 === F[a + 1 + w] > 0.5 && v0 === F[a + w] > 0.5) continue; const C = [a, a + 1, a + 1 + w, a + w], s = C.map((q) => F[q] > 0.5), ein = [], aus = []; for (let q = 0; q < 4; q++) { const u = s[q], v = s[(q + 1) % 4]; if (u && !v) ein.push(ecke(C[q], C[(q + 1) % 4])); else if (!u && v) aus.push(ecke(C[q], C[(q + 1) % 4])); } for (let q = 0; q < ein.length; q++) V.set(ein[q], aus[q]); }
       const Z = new Set(V.values()), Ket = [], lauf = (k) => { const P = []; let q = k; while (q !== undefined) { P.push(ort(q)); const e = V.get(q); V.delete(q); q = e; if (q === k) { P.push(P[0]); break; } } if (P.length > 4) Ket.push(P); };
       for (const k of [...V.keys()]) if (!Z.has(k)) lauf(k); while (V.size) lauf(V.keys().next().value); J.Z = Ket; J.F = null; J.i = 0; J.B = new GB(); J.s = 3; return false;
     }

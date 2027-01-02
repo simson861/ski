@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.32.1';
+const GAME_VERSION = '3.33.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 // Auto-Grafik (Game.autoQuality): erst nach UP_WAIT Sekunden ruckelfreiem Lauf eine Stufe hinauf; misslingt der Versuch, der
@@ -61,16 +61,26 @@ const Game = {
         else this.preEnd();
         return;
       }
+      // Neues Gebiet: Der Browser übersetzt die Shader nebenher (shader.js). Bis alle fertig sind, wird nichts gezeichnet,
+      // die Ladeanzeige bleibt stehen, und die Zeit gehört schon dem Vorbauen der Modelle.
+      if (!S3.bereit()) {
+        const left = S3.preQ.length ? S3.preRun(30) : 0;
+        if (this.pre) { if (this.pre.n) this.loading(true, null, 1 - left / this.pre.n); }
+        else if (!this.boot && $('#loading').hidden && performance.now() - S3.warteU.t0 > 400) { this.loading(true, 'Grafik wird vorbereitet …'); this.pre = { n: 0, t0: 0, drawn: false }; }
+        last = now; this.lastDraw = now;
+        return;
+      }
       if (this.rafTick(now)) return; // Bildschirmtakt messen, bei Bedarf dafür kurz nichts zeichnen
       // Bildrate begrenzen (siehe fpsCap): Bilder dazwischen auslassen. Die Schwelle liegt unter dem Abstand der
       // Bildrate, damit ein Bild im Takt des Bildschirms nicht knapp verworfen wird (120 Hz → 60, 90 Hz bleibt 90).
       const cap = this.fpsCap(now);
       if (cap && now - (this.lastDraw || 0) < (cap >= 60 ? 10.5 : 1000 / cap - 6)) return;
       if (cap !== this.capWas) { this.capWas = cap; if (this.aq) this.aq.warm = Math.max(this.aq.warm, 0.5); }
-      // Leerlauf (pausiert, Kamera steht, nichts bewegt sich): nur zweimal pro Sekunde zeichnen
-      const idle = !!G && this.isIdle(G, now);
+      // Leerlauf (pausiert, Kamera steht, nichts bewegt sich): nur zweimal pro Sekunde zeichnen. Fehlen um die Kamera noch
+      // Einzelheiten, entstehen erst sie (S3.baut; die Nachlader laufen nur mit dem Bild, sonst kämen sie in der Pause kaum voran)
+      const ruhig = (S3.ruhig = !!G && this.isIdle(G, now)), idle = ruhig && !(now - this.lastInput < 60000 && S3.baut());
       // im Leerlauf den Rest der Vorbau-Liste abarbeiten (im laufenden Spiel nie: ein Modell kann 100 ms und mehr kosten)
-      if (idle && S3.preQ.length) S3.preRun(12);
+      if (idle) { if (S3.preQ.length) S3.preRun(12); else if (!this.demo && now - (this.lastDraw || 0) > 100) Thumbs.vorrat(); }
       if (idle && now - (this.lastDraw || 0) < 500) return;
       if (this.wasIdle && !idle && this.aq) this.aq.warm = 1; // Messfenster nach dem Leerlauf neu beginnen
       this.wasIdle = idle; this.lastDraw = now; this.drew();
@@ -88,8 +98,8 @@ const Game = {
         if (!this.demo) { UI.updateHud(); if (!Photo.active && !Ride.active) UI.updateLabels(); }
         if ((this.ambT = (this.ambT || 0) + dt) > 0.25) { this.ambT = 0; Sound.ambient(this.demo ? null : G, S3); Music.update(this.demo ? null : G, S3); }
         // Startbildschirm: je Bild ein Modell vorbauen, dann ist beim Spielstart das meiste schon da
-        if (this.demo && S3.preQ.length && !$('#start').hidden) S3.preRun(0);
-        if (this.pre) this.pre.drawn = true;
+        if (this.demo && !$('#start').hidden && !Bench.on) { if (S3.preQ.length) S3.preRun(0); else if (!this.boot && (S3.lodTick || 0) % 30 === 0) S3.vorabRest(); else if (Thumbs.P) Thumbs.vorrat(); }
+        if (this.pre) { this.pre.drawn = true; this.pre.t0 = performance.now(); }
       }
       if (this.boot) this.loading(false); // erstes Bild steht: Ladeanzeige des Seitenaufrufs weg
     };
@@ -151,7 +161,8 @@ const Game = {
       if (!this.ctxLost) return;
       if (lost.length >= LOSS_N && this.lossReload()) { clearTimeout(timer); return; } // lädt gleich neu
       this.ctxLost = false; clearTimeout(timer);
-      this.loading(false);
+      // alle Shader sind weg: wieder nebeneinander übersetzen lassen, die Ladeanzeige verschwindet mit dem ersten Bild
+      S3.warten(); if (!this.pre) this.pre = { n: 0, t0: 0, drawn: false };
       this.lastInput = performance.now(); // gleich neu zeichnen, auch im Leerlauf
     });
     document.addEventListener('visibilitychange', arm);
@@ -392,9 +403,10 @@ const Game = {
   // done: was nach dem Balken kommt (Begrüßung, Einführung) – sonst liefen deren Hinweise ungesehen unter dem Balken ab
   preBegin(done) {
     const n = this.viewing || Bench.on ? 0 : S3.preFill(this.G);
-    if (!n) { S3.preQ = []; this.loading(false); if (done) done(); return; }
-    this.pre = { n, t0: performance.now(), drawn: false, done };
-    this.loading(true, 'Modelle werden vorbereitet …', 0);
+    if (!n) S3.preQ = [];
+    if (Bench.on) { this.loading(false); if (done) done(); return; }
+    this.pre = { n, t0: 0, drawn: false, done }; // die Anzeige bleibt auch ohne Vorbauen bis zum ersten Bild (S3.bereit)
+    this.loading(true, n ? 'Modelle werden vorbereitet …' : 'Grafik wird vorbereitet …', n ? 0 : undefined);
   },
   preEnd() {
     const w = this.pre;
@@ -447,6 +459,7 @@ const Game = {
     this.loading(true, mapId ? 'Karte wird geladen …' : 'Berg wird erschaffen …');
     let map = null;
     if (mapId) {
+      S3.vorabKarte(mapId);
       try { map = await Maps.load(mapId); } catch (e) {
         console.error(e); this.loading(false);
         UI.toast('⚠️ Die Karte konnte nicht geladen werden. Bist du online?', 'bad', null, 6000);
@@ -465,7 +478,7 @@ const Game = {
       this.fresh = buildSig(G);
       this.preBegin(() => {
         Tutorial.start(G, true); // im freien Bauen nur die kurze Starthilfe (SANDBOX_STEPS)
-        if (CURMAP && CURMAP.climate && CURMAP.climate.note) setTimeout(() => UI.toast(escapeHtml(CURMAP.climate.note), 'info', null, 12000), 1200);
+        const note = CURMAP && CURMAP.climate && CURMAP.climate.note; if (note) setTimeout(() => UI.toast(escapeHtml(note), 'info', null, 12000), 1200);
       });
     }, 30);
   },
@@ -555,6 +568,7 @@ const Game = {
     this.loading(true, view ? 'Skigebiet von ' + view.name + ' wird geladen …' : 'Spielstand wird geladen …');
     const mapId = saveMapId(s);
     if (mapId) {
+      S3.vorabKarte(mapId);
       try { await Maps.load(mapId); } catch (e) {
         console.error(e); this.loading(false); this.showStart();
         UI.toast('⚠️ Die Karte dieses Spielstands konnte nicht geladen werden. Bist du online?', 'bad', null, 7000);

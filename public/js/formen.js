@@ -192,15 +192,24 @@ function formDachAuf(fo, r, e0, f, e1 = e0, vs = 0, walm = 0) {
 }
 // Liegt der Punkt (Hausmaße) in der Dachfläche Q?
 function formIn(Q, x, z) { let r = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][2] > z) !== (Q[j][2] > z) && x < (Q[j][0] - Q[i][0]) * (z - Q[i][2]) / (Q[j][2] - Q[i][2]) + Q[i][0]) r = !r; return r; }
+// Alle Dachflächen eines Hauses mit Ebene und umschließendem Rechteck: Die Wandsuche fragt sie zehntausendfach ab, meist liegt der Punkt daneben
+function formFlaechen(fo) {
+  const L = []; fo.T.forEach((T, ti) => T.F.forEach((F) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const q of F.Q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); } L.push({ ti, F, Q: F.Q, E: formEbene(F.Q), x0: x0 - 1e-6, x1: x1 + 1e-6, z0: z0 - 1e-6, z1: z1 + 1e-6 }); })); return L;
+}
+const formDrin = (f, x, z) => x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && formIn(f.Q, x, z);
 // Dachhöhe (Welt) des höchsten Nachbarhauses über einem Punkt, −Infinity ohne Nachbar: Gemeinsame Wände fehlen in den amtlichen Formen,
 // und wo der Nachbar niedriger ist oder nicht gezeichnet wird, klaffte sonst eine Lücke
 function formNachbarn(G, yAt) {
   const K = 16, R = new Map(), key = (a, b) => b * 4096 + a;
   for (const o of G.decor) if (o.fo && !o.fh && !o.dop) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const T of o.fo.T) for (const F of T.F) for (const q of F.Q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
-    const e = { o, y: yAt(o) }; for (let b = Math.floor((o.z + z0) / K); b <= Math.floor((o.z + z1) / K); b++) for (let a = Math.floor((o.x + x0) / K); a <= Math.floor((o.x + x1) / K); a++) { const k = key(a, b), l = R.get(k); if (l) l.push(e); else R.set(k, [e]); }
+    const e = { o, y: yAt(o), f: formFlaechen(o.fo) }; for (let b = Math.floor((o.z + z0) / K); b <= Math.floor((o.z + z1) / K); b++) for (let a = Math.floor((o.x + x0) / K); a <= Math.floor((o.x + x1) / K); a++) { const k = key(a, b), l = R.get(k); if (l) l.push(e); else R.set(k, [e]); }
   }
-  return (me, x, z) => { let y = -Infinity; for (const { o, y: Y } of R.get(key(Math.floor(x / K), Math.floor(z / K))) || []) if (o !== me && !o.gone) for (const T of o.fo.T) for (const F of T.F) if (formIn(F.Q, x - o.x, z - o.z)) y = Math.max(y, Y + formEbene(F.Q).y(x - o.x, z - o.z)); return y; };
+  return (me, x, z) => {
+    let y = -Infinity; const l = R.get(key(Math.floor(x / K), Math.floor(z / K))); if (!l) return y;
+    for (const e of l) { const o = e.o; if (o === me || o.gone) continue; const u = x - o.x, v = z - o.z; for (const f of e.f) if (formDrin(f, u, v)) y = Math.max(y, e.y + f.E.y(u, v)); }
+    return y;
+  };
 }
 // Steht der Giebel einer Gaube bündig in der Hauswand (Zwerchgiebel)? Dann ist die Traufe davor unterbrochen
 function formBuendig(F, E, q) { return q.t < 2 && q.v1 > Math.max(...F.Q.map((p) => (p[0] - E.x0) * E.dx + (p[2] - E.z0) * E.dz)) - 0.2; }
@@ -265,11 +274,11 @@ function formHaus(Z, o, y0, ST, kern, detail) {
   if (wohn) waende((T, ti, k, L, mn, nx, nz) => { if (teil[ti] || k === tw || L < 4.5 || mn < 2.3) return; const p = nz - nx * 0.5 - (nx * rx + nz * rz) * 0.6; if (p > tt + 0.01) { tt = p; te = k; } });
   const giebY = fo.T.map((T) => Math.min(99, ...T.F.flatMap((F) => F.Q.map((a, i) => { const b = F.Q[(i + 1) % F.Q.length]; return F.e[i] === 1 && Math.abs(a[1] - b[1]) > 1.2 ? Math.min(a[1], b[1]) : 99; })))); // Unterkante der Giebelverschalung: an beiden Hälften gleich
   // Steht an dieser Stelle ein höherer Teil desselben Hauses?
-  const dran = (ti, x, y, z) => fo.T.some((T, k) => k !== ti && T.F.some((F) => { let in_ = false; const Q = F.Q; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][2] > z) !== (Q[j][2] > z) && x < (Q[j][0] - Q[i][0]) * (z - Q[i][2]) / (Q[j][2] - Q[i][2]) + Q[i][0]) in_ = !in_; return in_ && formEbene(Q).y(x, z) > y - 0.3; }));
+  const FL = formFlaechen(fo), dran = (ti, x, y, z) => FL.some((f) => f.ti !== ti && formDrin(f, x, z) && f.E.y(x, z) > y - 0.3);
   const rollo = wohn && !laeden && (hh >>> 5) % 10 < 8;
   fo.T.forEach((T, ti) => {
     const neben = teil[ti], rc = formDach(T.rc), halle = A[ti] > 420;
-    const Es = T.F.map((F) => formEbene(F.Q));
+    const Es = FL.filter((f) => f.ti === ti).map((f) => f.E);
     // ---- Dachflächen mit Überstand
     T.F.forEach((F, fi) => {
       const Q = F.Q, n = Q.length, E = Es[fi], flach = E.g < 0.12, ov = flach ? 0.12 : neben ? 0.25 : halle ? 0.3 : 0.5, N = [];
@@ -280,7 +289,7 @@ function formHaus(Z, o, y0, ST, kern, detail) {
       const ovi = Q.map((a, i) => {
         if (F.e[i] !== 1 || berg(dir[i])) return 0; if (E.g < 0.3 || neben || flach) return ov; const nx = dir[i][1], nz = -dir[i][0]; if (Math.abs(nx * E.dx + nz * E.dz) > 0.25) return ov;
         const b = Q[(i + 1) % n], v = a[0] * nx + a[2] * nz, hi = Math.max(a[1], b[1]), k = a[1] > b[1] ? a : b; let d = 0; if (Math.abs(a[1] - b[1]) < 0.8) return ov;
-        for (const T2 of fo.T) for (const F2 of T2.F) { if (F2 === F) continue; const E2 = formEbene(F2.Q); if (E2.g < 0.3 || E2.dx * E.dx + E2.dz * E.dz > -0.8) continue; for (const p of F2.Q) if (Math.abs(p[1] - hi) < 0.7 && Math.abs((p[0] - k[0]) * E.dx + (p[2] - k[2]) * E.dz) < 1.2) d = Math.max(d, p[0] * nx + p[2] * nz - v); }
+        for (const { F: F2, E: E2 } of FL) { if (F2 === F || E2.g < 0.3 || E2.dx * E.dx + E2.dz * E.dz > -0.8) continue; for (const p of F2.Q) if (Math.abs(p[1] - hi) < 0.7 && Math.abs((p[0] - k[0]) * E.dx + (p[2] - k[2]) * E.dz) < 1.2) d = Math.max(d, p[0] * nx + p[2] * nz - v); }
         return d > 0.4 && d < 4 ? d + ov : ov;
       });
       for (let i = 0; i < n; i++) {
@@ -331,7 +340,7 @@ function formHaus(Z, o, y0, ST, kern, detail) {
               const t = (j + 0.5) / m; h = Infinity;
               for (const w of [0.1, 0.35]) { // zwei Abstände: Auch hinter einem schmalen Spalt fehlt die Wand
                 const x = b[0] + (a[0] - b[0]) * t + nx * w, z = b[2] + (a[2] - b[2]) * t + nz * w; let y = Z.nachbar ? Z.nachbar(o, X + x, S + z) - Y : -Infinity;
-                for (const T2 of fo.T) for (const F2 of T2.F) if (F2 !== F && formIn(F2.Q, x, z)) y = Math.max(y, formEbene(F2.Q).y(x, z));
+                for (const f of FL) if (f.F !== F && formDrin(f, x, z)) y = Math.max(y, f.E.y(x, z));
                 h = Math.min(h, y);
               }
               c = h === -Infinity ? 1 : b[1] + (a[1] - b[1]) * t - h > 0.12 ? 2 : 0;

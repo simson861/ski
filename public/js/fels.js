@@ -35,11 +35,11 @@ Object.assign(S3, {
     this.felsen = [...map.values()];
     const bs = n * FELS.block * F.cs, blk = new Map();
     for (const c of this.felsen) {
-      c.sig = this.felsSig(c); this.felsLevel(c, 3);
+      c.sig = this.felsSig(c);
       const bi = Math.floor(c.x / bs), bj = Math.floor(c.z / bs), key = bj * 1000 + bi; let b = blk.get(key);
       if (!b) blk.set(key, (b = { x: (bi + 0.5) * bs, z: (bj + 0.5) * bs, cs: [], lv: [null, null, null, null] })); b.cs.push(c); c.blk = b;
     }
-    for (const b of blk.values()) { this.felsBlock(b); this.felsShow(b.cs[0], 3); }
+    for (const b of blk.values()) { const M = new Map(); for (const c of b.cs) this.felsLevel(c, 3, M); this.felsBlock(b, M); this.felsShow(b.cs[0], 3); } // Bündel und Block brauchen dieselben Punkte (M)
     this.felsSpots();
     this.felsMs = performance.now() - t0;
   },
@@ -60,7 +60,7 @@ Object.assign(S3, {
   },
   // Gelände in einem Bereich geändert (Einebnen): dort neu bauen
   felsTouch(x0, x1, z0, z1) { if (this.felsen) { const r = FELS.n * CELL / 2; for (const c of this.felsen) if (c.x + r >= x0 && c.x - r <= x1 && c.z + r >= z0 && c.z - r <= z1) c.dirty = this.felsDirty = true; } },
-  felsBlock(b) { const B = this.felsBuf(); for (const c of b.cs) for (const k of c.cells) this.felsCell(B, b, k, 3); this.felsMesh(b, 3, B); },
+  felsBlock(b, M) { const B = this.felsBuf(); for (const c of b.cs) for (const k of c.cells) this.felsCell(B, b, k, 3, M); this.felsMesh(b, 3, B); },
   felsShow(c, l) {
     c.on = l; const b = c.blk, far = b.cs.every((q) => q.on === 3);
     b.lv[3].visible = far;
@@ -93,7 +93,7 @@ Object.assign(S3, {
   // S3.drop löst nur aus der Szenenwurzel: hier zusätzlich aus der Gruppe nehmen, sonst bliebe das alte Netz im Bild
   felsDrop(m) { this.felsGrp.remove(m); this.drop(m); },
   felsBuf() { return { p: [], n: [], w: [], i: [] }; },
-  felsLevel(c, l) { const B = this.felsBuf(); for (const k of c.cells) this.felsCell(B, c, k, l); this.felsMesh(c, l, B); },
+  felsLevel(c, l, M) { const B = this.felsBuf(); for (const k of c.cells) this.felsCell(B, c, k, l, M); this.felsMesh(c, l, B); },
   felsMesh(c, l, B) {
     const g = new THREE.BufferGeometry(), n = B.p.length / 3, P = new Float32Array(B.p), U = new Float32Array(n * 2), U1 = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) { const x = P[i * 3] + c.x, z = P[i * 3 + 2] + c.z; U[i * 2] = x / WORLD; U[i * 2 + 1] = z / WORLD; U1[i * 2] = x / 9; U1[i * 2 + 1] = z / 9; }
@@ -110,13 +110,12 @@ Object.assign(S3, {
   // Nachbarfelder verschiedener Feinheit an ihren gemeinsamen Punkten genau zusammenpassen. out: x, y, z, nx, ny, nz, Fels 0…1
   felsPt(x, z, rau, out) {
     const G = this.G, F = G.fels, H = G.H, nc = F.nc, cs = F.cs, N = this.terrainGeo.attributes.normal.array, mn = this.meshN, ms = CELL / this.Q.mesh;
-    const res = (a, b) => { const fx = a / cs, fz = b / cs, i = Math.min(nc - 1, Math.max(0, Math.floor(fx))), j = Math.min(nc - 1, Math.max(0, Math.floor(fz))), q = j * nc + i; return F.cell[q] === -1 ? 0 : felsRes(F, q, fx - i, fz - j); };
     const fx = clamp(x / cs, 0, nc - 1e-6), fz = clamp(z / cs, 0, nc - 1e-6), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, k = j * HN + i;
-    const y = (H[k] * (1 - a) + H[k + 1] * a) * (1 - b) + (H[k + HN] * (1 - a) + H[k + HN + 1] * a) * b + res(x, z);
+    const y = (H[k] * (1 - a) + H[k + 1] * a) * (1 - b) + (H[k + HN] * (1 - a) + H[k + HN + 1] * a) * b + felsAbw(F, x, z);
     // Normale: geglättete Normale des Geländenetzes plus Steigung der Felsform (am Rand 0: kein sichtbarer Übergang)
-    const gx = clamp(x / ms, 0, mn - 1.0001), gz = clamp(z / ms, 0, mn - 1.0001), gi = Math.floor(gx), gj = Math.floor(gz), u = gx - gi, v = gz - gj, g = (gj * mn + gi) * 3, w = [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v];
-    let nx = 0, ny = 0, nz = 0; for (let m = 0; m < 4; m++) { const o = g + (m & 1) * 3 + (m >> 1) * mn * 3; nx += N[o] * w[m]; ny += N[o + 1] * w[m]; nz += N[o + 2] * w[m]; }
-    const e = 1.2, sx = -nx / ny + (res(x + e, z) - res(x - e, z)) / (2 * e), sz = -nz / ny + (res(x, z + e) - res(x, z - e)) / (2 * e), sl = Math.hypot(sx, sz), L = 1 / Math.hypot(sl, 1);
+    const gx = clamp(x / ms, 0, mn - 1.0001), gz = clamp(z / ms, 0, mn - 1.0001), gi = Math.floor(gx), gj = Math.floor(gz), u = gx - gi, v = gz - gj, g = (gj * mn + gi) * 3, g2 = g + mn * 3, w0 = (1 - u) * (1 - v), w1 = u * (1 - v), w2 = (1 - u) * v, w3 = u * v;
+    const nx = N[g] * w0 + N[g + 3] * w1 + N[g2] * w2 + N[g2 + 3] * w3, ny = N[g + 1] * w0 + N[g + 4] * w1 + N[g2 + 1] * w2 + N[g2 + 4] * w3, nz = N[g + 2] * w0 + N[g + 5] * w1 + N[g2 + 2] * w2 + N[g2 + 5] * w3;
+    const e = 1.2, sx = -nx / ny + (felsAbw(F, x + e, z) - felsAbw(F, x - e, z)) / (2 * e), sz = -nz / ny + (felsAbw(F, x, z + e) - felsAbw(F, x, z - e)) / (2 * e), sl = Math.hypot(sx, sz), L = 1 / Math.hypot(sl, 1);
     out[0] = x; out[1] = y; out[2] = z; out[3] = -sx * L; out[4] = L; out[5] = -sz * L;
     const rock = (out[6] = felsOhne(x, z) ? 0 : smoothstep(1, 1.9, sl));
     if (rau && rock > 0) { // Kalk: Pfeiler und senkrechte Risse (Rauschen in der Karte: an der Wand lotrecht), schwache waagrechte Bänke
@@ -127,17 +126,19 @@ Object.assign(S3, {
     return out;
   },
   // ein Feld in den Puffer: Raster mit einem Rand (Normalen aus der versetzten Fläche), Kanten zu gröberen Nachbarn begradigt,
-  // Schürzen an den Bündelgrenzen (Nachbarbündel können eine andere Stufe zeigen)
-  felsCell(B, c, k, l) {
-    const F = this.G.fels, nc = F.nc, cs = F.cs, part = FELS.part[l], n = part[F.cl[k]], i0 = k % nc, j0 = (k - i0) / nc, x0 = i0 * cs, z0 = j0 * cs, st = cs / n, rau = l < 2, W = n + 3, o = new Float32Array(7);
-    const Q = new Float32Array(W * W * 7), S = F.sag, hk = j0 * HN + i0, inn = [S[hk], S[hk + 1], S[hk + HN], S[hk + HN + 1]].map((v) => (v > 0 ? 1 : 0));
-    for (let b = -1; b <= n + 1; b++) for (let a = -1; a <= n + 1; a++) Q.set(this.felsPt(x0 + a * st, z0 + b * st, rau, o), ((b + 1) * W + a + 1) * 7);
-    const at = (a, b) => ((b + 1) * W + a + 1) * 7;
-    const nb = [[-1, (t) => at(0, t), i0 > 0], [1, (t) => at(n, t), i0 < nc - 1], [-nc, (t) => at(t, 0), j0 > 0], [nc, (t) => at(t, n), j0 < nc - 1]];
-    for (const [d, q] of nb) {
-      // Nachbar ohne Fels: seine Kante ist die Gerade zwischen den Rasterpunkten (dort liegt das Geländenetz)
-      const m = F.cell[k + d] === -1 ? 1 : part[F.cl[k + d]]; if (m >= n) continue;
-      const s = n / m; for (let t = 0; t < n; t++) if (t % s) { const p = q(t), p0 = q(t - t % s), p1 = q(t - t % s + s), f = (t % s) / s; for (let e = 0; e < 7; e++) Q[p + e] = Q[p0 + e] + (Q[p1 + e] - Q[p0 + e]) * f; }
+  // Schürzen an den Bündelgrenzen (Nachbarbündel können eine andere Stufe zeigen). M: merkt sich die Punkte je Feld (gleiche Stufe)
+  felsCell(B, c, k, l, M) {
+    const F = this.G.fels, nc = F.nc, cs = F.cs, part = FELS.part[l], n = part[F.cl[k]], i0 = k % nc, j0 = (k - i0) / nc, x0 = i0 * cs, z0 = j0 * cs, st = cs / n, rau = l < 2, W = n + 3, S = F.sag, hk = j0 * HN + i0, inn = [S[hk], S[hk + 1], S[hk + HN], S[hk + HN + 1]].map((v) => (v > 0 ? 1 : 0));
+    const at = (a, b) => ((b + 1) * W + a + 1) * 7; let Q = M && M.get(k);
+    if (!Q) {
+      Q = new Float32Array(W * W * 7); const o = new Float32Array(7); if (M) M.set(k, Q);
+      for (let b = -1; b <= n + 1; b++) for (let a = -1; a <= n + 1; a++) Q.set(this.felsPt(x0 + a * st, z0 + b * st, rau, o), ((b + 1) * W + a + 1) * 7);
+      const nb = [[-1, (t) => at(0, t), i0 > 0], [1, (t) => at(n, t), i0 < nc - 1], [-nc, (t) => at(t, 0), j0 > 0], [nc, (t) => at(t, n), j0 < nc - 1]];
+      for (const [d, q] of nb) {
+        // Nachbar ohne Fels: seine Kante ist die Gerade zwischen den Rasterpunkten (dort liegt das Geländenetz)
+        const m = F.cell[k + d] === -1 ? 1 : part[F.cl[k + d]]; if (m >= n) continue;
+        const s = n / m; for (let t = 0; t < n; t++) if (t % s) { const p = q(t), p0 = q(t - t % s), p1 = q(t - t % s + s), f = (t % s) / s; for (let e = 0; e < 7; e++) Q[p + e] = Q[p0 + e] + (Q[p1 + e] - Q[p0 + e]) * f; }
+      }
     }
     const v0 = B.p.length / 3;
     for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) {

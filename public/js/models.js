@@ -2,6 +2,13 @@
 // Low-Poly-Modelle aus Grundkörpern (Vertexfarben). Maße in Metern, Ursprung = Bodenmitte, Tür zeigt nach +z.
 
 const _col = new THREE.Color();
+// jede Farbzahl nur einmal umrechnen (sRGB → linear): Jeder Quader und jedes Fenster fragt danach
+_col.tab = new Map();
+_col.set = function (c, g, b) {
+  if (typeof c !== 'number' || g !== undefined) return THREE.Color.prototype.set.call(this, c, g, b);
+  let e = this.tab.get(c); if (!e) { THREE.Color.prototype.set.call(this, c); if (this.tab.size > 9999) this.tab.clear(); this.tab.set(c, (e = [this.r, this.g, this.b])); }
+  this.r = e[0]; this.g = e[1]; this.b = e[2]; return this;
+};
 // Oberflächen (vom Gebäude-Shader als Muster gezeichnet): 0 glatt
 // 15–23 (ab 3.2): Zierbretter in drei Arten, Fachwerk, Schindelfassade, rotes Ziegel- und graues Schieferdach, Blumenkasten,
 // gestreifte Markise – alles Muster im Gebäude-Shader (S3.patchBuildings), kostet keine zusätzlichen Flächen
@@ -13,25 +20,50 @@ const LADEN = [0x2f5d3a, 0x8a2a24, 0x2f4f7a, 0x5a3620, 0x6b7a3a, 0x7a5a3a];
 const fenArt = (n, r = 1, rollo = 0) => Math.min(n, 7) + 8 * Math.min(r, 7) + 64 * rollo;
 // Fensterreihe der Fernstufe: m Fenster in einer Fläche, laden 0 = keine, sonst Farbe 1–6 aus LADEN
 const fenReihe = (m, laden = 0) => 512 * Math.min(m, 60) + laden;
+// Zwischenspeicher der Bauhilfe: Lage, Drehung, Größe, Matrizen und die umgerechneten Ecken
+const _gp = new THREE.Vector3(), _gq = new THREE.Quaternion(), _ge = new THREE.Euler(), _gs = new THREE.Vector3(), _gm = new THREE.Matrix4(), _gn = new THREE.Matrix3();
+let _gP = new Float32Array(3072), _gN = new Float32Array(3072);
+const _gV = new Float32Array(24), _gH = new Float32Array(6);
+// Ecken P mit der Matrix m umrechnen (wie BufferGeometry.applyMatrix4), nach _gP
+function gbLage(P, m) {
+  if (_gP.length < P.length) { _gP = new Float32Array(P.length * 2); _gN = new Float32Array(P.length * 2); }
+  if (!m) { _gP.set(P); return _gP; }
+  const e = m.elements, Q = _gP;
+  for (let i = 0; i < P.length; i += 3) {
+    const x = P[i], y = P[i + 1], z = P[i + 2], w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+    Q[i] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w; Q[i + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w; Q[i + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+  }
+  return Q;
+}
+let _gB = null; // Ecken eines Quaders in der Reihenfolge von BoxGeometry: je Ecke Bit 0 = +x, 1 = +y, 2 = +z
 class GB {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.mats = []; this.m = 0; }
   mt(id) { this.m = id; return this; }
+  // Geometrie mit flachen Normalen übernehmen. Rechnet wie three.js (toNonIndexed, applyMatrix4, computeVertexNormals, auch
+  // dessen Rundung auf 32 Bit), aber jede Ecke nur einmal und ohne Zwischengeometrien; geo bleibt unverändert
   add(geo, color, m) {
-    let g = geo.index ? geo.toNonIndexed() : geo;
-    if (m) g.applyMatrix4(m);
-    g.computeVertexNormals();
-    const p = g.attributes.position.array, n = g.attributes.normal.array;
+    const P = geo.attributes.position.array, I = geo.index ? geo.index.array : null, n = I ? I.length : P.length / 3, Q = gbLage(P, m);
     _col.set(color);
-    for (let i = 0; i < p.length; i += 3) {
-      this.pos.push(p[i], p[i + 1], p[i + 2]); this.nor.push(n[i], n[i + 1], n[i + 2]); this.col.push(_col.r, _col.g, _col.b); this.mats.push(this.m);
-    }
+    for (let t = 0; t < n; t += 3) if (I) this.eck(Q, I[t] * 3, I[t + 1] * 3, I[t + 2] * 3); else this.eck(Q, t * 3, t * 3 + 3, t * 3 + 6);
     return this;
   }
-  mat(x, y, z, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
-    const m = new THREE.Matrix4();
-    m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
-    return m;
+  // ein Dreieck aus den Ecken Q (Stellen a, b, c) in der Farbe _col
+  eck(Q, a, b, c) {
+    const ax = Q[a], ay = Q[a + 1], az = Q[a + 2], bx = Q[b], by = Q[b + 1], bz = Q[b + 2], cx = Q[c], cy = Q[c + 1], cz = Q[c + 2];
+    const ux = cx - bx, uy = cy - by, uz = cz - bz, vx = ax - bx, vy = ay - by, vz = az - bz;
+    _gH[0] = uy * vz - uz * vy; _gH[1] = uz * vx - ux * vz; _gH[2] = ux * vy - uy * vx;
+    const l = 1 / (Math.sqrt(_gH[0] * _gH[0] + _gH[1] * _gH[1] + _gH[2] * _gH[2]) || 1); _gH[3] = _gH[0] * l; _gH[4] = _gH[1] * l; _gH[5] = _gH[2] * l;
+    const x = _gH[3], y = _gH[4], z = _gH[5], r = _col.r, g = _col.g, d = _col.b, M = this.m;
+    this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz); this.nor.push(x, y, z, x, y, z, x, y, z); this.col.push(r, g, d, r, g, d, r, g, d); this.mats.push(M, M, M);
   }
+  // Quader um den Ursprung der Matrix m: dasselbe wie add(new THREE.BoxGeometry(w, h, d), color, m), nur viel schneller
+  quader(w, h, d, color, m) {
+    if (!_gB) { const P = new THREE.BoxGeometry(2, 2, 2).toNonIndexed().attributes.position.array; _gB = []; for (let i = 0; i < 108; i += 3) _gB.push(3 * ((P[i] > 0 ? 1 : 0) + (P[i + 1] > 0 ? 2 : 0) + (P[i + 2] > 0 ? 4 : 0))); }
+    for (let i = 0; i < 8; i++) { _gV[i * 3] = i & 1 ? w / 2 : -w / 2; _gV[i * 3 + 1] = i & 2 ? h / 2 : -h / 2; _gV[i * 3 + 2] = i & 4 ? d / 2 : -d / 2; }
+    const Q = gbLage(_gV, m); _col.set(color); for (let i = 0; i < 36; i += 3) this.eck(Q, _gB[i], _gB[i + 1], _gB[i + 2]);
+    return this;
+  }
+  mat(x, y, z, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1, m = new THREE.Matrix4()) { return m.compose(_gp.set(x, y, z), _gq.setFromEuler(_ge.set(rx, ry, rz)), _gs.set(sx, sy, sz)); }
   // Fenster als eine Fläche: Ecken unten links, unten rechts, oben rechts, oben links (von außen gesehen), Breite und Höhe in m,
   // art aus fenArt/fenReihe, z Zufall 0–1. Laibung, Rahmen, Vorhänge und Spiegelung zeichnet S3.patchWindows aus aWin (Lage in m, Größe)
   win(A, B, C, D, n, color, w, h, art, z) {
@@ -40,7 +72,7 @@ class GB {
     for (const [p, u, v] of [[A, 0, 0], [B, w, 0], [C, w, h], [A, 0, 0], [C, w, h], [D, 0, h]]) { this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.col.push(_col.r, _col.g, _col.b); this.mats.push(m); a.push(u, v, w, h); }
     return this;
   }
-  box(w, h, d, x, y, z, color, ry = 0, rx = 0, rz = 0) { return this.add(new THREE.BoxGeometry(w, h, d), color, this.mat(x, y + h / 2, z, ry, rx, rz)); }
+  box(w, h, d, x, y, z, color, ry = 0, rx = 0, rz = 0) { return this.quader(w, h, d, color, this.mat(x, y + h / 2, z, ry, rx, rz, 1, 1, 1, _gm)); }
   cyl(rt, rb, h, seg, x, y, z, color, rx = 0, rz = 0, ry = 0) { return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), color, this.mat(x, y + h / 2, z, ry, rx, rz)); }
   cone(r, h, seg, x, y, z, color, ry = 0) { return this.add(new THREE.ConeGeometry(r, h, seg), color, this.mat(x, y + h / 2, z, ry)); }
   sphere(r, x, y, z, color, sy = 1, seg = 8) { return this.add(new THREE.SphereGeometry(r, seg, Math.max(4, seg - 2)), color, this.mat(x, y, z, 0, 0, 0, 1, sy, 1)); }
@@ -65,7 +97,7 @@ class GB {
       const cz = s * (d / 2 + o) / 2, cy = h - (d / 2 + o) / 2 * Math.tan(ang);
       const pos = new THREE.Vector3(0, cy, cz).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry).add(new THREE.Vector3(x, y, z));
       m.compose(pos, q, new THREE.Vector3(1, 1, 1));
-      this.add(new THREE.BoxGeometry(W, th, len), color, m);
+      this.quader(W, th, len, color, m);
     }
     return this;
   }
@@ -97,11 +129,13 @@ class GB {
   }
   // wie add, behält aber die Normalen der Geometrie (weich schattiert): für Rohre, Zylinder, Kugeln
   round(geo, color, m) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    if (m) g.applyMatrix4(m);
-    const p = g.attributes.position.array, n = g.attributes.normal.array;
+    const P = geo.attributes.position.array, N = geo.attributes.normal.array, I = geo.index ? geo.index.array : null, n = I ? I.length : P.length / 3, Q = gbLage(P, m), R = _gN;
+    if (m) { // wie BufferAttribute.applyNormalMatrix
+      const e = _gn.getNormalMatrix(m).elements;
+      for (let i = 0; i < N.length; i += 3) { const a = N[i], b = N[i + 1], c = N[i + 2], x = e[0] * a + e[3] * b + e[6] * c, y = e[1] * a + e[4] * b + e[7] * c, z = e[2] * a + e[5] * b + e[8] * c, l = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); R[i] = x * l; R[i + 1] = y * l; R[i + 2] = z * l; }
+    } else R.set(N);
     _col.set(color);
-    for (let i = 0; i < p.length; i += 3) { this.pos.push(p[i], p[i + 1], p[i + 2]); this.nor.push(n[i], n[i + 1], n[i + 2]); this.col.push(_col.r, _col.g, _col.b); this.mats.push(this.m); }
+    for (let k = 0; k < n; k++) { const i = (I ? I[k] : k) * 3; this.pos.push(Q[i], Q[i + 1], Q[i + 2]); this.nor.push(R[i], R[i + 1], R[i + 2]); this.col.push(_col.r, _col.g, _col.b); this.mats.push(this.m); }
     return this;
   }
   // Rohr entlang einer Punktfolge [[x, y, z], …]: offene Zylinder, an jedem Knick eine kleine Kugel.
@@ -129,7 +163,8 @@ class GB {
   lathe(profile, seg, color, m) { return this.round(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg), color, m); }
   // fertige Geometrie (mit Farben) verschoben und gedreht übernehmen, Oberfläche glatt
   merge(geo, m) {
-    const g = geo.clone().applyMatrix4(m), p = g.attributes.position.array, n = g.attributes.normal.array, c = g.attributes.color.array;
+    // eine Vorlage, die auch als Instanz dient, hat inzwischen vielleicht geteilte Ecken (S3.teilen)
+    const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m), p = g.attributes.position.array, n = g.attributes.normal.array, c = g.attributes.color.array;
     for (let i = 0; i < p.length; i += 3) { this.pos.push(p[i], p[i + 1], p[i + 2]); this.nor.push(n[i], n[i + 1], n[i + 2]); this.col.push(c[i], c[i + 1], c[i + 2]); this.mats.push(0); }
     return this;
   }

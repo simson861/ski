@@ -25,7 +25,7 @@ const Show = {
     const spot = eventSpot(G, id);
     if (!spot) return;
     const c = this.cur = { G, id, spot, x: spot.x, z: spot.z, t: 0, grp: new THREE.Group(), mats: [], people: [], draw: [], beams: [], tick: [], music: null };
-    S3.root.add(c.grp);
+    c.grp.userData.bewegt = true; S3.root.add(c.grp); // Fahnen und Fackeln darin bewegen sich
     if (spot.path) this.course(c); else this.venue(c);
   },
   end() {

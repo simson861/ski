@@ -31,7 +31,8 @@ const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi +
     await aufsteigen(page); let a = await z(page); ok(a.an && a.art === art, name + ': Anklicken startet ' + art); ok(Math.abs(a.hoehe) < 0.3, name + ': steht auf dem Boden', a.hoehe.toFixed(2) + ' m');
     await page.keyboard.down('ArrowUp'); await waitFor(page, () => Ride.r.u > 4, null, { timeout: 25000 }).catch(() => {}); a = await z(page); await page.keyboard.up('ArrowUp');
     ok(a.u > 4, name + ': Gas', (a.u * 3.6).toFixed(0) + ' km/h'); await bild(page, art + '-1');
-    await page.keyboard.press('v'); await page.waitForTimeout(600); const b = await z(page); ok(b.fp !== a.fp && b.fahrer !== a.fahrer, name + ': Ansicht wechseln'); await bild(page, art + '-2');
+    await page.keyboard.press('v'); await waitFor(page, (fp) => Ride.r.fp !== fp, a.fp, { timeout: 20000 }).catch(() => {}); await page.waitForTimeout(600); const b = await z(page); // die Fahrersicht wartet beim ersten Mal auf ihre Shader
+    ok(b.fp !== a.fp && b.fahrer !== a.fahrer, name + ': Ansicht wechseln'); await bild(page, art + '-2');
     await page.keyboard.down('ArrowDown'); await waitFor(page, () => Ride.r.u < -0.5, null, { timeout: 25000 }).catch(() => {}); a = await z(page); await page.keyboard.up('ArrowDown'); ok(a.u < -0.5, name + ': bremsen, dann rückwärts', (a.u * 3.6).toFixed(0) + ' km/h');
     await page.keyboard.press('Escape'); await page.waitForTimeout(500);
     ok(await page.evaluate(() => !Ride.active && !S3.ride && !S3.photo && !Fahrt.k), name + ': absteigen');

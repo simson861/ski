@@ -22,6 +22,7 @@ const Land = {
     Game.loading(true, 'Landschaft wird geladen …');
     let map = null;
     if (mapId) {
+      S3.vorabKarte(mapId);
       try { map = await Maps.load(mapId); } catch (e) {
         console.error(e); Game.loading(false); UI.toast('⚠️ Die Karte konnte nicht geladen werden. Bist du online?', 'bad', null, 6000); return;
       }
@@ -50,7 +51,7 @@ const Land = {
     Game.loading(true, this.season === 'winter' ? 'Es schneit …' : 'Der Schnee schmilzt …');
     setTimeout(() => {
       try { this.weather(G); S3.onSeason(); for (const o of S3.objs.values()) o.sig = ''; S3.syncAll(); } catch (e) { Game.fail(e, 'Landschaft'); }
-      Game.loading(false); Game.lastInput = performance.now();
+      S3.warten(); Game.preBegin(); Game.lastInput = performance.now(); // die Anzeige verschwindet mit dem ersten Bild
     }, 50);
   },
   // Leiste unten (Game.viewUi)

@@ -26,6 +26,14 @@ const PLACE_FAR = [Infinity, 12000, 9000, 3000];
 // Nahstufe der Ortshäuser echter Karten: Kachelgröße, größte Kameraentfernung, Abstand über dem Radius (QUAL.town) bis zum Wegräumen
 // haus: Reichweite der nach Fotos gebauten Häuser (FRIDINGEN in fridingen.js) in Metern zur Kamera, dahinter Fernmodelle
 // Feinteile (S3.feinSort): Dicke der Dreiecke in Metern, nach der sie gruppiert sind, und ab wie viel Bildpunkten Dicke gezeichnet wird
+// Werte je Dreieck (w Zahlen) an den Platz nach[i] umräumen (feinSort); die häufigen Breiten ausgeschrieben
+function umordnen(q, w, nach) {
+  const r = new q.constructor(q.length), n = nach.length;
+  if (w === 9) for (let i = 0, o = 0; i < n; i++, o += 9) { const t = nach[i] * 9; r[t] = q[o]; r[t + 1] = q[o + 1]; r[t + 2] = q[o + 2]; r[t + 3] = q[o + 3]; r[t + 4] = q[o + 4]; r[t + 5] = q[o + 5]; r[t + 6] = q[o + 6]; r[t + 7] = q[o + 7]; r[t + 8] = q[o + 8]; }
+  else if (w === 6) for (let i = 0, o = 0; i < n; i++, o += 6) { const t = nach[i] * 6; r[t] = q[o]; r[t + 1] = q[o + 1]; r[t + 2] = q[o + 2]; r[t + 3] = q[o + 3]; r[t + 4] = q[o + 4]; r[t + 5] = q[o + 5]; }
+  else for (let i = 0; i < n; i++) for (let j = 0, o = i * w, t = nach[i] * w; j < w; j++) r[t + j] = q[o + j];
+  return r;
+}
 const FEIN = [0.7, 0.5, 0.36, 0.26, 0.18, 0.13, 0.095, 0.07, 0.05, 0.035, 0.02, 0], FEIN_PX = { mittel: 1.2, hoch: 0.8, ultra: 0.5 };
 const TOWN_LOD = { cell: 96, dist: 750, keep: 220, weit: 1.25 };
 const FIG_LOD = { near: 80, mid: 350 }; // Meter zur Kamera je Figur: Nahmodell bis near (nur wenn QUAL.close > 0), Mittelstufe bis mid, darüber Fernstufe
@@ -248,7 +256,86 @@ const COW_NEAR_R = 90, COW_NEAR_N = 24;
 // Nachladen im laufenden Bild (S3.bgUntil): so viele Millisekunden je Bild teilen sich Böschungen (syncCuts), Begleit-
 // und Füllbäume (updateTreeLod), Füllbaum-Fernbilder (fillStep), Straßenkacheln (roadStep) und Ortshäuser der Nahstufe
 // (updateTownDetail)
-const BG_MS = 6;
+const BG_MS = 6, BG_MAX = 14;
+// Nachlader und ihr Merker „noch nicht fertig“, reihum aufgerufen (S3.laden)
+const LADER = [['updateTownDetail', 'townBusy'], ['updateHouses', 'housesBusy'], ['updateFelsen', 'felsJob'], ['ortStep', 'ortOffen'], ['strStep', 'strOffen'], ['gruenStep', 'gruenOffen'], ['kleinStep', 'kleinOffen'], ['roadStep', 'roadOffen'], ['fillStep', 'fillNext']];
+// Ecken P und Normalen N (n Zahlen) mit der Matrix e und der Normalenmatrix q umrechnen und ab Stelle j ablegen (mergeStatics)
+function dreheEcken(P, N, n, e, q, ox, oz, pos, nor, j) {
+  const e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], e10 = e[10], ex = e[12], ey = e[13], ez = e[14], q0 = q[0], q1 = q[1], q2 = q[2], q3 = q[3], q4 = q[4], q5 = q[5], q6 = q[6], q7 = q[7], q8 = q[8];
+  for (let i = 0; i < n; i += 3, j += 3) {
+    const x = P[i], y = P[i + 1], z = P[i + 2], a = N[i], b = N[i + 1], c = N[i + 2], u = q0 * a + q3 * b + q6 * c, v = q1 * a + q4 * b + q7 * c, w = q2 * a + q5 * b + q8 * c, l = Math.sqrt(u * u + v * v + w * w) || 1;
+    pos[j] = e0 * x + e4 * y + e8 * z + ex - ox; pos[j + 1] = e1 * x + e5 * y + e9 * z + ey; pos[j + 2] = e2 * x + e6 * y + e10 * z + ez - oz; nor[j] = u / l; nor[j + 1] = v / l; nor[j + 2] = w / l;
+  }
+}
+// Gruppe aus stehenden Netzen, die three.js als Ganzes überspringt, wenn sie außerhalb des Bildes (oder der Schattenkarte) liegt: Im Ort
+// gibt es Hunderte Vorgärten und Häuser mit je drei, vier Netzen, und jedes wurde in jedem Bild einzeln geprüft. Die Kugel umschließt die
+// Hüllkugeln aller Teile, es fällt also nur weg, was auch einzeln wegfiele. Bund.sicht gilt nur, während three.js die Szene durchsieht
+class Bund extends THREE.Group {
+  get visible() { return this._an && !(Bund.sicht && this.kugel && !Bund.sicht.intersectsSphere(this.kugel)); }
+  set visible(v) { this._an = v; }
+  // nach dem Füllen aufrufen; mit anderem als festen Netzen und Linien darin bleibt die Gruppe ohne Kugel
+  messen() {
+    const K = [], b = new THREE.Box3(), h = new THREE.Box3(); let fest = true; this.updateMatrixWorld(true);
+    this.traverse((o) => {
+      if (o.isGroup) return;
+      if (!(o.isMesh || o.isLine) || o.isInstancedMesh || !o.frustumCulled) { fest = false; return; }
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const k = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld); K.push(k); b.union(k.getBoundingBox(h));
+    });
+    this.kugel = null; if (!fest || !K.length) return this;
+    const c = b.getCenter(new THREE.Vector3()); let r = 0; for (const k of K) r = Math.max(r, c.distanceTo(k.center) + k.radius);
+    this.kugel = new THREE.Sphere(c, r + 0.01); return this;
+  }
+}
+Bund.sicht = null;
+const WEISS = new THREE.Color(1, 1, 1); // Instanzfarbe ohne Wirkung (S3.instBody)
+// Wurzel der Spielwelt (S3.root). Fast alles darin steht nach dem Einhängen still, three.js rechnete aber in jedem Bild die Lage
+// aller Objekte neu (2000 und mehr). Hier rechnen nur noch zwei Arten: was neu dazukam, auch tiefer im Ast (Object3D.add unten
+// meldet es), und was sich bewegt (userData.bewegt, vor dem Einhängen setzen). Wer ein stehendes Objekt später doch verschiebt,
+// ruft danach updateMatrixWorld(true) auf (wie S3.seatMarks), sonst bleibt es im Bild stehen
+class Welt extends THREE.Group {
+  constructor() { super(); this.matrixAutoUpdate = false; this.neu = new Set(); this.lauf = new Set(); }
+  updateMatrixWorld() {
+    for (const o of this.neu) if (o.parent === this) o.updateMatrixWorld(true);
+    this.neu.clear();
+    for (const o of this.lauf) if (o.parent === this) o.updateMatrixWorld(); else this.lauf.delete(o);
+  }
+}
+{
+  const add = THREE.Object3D.prototype.add;
+  THREE.Object3D.prototype.add = function (o) {
+    add.apply(this, arguments);
+    if (arguments.length === 1) for (let p = this, k = o; p; k = p, p = p.parent) if (p.neu) { p.neu.add(k); if (k.userData.bewegt) p.lauf.add(k); break; }
+    return this;
+  };
+}
+// Hüllkugel und Normalen: dieselbe Rechnung wie in three.js, nur direkt auf den Feldern statt über einen Vector3 je Ecke. Beim
+// Laden einer Karte laufen Millionen Ecken hindurch. Alles Ungewöhnliche macht weiter three.js
+{
+  const B = THREE.BufferGeometry.prototype, kugel = B.computeBoundingSphere, normalen = B.computeVertexNormals, dicht = (A) => !!A && A.isBufferAttribute && A.itemSize === 3 && !A.normalized && A.array instanceof Float32Array && A.count > 0;
+  B.computeBoundingSphere = function () {
+    const A = this.attributes.position; if (!dicht(A) || this.morphAttributes.position) return kugel.call(this);
+    const P = A.array, n = A.count * 3; let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, m = 0;
+    for (let i = 0; i < n; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, cz = (z0 + z1) * 0.5;
+    for (let i = 0; i < n; i += 3) { const x = cx - P[i], y = cy - P[i + 1], z = cz - P[i + 2]; m = Math.max(m, x * x + y * y + z * z); }
+    if (!(m < Infinity)) return kugel.call(this); // fehlerhafte Lage: three.js meldet sie
+    if (!this.boundingSphere) this.boundingSphere = new THREE.Sphere();
+    this.boundingSphere.center.set(cx, cy, cz); this.boundingSphere.radius = Math.sqrt(m);
+  };
+  B.computeVertexNormals = function () {
+    const A = this.attributes.position; let M = this.attributes.normal; if (!dicht(A) || (M && M.count === A.count && !dicht(M))) return normalen.call(this);
+    if (!M || M.count !== A.count) this.setAttribute('normal', (M = new THREE.BufferAttribute(new Float32Array(A.count * 3), 3))); else M.array.fill(0, 0, M.count * 3);
+    const P = A.array, N = M.array, I = this.index && this.index.array, n = I ? this.index.count : A.count;
+    for (let t = 0; t + 2 < n; t += 3) {
+      const a = (I ? I[t] : t) * 3, b = (I ? I[t + 1] : t + 1) * 3, c = (I ? I[t + 2] : t + 2) * 3, bx = P[b], by = P[b + 1], bz = P[b + 2];
+      const ux = P[c] - bx, uy = P[c + 1] - by, uz = P[c + 2] - bz, vx = P[a] - bx, vy = P[a + 1] - by, vz = P[a + 2] - bz, x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
+    }
+    for (let i = 0, e = M.count * 3; i < e; i += 3) { const x = N[i], y = N[i + 1], z = N[i + 2], l = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); N[i] = x * l; N[i + 1] = y * l; N[i + 2] = z * l; }
+    M.needsUpdate = true;
+  };
+}
 const S3 = {
   G: null, quality: 'hoch',
   cam: { x: 3200, z: 4600, y: 1100, dist: 900, yaw: 0, pitch: 0.62, follow: null },
@@ -263,7 +350,12 @@ const S3 = {
     r.shadowMap.autoUpdate = Bench.on; // wann die Schattenkarte neu gezeichnet wird, bestimmt shadowTick (Benchmark: immer)
     r.toneMapping = THREE.CustomToneMapping; r.toneMappingExposure = 1.08; // ACES mit Farbkurve (fx.js)
     this.renderer = r; FX.init(this);
-    this.scene = new THREE.Scene();
+    { // Ausschnitt für Bund: erst das Bild, dann die Schattenkarte (three.js sieht die Szene für beide durch)
+      const F = new THREE.Frustum(), M = new THREE.Matrix4(), sm = r.shadowMap, sr = sm.render;
+      this.bundAn = (R, s, c) => { Bund.sicht = F.setFromProjectionMatrix(M.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); };
+      sm.render = function (L) { Bund.sicht = L.length === 1 && L[0].shadow.getFrustum ? L[0].shadow.getFrustum() : null; try { sr.apply(sm, arguments); } finally { Bund.sicht = null; } };
+    }
+    this.scene = new THREE.Scene(); this.scene.onBeforeRender = this.bundAn; this.scene.matrixAutoUpdate = false; // steht im Ursprung: sonst rechnete jedes Bild alles darunter neu
     this.camera = new THREE.PerspectiveCamera(42, 1, 2, 24000);
     this.scene.fog = new THREE.Fog(0xcfe2f3, 2000, 9000);
     this.hemi = new THREE.HemisphereLight(0xeef6ff, 0xa9b0bc, 1.4);
@@ -345,11 +437,12 @@ const S3 = {
     const saved = this.lowMem ? 'auto' : Store.get('gipfelglueck-quality');
     this.autoQ = !saved || saved === 'auto';
     this.setQuality(QUAL[saved] ? saved : Game.autoStart(), true);
+    this.vorabStart(); // teure Shader jetzt schon anmelden, sie werden nebenher übersetzt (shader.js)
   },
   // Voreinstellung je Gerät (Auto-Grafik geht nie darüber hinaus)
   // iPads melden sich seit iPadOS 13 wie ein Mac („Macintosh“) – nur die Zahl der Berührpunkte verrät sie. Ohne das
   // liefen sie auf „Hoch“ mit 4096er-Geländetextur und stürzten auf großen Karten wegen Speichermangel ab.
-  isMobile() { return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); },
+  isMobile() { return this._mob === undefined ? (this._mob = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) : this._mob; },
   defaultQuality() { return this.lowMem ? (this.lowMem2 ? 'minimal' : 'niedrig') : this.isMobile() ? 'mittel' : 'hoch'; },
   // Speicher war zu knapp (Absturz oder Grafik verloren, siehe Game): die nächsten Tage sparsam starten
   // more: Auch sparsam reichte es nicht (Grafik mehrmals kurz hintereinander verloren) – dann mit „Minimal“ starten
@@ -405,6 +498,7 @@ const S3 = {
         this.syncAll();
       }
       this.buildTrees();
+      this.warten();
     }
     this.syncSplatRes();
   },
@@ -421,7 +515,7 @@ const S3 = {
     this.clearGame();
     this.G = G;
     this.contourLabels = null;
-    this.root = new THREE.Group(); this.scene.add(this.root);
+    this.root = new Welt(); this.scene.add(this.root);
     if (this.terrU) this.terrU.uWorld.value = WORLD;
     this.resetSunMask();
     this.buildNoiseTex();
@@ -442,6 +536,7 @@ const S3 = {
     this.buildPlaceLabels();
     this.syncAll();
     this.seasonShown = G.season;
+    this.warten();
   },
   clearGame() {
     this.casters = null; this.nightList = null;
@@ -582,6 +677,20 @@ const S3 = {
     if (span < 0.3) { const lin = lerp(lerp(a, b, tx), lerp(c, d, tx), tz); h = lerp(lin, h, smoothstep(0.01, 0.3, span)); }
     return h;
   },
+  panoStoff() {
+    if (!this.panoMat || this.panoMat.userData.q !== this.quality) {
+      this.panoMat = this.Q.std ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
+      this.panoMat.userData.q = this.quality;
+      this.patchTerrain(this.panoMat, { rockLo: 0.2, relief: 0.2, snow: true });
+    }
+    return this.panoMat;
+  },
+  // Material des Geländes der Stufe: Boden, Felswand oder Fels (auch für die Shader vorab, siehe shader.js)
+  terrMat(art, map, bumpMap, ort = !!(CURMAP && CURMAP.boden)) {
+    const m = this.Q.std ? new THREE.MeshStandardMaterial({ map, bumpMap, bumpScale: 0.9, roughness: 0.88, metalness: 0 }) : new THREE.MeshLambertMaterial({ map, bumpMap, bumpScale: 0.8 });
+    this.patchTerrain(m, art === 'wand' ? { forest: true, cliff: true } : { sparkle: this.Q.sparkle, forest: true, drift: this.Q.std, fels: art === 'fels', ort });
+    return m;
+  },
   // Gelände in 8×8 Kacheln (gemeinsame Randpunkte, Normalen aus dem ganzen Netz → gleiche Optik wie ein Stück),
   // damit nur sichtbare Kacheln gezeichnet werden. terrainGeo hält das ganze Netz für Höhenabfragen (surfH).
   buildTerrainMesh() {
@@ -601,19 +710,13 @@ const S3 = {
     if (this.terrainMat) this.terrainMat.dispose();
     if (this.cliffMat) this.cliffMat.dispose();
     this.terrainMatId = (this.terrainMatId || 0) + 1; // Böschungen (syncCuts) nutzen dasselbe Material
-    const tMat = () => this.Q.std
-      ? new THREE.MeshStandardMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.9, roughness: 0.88, metalness: 0 })
-      : new THREE.MeshLambertMaterial({ map: this.splatTex, bumpMap: this.bumpTex, bumpScale: 0.8 });
-    this.terrainMat = tMat();
-    this.patchTerrain(this.terrainMat, { sparkle: this.Q.sparkle, forest: true, drift: this.Q.std });
+    this.terrainMat = this.terrMat('boden', this.splatTex, this.bumpTex);
     // Felswände (buildCliffs): derselbe Shader, aber überall Fels – ohne das bekamen gerundete Oberkanten und Absätze
     // Wiesenfarbe, Waldteppich und dunklen Waldboden, und die Wände gingen aus der Ferne im Wald unter
-    this.cliffMat = tMat();
-    this.patchTerrain(this.cliffMat, { forest: true, cliff: true });
+    this.cliffMat = this.terrMat('wand', this.splatTex, this.bumpTex);
     // Felsen nach dem Geländemodell (fels.js): Fels nach der Steilheit, aber ohne Waldfarbe und mit mehr Streifen an den Wänden
     if (this.felsMat) this.felsMat.dispose();
-    this.felsMat = tMat();
-    this.patchTerrain(this.felsMat, { sparkle: this.Q.sparkle, forest: true, drift: this.Q.std, fels: true });
+    this.felsMat = this.terrMat('fels', this.splatTex, this.bumpTex);
     // Kacheln
     if (this.terrain) for (const t of this.terrainTiles || []) t.geometry.dispose();
     const T = TERRAIN_TILES, tq = (n - 1) / T, tv = tq + 1;
@@ -752,8 +855,64 @@ const S3 = {
   },
   // Gebäude-Shader: Holz, Stein, Putz, Blech, Schnee … als Muster mit Relief (Materialkanal aMat aus GB)
   // merged: zusammengeführte Teile – Modellkoordinaten kommen aus aLp/aLn statt position/normal
+  // Modelle entstehen Dreieck für Dreieck, jedes mit eigenen Ecken. Hier werden gleiche Ecken zusammengelegt (Index): Die Grafikkarte
+  // rechnet sie dann nur einmal, das Bild bleibt genau gleich. Lohnt sich bei allem, was oft vorkommt (Bäume, Autos, Figuren, Sessel).
+  // Der Schattenpass braucht nur die Lage und kann noch viel mehr Ecken teilen: dafür ein zweiter Index (geo.idxS, schattenIndex).
+  // Nicht für Modelle, die danach noch zusammengefügt werden (mergeGeos, feinSort: ohne Index)
+  teilen(geo) {
+    if (!geo || geo.index || geo.idxS) return geo;
+    const A = Object.values(geo.attributes), n = A.length ? A[0].count : 0; if (!n || A.some((a) => a.isInterleavedBufferAttribute || a.count !== n || !(a.array instanceof Float32Array))) return geo;
+    const B = A.map((a) => { for (let i = 0; i < a.array.length; i++) if (a.array[i] === 0) a.array[i] = 0; return [new Uint32Array(a.array.buffer, a.array.byteOffset, a.array.length), a.itemSize]; });
+    const P = B[A.indexOf(geo.attributes.position)], such = (L) => {
+      let m = 16; while (m < n * 2) m *= 2; const T = new Int32Array(m).fill(-1), von = new Uint32Array(n);
+      for (let i = 0; i < n; i++) {
+        let h = 2166136261; for (const [u, w] of L) for (let k = i * w, e = k + w; k < e; k++) { h = Math.imul(h ^ u[k], 16777619); h ^= h >>> 15; }
+        let q = h & (m - 1);
+        for (; T[q] >= 0; q = (q + 1) & (m - 1)) { const j = T[q]; let gl = true; for (const [u, w] of L) { for (let k = 0; k < w; k++) if (u[i * w + k] !== u[j * w + k]) { gl = false; break; } if (!gl) break; } if (gl) break; }
+        if (T[q] < 0) T[q] = i;
+        von[i] = T[q]; // erste gleiche Ecke
+      }
+      return von;
+    };
+    const von = such(B), vonP = such([P]), neu = new Uint32Array(n); let c = 0;
+    for (let i = 0; i < n; i++) if (von[i] === i) neu[i] = c++;
+    const I = c > 65535 ? Uint32Array : Uint16Array, ix = new I(n), is = new I(n);
+    for (let i = 0; i < n; i++) { ix[i] = neu[von[i]]; is[i] = neu[vonP[i]]; } // vonP[i] ist die erste Ecke an dieser Stelle, also selbst eine der behaltenen
+    for (const [k, a] of Object.entries(geo.attributes)) {
+      const w = a.itemSize, r = new Float32Array(c * w); for (let i = 0; i < n; i++) if (von[i] === i) for (let j = 0; j < w; j++) r[neu[i] * w + j] = a.array[i * w + j];
+      geo.setAttribute(k, new THREE.BufferAttribute(r, w));
+    }
+    geo.setIndex(new THREE.BufferAttribute(ix, 1)); geo.idxS = new THREE.BufferAttribute(is, 1);
+    return geo;
+  },
+  // Netz im Schattenpass mit dem Index zeichnen, der nur gleiche Lagen kennt
+  schattenIndex(me) {
+    if (me.geometry.idxS) { me.onBeforeShadow = (r, o, c, sc, g) => { g.idxM = g.index; g.index = g.idxS; }; me.onAfterShadow = (r, o, c, sc, g) => { g.index = g.idxM; }; }
+    return me;
+  },
+  // Instanzen mit dem Gebäudematerial tragen immer eine Farbe (weiß = unverändert): Ohne wäre es für three.js ein zweiter Shader,
+  // und das Übersetzen dauert beim ersten Mal Sekunden
+  instBody(geo, n, mat = this.matBody) { const m = new THREE.InstancedMesh(this.teilen(geo), mat, n); m.frustumCulled = false; m.setColorAt(0, WEISS); return this.schattenIndex(m); },
+  // Zufall je Zelle für die Muster der Gebäude (uBaN): je Bildpunkt einer Tabelle von 256 × 256 der Wert der Zelle und der drei
+  // Nachbarn rechts, darüber und schräg darüber. Ein Griff in die Tabelle ersetzt vier gerechnete Zufallswerte: gleiches Bild, aber der
+  // Shader ist in halber Zeit übersetzt. Gerechnet wie früher im Shader (einfache Genauigkeit)
+  zufallTab() {
+    if (this._zuf) return this._zuf;
+    const n = 256, f = Math.fround, H = new Float32Array(n * n), D = new Uint8Array(n * n * 4), A = f(233.34), B = f(851.73), C = f(23.45);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      let a = f(x * A), b = f(y * B); a = f(a - Math.floor(a)); b = f(b - Math.floor(b));
+      const d = f(f(a * f(a + C)) + f(b * f(b + C))), q = f(f(a + d) * f(b + d));
+      H[y * n + x] = q - Math.floor(q);
+    }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const o = (y * n + x) * 4, x1 = (x + 1) & 255, y1 = ((y + 1) & 255) * n;
+      D[o] = Math.round(H[y * n + x] * 255); D[o + 1] = Math.round(H[y * n + x1] * 255); D[o + 2] = Math.round(H[y1 + x] * 255); D[o + 3] = Math.round(H[y1 + x1] * 255);
+    }
+    const t = this._zuf = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); t.needsUpdate = true;
+    return t;
+  },
   patchBuildings(mat, merged) {
-    const U = { uWinter: this.terrU.uWinter, uBounce: this.terrU.uBounce, uSnowTab: this.snowU.uSnowTab, uSkyTop: this.waterU.uSkyTop, uSkyHor: this.waterU.uSkyHor };
+    const U = { uBaN: { value: this.zufallTab() }, uXGlow: { value: new THREE.Color(0, 0, 0) }, uWinter: this.terrU.uWinter, uBounce: this.terrU.uBounce, uSnowTab: this.snowU.uSnowTab, uSkyTop: this.waterU.uSkyTop, uSkyHor: this.waterU.uSkyHor };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       // Dachschnee nach der Schneelage in der Höhe des Gebäudes (Weltposition: zusammengeführte Teile liegen schon in Welt)
@@ -765,10 +924,11 @@ const S3 = {
         varying float vMat; varying vec3 vLp; varying vec3 vLn; uniform float uWinter; uniform vec3 uBounce; varying float vWy; uniform vec3 uSkyTop; uniform vec3 uSkyHor;
         ${SKY_ENV_GLSL}
         ${SNOW_TAB_GLSL('uSnowTab', 'bSnowAt')}
-        // mod: Ortshäuser rechnen in Weltkoordinaten (bis 9000 m); ohne ihn fehlen fract() dort die Nachkommastellen, und das Rauschen wird zu Streifen
-        float bHash(vec2 p) { p = fract(mod(p, 256.0) * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
-        float bNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+        uniform sampler2D uBaN; uniform vec3 uXGlow; // Zufallstabelle (zufallTab), Schein der Weihnachtslichter (xmas.js, sonst schwarz)
+        // & 255: Ortshäuser rechnen in Weltkoordinaten (bis 9000 m), die Tabelle wiederholt sich alle 256 Zellen
+        float bHash(vec2 p) { return texelFetch(uBaN, ivec2(floor(p)) & 255, 0).r; }
+        float bNoise(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); vec4 h = texelFetch(uBaN, ivec2(i) & 255, 0);
+          return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
         // Weichzeichnen nach Pixelgröße p (Meter je Bildpunkt; bei bNz in Rauschzellen):
         // bFade: wie weit ein Muster der Periode per schon in seinen Mittelwert übergegangen ist (0 scharf, 1 nur Mittel)
         float bFade(float p, float per) { return smoothstep(0.2, 0.55, p / per); }
@@ -957,6 +1117,7 @@ const S3 = {
           diffuseColor.rgb *= k * bT;
           if (bm == 12) bGl = k;
         }`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uXGlow;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (bm > 0) {
           vec3 bsx = dFdx(-vViewPosition), bsy = dFdy(-vViewPosition);
@@ -994,7 +1155,7 @@ const S3 = {
         #include <opaque_fragment>
         gl_FragColor.a = min(gl_FragColor.a, 1.0 - bGlint);`);
     };
-    mat.customProgramCacheKey = () => (merged ? 'bldM20' : 'bld20');
+    mat.customProgramCacheKey = () => (merged ? 'bldM21' : 'bld21');
     mat.needsUpdate = true;
   },
   // Fenster-Shader: Aus einer einzigen Fläche (GB.win: Lage in Metern, Größe, Art) werden Laibung, Rahmen, Flügel, Sprossen, Rollladen,
@@ -1123,6 +1284,14 @@ const S3 = {
       if (this.tnRT) this.tnRT.dispose();
       this.tnRT = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping }); // gespiegelt: Windgangeln lesen gedreht darüber hinaus
     }
+    const P = this.noisePass(), wt = this.waterMaskTex(), rt = this.tnRT, world = WORLD;
+    FX.spaeter('rauschen', () => {
+      P.mat.uniforms.uWorld.value = world; P.mat.uniforms.uWater.value = wt;
+      R.setRenderTarget(rt); R.render(P.scene, P.cam); P.mat.uniforms.uWater.value = null;
+    }, () => { wt.dispose(); freeCanvas(wt.image); });
+    this.terrU.uTnTex.value = this.tnRT.texture; this.tnLost = false;
+  },
+  noisePass() {
     if (!this.tnPass) {
       const mat = new THREE.ShaderMaterial({
         uniforms: { uWorld: { value: WORLD }, uWater: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false,
@@ -1134,15 +1303,9 @@ const S3 = {
       this.tnPass = { scene, mat, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
       // nach einem Verlust des WebGL-Kontexts ist der Inhalt weg: beim nächsten Bild neu füllen
       // (auch die 2D-Leinwände sind dann auf iOS mitunter leer: Geländetextur ebenfalls neu malen, siehe frame)
-      this.canvas.addEventListener('webglcontextrestored', () => { this.tnLost = true; });
+      this.canvas.addEventListener('webglcontextrestored', () => { this.tnLost = true; this._rest = undefined; this._restP = Thumbs.P = null; }); // auch die im Hintergrund übersetzten Shader sind weg
     }
-    this.tnPass.mat.uniforms.uWorld.value = WORLD;
-    const wt = this.waterMaskTex();
-    this.tnPass.mat.uniforms.uWater.value = wt;
-    const prev = R.getRenderTarget();
-    R.setRenderTarget(this.tnRT); R.render(this.tnPass.scene, this.tnPass.cam); R.setRenderTarget(prev);
-    this.terrU.uTnTex.value = this.tnRT.texture; this.tnLost = false;
-    wt.dispose(); freeCanvas(wt.image);
+    return this.tnPass;
   },
   // Flüsse einer echten Karte in Abschnitte im Tal und am Berg zerlegen (je Karte einmal, Regel wie mountainStream)
   riverParts() {
@@ -1198,6 +1361,7 @@ const S3 = {
     const U = { ...this.sparkleU, ...this.terrU, ...this.contourU, ...(forest ? { ...this.sunU, ...this.waterU, ...this.snowU, ...this.ortUniforms(), ...this.strUniforms() } : o.snow ? { ...this.snowU } : {}), uRockLo: { value: o.rockLo ?? 0.34 }, uRelief: { value: o.relief ?? (o.fels ? 0.75 : 1) } };
     const contour = !!o.forest; // Höhenlinien nur auf dem Spielgelände, nicht im Panorama
     const sparkle = !!o.sparkle, snow = !!o.snow, drift = !!o.drift && !!o.forest, cliff = !!o.cliff, fels = !!o.fels, ero = forest && !cliff;
+    const ort = forest && !cliff && !!o.ort; // Boden der Orte: nur auf Karten, die ihn haben (sonst die Hälfte des Shaders umsonst)
     mat.onBeforeCompile = (sh) => {
       const sunOn = forest && !this.legacy; // legacy: Shader wie vor den Bergschatten (nur für den A/B-Vergleich im Benchmark)
       const snowOn = (forest || snow) && !this.legacy; // Schneedecke nach der Simulation (Gelände und Panorama)
@@ -1211,7 +1375,7 @@ const S3 = {
         uniform vec3 uCam; uniform vec3 uSun; uniform float uAmt; uniform float uWinter; uniform float uRockOn; uniform float uRockTint; uniform float uRockLo; uniform float uRelief; uniform sampler2D uForest; uniform vec3 uForestCol; uniform float uFloor; uniform float uDicht; uniform float uConifer; uniform float uKalk; uniform vec3 uBounce; uniform float uWorld; uniform float uContour; uniform sampler2D uCMask; uniform vec3 uCSet;
         ${TERR_NOISE}
         ${sunOn ? 'uniform sampler2D uTnTex;' : ''}${ero ? 'uniform sampler2D uErTex;' : ''}${snowOn ? SNOW_GLSL : ''}
-        ${forest ? ORT_GLSL : ''}
+        ${ort ? ORT_GLSL : forest ? 'const float gHart = 0.0, gWas = 0.0;' : ''}
         ${fels ? ROCK_HOCH : ROCK_GLSL}
         // Kalkfels (Donautal, Dolomiten; uKalk aus der Felsaufhellung der Karte): warmes Hellgrau, dunkle Regen- und
         // Algenstreifen in Falllinie, helle frische Abbrüche, feine waagrechte Bänke, Moos und Gras auf Absätzen. Die
@@ -1362,7 +1526,7 @@ const S3 = {
           float sCov = smoothstep(0.0, 110.0, sH) * (1.0 - rockAmt * 0.55);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94) * (0.94 + 0.06 * tn5), sCov);
         }` : ''}
-        ${forest && !cliff ? `if (uOrtC.z > 0.5) { // Boden der Orte (boden.js)
+        ${ort ? `if (uOrtC.z > 0.5) { // Boden der Orte (boden.js)
           vec4 oB = ortBoden(tp, tDist, tn, tn5, uWinter);
           if (oB.a > 0.0) {
             if (uWinter > 0.5) { float oS = smoothstep(6.0, 22.0, snowDepthAt(vWp.y)); oB.rgb = ortWinter(oB.rgb, tp, oS, tn5); oB.a = mix(oB.a, gHart, oS); }
@@ -1443,7 +1607,7 @@ const S3 = {
           gl_FragColor.rgb += vec3(sp * (0.6 + glint * 2.5));
           #include <dithering_fragment>`);
     };
-    mat.customProgramCacheKey = () => 'terr11' + (sparkle ? 's' : '') + (forest ? 'f' : '') + (snow ? 'n' : '') + (drift ? 'd' : '') + (cliff ? 'c' : '') + (fels ? 'k' : '') + (this.legacy ? 'L' : '');
+    mat.customProgramCacheKey = () => 'terr11' + (sparkle ? 's' : '') + (forest ? 'f' : '') + (snow ? 'n' : '') + (drift ? 'd' : '') + (cliff ? 'c' : '') + (fels ? 'k' : '') + (ort ? 'o' : '') + (this.legacy ? 'L' : '');
     mat.needsUpdate = true;
   },
   updateTerrain() {
@@ -1491,7 +1655,6 @@ const S3 = {
       const fx = clamp(x / AS, 0, AN - 1.001), fz = clamp(z / AS, 0, AN - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
       return lerp(lerp(A[j * AN + i], A[j * AN + i + 1], tx), lerp(A[(j + 1) * AN + i], A[(j + 1) * AN + i + 1], tx), tz);
     };
-    const aoAt = (x, z) => gridAt(ao, x, z);
     // als Textur für den Gelände-Shader, zwei Kanäle mit Mipmaps: r Walddichte (Waldteppich aus der Ferne, Waldboden aus
     // der Nähe), g Schneefang (reliefShade). buildTrees liest r für die Füllbäume (forestDen).
     const fdt = new Uint8Array(FN * FN * 2);
@@ -1503,52 +1666,62 @@ const S3 = {
     else this.forestTex.image.data.set(fdt);
     this.forestTex.needsUpdate = true;
     if (this.terrU) this.terrU.uForest.value = this.forestTex;
-    const scr = winter ? null : this.screeField(), scrAt = (x, z) => {
-      const fx = clamp(x / AS, 0, AN - 1.001), fz = clamp(z / AS, 0, AN - 1.001), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
-      return lerp(lerp(scr[j * AN + i], scr[j * AN + i + 1], tx), lerp(scr[(j + 1) * AN + i], scr[(j + 1) * AN + i + 1], tx), tz);
+    const scr = winter ? null : this.screeField();
+    // Je Bildpunkt Höhe, Steigung, Relief, Wald und Rauschen: über eine Million Punkte. Feld und Anteil im Raster hängen nur von
+    // Spalte oder Zeile ab und stehen darum vorab in Listen (st); Ergebnis wie mit th, tgrad und gridAt je Punkt
+    const st = (f, hi) => { const I = new Int32Array(R), T = new Float64Array(R); for (let i = 0; i < R; i++) { const v = clamp(f((i + 0.5) * step), 0, hi); I[i] = Math.floor(v); T[i] = v - I[i]; } return [I, T]; };
+    const e = CELL * 0.8, H = G.H, F = G.fels, C = CURMAP ? CURMAP.cl : null, h1 = HN - 1.0001;
+    const [I0, T0] = st((v) => v / CELL, h1), [Ip, Tp] = st((v) => (v + e) / CELL, h1), [Im, Tm] = st((v) => (v - e) / CELL, h1), [Ia, Ta] = st((v) => v / AS, AN - 1.001), [If, Tf] = st((v) => v / fcs - 0.5, FN - 1.001);
+    const ho = (i, tx, j, tz, x, z) => { // = th(G, x, z)
+      const k = j * HN + i, h = (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + HN] * (1 - tx) + H[k + HN + 1] * tx) * tz;
+      if (F) { const q = j * F.nc + i; if (F.cell[q] !== -1) return h + felsRes(F, q, tx, tz); }
+      return C && C.cell[j * C.nc + i] !== -1 ? th(G, x, z) : h;
     };
-    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
-      const wx = (i + 0.5) * step, wz = (j + 0.5) * step;
-      const h = th(G, wx, wz), sl = tslope(G, wx, wz);
-      const occl = aoAt(wx, wz);
-      const n1 = nz.fbm(wx / 300, wz / 300, 3), n2 = nz2.n2(wx / 40, wz / 40);
-      // Walddichte weich interpoliert (Kronendach beschattet den Boden)
-      const fx = clamp(wx / fcs - 0.5, 0, FN - 1.001), fz = clamp(wz / fcs - 0.5, 0, FN - 1.001), fi = Math.floor(fx), fj = Math.floor(fz), ftx = fx - fi, ftz = fz - fj;
-      const forest = lerp(lerp(fd[fj * FN + fi], fd[fj * FN + fi + 1], ftx), lerp(fd[(fj + 1) * FN + fi], fd[(fj + 1) * FN + fi + 1], ftx), ftz);
-      let r, g, b;
-      if (winter) {
-        const v = 247 + (n1 - 0.5) * 14 + (n2 - 0.5) * 6;
-        r = v - 6; g = v - 2; b = v + 6;
-        if (h > 2300) { r -= 8; g -= 3; }
-        const fo = forest * 0.22; r = lerp(r, 170, fo); g = lerp(g, 184, fo); b = lerp(b, 196, fo);
-        // steile Hänge leicht abdunkeln (Fels zeichnet der Gelände-Shader)
-        const sh = smoothstep(0.5, 1.1, sl) * 14; r -= sh; g -= sh; b -= sh * 0.6;
-      } else {
-        const alp = smoothstep(1700, 2200, h);
-        // ruhiger Grundton (die Flur bringt die Abwechslung: Schläge, Raine, Äcker, drawFlur)
-        r = lerp(98, 150, alp) + (n1 - 0.5) * 16; g = lerp(144, 152, alp) + (n1 - 0.5) * 12; b = lerp(62, 96, alp) + (n2 - 0.5) * 12;
-        if (dunkel) { r *= 0.8; g *= 0.735; b *= 0.74; } // Donautal: gedecktes Wiesengrün wie auf den Luftaufnahmen
-        // Hangrichtung: der Mittagssonne zugewandt trockener und gelber, abgewandt satter und dunkler
-        const [ga, gb] = tgrad(G, wx, wz), asp = -(ga * 0.562 + gb * 0.827) / (Math.hypot(ga, gb) || 1) * clamp(sl * 3.5, 0, 1);
-        if (asp > 0) { r += asp * 16; g += asp * 5; b -= asp * 8; } else { const d = 1 + asp * 0.1; r *= d; g *= d; b *= d; }
-        // feuchte Mulden (wenig Himmelslicht, flach): dunkleres, kräftigeres Grün
-        const wet = smoothstep(0.96, 0.84, occl) * (1 - smoothstep(0.25, 0.5, sl)) * (1 - alp);
-        r -= wet * 20; g -= wet * 6; b -= wet * 8;
-        // Almstufe: dicht unter dem Fels braun und kurz
-        const brn = smoothstep(0.5, 0.8, sl) * smoothstep(1300, 1800, h) * (0.7 + 0.6 * (n2 - 0.5));
-        r = lerp(r, 128, brn * 0.5); g = lerp(g, 118, brn * 0.5); b = lerp(b, 84, brn * 0.5);
-        // Schuttkegel unter steilen Wänden
-        const sc = scrAt(wx, wz) * (0.75 + 0.5 * (n2 - 0.5));
-        r = lerp(r, 146 + (n2 - 0.5) * 30, sc); g = lerp(g, 142 + (n2 - 0.5) * 30, sc); b = lerp(b, 128 + (n2 - 0.5) * 26, sc);
-        r -= forest * 30; g -= forest * 25; b -= forest * 15;
-        // Restschnee im Sommer zeichnet der Gelände-Shader (Schneegrenze steigt über den Sommer)
+    const bi = (A, n, i, tx, j, tz) => { const k = j * n + i; return lerp(lerp(A[k], A[k + 1], tx), lerp(A[k + n], A[k + n + 1], tx), tz); };
+    const X1 = new Float64Array(R), X2 = new Float64Array(R), N1 = new Float64Array(R), N2 = new Float64Array(R);
+    for (let i = 0; i < R; i++) { const wx = (i + 0.5) * step; X1[i] = wx / 300; X2[i] = wx / 40; }
+    const reihe = (j) => {
+      const wz = (j + 0.5) * step, j0 = I0[j], t0 = T0[j], jp = Ip[j], tp = Tp[j], jm = Im[j], tm = Tm[j], ja = Ia[j], ta = Ta[j], jf = If[j], tf = Tf[j];
+      nz.zeile(X1, wz / 300, 3, N1); nz2.zeile(X2, wz / 40, 1, N2); // Rauschen zeilenweise
+      for (let i = 0, o = j * R * 4; i < R; i++, o += 4) {
+        const wx = (i + 0.5) * step, i0 = I0[i], s0 = T0[i], h = ho(i0, s0, j0, t0, wx, wz);
+        const ga = (ho(Ip[i], Tp[i], j0, t0, wx + e, wz) - ho(Im[i], Tm[i], j0, t0, wx - e, wz)) / (2 * e), gb = (ho(i0, s0, jp, tp, wx, wz + e) - ho(i0, s0, jm, tm, wx, wz - e)) / (2 * e), sl = Math.hypot(ga, gb);
+        const occl = bi(ao, AN, Ia[i], Ta[i], ja, ta), n1 = N1[i], n2 = N2[i], forest = bi(fd, FN, If[i], Tf[i], jf, tf); // Walddichte weich interpoliert (Kronendach beschattet den Boden)
+        let r, g, b;
+        if (winter) {
+          const v = 247 + (n1 - 0.5) * 14 + (n2 - 0.5) * 6;
+          r = v - 6; g = v - 2; b = v + 6;
+          if (h > 2300) { r -= 8; g -= 3; }
+          const fo = forest * 0.22; r = lerp(r, 170, fo); g = lerp(g, 184, fo); b = lerp(b, 196, fo);
+          // steile Hänge leicht abdunkeln (Fels zeichnet der Gelände-Shader)
+          const sh = smoothstep(0.5, 1.1, sl) * 14; r -= sh; g -= sh; b -= sh * 0.6;
+        } else {
+          const alp = smoothstep(1700, 2200, h);
+          // ruhiger Grundton (die Flur bringt die Abwechslung: Schläge, Raine, Äcker, drawFlur)
+          r = lerp(98, 150, alp) + (n1 - 0.5) * 16; g = lerp(144, 152, alp) + (n1 - 0.5) * 12; b = lerp(62, 96, alp) + (n2 - 0.5) * 12;
+          if (dunkel) { r *= 0.8; g *= 0.735; b *= 0.74; } // Donautal: gedecktes Wiesengrün wie auf den Luftaufnahmen
+          // Hangrichtung: der Mittagssonne zugewandt trockener und gelber, abgewandt satter und dunkler
+          const asp = -(ga * 0.562 + gb * 0.827) / (sl || 1) * clamp(sl * 3.5, 0, 1);
+          if (asp > 0) { r += asp * 16; g += asp * 5; b -= asp * 8; } else { const d = 1 + asp * 0.1; r *= d; g *= d; b *= d; }
+          // feuchte Mulden (wenig Himmelslicht, flach): dunkleres, kräftigeres Grün
+          const wet = smoothstep(0.96, 0.84, occl) * (1 - smoothstep(0.25, 0.5, sl)) * (1 - alp);
+          r -= wet * 20; g -= wet * 6; b -= wet * 8;
+          // Almstufe: dicht unter dem Fels braun und kurz
+          const brn = smoothstep(0.5, 0.8, sl) * smoothstep(1300, 1800, h) * (0.7 + 0.6 * (n2 - 0.5));
+          r = lerp(r, 128, brn * 0.5); g = lerp(g, 118, brn * 0.5); b = lerp(b, 84, brn * 0.5);
+          // Schuttkegel unter steilen Wänden
+          const sc = bi(scr, AN, Ia[i], Ta[i], ja, ta) * (0.75 + 0.5 * (n2 - 0.5));
+          r = lerp(r, 146 + (n2 - 0.5) * 30, sc); g = lerp(g, 142 + (n2 - 0.5) * 30, sc); b = lerp(b, 128 + (n2 - 0.5) * 26, sc);
+          r -= forest * 30; g -= forest * 25; b -= forest * 15;
+          // Restschnee im Sommer zeichnet der Gelände-Shader (Schneegrenze steigt über den Sommer)
+        }
+        // Verschattung, Seeufer
+        r *= occl; g *= occl; b *= lerp(occl, 1, 0.2);
+        if (!winter && inLake(wx, wz, 25)) { const q = clamp((Math.hypot(wx - LAKE.x, (wz - LAKE.z) * 1.25) - LAKE.r) / 40, 0, 1); r = lerp(110, r, q); g = lerp(100, g, q); b = lerp(80, b, q); }
+        D[o] = r; D[o + 1] = g; D[o + 2] = b; D[o + 3] = 255;
       }
-      // Verschattung, Seeufer
-      r *= occl; g *= occl; b *= lerp(occl, 1, 0.2);
-      if (inLake(wx, wz, 25)) { const e = clamp((Math.hypot(wx - LAKE.x, (wz - LAKE.z) * 1.25) - LAKE.r) / 40, 0, 1); if (!winter) { r = lerp(110, r, e); g = lerp(100, g, e); b = lerp(80, b, e); } }
-      const o = (j * R + i) * 4;
-      D[o] = r; D[o + 1] = g; D[o + 2] = b; D[o + 3] = 255;
-    }
+    };
+    for (let j = 0; j < R; j++) reihe(j);
     x.putImageData(img, 0, 0);
     freeCanvas(this.baseCanvas); this.baseCanvas = c;
   },
@@ -1670,13 +1843,14 @@ const S3 = {
     const N = HN, H = this.visH(), out = new Float32Array(N * N), cat = (this.snowCatch = new Float32Array(N * N)), W = SNOW_WIND;
     const D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], R = [1, 2, 3, 5, 8, 13, 21, 32];
     const at = (i, j) => H[(j < 0 ? 0 : j >= N ? N - 1 : j) * N + (i < 0 ? 0 : i >= N ? N - 1 : i)];
+    // weiter als 32 Zellen vom Rand: Abstände im Feld fest (O) und mit fertiger Länge (Ln)
+    const O = D.flatMap(([dx, dz]) => R.map((r) => (dz * N + dx) * r)), Ln = D.flatMap(([dx, dz]) => R.map((r) => r * ((dx && dz ? Math.SQRT2 : 1) * CELL)));
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const h0 = H[j * N + i];
+      const q0 = j * N + i, h0 = H[q0], innen = i >= 32 && j >= 32 && i < N - 32 && j < N - 32;
       let occ = 0;
-      for (const [dx, dz] of D) {
-        const len = (dx && dz ? Math.SQRT2 : 1) * CELL;
-        let mx = 0;
-        for (const r of R) { const a = (at(i + dx * r, j + dz * r) - h0) / (r * len); if (a > mx) mx = a; }
+      for (let d = 0; d < 64; d += 8) {
+        const dx = D[d >> 3][0], dz = D[d >> 3][1]; let mx = 0;
+        for (let k = 0; k < 8; k++) { const a = ((innen ? H[q0 + O[d + k]] : at(i + dx * R[k], j + dz * R[k])) - h0) / Ln[d + k]; if (a > mx) mx = a; }
         occ += mx / Math.sqrt(1 + mx * mx); // Sinus des Horizontwinkels
       }
       occ /= 8;
@@ -2085,11 +2259,7 @@ const S3 = {
     // damit kaum Schnee; die Höhe wird so gestreckt, dass der Baum den Rahmen füllt
     const tilt = 0.38, cam = new THREE.OrthographicCamera(-IMP_W / 2, IMP_W / 2, IMP_H * Math.cos(tilt) + 1.2, -IMP_W / 2 * Math.sin(tilt) - 0.4, -50, 50);
     cam.rotation.x = -tilt; cam.updateMatrixWorld();
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { uMode: { value: 0 } }, side: THREE.DoubleSide,
-      vertexShader: 'attribute float aSnow; attribute vec3 color; varying vec3 vC; varying float vS; void main(){ vC = color; vS = aSnow; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform float uMode; varying vec3 vC; varying float vS; void main(){ gl_FragColor = uMode > 0.5 ? vec4(vS, vS, vS, 1.0) : vec4(pow(vC, vec3(1.0 / 2.2)), 1.0); }',
-    });
+    const mat = this.impMat();
     const scene = new THREE.Scene(), out = [];
     const prevRT = R.getRenderTarget(), prevClear = R.getClearColor(new THREE.Color()), prevA = R.getClearAlpha(), prevAuto = R.autoClear;
     R.setClearColor(0x000000, 0); R.autoClear = false;
@@ -2104,7 +2274,7 @@ const S3 = {
       const px = new Uint8Array(W * SH * 4); R.readRenderTargetPixels(rt, 0, 0, W, SH, px); out.push(px);
     }
     R.setRenderTarget(prevRT); R.setClearColor(prevClear, prevA); R.autoClear = prevAuto;
-    rt.dispose(); mat.dispose();
+    rt.dispose();
     // Schnee-Anteil nur, wo der Baum deckt (Alpha aus dem Farbbild)
     for (let i = 3; i < out[1].length; i += 4) out[1][i] = out[0][i];
     // mittlere Kronenfarbe je Feld, linear: daraus mischt buildTrees die Farbe des Waldteppichs aus der Ferne (uForestCol)
@@ -2126,6 +2296,13 @@ const S3 = {
     const m = { geo: g, mat: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }), snow, means };
     this.modelCache[key] = m;
     return m;
+  },
+  impMat() {
+    return this._impMat || (this._impMat = new THREE.ShaderMaterial({
+      uniforms: { uMode: { value: 0 } }, side: THREE.DoubleSide,
+      vertexShader: 'attribute float aSnow; attribute vec3 color; varying vec3 vC; varying float vS; void main(){ vC = color; vS = aSnow; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float uMode; varying vec3 vC; varying float vS; void main(){ gl_FragColor = uMode > 0.5 ? vec4(vS, vS, vS, 1.0) : vec4(pow(vC, vec3(1.0 / 2.2)), 1.0); }',
+    }));
   },
   // Textur mit eigenen Mipmaps: Farbe nur aus sichtbaren Pixeln mitteln (sonst wird der Baum in der Ferne hell und
   // verwaschen) und Alpha je Stufe so skalieren, dass bei alphaTest 0.5 die gleiche Fläche deckend bleibt wie in voller
@@ -2181,6 +2358,7 @@ const S3 = {
       if (!this.isMobile()) for (const w of [true, false]) { const g = (this.treeGeo['o' + (w ? 'w' : 's')] = makeTreeOrt(w)); g.shared = true; }
       this.treeGeo.boulder = makeRock(); this.treeGeo.boulder.shared = true;
       this.treeGeo.shrub = makeShrub(); this.treeGeo.shrub.shared = true;
+      for (const k in this.treeGeo) this.teilen(this.treeGeo[k]);
     }
     if (this.treeGroup) { this.root.remove(this.treeGroup); for (const r of [...(this.treeRegions || []), ...(this.fillRegs || []).map((f) => f.mesh).filter(Boolean)]) r.geometry.dispose(); this.treeGroup.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
     this.treeGroup = new THREE.Group(); this.treeGroup.visible = !this.plan && this.overlay !== 'food';
@@ -2392,7 +2570,7 @@ const S3 = {
     // 3D-Bäume und Begleitbäume entstehen erst, wenn die Kamera in die Nähe kommt (updateTreeLod), und verschwinden
     // weit weg wieder. Auf großen Karten sind das über 600.000 Bäume in mehr als 10.000 Netzen – alle auf einmal
     // kosteten gut 50 MB und in jedem Bild Rechenzeit, gebraucht wird immer nur ein kleiner Teil.
-    const meshOf = (kind, n) => new THREE.InstancedMesh(this.treeGeo[kind + (winter ? 'w' : 's')], this.matTreeV, n);
+    const meshOf = (kind, n) => this.schattenIndex(new THREE.InstancedMesh(this.treeGeo[kind + (winter ? 'w' : 's')], this.matTreeV, n));
     this.treeMake = {
       near: (ch) => {
         ch.nears = [];
@@ -2424,7 +2602,7 @@ const S3 = {
         for (let kc = 0; kc < NK; kc++) {
           const n = cols[kc].length / 3; if (!n) continue;
           const geo = kc < TREE_KINDS ? this.treeGeo[kc + ws] : kc < K_BUSH ? this.treeGeo['f' + (kc - TREE_KINDS) + ws] : kc === K_BUSH ? this.treeGeo['bush' + ws] : kc === K_ROCK ? this.treeGeo.boulder : this.treeGeo.shrub;
-          const cm = new THREE.InstancedMesh(geo, kc === K_ROCK ? this.matTree : this.matTreeV, n);
+          const cm = this.schattenIndex(new THREE.InstancedMesh(geo, kc === K_ROCK ? this.matTree : this.matTreeV, n));
           cm.instanceMatrix.array.set(mats[kc]); cm.setColorAt(0, c); cm.instanceColor.array.set(cols[kc]);
           cm.castShadow = false; cm.computeBoundingSphere();
           this.treeGroup.add(cm); ch.comps.push(cm);
@@ -2713,12 +2891,7 @@ const S3 = {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx); g.computeVertexNormals();
     this.drop(this.pano);
-    if (!this.panoMat || this.panoMat.userData.q !== this.quality) {
-      this.panoMat = this.Q.std ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
-      this.panoMat.userData.q = this.quality;
-      this.patchTerrain(this.panoMat, { rockLo: 0.2, relief: 0.2, snow: true });
-    }
-    this.pano = new THREE.Mesh(g, this.panoMat);
+    this.pano = new THREE.Mesh(g, this.panoStoff());
     this.pano.receiveShadow = false;
     // nach dem Gelände zeichnen: Sonst kommt es je nach Material-Nummer zuerst (das Panorama-Material bleibt über Spiele
     // hinweg, das Geländematerial entsteht neu) und wird mit vollem Shader auch dort berechnet, wo der Berg davor liegt
@@ -2773,7 +2946,7 @@ const S3 = {
     for (const list of regs.values()) {
       const im = new THREE.InstancedMesh(geo, this.matTree, list.length);
       list.forEach(([x, z, s, a], i) => { e.set(a * 0.3, a, a * 0.2); q.setFromEuler(e); m.compose(v.set(x, th(G, x, z) - s * 0.3, z), q, sc.set(s, s * 0.7, s)); im.setMatrixAt(i, m); });
-      im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
+      im.castShadow = im.userData.cast = true; im.receiveShadow = true; im.computeBoundingSphere();
       grp.add(im); this.rockRegions.push(im);
     }
     grp.visible = !this.plan && this.overlay !== 'food'; this.rocksMesh = grp;
@@ -2784,9 +2957,9 @@ const S3 = {
   updateRockLod() {
     if (!this.rockRegions) return;
     const p = this.camera.position, far = 8 * this.H * (this.dprCur || 1) / (2 * Math.tan(this.camera.fov * Math.PI / 360)) / 1.2;
-    // Schatten nur von Regionen innerhalb der Schattenkamera (wie bei den Bäumen): sonst je Region ein Aufruf mehr im Schattendurchgang
-    const c = this.cam, R = (this.shadowR || 1400) * 1.42;
-    for (const im of this.rockRegions) { const s = im.boundingSphere; im.visible = s.center.distanceTo(p) - s.radius < far; im.castShadow = Math.hypot(s.center.x - c.x, s.center.z - c.z) - s.radius < R; }
+    // Welche Regionen Schatten werfen, entscheidet allein updateShadowCasters. Bis 3.32 schaltete auch diese Stelle daran, und zwar
+    // in einem anderen Takt und mit anderem Ergebnis: Die Schatten der Blöcke blitzten bei stehender Kamera immer wieder auf
+    for (const im of this.rockRegions) { const s = im.boundingSphere; im.visible = s.center.distanceTo(p) - s.radius < far; }
   },
   // Pistenmarkierungen (Scheibe rund 75 cm) nur, solange sie größer als etwa ein halber Bildpunkt sind
   updatePoleLod() {
@@ -2906,7 +3079,7 @@ const S3 = {
     if (!force && (this.lodTick || 0) % 10) return;
     if (this.castersDirty !== false || !this.casters) {
       this.casters = [];
-      this.root.updateWorldMatrix(true, true);
+      this.root.updateMatrixWorld();
       this.root.traverse((o) => {
         if (!o.isMesh || o.parent === this.treeGroup || (o.isInstancedMesh && !o.frustumCulled)) return;
         if (o.userData.cast === undefined) o.userData.cast = o.castShadow;
@@ -2932,7 +3105,7 @@ const S3 = {
         let on = false;
         for (let i = 0; i < S.length && !on; i++) on = test(sph.copy(S[i]));
         o.castShadow = on;
-      } else o.castShadow = test(sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld));
+      } else o.castShadow = test(sph.copy((o.isInstancedMesh && o.boundingSphere) || o.geometry.boundingSphere).applyMatrix4(o.matrixWorld)); // Instanzen (Felsblöcke): Hülle um alle, nicht um einen
     }
     // kleine bewegte Objekte: Schatten nur aus der Nähe
     const near = this.photo || c.dist < 700;
@@ -2982,14 +3155,7 @@ const S3 = {
         if (!p.geo.boundingSphere) p.geo.computeBoundingSphere();
         if (p.cast) spheres.push(p.geo.boundingSphere.clone().applyMatrix4(p.mw));
         const A = p.geo.attributes, P = A.position.array, N = A.normal.array, cnt = A.position.count, e = p.mw.elements;
-        nm.getNormalMatrix(p.mw); const q = nm.elements;
-        for (let i = 0; i < cnt; i++) {
-          const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], j = (o + i) * 3;
-          pos[j] = e[0] * x + e[4] * y + e[8] * z + e[12] - ox; pos[j + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[j + 2] = e[2] * x + e[6] * y + e[10] * z + e[14] - oz;
-          const a = N[i * 3], b = N[i * 3 + 1], c = N[i * 3 + 2];
-          let u = q[0] * a + q[3] * b + q[6] * c, v = q[1] * a + q[4] * b + q[7] * c, w = q[2] * a + q[5] * b + q[8] * c;
-          const l = Math.hypot(u, v, w) || 1; nor[j] = u / l; nor[j + 1] = v / l; nor[j + 2] = w / l;
-        }
+        nm.getNormalMatrix(p.mw); dreheEcken(P, N, cnt * 3, e, nm.elements, ox, oz, pos, nor, o * 3);
         if (A.color) col.set(A.color.array, o * 3);
         if (!lp && A.aWin) (aw || (aw = new Float32Array(n * 4))).set(A.aWin.array, o * 4);
         if (A.aMat) am.set(A.aMat.array, o);
@@ -3063,6 +3229,7 @@ const S3 = {
     }
   },
   // Seil als Sechskantrohr mit weichen Normalen entlang der Punktlisten P (erst beim ersten Gebrauch gebaut)
+  seilStoff() { return this.ropeMatN || (this.ropeMatN = this.patchSun(new THREE.MeshLambertMaterial({ color: 0x3c3f46 }))); },
   ropeNear(Ps, R) {
     const pos = [], nor = [], idx = [], t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const P of Ps) {
@@ -3085,8 +3252,7 @@ const S3 = {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
     g.computeBoundingSphere();
-    if (!this.ropeMatN) { this.ropeMatN = new THREE.MeshLambertMaterial({ color: 0x3c3f46 }); this.patchSun(this.ropeMatN); }
-    const m = new THREE.Mesh(g, this.ropeMatN);
+    const m = new THREE.Mesh(g, this.seilStoff());
     m.frustumCulled = false;
     return m;
   },
@@ -3255,17 +3421,24 @@ const S3 = {
   },
   houseDrop(s, k) { if (s[k]) { this.drop(s[k]); s[k] = null; this.castersDirty = true; this.nightList = null; } },
   // Modelle einer Gruppe zu je einem Netz pro Material zusammenführen; Lichtpunkte bleiben eigene Objekte
-  houseMeshes(list) {
-    const grp = new THREE.Group(), parts = [], glow = [];
+  houseMeshes(list) { const H = this.houseParts(list); while (!this.houseNetz(H)); return H.grp; },
+  houseParts(list) {
+    const grp = new Bund(), parts = [], glow = [], je = new Map();
     for (const [d, m] of list) {
       const g = this.instModel(m, d.x, d.fy, d.z, d.rot); this.collectStatics(g, true, parts);
       if (g.children.length) glow.push(g);
     }
-    for (const me of this.mergeStatics(parts)) { grp.add(me); this.feinSort(me); }
-    for (const g of glow) grp.add(g);
-    for (const [, m] of list) for (const k of ['body', 'roof', 'win']) if (m[k]) m[k].dispose(); // nur Bauteile, gezeichnet wird das zusammengeführte Netz
-    this.root.add(grp); this.nightList = null;
-    return grp;
+    for (const p of parts) (je.get(p.mat) || je.set(p.mat, []).get(p.mat)).push(p);
+    return { list, grp, glow, je: [...je.values()] };
+  },
+  // nächstes Netz der Gruppe; true = fertig und in der Szene
+  houseNetz(H) {
+    if (H.je.length) for (const me of this.mergeStatics(H.je.shift())) { H.grp.add(me); this.feinSort(me); }
+    if (H.je.length) return false;
+    for (const g of H.glow) H.grp.add(g);
+    for (const [, m] of H.list) for (const k of ['body', 'roof', 'win']) if (m[k]) m[k].dispose(); // nur Bauteile, gezeichnet wird das zusammengeführte Netz
+    this.root.add(H.grp.messen()); this.nightList = null;
+    return true;
   },
   // Detailmodelle nah an der Kamera, je Bild höchstens ein Haus bauen (rund 5 ms), die Gruppe erscheint auf einmal
   updateHouses() {
@@ -3282,9 +3455,10 @@ const S3 = {
       else if (!s.near && d < R) {
         if (busy) continue;
         busy = true;
-        const J = s.job || (s.job = []);
-        if (J.length < s.items.length) { const o = s.items[J.length]; J.push([o, STADT[o.fh]()]); continue; }
-        s.job = null; s.near = this.houseMeshes(J); s.far.visible = false; this.castersDirty = true;
+        const J = s.job || (s.job = { M: [], H: null });
+        if (J.M.length < s.items.length) { const o = s.items[J.M.length]; J.M.push([o, STADT[o.fh]()]); continue; }
+        if (!this.houseNetz(J.H || (J.H = this.houseParts(J.M)))) continue;
+        s.job = null; s.near = J.H.grp; s.far.visible = false; this.castersDirty = true;
       }
     }
     this.housesBusy = busy;
@@ -3294,27 +3468,29 @@ const S3 = {
   // Nahstufe der Ortshäuser: Fenster, Läden, Türen, Balkone, Dachkanten … nur für Kacheln nahe am Blickpunkt, je Aufruf höchstens eine neue
   updateTownDetail(force) {
     const T = this.townCells;
-    if (!T || (!force && !this.townBusy && (this.lodTick || 0) % 6)) return;
-    const c = this.cam, R = this.Q.town, on = R > 0 && (this.photo || c.dist < TOWN_LOD.dist), p = this.camera.position, gy = this.photo ? 0 : p.y - c.y; // auch weit vor der Kamera (cam weit weg) keine Kleinteile: Abstand zur Kamera zählt ab weit × Umkreis
+    if (!T || (!force && !this.townBusy && (this.townTick = (this.townTick || 0) + 1) % 2)) return;
+    const c = this.cam, R = this.Q.town, on = R > 0 && (this.photo || c.dist < TOWN_LOD.dist), p = this.camera.position, gy = this.photo ? 0 : (p.y - c.y) ** 2, hyp = (x, y, z) => Math.sqrt(x * x + y + z * z); // auch weit vor der Kamera (cam weit weg) keine Kleinteile: Abstand zur Kamera zählt ab weit × Umkreis
     let built = 0, busy = false;
     for (const cl of T.list) {
-      const d = on ? Math.max(Math.hypot(cl.cx - c.x, cl.cz - c.z), this.photo ? 0 : Math.hypot(cl.cx - p.x, gy, cl.cz - p.z) / TOWN_LOD.weit) : Infinity;
+      const d = on ? Math.max(hyp(cl.cx - c.x, 0, cl.cz - c.z), this.photo ? 0 : hyp(cl.cx - p.x, gy, cl.cz - p.z) / TOWN_LOD.weit) : Infinity;
       if (cl.meshes && d > R + TOWN_LOD.keep) { for (const me of cl.meshes) { this.root.remove(me); me.geometry.dispose(); } cl.meshes = null; }
       else if (cl.meshes) { const v = d < R * 1.1; for (const me of cl.meshes) me.visible = v; } // im Speicher bleibt die Kachel länger, als sie gezeichnet wird
       else if (d < R) {
-        busy = true; // solange etwas fehlt, in jedem Bild weiter (townBusy), sonst nur jedes sechste nachsehen
+        busy = true; // solange etwas fehlt, in jedem Bild weiter (townBusy), sonst nur ab und zu nachsehen
         if (built) continue;
         built++;
         // Eine Kachel am Stück kostete 70–100 ms (am Handy ein Mehrfaches): ein Hänger bei jedem Ort, über den die Kamera
         // fährt. Jetzt Haus für Haus über mehrere Bilder (Zeit aus bgUntil, mindestens ein Haus je Bild), am Ende zu
         // denselben drei Netzen zusammengefügt – die Kachel erscheint wie bisher auf einmal.
-        const J = cl.job || (cl.job = { at: 0, parts: [] }), until = this.bgUntil(4);
-        do J.parts.push(makeTownBlocks([cl.items[J.at++]], T.yAt, true)); while (J.at < cl.items.length && performance.now() < until);
-        if (J.at < cl.items.length) continue;
-        cl.job = null;
-        const geo = (k) => this.mergeGeos(J.parts.map((q) => q[k]));
-        cl.meshes = [new THREE.Mesh(geo('body'), this.matBodyM), new THREE.Mesh(geo('roof'), this.matRoofM), new THREE.Mesh(geo('win'), this.matWin)]; // aLp/aLn je Haus, siehe makeTownBlocks
-        for (const me of cl.meshes) { me.receiveShadow = true; this.root.add(me); this.feinSort(me); }
+        const J = cl.job || (cl.job = { at: 0, parts: [], netze: [] }), until = this.bgUntil(4), M = [['body', this.matBodyM], ['roof', this.matRoofM], ['win', this.matWin]]; // aLp/aLn je Haus, siehe makeTownBlocks
+        do {
+          if (J.at < cl.items.length) { J.parts.push(makeTownBlocks([cl.items[J.at++]], T.yAt, true)); continue; }
+          const [k, mat] = M[J.netze.length], me = new THREE.Mesh(this.mergeGeos(J.parts.map((q) => q[k])), mat); // auch das Zusammenfügen Netz für Netz
+          me.receiveShadow = true; J.netze.push(this.feinSort(me));
+        } while (J.netze.length < 3 && performance.now() < until);
+        if (J.netze.length < 3) continue;
+        cl.job = null; cl.meshes = J.netze;
+        for (const me of cl.meshes) { this.root.add(me); if (me.userData.fein) this.feinAn(me); }
       } else if (cl.job && d > R + TOWN_LOD.keep) cl.job = null; // angefangen und weit weg: verwerfen
     }
     this.townBusy = busy;
@@ -3330,16 +3506,33 @@ const S3 = {
       let k = 0; while (d < FEIN[k]) k++; z[i] = k; zahl[k]++;
     }
     const ab = []; let s = 0; for (const c of zahl) { ab.push(s); s += c; } const ziel = ab.slice(), nach = new Uint32Array(n); for (let i = 0; i < n; i++) nach[i] = ziel[z[i]]++;
-    for (const k in g.attributes) { const A = g.attributes[k], w = A.itemSize * 3, q = A.array, r = new q.constructor(q.length); for (let i = 0; i < n; i++) for (let j = 0, o = i * w, t = nach[i] * w; j < w; j++) r[t + j] = q[o + j]; A.array = r; }
-    me.userData.fein = ziel.map((v) => v * 3); me.userData.feinPx = px || 0; if (!g.boundingBox) g.computeBoundingBox(); (this.feinL || (this.feinL = new Set())).add(me); return me;
+    for (const k in g.attributes) { const A = g.attributes[k]; A.array = umordnen(A.array, A.itemSize * 3, nach); }
+    me.userData.fein = ziel.map((v) => v * 3); me.userData.feinPx = px || 0; if (!g.boundingBox) g.computeBoundingBox(); this.feinAn(me); return me;
   },
+  feinAn(me) { (this.feinL || (this.feinL = new Set())).add(me); this.feinNeu = true; },
+  // Solange die Kamera sich bewegt, je Bild ein Viertel der Netze (die Stufen sind grob, drei Bilder später ist nicht zu sehen), steht
+  // sie, gar nichts mehr. Kommen Netze dazu: alle auf einmal
   feinTick() {
-    if (!this.feinL || !this.feinL.size) return; const c = this.camera, h = this.renderer.domElement.height || 720, q = FEIN_PX[this.quality] || 1.2, m = 2 * Math.tan(c.fov * Math.PI / 360) / h / (c.zoom || 1);
-    for (const me of this.feinL) { if (!me.parent) { this.feinL.delete(me); continue; } const d = me.geometry.boundingBox.distanceToPoint(this._v.copy(c.position).sub(me.position)) * m * (this.photo ? 0.35 : Math.min(q, me.userData.feinPx || q)); let k = 0; while (k < FEIN.length - 1 && FEIN[k] > d) k++; const z = me.userData.fein[k]; if (me.geometry.drawRange.count !== z) me.geometry.setDrawRange(0, z); }
+    const L = this.feinL; if (!L || !L.size) return;
+    const c = this.camera, { x: cx, y: cy, z: cz } = c.position, h = this.renderer.domElement.height || 720, q = FEIN_PX[this.quality] || 1.2, m = 2 * Math.tan(c.fov * Math.PI / 360) / h / (c.zoom || 1), fx = this.photo ? 0.35 : 0;
+    const K = this._fk || (this._fk = { A: [], k: [], at: 0, rest: 0 }), k0 = K.k; let alle = false;
+    if (k0[0] !== cx || k0[1] !== cy || k0[2] !== cz || k0[3] !== m || k0[4] !== q || k0[5] !== fx) { alle = k0[3] !== m || k0[4] !== q || k0[5] !== fx; K.k = [cx, cy, cz, m, q, fx]; K.rest = 4; }
+    if (this.feinNeu) { this.feinNeu = false; K.A = [...L]; alle = true; }
+    if (alle) K.rest = 1; else if (this.lodTick % 64 === 0) K.rest = 4; // ab und zu Abgebautes vergessen
+    if (!K.rest) return; K.rest--; K.at = (K.at + 1) % 4; let weg = false;
+    for (let i = alle ? 0 : K.at, A = K.A, st = alle ? 1 : 4; i < A.length; i += st) {
+      const me = A[i]; if (!me.parent) { weg = L.delete(me) || weg; continue; }
+      const g = me.geometry, { min: a, max: b } = g.boundingBox, o = me.position, F = me.userData, x = cx - o.x, y = cy - o.y, z = cz - o.z;
+      const dx = x < a.x ? a.x - x : x > b.x ? x - b.x : 0, dy = y < a.y ? a.y - y : y > b.y ? y - b.y : 0, dz = z < a.z ? a.z - z : z > b.z ? z - b.z : 0; // Abstand der Kamera zum Quader
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) * m * (fx || Math.min(q, F.feinPx || q)); let k = 0; while (k < FEIN.length - 1 && FEIN[k] > d) k++;
+      const n = F.fein[k]; if (g.drawRange.count !== n) g.setDrawRange(0, n);
+    }
+    if (weg) K.A = [...L];
   },
   // Geometrien gleicher Art (ohne Index, Float32-Attribute) zu einer zusammenfügen; fehlt einer ein Attribut (aMat, wenn
   // ein Teil nur das einfache Material nutzt), gilt dort 0
   mergeGeos(list) {
+    list = list.map((q) => (q.index ? q.toNonIndexed() : q)); // schon geteilte Ecken (teilen) wieder einzeln
     const g = new THREE.BufferGeometry(), size = {};
     let n = 0;
     for (const q of list) { n += q.attributes.position.count; for (const k in q.attributes) size[k] = q.attributes[k].itemSize; }
@@ -3401,7 +3594,7 @@ const S3 = {
     this.castersDirty = true; this.nightList = null;
   },
   buildTraffic() {
-    const mk = (geo, n) => { const im = new THREE.InstancedMesh(geo, this.matBody, n); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.root.add(im); return im; };
+    const mk = (geo, n) => { const im = this.instBody(geo, n); im.castShadow = true; im.count = 0; this.root.add(im); return im; };
     const car = makeAuto('kombi', 1), box = new GB(); // Urlauber: Kombi mit Skibox auf der Reling
     for (const x of [0, -1.0]) box.box(0.06, 0.05, 1.1, x, 1.5, 0, 0x1c1f24); box.mt(MT.LACK).ext([[-1.3, 1.55], [0.2, 1.55], [0.42, 1.65], [0.15, 1.78], [-1.2, 1.8], [-1.34, 1.7]], 0.68, 0x2b2f36);
     this.carMesh = mk(car.lack, 60); // Lack: je Auto eingefärbt
@@ -3411,7 +3604,7 @@ const S3 = {
     this.train = new THREE.Group();
     const b = new THREE.Mesh(t.body, this.matBody); b.castShadow = true;
     this.train.add(b, new THREE.Mesh(t.win, this.matWin)); this.train.visible = false;
-    this.root.add(this.train);
+    this.train.userData.bewegt = true; this.root.add(this.train);
     this.cars = []; this.buses = []; this.trainSt = null; this.lastT = null;
   },
   // Verkehrswege: Hälften der Hauptstraße vom Ort nach außen (fiktiv: die Zufahrt von Süden)
@@ -4198,8 +4391,7 @@ const S3 = {
         const [m, low] = this.carModels(l.type, kind, col, hood);
         const n = l.cars.filter((c) => (c.kind || 'main') === kind).length || 1;
         // nah: volles Modell mit Schatten; ab LIFT_LOD.near das einfache Modell ohne Schatten; ab LIFT_LOD.far gar nicht
-        const im = new THREE.InstancedMesh(m.body, this.matBody, n); im.castShadow = true; im.frustumCulled = false;
-        const lo = new THREE.InstancedMesh(low, this.matBody, n); lo.castShadow = false; lo.frustumCulled = false;
+        const im = this.instBody(m.body, n), lo = this.instBody(low, n); im.castShadow = true; lo.castShadow = false;
         im.count = lo.count = 0;
         grp.add(im, lo);
         let gl = null;
@@ -4219,7 +4411,7 @@ const S3 = {
     if (set.nearOk !== undefined) return set.nearOk;
     const m = this.carNearModel(set.type, set.col, set.hood, set.heat);
     if (!m) return (set.nearOk = false);
-    set.nh = new THREE.InstancedMesh(m.body, this.matBody, set.n); set.nh.castShadow = true; set.nh.frustumCulled = false; set.nh.count = 0; set.grp.add(set.nh);
+    set.nh = this.instBody(m.body, set.n); set.nh.castShadow = true; set.nh.count = 0; set.grp.add(set.nh);
     if (m.glass) { set.ngl = new THREE.InstancedMesh(m.glass, this.matGlass, set.n); set.ngl.frustumCulled = false; set.ngl.renderOrder = 4; set.ngl.count = 0; set.grp.add(set.ngl); }
     return (set.nearOk = true);
   },
@@ -4597,13 +4789,13 @@ const S3 = {
   // fehlen in Reichweite noch Kacheln (Prüfwerkzeuge warten darauf)?
   roadsPending() {
     if (this.ortOffen || this.strOffen || this.gruenOffen) return true;
-    if (!this.roadT) return false;
-    const R = this.roadR(), p = this.camera.position, key = this.G.season + this.quality + this.roadVer;
+    const R = this.roadR(), p = this.camera.position; if (!this.roadT || !R) return false;
+    const key = this.G.season + this.quality + this.roadVer;
     return this.roadT.some((t) => t.list.length && t.key !== key && Math.hypot(t.x - p.x, t.z - p.z) - t.half < R);
   },
   // je Bild: Kacheln in Reichweite bauen (höchstens 3 ms), ferne freigeben
   roadStep() {
-    if (!this.roadT) return;
+    this.roadOffen = false; if (!this.roadT) return;
     const R = this.roadR(), p = this.camera.position, key = this.G.season + this.quality + this.roadVer;
     if (!R) { for (const t of this.roadT) if (t.mesh) { this.roadGroup.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh = null; t.key = ''; } return; }
     let best = null;
@@ -4614,10 +4806,7 @@ const S3 = {
       if (d < R && t.key !== key && (!best || d < best.d)) best = { t, d };
     }
     if (!best) return;
-    // Zeit des Bildes schon verbraucht (bgUntil): diese Kachel im nächsten Bild – dann aber sicher (roadWait)
-    const until = this.bgUntil(3);
-    if (!this.roadWait && performance.now() >= until) { this.roadWait = true; return; }
-    this.roadWait = false;
+    this.roadOffen = true; const until = this.bgUntil(3);
     const t = best.t;
     if (!t.job || t.job.key !== key) t.job = { key, i: 0, pos: [], rd: [], idx: [] };
     t.job.i0 = t.job.i;
@@ -4826,7 +5015,7 @@ const S3 = {
       let m = this.onBridge(cx, cz) || this.onBridge(cx + dz * hw, cz - dx * hw) || this.onBridge(cx - dz * hw, cz + dx * hw);
       for (let i = 0; !m && i < gal.length; i++) m = Math.hypot(cx - gal[i].x, cz - gal[i].z) < gal[i].half + gal[i].hw + 10;
       const sl = segs.get(Math.floor(cx / SC) * 65536 + Math.floor(cz / SC));
-      if (sl) for (let i = 0; !m && i < sl.length; i += 5) m = distSeg(cx, cz, sl[i], sl[i + 1], sl[i + 2], sl[i + 3])[0] < sl[i + 4];
+      if (sl) for (let i = 0; !m && i < sl.length; i += 5) m = nahSeg(cx, cz, sl[i], sl[i + 1], sl[i + 2], sl[i + 3], sl[i + 4]);
       for (let i = 0; !m && i < obs.length; i++) {
         const o = obs[i], px = o.x - cx, pz = o.z - cz, a = px * dx + pz * dz, u = (pz * dx - px * dz) * side[r]; // u > 0: talseitig
         if (Math.abs(a) > o.r + 12) continue;
@@ -4876,17 +5065,22 @@ const S3 = {
     const ins = new Uint8Array(R * CC), lower = new Uint8Array(R * CC);
     const others = this.G.paths.filter((q) => q !== p && q.type === 'piste' && q.pts && q.pts.length > 1);
     if (!others.length) return { ins, lower };
+    // Nur Stücke der anderen Piste nahe am Umriss dieses Bandes können näher als pad liegen: meist keine oder wenige
+    let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity; for (let i = 0; i < pos.length; i += 3) { const a = pos[i], b = pos[i + 2]; if (a < X0) X0 = a; if (a > X1) X1 = a; if (b < Z0) Z0 = b; if (b > Z1) Z1 = b; }
+    const nah = (S, x, z, w) => { for (let i = 0; i < S.length; i += 4) { if (Math.abs(S[i] - x) > 200 && Math.abs(S[i + 1] - z) > 200) continue; if (nahSeg(x, z, S[i], S[i + 1], S[i + 2], S[i + 3], w)) return true; } return false; }; // distToPath(q, x, z)[0] < w
     for (const q of others) {
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; const S = [];
       for (const a of q.pts) { x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z); }
-      const pad = q.width / 2 + p.width / 2 + 4;
+      const pad = q.width / 2 + p.width / 2 + 4, d = pad + 1;
+      for (let k = 0; k < q.pts.length - 1; k++) { const a = q.pts[k], b = q.pts[k + 1]; if (Math.max(a.x, b.x) > X0 - d && Math.min(a.x, b.x) < X1 + d && Math.max(a.z, b.z) > Z0 - d && Math.min(a.z, b.z) < Z1 + d) S.push(a.x, a.z, b.x, b.z); }
+      if (!S.length) continue;
       for (let r = 0; r < R; r++) {
         const mi = (r * CC + sk + (C >> 1)) * 3, cx = pos[mi], cz = pos[mi + 2];
         if (cx < x0 - pad || cx > x1 + pad || cz < z0 - pad || cz > z1 + pad) continue;
-        if (distToPath(q, cx, cz)[0] > pad) continue;
+        if (!nah(S, cx, cz, pad)) continue;
         for (let c = 0; c < C; c++) {
-          const i = r * CC + c + sk, d = distToPath(q, pos[i * 3], pos[i * 3 + 2])[0];
-          if (d < q.width / 2 + 0.5) { ins[i] = 1; if (p.id > q.id) lower[i] = 1; }
+          const i = r * CC + c + sk;
+          if (nah(S, pos[i * 3], pos[i * 3 + 2], q.width / 2 + 0.5)) { ins[i] = 1; if (p.id > q.id) lower[i] = 1; }
         }
         for (let c = 0; c < sk; c++) { lower[r * CC + c] = lower[r * CC + sk]; lower[r * CC + CC - 1 - c] = lower[r * CC + CC - 1 - sk]; }
       }
@@ -5059,7 +5253,7 @@ const S3 = {
   // Figuren: je Pose drei Stufen { im, n, cap } – nah (erst beim ersten Gebrauch, nur mit Nahmodell), mittel, fern.
   // putFig wählt die Stufe je Figur nach ihrem Abstand zur Kamera (FIG_LOD).
   figTier(geo, cap, cast) {
-    const im = new THREE.InstancedMesh(geo, this.matFig, cap);
+    const im = this.schattenIndex(new THREE.InstancedMesh(this.teilen(geo), this.matFig, cap));
     im.frustumCulled = false; im.castShadow = cast; im.count = 0; im.userData.fig = true;
     im.setColorAt(0, new THREE.Color(1, 1, 1));
     this.root.add(im);
@@ -5076,15 +5270,15 @@ const S3 = {
       this.fig[p] = { t: [null, this.figTier(mid.body, cap, true), this.figTier(far.body, cap, false)], nearOk: undefined };
     }
     const cat = makeCat();
-    this.catMesh = new THREE.InstancedMesh(cat, this.matBody, 12); this.catMesh.frustumCulled = false; this.catMesh.castShadow = true; this.root.add(this.catMesh);
-    this.sledMesh = new THREE.InstancedMesh(makeSled(), this.matBody, 80); this.sledMesh.frustumCulled = false; this.root.add(this.sledMesh);
-    this.coasterMesh = new THREE.InstancedMesh(makeCoaster(), this.matBody, 64); this.coasterMesh.frustumCulled = false; this.coasterMesh.castShadow = true; this.root.add(this.coasterMesh);
+    this.catMesh = this.instBody(cat, 12); this.catMesh.castShadow = true; this.root.add(this.catMesh);
+    this.sledMesh = this.instBody(makeSled(), 80); this.root.add(this.sledMesh);
+    this.coasterMesh = this.instBody(makeCoaster(), 64); this.coasterMesh.castShadow = true; this.root.add(this.coasterMesh);
     // Kühe an den Almen (Fleckvieh, Braunvieh)
-    this.cowMesh = [0, 1].map((k) => { const m = new THREE.InstancedMesh(makeCow(k), this.matBody, 90); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; });
+    this.cowMesh = [0, 1].map((k) => { const m = this.instBody(makeCow(k), 90); m.castShadow = true; m.count = 0; this.root.add(m); return m; });
     this.cowNear = [null, null, null, null]; // Nahmodelle (Rasse × Haltung), erst bei Bedarf (cowNearMesh)
     this._e2 = new THREE.Euler(0, 0, 0, 'YXZ');
     // Pistenrettung: Akja, Motorschlitten, Geländewagen, Hubschrauber mit eigenem Rotor
-    const inst = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.matBody, n); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); return m; };
+    const inst = (geo, n) => { const m = this.instBody(geo, n); m.castShadow = true; m.count = 0; this.root.add(m); return m; };
     this.resc = { akja: inst(makeAkja(), 24), sled: inst(makeSnowmobile(), 12), car: inst(makeRescueCar(), 12), heli: inst(makeHeli(), 6), rotor: inst(makeRotor(), 6), spin: 0 };
     // In der Luft (sim.js 'air'): Gleitschirme (Kappe in Instanzfarbe, Leinen) und Laufkatzen der Zip-Line
     const gl = makeGlider(), canopy = new THREE.InstancedMesh(gl.canopy, this.matFigJ, 32);
@@ -5094,7 +5288,7 @@ const S3 = {
     this.headlights = [];
     for (let i = 0; i < 12; i++) {
       const sp = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: this.glowTex, depthWrite: false, transparent: true, opacity: 0, fog: false })));
-      sp.scale.set(14, 14, 1); this.root.add(sp); this.headlights.push(sp);
+      sp.scale.set(14, 14, 1); sp.userData.bewegt = true; this.root.add(sp); this.headlights.push(sp);
     }
   },
   _m: new THREE.Matrix4(), _q: new THREE.Quaternion(), _e: new THREE.Euler(0, 0, 0, 'YXZ'), _v: new THREE.Vector3(), _s: new THREE.Vector3(), _c: new THREE.Color(),
@@ -5361,7 +5555,7 @@ const S3 = {
   cowNearMesh(i) {
     if (!this.cowNear[i]) {
       if (!this.modelCache['kuhnah-' + i] && !this.photo) { const now = performance.now(); if (now - (this.cowBuiltT || 0) < 250) return null; this.cowBuiltT = now; }
-      const m = new THREE.InstancedMesh(this.cowNearModel(i).body, this.matBody, COW_NEAR_N); m.frustumCulled = false; m.castShadow = true; m.count = 0; this.root.add(m); this.cowNear[i] = m;
+      const m = this.instBody(this.cowNearModel(i).body, COW_NEAR_N); m.castShadow = true; m.count = 0; this.root.add(m); this.cowNear[i] = m;
     }
     return this.cowNear[i];
   },
@@ -5914,7 +6108,7 @@ const S3 = {
       sp.userData.drift = (r() - 0.5) * 6;
       grp.add(sp);
     }
-    this.cloudBanks = grp; this.root.add(grp);
+    this.cloudBanks = grp; grp.userData.bewegt = true; this.root.add(grp);
   },
   // Lichtpunkte, Lichtkegel der Flutlichter und Stationsbeleuchtung: Liste nur nach Umbauten neu sammeln,
   // Deckkraft nur bei Änderung setzen; bei Deckkraft 0 unsichtbar (spart Draw-Calls, Bild unverändert)
@@ -6399,7 +6593,7 @@ const S3 = {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, opacity: 0, sizeAttenuation: false, fog: false }));
       sp.center.set(0.5, 0); sp.renderOrder = 998; sp.visible = false;
       sp.position.set(p.x, th(this.G, p.x, p.z) + 30, p.z);
-      this.root.add(sp);
+      sp.userData.bewegt = true; this.root.add(sp); // Größe je nach Bildausschnitt
       return { ...p, sp, w, h, show: 0, o: 0 };
     }).sort((a, b) => a.rank - b.rank);
     this.placeTick = 0;
@@ -6447,9 +6641,28 @@ const S3 = {
   // Zeitpunkt, bis zu dem ein Nachlader höchstens arbeiten darf (seine eigene Scheibe, aber nicht über das Ende der
   // gemeinsamen hinaus). Außerhalb von frame() (Laden, syncAll) gilt nur die eigene Scheibe. Jeder Nachlader kommt
   // trotzdem in jedem Aufruf mindestens einen Schritt voran, sonst liefe er für immer mit.
-  bgUntil(ms) { const t = performance.now() + ms; return this.bgEnd ? Math.min(t, this.bgEnd) : t; },
+  // ruhig (Spiel pausiert, Kamera steht, siehe Game.isIdle): Da bewegt sich nichts, das stocken könnte, jeder darf dreimal so lange.
+  // In der Reihe der Nachlader (laden) darf jeder den ganzen Rest nutzen, sonst bremst die eigene Scheibe den letzten, der noch zu tun hat.
+  bgUntil(ms) { const t = performance.now() + (this.ruhig ? ms * 3 : ms); return !this.bgEnd ? t : this.inReihe ? this.bgEnd : Math.min(t, this.bgEnd); },
+  // Die Nachlader der Reihe nach, bis die Zeit des Bildes verbraucht ist; im nächsten Bild geht es beim nächsten weiter, jeder kommt also
+  // dran. Bis 3.32 machte jeder in jedem Bild mindestens einen Schritt: an einem schwachen Handy zusammen bis zu 100 ms, ein Ruckler
+  laden() {
+    const n = LADER.length, m = this.laedt() ? n : 3; let k = this.ladeAn || 0; // fehlt nichts, sieht je Bild nur ein Drittel nach, ob etwas dazukommt
+    this.inReihe = true;
+    try {
+      // nach der ersten Runde nur noch die, denen etwas fehlt, solange das Bild Zeit hat
+      for (let i = 0; !i || performance.now() < this.bgEnd && (i < m || this.laedt()); i++) { const [f, offen] = LADER[k]; this.ladeAn = k = (k + 1) % n; if (i < m || this[offen]) this[f](); }
+    } finally { this.inReihe = false; }
+  },
+  laedt() { return LADER.some(([, offen]) => this[offen]); },
+  // Entsteht um die Kamera noch etwas (Bäume, Häuser, Vorgärten, Straßen …)? Im Leerlauf wird so lange weiter gezeichnet
+  baut() { return !!(this.cutPending || this.lodMore || this.laedt()); },
   frame(dt) {
-    this.bgEnd = performance.now() + BG_MS; // ab hier teilen sich alle Nachlader die Zeit (bgUntil)
+    // Ab hier teilen sich alle Nachlader die Zeit (bgUntil). Wartet der Prozessor ohnehin auf die Grafikkarte, dürfen es bis zu BG_MAX
+    // sein: Das Bild kommt dadurch nicht später, und die Umgebung steht früher. Ist das Bild schon ohne Nachlader aufwendig, mit mehr Abstand
+    const t0 = performance.now(), frei = t0 - (this.bgT || 0) - (this.bgJs || 0), soll = this.bgJs - this.bgLade > 7 ? 11 : 6;
+    this.bgMs = clamp((this.bgMs || BG_MS) + (frei > soll ? 1 : frei < soll - 2 ? -2 : 0), BG_MS, BG_MAX); this.bgT = t0;
+    this.bgEnd = t0 + (this.ruhig ? BG_MS * 3 : this.bgMs);
     if (this.cutPending && this.G) this.syncCuts(); // Böschungen in Portionen fertig bauen
     if (!this.G) { this.bgEnd = 0; return; }
     if (this.tnLost) { FX.bakeTiles(); this.buildNoiseTex(); FX.bakeErosion(); this.freeOsm(); this.buildBaseColors(); this.renderSplat(); this.sportNeu(); }
@@ -6460,11 +6673,9 @@ const S3 = {
     if (this.foodMesh) this.foodMesh.visible = !Photo.active && !Ride.active;
     if (this.overlay === 'food' && (this.foodTick = (this.foodTick || 0) + 1) % 30 === 0) this.syncFood();
     this.updateTreeLod();
-    // abwechselnd zuerst: wer hinten steht, findet die Zeit des Bildes öfter schon verbraucht
-    if (this.lodTick & 1) { this.fillStep(); this.roadStep(); } else { this.roadStep(); this.fillStep(); }
     this.updateLiftLod();
-    this.updateTownDetail();
-    this.updateHouses(); this.updateFelsen(); this.ortStep(); this.strStep(); this.gruenStep(); this.kleinStep(); this.sportStep(); this.autoStep(); this.feinTick();
+    const tl = performance.now(); this.laden(); this.bgLade = performance.now() - tl;
+    this.sportStep(); this.autoStep(); this.feinTick();
     this.bgEnd = 0;
     this.updateLighting(dt);
     this.updateShadowCasters();
@@ -6482,6 +6693,7 @@ const S3 = {
     this.shadowTick();
     this.lastDt = dt;
     FX.draw();
+    this.bgJs = performance.now() - t0;
   },
   // Schattenkarte nur neu zeichnen, wenn sich darin etwas geändert haben kann: bei bewegter Kamera (der Schattenbereich
   // folgt ihr), aus der Nähe (Figuren und Fahrzeuge werfen Schatten), im Zeitraffer, im Fotomodus und beim Selbstfahren

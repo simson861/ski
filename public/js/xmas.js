@@ -42,6 +42,7 @@ class XL extends GB {
   hue(color, t = 0, k = 1) { return this.glow(xmasGain(color) * k, t); }
   fix(n0) { for (let i = n0; i < this.col.length; i++) this.col[i] *= this.g; while (this.tw.length < this.pos.length / 3) this.tw.push(this.t); return this; }
   add(geo, color, m) { const n0 = this.col.length; super.add(geo, color, m); return this.fix(n0); }
+  quader(w, h, d, color, m) { const n0 = this.col.length; super.quader(w, h, d, color, m); return this.fix(n0); }
   round(geo, color, m) { const n0 = this.col.length; super.round(geo, color, m); return this.fix(n0); }
   halo(x, y, z, color, size, amp = 1) { _col.set(color); this.pts.push(x, y, z, _col.r * amp, _col.g * amp, _col.b * amp, size, this.t); return this; }
   // Lämpchen: kleiner Körper und sein Schein
@@ -518,14 +519,10 @@ const Xmas = {
     if (this.M) return this.M;
     const U = this.U = { glow: { value: new THREE.Color(0, 0, 0) }, t: { value: 0 }, px: { value: 500 }, fogN: { value: 1000 }, fogF: { value: 9000 } };
     // Körper wie die Gebäude (Muster, Schatten, Dunst), dazu nachts der warme Schein der eigenen Lichter
-    const lit = (src, merged, key) => {
+    const lit = (src, merged) => {
       const m = src.clone(); S3.patchBuildings(m, merged);
       const prev = m.onBeforeCompile;
-      m.onBeforeCompile = (sh, r) => {
-        prev(sh, r); sh.uniforms.uXGlow = U.glow;
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uXGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uXGlow;');
-      };
-      m.customProgramCacheKey = () => key;
+      m.onBeforeCompile = (sh, r) => { prev(sh, r); sh.uniforms.uXGlow = U.glow; }; // derselbe Shader wie bei den Gebäuden, dort ist uXGlow schwarz
       return S3.patchSun(m);
     };
     // Lichter: unbeleuchtet (hell bei Tag und Nacht), mit Funkeln
@@ -556,12 +553,19 @@ const Xmas = {
         }`,
     }));
     return (this.M = {
-      near: lit(S3.matBodyM, true, 'bldM8x'), far: lit(S3.matBody, false, 'bld8x'), bulbs, halo: halo(0.6), aura: halo(0.2),
+      near: lit(S3.matBodyM, true), far: lit(S3.matBody, false), bulbs, halo: halo(0.6), aura: halo(0.2),
       wire: new THREE.LineBasicMaterial({ color: 0x1b1f1b }),
       pool: glowBlend(new THREE.MeshBasicMaterial({ map: S3.lightPoolTex, color: 0xffd9a8, transparent: true, depthWrite: false, opacity: 0, fog: false })),
     });
   },
 
+  // kleinste Objekte mit den Shadern des Schmucks: Er entsteht erst nach der Platzsuche, angemeldet wird schon unter der Ladeanzeige
+  // (S3.spaet), sonst stockte sein erstes Bild. Die Körper nutzen die Shader der Gebäude
+  vorab(G) {
+    if (!this.candles(G) || !S3.lightPoolTex) return [];
+    const M = this.mats(), g = (...L) => { const q = new THREE.BufferGeometry(); for (const k of L) q.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3)); return q; }, l = g('position', 'color'), p = g('position');
+    return [new THREE.Mesh(l, M.bulbs), new THREE.InstancedMesh(l, M.bulbs, 1), new THREE.Points(p, M.halo), new THREE.LineSegments(p, M.wire), new THREE.Mesh(g('position', 'uv'), M.pool)].map((o) => [o]);
+  },
   // nach Umbauten (S3.syncAll): beim nächsten Bild prüfen, ob etwas im Weg steht
   touch() { this.dirty = true; },
   // jedes Bild (S3.frame)
@@ -728,7 +732,7 @@ const Xmas = {
   // Fernbäume: je ein Instanz-Netz für Baum und Lichter, dazu ein Lichtschein je Ort (eine Punktwolke für die ganze Karte)
   buildFar(st) {
     const M = this.M, m = this.mdl('fern'), N = st.sites.length;
-    const body = new THREE.InstancedMesh(m.body, M.far, N), lit = new THREE.InstancedMesh(m.lit, M.bulbs, N);
+    const body = S3.instBody(m.body, N, M.far), lit = new THREE.InstancedMesh(m.lit, M.bulbs, N);
     for (const o of [body, lit]) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; }
     const g = new THREE.BufferGeometry(), pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N);
     _col.set(XC.warm);

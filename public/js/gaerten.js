@@ -173,10 +173,15 @@ const GARTEN_GRAS = { f: [0x8f9a5c, 0xe3d0ac], g: [0x8fa85a, 0xb3bd78], r: [0x93
 
 // liegt die Stelle in der Zone, deren Grün hier steht?
 const gartenHier = (() => {
-  let M = null, Z = null, B = null;
+  let M = null, Z = null, B = null, F = null; // F: je Feld von 32 m nur die Zonen, die es berühren können
+  const K = 32, fk = (x, z) => Math.floor(z / K) * 4096 + Math.floor(x / K);
   return (x, z) => {
-    if (M !== CURMAP) { M = CURMAP; Z = null; if (M && (M.id === 'donautal' || M.id === 'fridingen')) { const um = M.id === 'donautal' ? (q) => q : friUm; Z = GARTEN.zone.map(([a, b, c, d, r]) => [...um([a, b]), ...um([c, d]), r || GARTEN.breit]); const X = Z.flatMap((q) => [q[0], q[2]]), Y = Z.flatMap((q) => [q[1], q[3]]), r = GARTEN.breit; B = [Math.min(...X) - r, Math.max(...X) + r, Math.min(...Y) - r, Math.max(...Y) + r]; } }
-    return !!Z && x > B[0] && x < B[1] && z > B[2] && z < B[3] && Z.some((s) => distSeg(x, z, s[0], s[1], s[2], s[3])[0] < s[4]);
+    if (M !== CURMAP) { M = CURMAP; Z = null; if (M && (M.id === 'donautal' || M.id === 'fridingen')) { const um = M.id === 'donautal' ? (q) => q : friUm; Z = GARTEN.zone.map(([a, b, c, d, r]) => [...um([a, b]), ...um([c, d]), r || GARTEN.breit]); const X = Z.flatMap((q) => [q[0], q[2]]), Y = Z.flatMap((q) => [q[1], q[3]]), r = GARTEN.breit; B = [Math.min(...X) - r, Math.max(...X) + r, Math.min(...Y) - r, Math.max(...Y) + r]; F = new Map();
+      for (const s of Z) for (let j = Math.floor((Math.min(s[1], s[3]) - s[4]) / K); j <= Math.floor((Math.max(s[1], s[3]) + s[4]) / K); j++) for (let i = Math.floor((Math.min(s[0], s[2]) - s[4]) / K); i <= Math.floor((Math.max(s[0], s[2]) + s[4]) / K); i++) if (nahSeg((i + 0.5) * K, (j + 0.5) * K, s[0], s[1], s[2], s[3], s[4] + K * 0.7072)) { const k = j * 4096 + i, l = F.get(k); if (l) l.push(s); else F.set(k, [s]); }
+    } }
+    if (!Z || !(x > B[0] && x < B[1] && z > B[2] && z < B[3])) return false;
+    const l = F.get(fk(x, z)); if (l) for (const s of l) if (nahSeg(x, z, s[0], s[1], s[2], s[3], s[4])) return true;
+    return false;
   };
 })();
 // alle Stücke als Einträge für die Kacheln von kleines.js: [x, z, { a: Art, q: Eintrag mit umgerechneten Punkten }]

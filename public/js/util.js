@@ -51,7 +51,21 @@ function makeNoise(seed) {
     for (let i = 0; i < oct; i++) { s += amp * n2(x * f, y * f); n += amp; amp *= 0.5; f *= 2.03; }
     return s / n;
   }
-  return { n2, fbm };
+  // fbm für eine ganze Zeile: aus[i] = fbm(X[i], y, oct); die vier Eckwerte gelten, solange die Punkte im selben Feld liegen
+  function zeile(X, y, oct, aus) {
+    let amp = 0.5, f = 1, n = 0; aus.fill(0);
+    for (let o = 0; o < oct; o++) {
+      const Y = y * f, iy = Math.floor(Y), fy = Y - iy, uy = fy * fy * (3 - 2 * fy); let jx = NaN, a = 0, b = 0, c = 0, d = 0;
+      for (let i = 0; i < X.length; i++) {
+        const x = X[i] * f, ix = Math.floor(x), fx = x - ix, ux = fx * fx * (3 - 2 * fx);
+        if (ix !== jx) { jx = ix; a = v(ix, iy); b = v(ix + 1, iy); c = v(ix, iy + 1); d = v(ix + 1, iy + 1); }
+        aus[i] += amp * lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+      }
+      n += amp; amp *= 0.5; f *= 2.03;
+    }
+    for (let i = 0; i < X.length; i++) aus[i] /= n;
+  }
+  return { n2, fbm, zeile };
 }
 
 const NF = new Intl.NumberFormat('de-DE');

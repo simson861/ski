@@ -83,6 +83,7 @@ body:has(#modal:not([hidden])) #toasts { top: calc(8px + var(--sat)); }
 .cards::-webkit-scrollbar { display: none; }
 .traytabs { padding-bottom: 0; }
 .thumb { width: 64px; height: 64px; object-fit: contain; }
+.thumb:not([src]) { visibility: hidden; } /* Bild wird noch gezeichnet: kein grauer Rahmen */
 .card { flex: 0 0 auto; width: 96px; background: rgba(255, 255, 255, 0.7); border-radius: 18px; padding: 7px 5px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 0 0 0.5px rgba(60, 60, 67, 0.1); transition: transform 0.15s; }
 .card:active { transform: scale(0.95); box-shadow: 0 0 0 2px var(--accent); }
 .card .ic { font-size: 30px; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 16px; background: linear-gradient(160deg, #f4f8fd, #e4edf7); }

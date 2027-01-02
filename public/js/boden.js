@@ -48,24 +48,28 @@ Object.assign(Maps, {
   },
   // eine Kachel entpacken (Beschreibung des Bitstroms in tools/maps/boden.js): Klassen je Zelle in T (n × n)
   bodenKachel(D, at, n, T) {
-    let p = at[0], v = 0, b = 0;
-    const bit = () => { if (!b) { v = D[p++]; b = 8; } return v >> --b & 1; };
-    const eg = () => { let z = 0; while (!bit()) if (++z > 24) return 1e9; let r = 1; for (let i = z + 3; i > 0; i--) r = r << 1 | bit(); return r - 8; };
+    let p = at[0], acc = 0, nb = 0; // acc: die nächsten nb Bits, linksbündig
+    const bits = (m) => { while (nb <= 24) { acc |= D[p++] << 24 - nb; nb += 8; } const r = acc >>> 32 - m; acc <<= m; nb -= m; return r; }; // höchstens 25
+    const eg = () => { while (nb <= 24) { acc |= D[p++] << 24 - nb; nb += 8; } const z = Math.clz32(acc); if (z > 24) return 1e9; acc <<= z + 1; nb -= z + 1; return z < 23 ? (1 << z + 3 | bits(z + 3)) - 8 : 1e9; };
     let lauf = eg();
-    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
-      const l = i ? T[k - 1] : j ? T[k - n] : 0, o = j ? T[k - n] : l, s = i && j ? T[k - n - 1] : o, q = s === l ? o : l;
-      if (lauf > 0) { lauf--; T[k] = q; continue; }
-      const a = q === l ? o : l; T[k] = a !== q && bit() ? a : bit() << 3 | bit() << 2 | bit() << 1 | bit();
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0, l = j ? T[k - n] : 0, s = l; i < n; i++, k++) { // l links, o darüber, s links darüber
+      const o = j ? T[k - n] : l, q = s === l ? o : l; s = o;
+      if (lauf > 0) { lauf--; l = T[k] = q; continue; }
+      const a = q === l ? o : l; l = T[k] = a !== q && bits(1) ? a : bits(4);
       lauf = eg();
     }
     return T;
   },
-  // Klasse des Bodens an (x, z), 0 = nicht erfasst (die zuletzt gelesenen Kacheln bleiben im Speicher)
-  bodenAt(M, x, z) {
-    const B = M && M.boden; if (!B) return 0;
-    const i = Math.floor(x / ORT.kachel), j = Math.floor(z / ORT.kachel), k = j * 256 + i;
-    const C = B.lese || (B.lese = new Map()); let T = C.get(k);
+  // Klassen der Kachel k, null = nicht erfasst (die zuletzt gelesenen Kacheln bleiben im Speicher)
+  bodenTeil(M, k) {
+    const B = M.boden, C = B.lese || (B.lese = new Map()); let T = C.get(k);
     if (T === undefined) { const at = B.fein.get(k); T = at ? this.bodenKachel(B.D, at, ORT.n, new Uint8Array(ORT.n * ORT.n)) : null; if (C.size > 40) C.delete(C.keys().next().value); C.set(k, T); }
+    return T;
+  },
+  // Klasse des Bodens an (x, z), 0 = nicht erfasst
+  bodenAt(M, x, z) {
+    if (!(M && M.boden)) return 0;
+    const i = Math.floor(x / ORT.kachel), j = Math.floor(z / ORT.kachel), T = this.bodenTeil(M, j * 256 + i);
     return T ? T[Math.floor((z - j * ORT.kachel) * 2) * ORT.n + Math.floor((x - i * ORT.kachel) * 2)] : 0;
   },
 });
@@ -191,7 +195,7 @@ Object.assign(S3, {
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i0 + i, b = j0 + j, q = ((b % N) + N) % N * N + ((a % N) + N) % N, k = a < 0 || b < 0 || a > 255 || b > 255 ? -2 : b * 256 + a; if (W.ist[q] !== k) (L || (L = [])).push([Math.hypot(i + 0.5 - N / 2, j + 0.5 - N / 2), q, k]); }
     this.ortOffen = L ? L.length : 0; if (!L) return;
     L.sort((a, b) => a[0] - b[0]);
-    const gl = this.renderer.getContext(), st = this.renderer.state, until = performance.now() + 3, n = ORT.n;
+    const gl = this.renderer.getContext(), st = this.renderer.state, until = this.bgUntil(3), n = ORT.n;
     st.bindTexture(gl.TEXTURE_2D, W.gl);
     st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); st.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); st.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); // über three.js, das sich den Zustand merkt: sonst stehen später hochgeladene Bilder auf dem Kopf
     for (const [, q, k] of L) {
@@ -261,20 +265,22 @@ Object.assign(S3, {
     this.autoK = { key, O, x: p.x, y: p.y, z: p.z, weg: clamp((p.y - this.groundH(p.x, p.z)) * 0.5, 8, 60) };
     const L = [], m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c, hier = gartenAutos(), n = new Array(AUTO_ARTEN.length * 3).fill(0), MAX = [24, 140, 300], mob = this.isMobile(), S1 = this.photo ? AUTO_STUFE[1] : Math.min(AUTO_STUFE[1], this.Q.close + 30);
     for (const a of [...O.autos, ...hier]) { const d = Math.hypot(a[0] - p.x, a[1] - p.z); if (d < R && this.ortFrei(a[0], a[1]) && (hier.includes(a) || !gartenHier(a[0], a[1]))) L.push([Math.hypot(d, p.y - this.groundH(a[0], a[1])), a]); }
-    L.sort((a, b) => a[0] - b[0]); const je = [0, 0, 0];
+    L.sort((a, b) => a[0] - b[0]); const je = [0, 0, 0]; let neu = 0, offen = false;
     for (const [d, [x, z, w, f, art]] of L) {
       const h = hash01(Math.round(x * 2), Math.round(z * 2), 75), um = art === undefined && h < 0.5 ? Math.PI : 0, a = art !== undefined ? AUTO_ARTEN.indexOf(art) : [0, 1, 0, 2, 1, 3, 0, 1][Math.floor(hash01(Math.round(x * 2), Math.round(z * 2), 76) * 8)];
       let st = d < AUTO_STUFE[0] && !mob ? 0 : d < S1 ? 1 : 2; while (st < 2 && je[st] >= MAX[st]) st++; if (je[st] >= MAX[st]) continue; je[st]++;
-      const k = a * 3 + st, N = this.autoN[k] || (this.autoN[k] = this.autoNetz(AUTO_ARTEN[a], st, MAX[st])), i = n[k]++;
+      const k = a * 3 + st; if (!this.autoN[k] && !this.modelCache['auto' + AUTO_ARTEN[a] + st] && neu++ && !FX.trocken) { offen = true; continue; } // je Bild höchstens ein neues Modell bauen, die übrigen in den nächsten
+      const N = this.autoN[k] || (this.autoN[k] = this.autoNetz(AUTO_ARTEN[a], st, MAX[st])), i = n[k]++;
       const dx = Math.cos(w) * 1.4, dz = Math.sin(w) * 1.4, y = this.groundH(x, z), ya = this.groundH(x + dx, z + dz), yb = this.groundH(x - dx, z - dz);
       e.set(0, -w + um, Math.atan2(um ? yb - ya : ya - yb, 2.8), 'YXZ'); q.setFromEuler(e); e.order = 'XYZ'; m.compose(v.set(x, (y * 2 + ya + yb) / 4 + 0.03, z), q, s); N[0].setMatrixAt(i, m); N[1].setMatrixAt(i, m);
       c.set(ORT.autos[f] || ORT.autos[2]); this.setInstCol(N[0], i, c.r, c.g, c.b);
     }
     this.autoN.forEach((N, k) => { if (N) { this.flushInst(N[0], n[k]); this.flushInst(N[1], n[k]); } });
+    if (offen) this.autoK = null;
   },
   autoNetz(art, st, max) {
     const mk = 'auto' + art + st, g = this.modelCache[mk] || (this.modelCache[mk] = makeAuto(art, st)); g.lack.shared = g.rest.shared = true;
-    return [g.lack, g.rest].map((geo, i) => { const m = new THREE.InstancedMesh(geo, this.matBody, max); m.frustumCulled = false; m.count = 0; m.castShadow = !i; m.receiveShadow = true; this.root.add(m); if (!i) m.setColorAt(0, new THREE.Color(1, 1, 1)); return m; });
+    return [g.lack, g.rest].map((geo, i) => { const m = this.instBody(geo, max); m.count = 0; m.castShadow = !i; m.receiveShadow = true; this.root.add(m); return m; });
   },
   // Hecken und Büsche: je Kachel von 256 m ein Netz, in Reichweite der Kamera gebaut (Zeitscheiben), weiter weg freigegeben
   gruenR() { const Q = this.Q; return !Q.close || this.lowMem ? 0 : Q.std ? (this.isMobile() ? 550 : 900) : 450; },

@@ -44,6 +44,9 @@ async function run(part) {
     const ext = () => page.evaluateHandle(() => S3.renderer.getContext().getExtension('WEBGL_lose_context'));
     const state = () => page.evaluate(() => ({ lost: !!Game.ctxLost, overlay: !document.querySelector('#loading').hidden, text: document.querySelector('#loading .lt').textContent, time: Game.G && Game.G.time, demo: Game.demo, slot: Game.slot, cam: { ...S3.cam, follow: null }, frame: S3.renderer.info.render.frame, isLost: S3.renderer.getContext().isContextLost(), button: !!document.querySelector('#loading .lt button') }));
 
+    // läuft das Spiel wieder? Nach dem Verlust übersetzt der Browser die Shader nebenher neu; so lange steht die Anzeige (shader.js)
+    const wieder = (zeit = -1) => waitFor(page, (z) => !Game.ctxLost && !S3.renderer.getContext().isContextLost() && document.querySelector('#loading').hidden && Game.G.time > z, zeit, { timeout: 60000, polling: 100 }).catch(() => false);
+
     const slotBefore = (await state()).slot;
     let E, reloaded = false; const onNav = () => { reloaded = true; };
     if (part === 1) {
@@ -58,7 +61,7 @@ async function run(part) {
     const s1b = await state();
     check('Verlust: Zeit steht still', s1b.time === s1.time, 'Spielzeit ' + s1.time.toFixed(1) + ' → ' + s1b.time.toFixed(1));
     await page.evaluate((e) => e.restoreContext(), E);
-    await page.waitForTimeout(800);
+    await wieder(s1.time);
     const s2 = await state();
     check('Zurück: Hinweis weg, Spiel läuft weiter', !s2.lost && !s2.overlay && !s2.isLost && s2.time > s1.time, 'Spielzeit ' + s2.time.toFixed(1));
     await page.evaluate(() => { Game.G.speed = 0; });
@@ -93,7 +96,7 @@ async function run(part) {
     const s4 = await state();
     check('Zweiter Verlust kurz danach: kein Neuladen, Knopf „Neu laden“', !reloaded && s4.overlay && s4.button, s4.text);
     await page.evaluate((e) => e.restoreContext(), E);
-    await page.waitForTimeout(800);
+    await wieder();
     check('Zweiter Verlust: kommt der Kontext doch zurück, geht es weiter', !(await state()).overlay && !(await state()).lost, 'Hinweis weg');
     page.off('framenavigated', onNav);
     } else {
@@ -114,7 +117,7 @@ async function run(part) {
     await waitFor(page, () => document.querySelector('#loading').hidden && !Game.pre && !Game.ctxLost, null, { timeout: 120000, polling: 300 });
     const flap = async () => { const H = await ext(); await page.evaluate((e) => e.loseContext(), H); await page.waitForTimeout(250); await page.evaluate((e) => e.restoreContext(), H).catch(() => {}); await page.waitForTimeout(500); };
     reloaded = false; page.on('framenavigated', onNav);
-    await flap(); await flap();
+    await flap(); await flap(); await wieder();
     const s5 = await state();
     check('Zweimal kurz verloren und zurück: Spiel läuft weiter', !reloaded && !s5.lost && !s5.overlay, reloaded ? 'neu geladen' : 'kein Neuladen');
     const nav3 = page.waitForNavigation({ timeout: 20000 }).then(() => true, () => false);
@@ -125,7 +128,7 @@ async function run(part) {
     check('… derselbe Spielstand ist wieder offen', s6.slot === slotBefore && !s6.demo, 'Platz ' + s6.slot);
     reloaded = false;
     await flap(); await flap(); await flap();
-    await page.waitForTimeout(1200);
+    await page.waitForTimeout(1200); await wieder();
     const s7 = await state();
     check('Danach wieder dreimal: kein endloses Neuladen, Spiel läuft weiter', !reloaded && !s7.lost && !s7.overlay, reloaded ? 'neu geladen' : 'kein Neuladen');
     page.off('framenavigated', onNav);

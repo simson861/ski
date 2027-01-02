@@ -87,10 +87,11 @@ const KLEIN_LICHT = { ab: 34, alt: [6595, 5815, 175], teller: [2830, 4940, 330],
 class Klein {
   constructor() { this.B = new GB(); this.B.gr = null; this.W = new GB(); this.F = new GB(); this.M = new THREE.Matrix4(); this.f = 1; }
   an(x, y, z, ry, f = 1) { this.M.makeRotationY(ry); if (f !== 1) this.M.scale(_kv.set(f, f, f)); this.M.setPosition(x, y, z); return this; }
-  geo(g, c, m, x, y, z, rx, ry, rz, G = this.B) { G.mt(m); G.add(g, c, this.M.clone().multiply(G.mat(x, y, z, ry, rx, rz))); G.mt(MT.PLAIN); return this; }
-  bx(w, h, d, x, y, z, c, m = MT.PLAIN, rx = 0, ry = 0, rz = 0) { return this.geo(new THREE.BoxGeometry(w, h, d), c, m, x, y + h / 2, z, rx, ry, rz); }
+  geo(g, c, m, x, y, z, rx, ry, rz, G = this.B) { G.mt(m); G.add(g, c, _km.multiplyMatrices(this.M, G.mat(x, y, z, ry, rx, rz, 1, 1, 1, _km))); G.mt(MT.PLAIN); return this; }
+  qu(w, h, d, c, m, x, y, z, rx, ry, rz, G) { G.mt(m); G.quader(w, h, d, c, _km.multiplyMatrices(this.M, G.mat(x, y, z, ry, rx, rz, 1, 1, 1, _km))); G.mt(MT.PLAIN); return this; }
+  bx(w, h, d, x, y, z, c, m = MT.PLAIN, rx = 0, ry = 0, rz = 0) { return this.qu(w, h, d, c, m, x, y + h / 2, z, rx, ry, rz, this.B); }
   cy(a, b, h, n, x, y, z, c, m = MT.PLAIN, rx = 0, rz = 0) { return this.geo(new THREE.CylinderGeometry(a, b, h, n), c, m, x, y + h / 2, z, rx, 0, rz); }
-  li(w, h, d, x, y, z) { return this.geo(new THREE.BoxGeometry(w, h, d), 0xfff0c8, MT.PLAIN, x, y + h / 2, z, 0, 0, 0, this.W); }
+  li(w, h, d, x, y, z) { return this.qu(w, h, d, 0xfff0c8, MT.PLAIN, x, y + h / 2, z, 0, 0, 0, this.W); }
   // Felsbrocken: unregelmäßig zerklüftete Kugel, b = Höhe zu Breite
   fels(a, x, y, z, b, c) {
     const g = new THREE.IcosahedronGeometry(a, 2), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const u = P.getX(i), v = P.getY(i), w = P.getZ(i), f = 1 + 0.3 * (hash01(Math.round((u + x) * 40), Math.round((v + y) * 40), Math.round((w + z) * 40)) - 0.5); P.setXYZ(i, u * f, v * f, w * f); }
@@ -105,7 +106,7 @@ class Klein {
   // Satteldach, First entlang z (Giebel vorn): Breite w, Tiefe d, Höhe h über y
   da(w, d, h, y, c, m, t = 0.05, z = 0) { const a = Math.atan2(h, w / 2), l = Math.hypot(w / 2, h); for (const q of [-1, 1]) this.bx(l + t, t, d, q * w / 4, y + h / 2, z, c, m, 0, 0, -q * a); return this; }
 }
-const _kv = new THREE.Vector3();
+const _kv = new THREE.Vector3(), _km = new THREE.Matrix4();
 
 // Gegenstände: (k, h Zufall 0…1, Zusatz)
 const KL_FEST = { strich: 0, plansch: -0.67, spiel: 0.28, schirm: 0.55, pavillon: 4.155, kletter: 0 }; // feste Drehung statt Ausrichtung zur Straße
@@ -399,10 +400,10 @@ Object.assign(S3, {
       const e = T[J.i], [x, z, ry] = this.kleinOrt(e), h = hash01(Math.round(x), Math.round(z), 91); if (!(e[0] === 'garten' || this.kleinFrei(x, z, e[0] === 'laterne' ? 0.3 : 0.1)) || (e[0] !== 'pavillon' && inLake(x, z))) continue;
       J.k.an(x, this.groundH(x, z) - 0.03, z, ry); KLEIN_BAU[e[0]](J.k, h, e[3], x, z, ry);
     }
-    if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new THREE.Group()); g.key = best.key; g.job = null;
+    if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new Bund()); g.key = best.key; g.job = null;
     const laub = k.B.gr.build(); if (laub) { const m = new THREE.Mesh(laub, this.matHecke); m.castShadow = !this.isMobile(); m.receiveShadow = true; grp.add(m); }
     if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); } if (!k.W.empty) grp.add(new THREE.Mesh(k.W.build(), this.matWin)); if (!k.F.empty) { const m = new THREE.Mesh(k.F.build(), this.matBelag); m.receiveShadow = true; grp.add(m); }
-    grp.updateMatrixWorld(true); grp.traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true; for (const m of grp.children) if (m.material !== this.matHecke) this.feinSort(m, 0.8);
+    grp.messen().traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true; for (const m of grp.children) if (m.material !== this.matHecke) this.feinSort(m, 0.8);
   },
   // Großes: Masten, Leitungen, Bahnbrücken und Turm; neu, wenn sich Gelände oder Gebautes ändert (syncAll)
   kleinFern() {
