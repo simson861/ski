@@ -3,6 +3,9 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.37.0', items: [
+    '🛞 Fahren mit Skidoo und Quad läuft am PC im Ort flüssiger: Was hinter Häusern und Hecken ohnehin nicht zu sehen ist, wird nicht mehr gezeichnet. Am Bild ändert sich nichts',
+  ] },
   { v: '3.36.1', items: [
     '🏔️ Neue Spiele starten jetzt immer in einem echten Skigebiet: Der erfundene Fantasieberg steht nicht mehr zur Auswahl. Deine Spielstände darauf kannst du weiterspielen',
     '🛣️ Straßen und Wege am Hang sind im Donautal jetzt ins Gelände eingelassen, statt auf einem Damm zu liegen',

@@ -86,7 +86,7 @@ Object.assign(S3, {
   // im Leerlauf des Startbildschirms, eins nach dem anderen: was im Spiel sonst beim ersten Auftauchen stockte. Zuerst die Bilder der
   // Bauleiste (null), die braucht jeder gleich
   vorabRest() {
-    if (this._rest === undefined) this._rest = [null, this.klein(), [[this.seilStoff(), 0]], [[this.matGlassSt, 0]], [[this.matGlass, 1]], [[this.matFigJ, 2]], [[this.matHecke, 0]], [[this.terrPlatz('wand'), 0]], [[this.terrPlatz('boden', true), 0]], [[this.terrPlatz('fels', true), 0]]];
+    if (this._rest === undefined) this._rest = [null, this.klein(), [[this.seilStoff(), 0]], [[this.matGlassSt, 0]], [[this.matGlass, 1]], [[this.matFigJ, 2]], [[this.matHecke, 0]], this.isMobile() ? null : [[this.verdecktStoff(), 0]], [[this.terrPlatz('wand'), 0]], [[this.terrPlatz('boden', true), 0]], [[this.terrPlatz('fels', true), 0]]];
     if (!this._rest.length || this._restP && !this._restP.every((p) => p.isReady())) return;
     const P = this.renderer.info.programs, n = P.length;
     while (this._rest.length && P.length === n) { const e = this._rest.shift(); if (e) this.anmelden(e, true); else Thumbs.vorab(); }
@@ -94,7 +94,7 @@ Object.assign(S3, {
   },
 
   // was erst entsteht, wenn die Kamera herangeht oder die Platzsuche fertig ist, und deshalb nicht in der Szene steht
-  spaet() { return [...(Game.demo ? [] : [[this.seilStoff(), 0], [this.matGlassSt, 0], [this.matGlass, 1], [this.matFigJ, 2], ...this.klein()]), ...Xmas.vorab(this.G)]; },
+  spaet() { return [...(Game.demo ? [] : [[this.seilStoff(), 0], [this.matGlassSt, 0], [this.matGlass, 1], [this.matFigJ, 2], ...(this.isMobile() ? [] : [[this.verdecktStoff(), 0]]), ...this.klein()]), ...Xmas.vorab(this.G)]; },
 
   // neues Gebiet, neue Stufe, Grafik zurück: das nächste Bild erst zeichnen, wenn seine Shader fertig sind
   warten() { if (!Bench.on) this.warteU = { L: null, t0: 0 }; },

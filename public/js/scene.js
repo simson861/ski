@@ -359,8 +359,8 @@ const S3 = {
     this.renderer = r; FX.init(this);
     { // Ausschnitt für Bund: erst das Bild, dann die Schattenkarte (three.js sieht die Szene für beide durch)
       const F = new THREE.Frustum(), M = new THREE.Matrix4(), sm = r.shadowMap, sr = sm.render;
-      this.bundAn = (R, s, c) => { Bund.sicht = F.setFromProjectionMatrix(M.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); };
-      sm.render = function (L) { Bund.sicht = L.length === 1 && L[0].shadow.getFrustum ? L[0].shadow.getFrustum() : null; try { sr.apply(sm, arguments); } finally { Bund.sicht = null; } };
+      this.bundAn = (R, s, c) => { if (c === this.camera) this.verdecktBlende(true); Bund.sicht = F.setFromProjectionMatrix(M.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); };
+      sm.render = function (L) { Bund.sicht = null; S3.verdecktBlende(false); Bund.sicht = L.length === 1 && L[0].shadow.getFrustum ? L[0].shadow.getFrustum() : null; try { sr.apply(sm, arguments); } finally { Bund.sicht = null; } };
     }
     this.scene = new THREE.Scene(); this.scene.onBeforeRender = this.bundAn; this.scene.matrixAutoUpdate = false; // steht im Ursprung: sonst rechnete jedes Bild alles darunter neu
     this.camera = new THREE.PerspectiveCamera(42, 1, 2, 24000);
@@ -6733,6 +6733,7 @@ const S3 = {
       this.tracksDirty = this.ribbonsDirty = false;
     }
     this.shadowTick();
+    this.verdecktTick();
     this.lastDt = dt;
     FX.draw();
     this.bgJs = performance.now() - t0;
@@ -6746,12 +6747,15 @@ const S3 = {
   shadowTick() {
     if (!this.sun.castShadow) return;
     const c = this.cam, k = this._shK || (this._shK = { n: 0 }), sp = this.G.speed;
-    let need = !!this.photo || !!this.ride || c.dist < 700 || sp > 2;
-    for (const f of ['x', 'y', 'z', 'dist', 'pitch', 'yaw']) if (!(Math.abs(c[f] - k[f]) <= 1e-3)) { k[f] = c[f]; need = true; }
+    const texel = 2 * (this.shadowR || 1400) / this.sun.shadow.mapSize.x; // Meter je Punkt der Schattenkarte
+    // Im Fahrzeug reicht jedes zweite Bild, solange dessen Schatten dabei höchstens um einen Punkt der Karte nachhinkt (bis etwa 20 km/h);
+    // der Schatten von allem, was steht, bleibt ohnehin genau: Karte und Lage der Sonnenkamera gehören zusammen
+    const fahrt = this.spartAn() && Math.abs(Ride.r.v || 0) * Math.min(0.1, this.lastDt || 0.03) < texel;
+    let need = !fahrt && (!!this.photo || !!this.ride || c.dist < 700 || sp > 2);
+    for (const f of ['x', 'y', 'z', 'dist', 'pitch', 'yaw']) if (!(Math.abs(c[f] - k[f]) <= 1e-3)) { k[f] = c[f]; if (!fahrt) need = true; }
     // Sonne gesprungen (Uhrzeit im Fotomodus, neuer Tag)? Gemessen am Stand der letzten Schattenkarte
     const d = this.sunDir;
     if (d && !(Math.abs(d.x - k.sx) + Math.abs(d.y - k.sy) + Math.abs(d.z - k.sz) <= 1e-3)) need = true;
-    const texel = 2 * (this.shadowR || 1400) / this.sun.shadow.mapSize.x; // Meter je Punkt der Schattenkarte
     if (++k.n >= (sp > 1 || texel < 1 ? 2 : 4)) need = true;
     if (need) { k.n = 0; if (d) { k.sx = d.x; k.sy = d.y; k.sz = d.z; } this.renderer.shadowMap.needsUpdate = true; }
   },

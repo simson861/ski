@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.36.1';
+const GAME_VERSION = '3.37.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 // Auto-Grafik (Game.autoQuality): erst nach UP_WAIT Sekunden ruckelfreiem Lauf eine Stufe hinauf; misslingt der Versuch, der
@@ -360,7 +360,7 @@ const Game = {
     $('#s-sound').onclick = () => { Sound.toggle(); snd(); UI.updateSoundBtn(); };
     snd();
   },
-  // Gebietsauswahl: echte Skigebiete. Der Fantasieberg (map = null) steht seit 3.36.1 nicht mehr zur Wahl; Spielstände darauf laufen weiter,
+  // Gebietsauswahl: echte Skigebiete. Der Fantasieberg (map = null) steht seit 3.37.0 nicht mehr zur Wahl; Spielstände darauf laufen weiter,
   // und Startbildschirm und Benchmark nutzen ihn
   async pickArea(mode) {
     $('#s-main').hidden = true; $('#s-area').hidden = false;
