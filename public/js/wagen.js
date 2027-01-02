@@ -38,7 +38,7 @@ const Wagen = {
   um(x, z, R) {
     const M = CURMAP, L = [], da = (a, b) => Math.abs(a - x) < R && Math.abs(b - z) < R;
     if (M && M.gruen && S3.autoN) { const hier = gartenAutos(); for (const A of [M.gruen.autos, hier]) for (const a of A) if (da(a[0], a[1]) && !this.geholt.has(a) && (!S3.ortFrei || S3.ortFrei(a[0], a[1])) && (A === hier || !gartenHier(a[0], a[1]))) { const [t, um] = autoArt(a); L.push([a[0], a[1], a[2] + um, AUTO_ARTEN[t], { park: a }]); } }
-    for (const a of S3.cars || []) if (a.wx !== undefined && !a.dead && da(a.wx, a.wz)) L.push([a.wx, a.wz, a.wh || 0, 'kombi', { fahrt: a }]);
+    for (const A of [S3.cars || [], Verkehr.autos]) for (const a of A) if (a.wx !== undefined && !a.dead && !a.bus && da(a.wx, a.wz)) L.push([a.wx, a.wz, a.wh || 0, a.art || 'kombi', { fahrt: a }]);
     return L;
   },
   // Abstand eines Punkts vom Blech
@@ -57,7 +57,7 @@ const Wagen = {
     if (r && r.kfz && r.platz === 'hier') { const p = { key: 'a' + ++this.n, kfz: r.kfz, farbe: r.farbe, box: r.box, x: r.x, y: r.y, z: r.z, h: r.h, name: '' }; this.liste.push(p); r.platz = p.key; }
     if (o.p) { Fahrt.start(o.p); return; }
     const p = { key: 'a' + ++this.n, kfz: o.art, x: o.x, z: o.z, y: Fahrt.hoch(o.x, o.z), h: o.h, name: '' };
-    if (o.park) { p.farbe = ORT.autos[o.park[3]] || ORT.autos[2]; this.geholt.add(o.park); S3.autoK = null; } else { p.farbe = o.fahrt.col; p.box = true; o.fahrt.dead = true; o.fahrt.wx = undefined; }
+    if (o.park) { p.farbe = ORT.autos[o.park[3]] || ORT.autos[2]; this.geholt.add(o.park); S3.autoK = null; p.kz = Schilder.nr(o.park[0], o.park[1]); } else { p.farbe = o.fahrt.col; p.kz = o.fahrt.kz || 0; p.box = o.fahrt.box ?? true; o.fahrt.dead = true; o.fahrt.wx = undefined; }
     this.liste.push(p); Fahrt.start(p);
   },
   // Tipp auf ein Auto, nur aus der Nähe: Aus der Höhe trifft man sonst statt des Hauses den Wagen davor

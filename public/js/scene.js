@@ -3706,7 +3706,7 @@ const S3 = {
     const t = G.time, prev = this.lastT ?? t; this.lastT = t;
     const dm = t >= prev ? t - prev : 0;
     const move = G.speed > 0 ? Math.min(3, G.speed) : 0;
-    const RT = this.trafficRoutes();
+    const RT = this.trafficRoutes(), faehrt = Verkehr.tick(dt); // beim Selbstfahren zeigt verkehr.js den Verkehr, diese Autos und Busse bleiben dann unsichtbar
     // Autos: morgens Anreise, abends Abreise
     const guests = G.plan ? G.plan.total : 0;
     const rate = clamp(guests / 500, 0.15, 2.2) * (V.done.includes('road') ? 1.1 + 0.2 * villageLevel(G, 'road') : 1);
@@ -3726,7 +3726,7 @@ const S3 = {
       const dx = o.dir > 0 ? -p.tx : p.tx, dz = o.dir > 0 ? -p.tz : p.tz;
       e.set(0, -Math.atan2(dz, dx), 0); q.setFromEuler(e);
       m.compose(v.set(p.x, this.brueckY(p.x, p.z) ?? (this.bankN ? this.walkH(clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD)) : th(G, clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD))) + 0.1, p.z), q, sc);
-      hid = this.inGallery(p.x, p.z, lane < -2.3 ? 6 : 2.5);
+      hid = faehrt || this.inGallery(p.x, p.z, lane < -2.3 ? 6 : 2.5);
       return r.len;
     };
     let n = 0, hid = false;
@@ -3735,7 +3735,7 @@ const S3 = {
       const L = place(a, -2.2); a.wx = hid ? undefined : m.elements[12]; a.wz = m.elements[14]; a.wh = Math.atan2(m.elements[2], m.elements[0]);
       if (a.d >= L) a.dead = true;
       if (hid) continue;
-      c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.carBox.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
+      c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.carBox.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); Schilder.nah(m, a); n++;
     }
     this.cars = this.cars.filter((a) => !a.dead);
     this.flushInst(this.carMesh, n); this.flushInst(this.carRest, n); this.flushInst(this.carBox, n);
@@ -6726,7 +6726,7 @@ const S3 = {
     Xmas.update(dt);
     Fahrt.zeigen();
     this.updateDynamic();
-    this.updateTraffic(dt);
+    this.updateTraffic(dt); Schilder.tick();
     this.updateParticles(dt);
     this.updatePlaceLabels(dt);
     if ((this.tracksDirty || this.ribbonsDirty) && this.lodTick % 60 === 0) {

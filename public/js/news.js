@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.40.0', items: [
+    '🚌 Gegenverkehr: Wenn du fährst oder zu Fuß gehst, sind jetzt Autos und Linienbusse unterwegs. Sie fahren rechts, biegen ab, lassen einander vor, halten an Haltestellen und bremsen für dich. Wer lange im Weg steht, wird angehupt',
+    '🚶 In den Orten laufen Leute herum: Männer, Frauen, Ältere und Kinder, allein oder zu zweit, im Sommer im T-Shirt, im Winter mit Mütze und Schal. Sie machen Platz, bleiben zum Reden stehen und schauen dir nach',
+    '🚗 Zu Fuß kannst du auch in die Autos auf der Straße einsteigen',
+    '🔖 Autos und Busse tragen Kennzeichen mit TUT- und erfundenen Nummern',
+    '🌙 Nachts fahren sie mit Licht, und es ist weniger los',
+  ] },
   { v: '3.39.1', items: [
     '⛰️ Die Pistenraupe kommt jetzt auch die steilsten Pisten hoch, ohne zu rutschen',
     '❄️ Hinter der Pistenraupe bleiben immer die Rillen vom Glättbrett. Mit F oder dem Knopf senkst du nur noch das Schild',

@@ -23,7 +23,7 @@ const SPIEL = (W) => [
   ['Feuerwerk', 'S3.firework(S3.cam.x, S3.cam.z);'], ['Fotomodus', 'Photo.open(); await bild(3); Photo.close();'],
   ['Selbstfahren', 'Ride.start(G.paths.find((p) => Ride.can(p))); await bild(3); if (!Ride.active) throw new Error("fährt nicht"); Ride.toggleView();'], ['Absteigen', 'Ride.stop();'],
 ];
-const LAND = [['Fahrzeug von hinten', 'Fahrt.innen = false; Fahrt.hier(); await bild(3); if (!Ride.active) throw new Error("fährt nicht");'], ['Fahrersicht', 'Fahrt.ansicht(); for (let i = 0; i < 400 && Ride.r.fp !== Fahrt.innen; i++) await new Promise((f) => setTimeout(f, 50));'], ['Fahrt nachts', 'G.time = 1150;'], ['Abgestiegen', 'Ride.stop();'],
+const LAND = [['Fahrzeug von hinten', 'Fahrt.innen = false; Fahrt.hier(); await bild(3); if (!Ride.active) throw new Error("fährt nicht");'], ['Fahrersicht', 'Fahrt.ansicht(); for (let i = 0; i < 400 && Ride.r.fp !== Fahrt.innen; i++) await new Promise((f) => setTimeout(f, 50));'], ['Verkehr und Leute', 'for (let i = 0; i < 300 && !(Verkehr.N && !Verkehr.N.offen.length); i++) await new Promise((f) => setTimeout(f, 50)); await bild(5); if (!Verkehr.an) throw new Error("kein Verkehr");'], ['Fahrt nachts', 'G.time = 1150;'], ['Abgestiegen', 'Ride.stop();'],
   ['Pistenraupe', 'G.time = 660; Fahrt.hier("raupe"); await bild(3); if (!Ride.active || Ride.r.kfz !== "raupe") throw new Error("fährt nicht");'], ['Raupe präpariert', 'Raupe.werk(); Ride.keys.add("KeyW"); await new Promise((f) => setTimeout(f, 2500)); Ride.keys.clear();'], ['Raupe von hinten', 'Fahrt.ansicht(); await bild(3);'], ['Raupe verlassen', 'Ride.stop();']];
 
 (async () => {

@@ -1,6 +1,6 @@
 'use strict';
 // Autos (geparkt und im Verkehr): vier Karosserien – Kompaktwagen, Kombi, SUV, Van – als gewölbte Blechflächen aus wenigen Maßen.
-// Vorbild sind Fotos üblicher Wagen in Seiten- und Schrägansicht, ohne Marken, Zeichen und Schrift auf dem Kennzeichen.
+// Vorbild sind Fotos üblicher Wagen in Seiten- und Schrägansicht, ohne Marken und Zeichen.
 // Nach vorn ist +x, oben y, Mitte des Wagens im Ursprung, Räder auf y = 0. Stufen: 0 nah, 1 mittel, 2 fern.
 // makeAuto gibt zwei Netze: lack (weiß, wird je Wagen eingefärbt) und rest (Scheiben, Räder, Leuchten in festen Farben)
 
@@ -42,6 +42,8 @@ class Blech {
 }
 
 // radab: für die Fahrt (makeFahrAuto) – ohne Räder, dafür das linke Vorderrad einzeln als rad, um seine Nabe
+// Mitte des vorderen und hinteren Kennzeichens [x, y, x, y] für schilder.js
+function autoSchild(art) { if (!AUTO_TYP[art].kz) makeAuto(art, 2); return AUTO_TYP[art].kz; }
 function makeAuto(art, stufe = 0, radab = false) {
   const BR = radab ? new Blech() : null, A = AUTO_TYP[art], B = new Blech(), nah = stufe === 0, fern = stufe === 2, WS = 0xffffff, SW = 0x17191c, GL = 0x0d1318, CH = 0xb9bec3, LA = MT.AUTOLACK, AG = MT.AUTOGLAS;
   const [x0, x1] = A.x, W = A.W, sill = A.pl ? 0.26 : 0.2, R = A.r + 0.055, auf = A.pl ? 0.11 : art === 'van' ? 0.03 : 0; // auf: um so viel höher sitzt alles beim SUV
@@ -144,7 +146,7 @@ function makeAuto(art, stufe = 0, radab = false) {
     const P = (i, j, k) => [x + i * l / 2 - (j > 0 ? sch : 0), y + j * h / 2, z + k * b / 2];
     for (const s of [-1, 1]) { B.q(P(s, -1, -1), P(s, 1, -1), P(s, 1, 1), P(s, -1, 1), f, m, lk, [s, 0, 0]); B.q(P(-1, s, -1), P(1, s, -1), P(1, s, 1), P(-1, s, 1), f, m, lk, [0, s, 0]); B.q(P(-1, -1, s), P(1, -1, s), P(1, 1, s), P(-1, 1, s), f, m, lk, [0, 0, s]); }
   };
-  kasten(x1 + 0.004, 0.41, 0, 0.02, 0.11, 0.52, 0xeceeec); const ky = A.re && !A.pl ? 0.8 + auf : 0.62 + auf * 0.6; kasten(heckX(ky) - 0.004, ky, 0, 0.02, 0.11, 0.52, 0xeceeec); // Kennzeichen, ohne Schrift
+  kasten(x1 + 0.004, 0.41, 0, 0.02, 0.11, 0.52, 0xeceeec); const ky = A.re && !A.pl ? 0.8 + auf : 0.62 + auf * 0.6; kasten(heckX(ky) - 0.004, ky, 0, 0.02, 0.11, 0.52, 0xeceeec); A.kz = [x1 + 0.0165, 0.41, heckX(ky) - 0.0165, ky]; // Kennzeichen, die Schrift legt schilder.js davor
   if (fern) return B.build();
   // Scheinwerfer: zwei Linsen je Seite hinter dunklem Glas, darunter das Tagfahrlicht; Rückleuchten mit hellem Streifen
   for (const v of [-1, 1]) {

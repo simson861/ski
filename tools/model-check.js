@@ -32,13 +32,14 @@ const LIMITS = {
   hausEcht: 5000, hausGross: 8000, hausFern: 360, // STADT (Häuser nach Fotos in Fridingen und Mühlheim, je eines) und ihre Fernmodelle; hausGross: Hinteres Schloss, Pilgerheim
   fahrzeugFest: 11000, raupeFest: 16000, fahrzeugTeil: 6500, fahrzeugPerson: 8000,  // makeSkidoo, makeQuad (fahren.js): das eine gefahrene Fahrzeug, geparkt höchstens eines je Garage
   autoNah: 6000, autoMittel: 2200, autoFern: 700, // makeAuto je Stufe (geparkte Autos: höchstens 24 nah, 140 mittel, 300 fern; Verkehr: 60 mittel)
+  linienbusNah: 7800, linienbusMittel: 2600, fussNah: 14800, fussFern: 4000, // makeLinienbus, makeLeute (verkehr.js, nur beim Fahren: höchstens 2 Busse und 26 Leute, fein bis 24 m)
   busch: 40,            // makeShrub (Laubbusch am Waldsaum und Ufer)
 };
 const ctx = { console: { log: console.log, warn() {}, error: console.error }, Math, performance, setTimeout, LIMITS };
 ctx.self = ctx; ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(dir, 'vendor', 'three.min.js'), 'utf8'), ctx);
-const src = ['util', 'data', 'maps', 'formen', 'fassaden', 'fassaden2', 'fassaden3', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen', 'muehlheim', 'anlagen', 'beuron', 'autos', 'fahrzeuge'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
+const src = ['util', 'data', 'maps', 'formen', 'fassaden', 'fassaden2', 'fassaden3', 'terrain', 'world', 'nav', 'sim', 'models', 'fridingen', 'muehlheim', 'anlagen', 'beuron', 'autos', 'fahrzeuge', 'passanten'].map((f) => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n');
 
 const harness = `
 ;(function () {
@@ -200,6 +201,8 @@ const harness = `
   { const m = makeRaupe(); for (const k in m) if (k !== 'gelenk') [].concat(m[k]).forEach((g, i) => check('Raupe ' + k + (Array.isArray(m[k]) ? ' ' + i : ''), [g], k === 'fest' ? 'raupeFest' : 'fahrzeugPerson', ['schild', 'fraese'].includes(k))); }
   // fahrbare Autos: Innenraum und Haube sind für sich lose Teile (Sitze, Spiegel), nur die Dreiecke zählen
   for (const a of AUTO_ARTEN) { const m = makeFahrAuto(a, 0xffffff, a === 'kombi'); for (const k in m) check('Fahrauto ' + a + ' ' + k, [].concat(m[k]), k === 'fest' ? 'fahrzeugFest' : 'fahrzeugPerson', false); }
+  for (const s of [0, 1]) { const m = makeLinienbus(s); check('Linienbus' + [' nah', ' mittel'][s], [m.lack, m.rest, m.rad, m.rad, m.rad, m.rad].filter(Boolean), ['linienbusNah', 'linienbusMittel'][s], false); }
+  for (const w of [false, true]) for (const n of [1, 0]) { const T = makeLeute(w, n); for (const [a, k] of [[0, 0], [0, 1], [2, 2], [1, 3], [0, 4], [0, 5]]) check('Fußgänger ' + k + (w ? ' Winter' : ' Sommer') + (n ? '' : ' fern'), [T.rumpf[a], T.kopf[k], T.be, T.os, T.os, T.us, T.us, T.st, T.st, T.oa, T.oa, T.ua, T.ua], n ? 'fussNah' : 'fussFern', false); }
   check('Laubbusch', [makeShrub()], 'busch', false);
   check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
   // GB.merge mit einer Vorlage, deren Ecken geteilt sind (S3.teilen setzt einen Index, sobald sie auch als Instanz dient): muss dasselbe

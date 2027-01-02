@@ -304,12 +304,12 @@ Object.assign(S3, {
   // die Kamera nennenswert bewegt hat (nah am Boden früher). Handys und Tablets bekommen die Nahstufe nicht
   autoStep() {
     const O = CURMAP && CURMAP.gruen, R = O ? this.gruenR() * 0.8 : 0;
-    if (!R) { if (this.autoN) { for (const m of this.autoN) if (m) for (const i of m) this.drop(i); this.autoN = null; } return; }
+    if (!R) { if (this.autoN) { for (const m of this.autoN) if (m) for (const i of m) this.drop(i); this.autoN = null; Schilder.park.length = 0; } return; }
     const p = this.camera.position, key = this.G.season + this.gruenVer, A = this.autoK;
     if (!this.autoN || this.autoN.some((m) => m && !m[0].parent)) { this.autoN = []; this.autoK = null; }
     else if (A && A.key === key && A.O === O && Math.hypot(A.x - p.x, A.y - p.y, A.z - p.z) < A.weg) return;
     this.autoK = { key, O, x: p.x, y: p.y, z: p.z, weg: clamp((p.y - this.groundH(p.x, p.z)) * 0.5, 8, 60) };
-    const L = [], m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c, hier = gartenAutos(), n = new Array(AUTO_ARTEN.length * 3).fill(0), MAX = [24, 140, 300], mob = this.isMobile(), S1 = this.photo ? AUTO_STUFE[1] : Math.min(AUTO_STUFE[1], this.Q.close + 30);
+    Schilder.park.length = 0; const L = [], m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c, hier = gartenAutos(), n = new Array(AUTO_ARTEN.length * 3).fill(0), MAX = [24, 140, 300], mob = this.isMobile(), S1 = this.photo ? AUTO_STUFE[1] : Math.min(AUTO_STUFE[1], this.Q.close + 30);
     for (const a of [...O.autos, ...hier]) { if (Wagen.geholt.has(a)) continue; const d = Math.hypot(a[0] - p.x, a[1] - p.z); if (d < R && this.ortFrei(a[0], a[1]) && (hier.includes(a) || !gartenHier(a[0], a[1]))) L.push([Math.hypot(d, p.y - this.groundH(a[0], a[1])), a]); }
     L.sort((a, b) => a[0] - b[0]); const je = [0, 0, 0]; let neu = 0, offen = false;
     for (const [d, [x, z, w, f, art]] of L) {
@@ -318,7 +318,7 @@ Object.assign(S3, {
       const k = a * 3 + st; if (!this.autoN[k] && !this.modelCache['auto' + AUTO_ARTEN[a] + st] && neu++ && !FX.trocken) { offen = true; continue; } // je Bild höchstens ein neues Modell bauen, die übrigen in den nächsten
       const N = this.autoN[k] || (this.autoN[k] = this.autoNetz(AUTO_ARTEN[a], st, MAX[st])), i = n[k]++;
       const dx = Math.cos(w) * 1.4, dz = Math.sin(w) * 1.4, y = this.groundH(x, z), ya = this.groundH(x + dx, z + dz), yb = this.groundH(x - dx, z - dz);
-      e.set(0, -w + um, Math.atan2(um ? yb - ya : ya - yb, 2.8), 'YXZ'); q.setFromEuler(e); e.order = 'XYZ'; m.compose(v.set(x, (y * 2 + ya + yb) / 4 + 0.03, z), q, s); N[0].setMatrixAt(i, m); N[1].setMatrixAt(i, m);
+      e.set(0, -w + um, Math.atan2(um ? yb - ya : ya - yb, 2.8), 'YXZ'); q.setFromEuler(e); e.order = 'XYZ'; m.compose(v.set(x, (y * 2 + ya + yb) / 4 + 0.03, z), q, s); N[0].setMatrixAt(i, m); N[1].setMatrixAt(i, m); if (d < SCHILD.weit + 12 && Schilder.park.length < 70) Schilder.park.push([m.clone(), AUTO_ARTEN[a], Schilder.nr(x, z)]);
       c.set(ORT.autos[f] || ORT.autos[2]); this.setInstCol(N[0], i, c.r, c.g, c.b);
     }
     this.autoN.forEach((N, k) => { if (N) { this.flushInst(N[0], n[k]); this.flushInst(N[1], n[k]); } });

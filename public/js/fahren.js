@@ -437,7 +437,8 @@ const Fahrt = {
   gaeste(r) {
     const G = Game.G, d = Math.abs(r.u) * 0.55 + r.u * r.u / 11 + 1.75 + FAHR[r.kfz].lang[0], halb = Math.max(1.5, FAHR[r.kfz].breit + 0.6), s = r.u < -0.2 ? -1 : 1, c = Math.cos(r.h) * s, n = Math.sin(r.h) * s; r.stopp = false;
     for (const q of G.skiers) { const dx = q.x - r.x, dz = q.z - r.z; if (Math.abs(dx) > d || Math.abs(dz) > d || FAHR.fliegt.has(q.st)) continue; const v = dx * c + dz * n; if (v > 0 && v < d && Math.abs(-dx * n + dz * c) < halb) { r.stopp = true; break; } }
-    if (r.stopp && Math.abs(r.u) < 1) { r.vx = r.vz = 0; } if (r.stopp) this.sagen('Achtung, Gäste! Erst vorbeilassen.');
+    for (const q of Verkehr.leute) { const dx = q.x - r.x, dz = q.z - r.z, v = dx * c + dz * n; if (v > 0 && v < d && Math.abs(-dx * n + dz * c) < FAHR[r.kfz].breit + 0.45) { r.stopp = true; break; } }
+    if (r.stopp && Math.abs(r.u) < 1) { r.vx = r.vz = 0; } if (r.stopp) this.sagen('Achtung, Leute! Erst vorbeilassen.');
   },
   // steht das eigene Fahrzeug dicht vor diesem Auto? (Verkehr, scene.js)
   imWeg(a) { const r = S3.ride; return !!r && !!r.kfz && ((r.fuss && this.vorAuto(a, r.fuss)) || this.vorAuto(a, r)); },
