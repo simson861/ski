@@ -138,7 +138,7 @@ const Fahrt = {
     }
     return this.P.every((p) => p.isReady());
   },
-  sicht(r) { r.fp = this.innen && this.fertig(); this.stoffwahl(); this.kameraZiel(1); },
+  sicht(r) { r.fp = this.innen && (!!r.fuss || this.fertig()); this.stoffwahl(); if (r.fuss) Lauf.zeichnen(r, 0); this.kameraZiel(1); },
   netz(g, mat, eltern, y) { const m = new THREE.Mesh(g, mat); m.castShadow = mat === S3.matBody; m.receiveShadow = true; if (y) m.position.set(...y); eltern.add(m); return m; },
   lage(grp, x, y, z, h, nick = 0, roll = 0) { grp.position.set(x, y, z); grp.rotation.set(-nick, Math.PI / 2 - h, roll, 'YXZ'); },
   // abgestellte Fahrzeuge in Kameranähe zeigen (aus S3.frame)
@@ -183,7 +183,7 @@ const Fahrt = {
     const art = this.art(G); Track.ride('fahren', { type: art });
     Ride.enter(); S3.photo = false; // Nahstufen nur rings ums Fahrzeug: überall wie im Fotomodus wäre im Ort zu langsam
     if (Game.viewing && Game.viewing.land) G.speed = 0; // dort steht die Zeit
-    this.leiste(art); this.aufbau(art); this.setze(p); this.platzP = p; this.fertig();
+    this.leiste(art); this.aufbau(art); this.setze(p); this.platzP = p; this.knopf(); this.fertig();
     Ride.r.ende = false; S3.ride = Ride.r; this.zeigen(); this.kameraZiel(1); this.hud(true);
   },
   setze(p) {
@@ -193,21 +193,22 @@ const Fahrt = {
       trocken: { x: q.x, z: q.z, h: q.h }, fp: this.innen && this.fertig(), eyeY: 0, lookY: 0, pitch: 0, slow: 1, hm: 0, blickX: 0, blickY: 0, blickT: 0, pid: null };
     const r = Ride.r; S3.ride = r; this.um = null; this.sammeln(r.x, r.z); this.stand(r, true); r.y = Math.max(r.gy, q.y - 0.05); Ride.keys.clear(); Ride.touch.clear(); Ride.padOn.clear(); Ride.tilt.zero = null; this.spurLos();
   },
-  neu() { if (!Ride.r) return; const r = Ride.r; if (r.platz !== 'hier') this.wo.delete(r.platz); this.setze(this.platzP); this.kameraZiel(1); this.stoffwahl(); this.hud(true); },
+  neu() { if (!Ride.r) return; const r = Ride.r; if (r.platz !== 'hier') this.wo.delete(r.platz); const zf = !!r.fuss; this.setze(this.platzP); if (zf) Lauf.wechsel(Ride.r); this.kameraZiel(1); this.stoffwahl(); this.hud(true); },
   // aus Ride.stop: Fahrzeug bleibt stehen, wo man absteigt; die Kamera auch
   ende(r) {
-    this.ton(null); this.schau = null;
+    this.ton(null); this.schau = null; Lauf.ende(); const F = r.fuss || r;
     const G = Game.G; if (r.platz !== 'hier' && G && r.season === G.season) this.wo.set(r.platz, { x: r.x, y: r.y, z: r.z, h: r.h, nick: r.nick, roll: r.roll, key: 'w' });
     if (this.k) { S3.drop(this.k.grp); S3.drop(this.k.spur); this.k.anz.map.dispose(); freeCanvas(this.k.cv); S3.sunU.uLampP.value.w = 0; for (const s of [...this.k.schein, ...this.k.rueck]) s.material.dispose(); this.k = null; }
-    return { x: r.x, z: r.z, y: r.y, dist: 60, pitch: 0.45, yaw: r.h + Math.PI / 2, hold: null };
+    return { x: F.x, z: F.z, y: F.y, dist: 60, pitch: 0.45, yaw: F.h + Math.PI / 2, hold: null };
   },
   leiste(art) {
-    const b = Ride.bar; if (Ride.hands) Ride.hands.hidden = true;
-    const v = b.querySelector('.rd-view'); v.classList.add('rd-blick'); b.querySelector('.rd-again').setAttribute('aria-label', 'Zurück zum Stellplatz'); b.querySelector('.rd-again').title = 'Zurück zum Stellplatz'; this.knopf();
-    b.querySelector('.rd-tip').textContent = matchMedia('(pointer: coarse)').matches ? '◀ ▶ lenken (oder Handy neigen) · ▲ Gas · ▼ Bremse, im Stand rückwärts · mit dem Finger wischen: umsehen'
-      : '← → lenken · ↑ Gas · ↓ Bremse, im Stand rückwärts · Leertaste ' + (art === 'quad' ? 'Handbremse' : 'Vollbremsung') + ' · V Ansicht · Maus ziehen: umsehen · R Stellplatz · Esc absteigen';
+    const b = Ride.bar, zf = !!(Ride.r && Ride.r.fuss); if (Ride.hands) Ride.hands.hidden = true;
+    const v = b.querySelector('.rd-view'); v.classList.add('rd-blick'); if (!b.querySelector('.rd-um')) { const u = el('button', 'btn rd-blick rd-um', ''); u.onclick = () => Lauf.um(); v.before(u); } b.querySelector('.rd-again').setAttribute('aria-label', 'Zurück zum Stellplatz'); b.querySelector('.rd-again').title = 'Zurück zum Stellplatz'; this.knopf();
+    const tip = b.querySelector('.rd-tip'), hk = Ride.pad && Ride.pad.querySelector('[data-a=b]'); if (hk) { hk.textContent = zf ? '🏃' : '▼'; hk.setAttribute('aria-label', zf ? 'Rennen' : 'Bremsen'); } if (zf) { tip.classList.remove('fade'); clearTimeout(this.tipT); this.tipT = setTimeout(() => tip.classList.add('fade'), 8000); }
+    tip.textContent = zf ? (matchMedia('(pointer: coarse)').matches ? '◀ ▶ drehen · ▲ gehen · 🏃 rennen · wischen: umsehen' : '← → drehen · ↑ ↓ gehen · Umschalt rennen · Leertaste springen · Maus ziehen: umsehen · E aufsteigen · V Ansicht · Esc beenden') : matchMedia('(pointer: coarse)').matches ? '◀ ▶ lenken (oder Handy neigen) · ▲ Gas · ▼ Bremse, im Stand rückwärts · mit dem Finger wischen: umsehen'
+      : '← → lenken · ↑ Gas · ↓ Bremse, im Stand rückwärts · Leertaste ' + (art === 'quad' ? 'Handbremse' : 'Vollbremsung') + ' · V Ansicht · Maus ziehen: umsehen · R Stellplatz · E absteigen · Esc beenden';
   },
-  knopf() { const v = Ride.bar && Ride.bar.querySelector('.rd-view'); if (!v) return; const i = this.innen; v.innerHTML = ICON('camera') + '<span>' + (i ? 'Fahrersicht' : 'Von hinten') + '</span>'; v.title = i ? 'Zur Ansicht schräg von hinten' : 'Zur Sicht des Fahrers'; v.setAttribute('aria-label', 'Ansicht wechseln, jetzt: ' + (i ? 'Fahrersicht' : 'von hinten')); },
+  knopf() { if (Ride.r && Ride.r.kfz) Lauf.knopf(Ride.r); const v = Ride.bar && Ride.bar.querySelector('.rd-view'); if (!v) return; const i = this.innen; v.innerHTML = ICON('camera') + '<span>' + (i ? (Ride.r && Ride.r.fuss ? 'Ich-Sicht' : 'Fahrersicht') : 'Von hinten') + '</span>'; v.title = i ? 'Zur Ansicht schräg von hinten' : 'Zur Sicht des Fahrers'; v.setAttribute('aria-label', 'Ansicht wechseln, jetzt: ' + (i ? 'Fahrersicht' : 'von hinten')); },
   ansicht() { this.innen = !this.innen; const r = Ride.r; r.blickX = r.blickY = 0; this.knopf(); this.sicht(r); },
 
   aufbau(art) {
@@ -215,9 +216,9 @@ const Fahrt = {
     grp.scale.setScalar(FAHR.s); grp.add(auf); K(m.fest, auf);
     if (m.glas) { k.glas = this.netz(m.glas, W.glas, auf); k.glas.renderOrder = 5; k.glas.frustumCulled = false; k.glas.castShadow = false; }
     // Lenker mit Armen; die Lenksäule ist nach hinten geneigt
-    k.lenker = new THREE.Group(); k.lenker.position.set(...F.lenk); k.lenker.rotation.order = 'XYZ'; auf.add(k.lenker); K(m.lenker, k.lenker); K(m.arme, k.lenker);
+    k.lenker = new THREE.Group(); k.lenker.position.set(...F.lenk); k.lenker.rotation.order = 'XYZ'; auf.add(k.lenker); K(m.lenker, k.lenker); k.sitzt = [K(m.arme, k.lenker)]; // was nur zu sehen ist, solange jemand drauf sitzt
     // Person: Oberkörper dreht sich um die Hüfte, der Kopf um den Hals, die Arme folgen dem Lenker (person)
-    const g = (k.gelenk = fzGelenke(art)); k.fahrer = new THREE.Group(); k.fahrer.position.set(...g.huefte); auf.add(k.fahrer); K(m.fahrer, k.fahrer); k.kopf = new THREE.Group(); k.kopf.position.set(...g.hals); k.fahrer.add(k.kopf); K(m.kopf, k.kopf); K(m.beine, auf);
+    const g = (k.gelenk = fzGelenke(art)); k.fahrer = new THREE.Group(); k.fahrer.position.set(...g.huefte); auf.add(k.fahrer); K(m.fahrer, k.fahrer); k.kopf = new THREE.Group(); k.kopf.position.set(...g.hals); k.fahrer.add(k.kopf); K(m.kopf, k.kopf); k.sitzt.push(K(m.beine, auf));
     k.ober = [1, -1].map(() => K(m.oberarm, auf)); k.unter = [1, -1].map(() => K(m.unterarm, auf)); k.halt = { e: 0, n: 0, f: 0 };
     if (m.ski) { for (const s of [1, -1]) { const n = K(m.ski, grp, [F.ski[0] * s, F.ski[1], F.ski[2]]); n.scale.x = s; k.ski.push(n); } k.raupe = m.raupe.map((g, i) => { const n = K(g, grp); n.visible = i === 0; return n; }); }
     else F.rad.forEach(([x, z], i) => { for (const s of [1, -1]) { const halt = new THREE.Group(); halt.position.set(x * s, F.r, z); grp.add(halt); const n = K(m.rad[i], halt); n.rotation.order = 'YXZ'; k.raeder.push({ halt, n, s, vorn: i === 0 }); } });
@@ -230,13 +231,13 @@ const Fahrt = {
     k.schein = F.licht.map((p) => punkt([p[0], p[1], p[2] + 0.12], 0xfff2d8, 1.1));
     grp.userData.bewegt = true; S3.root.add(grp); this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
   },
-  stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), fp = r ? r.fp : this.innen; if (!k) return; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp; for (const o of k.ober) o.visible = !fp; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp; },
+  stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), zf = !!(r && r.fuss), fp = zf ? false : r ? r.fp : this.innen; if (!k) return; for (const o of k.sitzt) o.visible = !zf; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp && !zf; for (const o of k.ober) o.visible = !fp && !zf; for (const o of k.unter) o.visible = !zf; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp; },
 
   // ---------- Umgebung ----------
   // Hindernisse im Umkreis (alle 20 m neu): rechtecke, kreise, strecken, büsche, ebene Höfe
   sammeln(x, z) {
     if (this.um && Math.hypot(x - this.um.x, z - this.um.z) < 20) return this.um;
-    const G = Game.G, R = 60, M = CURMAP, U = (this.um = { x, z, eck: [], rund: [], lang: [], busch: [], hof: [] }), nah = (a, b, p = 0) => Math.abs(a - x) < R + p && Math.abs(b - z) < R + p, S = S3;
+    const G = Game.G, R = 60, M = CURMAP, U = (this.um = { x, z, eck: [], rund: [], lang: [], busch: [], laub: [], hof: [] }), nah = (a, b, p = 0) => Math.abs(a - x) < R + p && Math.abs(b - z) < R + p, S = S3;
     for (const o of obstacles(G, null, { x, z, r: R + 40 })) {
       const q = o.ref; if (!nah(o.x, o.z, Math.max(o.w, o.d) / 2) || (q && (q.yard || q.dead))) continue;
       if (q && q.type && BUILDINGS[q.type]) U.hof.push({ x: o.x, z: o.z, w: o.w, d: o.d, rot: o.rot, y: q.y });
@@ -294,7 +295,8 @@ const Fahrt = {
     const form = art === 'bank' ? [[-0.75, -0.05, 0.75, -0.05, 0.2]] : art === 'tisch' ? [[-0.45, 0, 0.45, 0, 0.6]] : art === 'bus' ? [[zu ? 2.4 : 0, 0.3, zu ? 2.41 : 0.01, 0.3, 0.08], ...(zu ? [[-1.8, -1.5, 1.8, -1.5, 0.05], [-1.8, -1.5, -1.8, -0.3, 0.05], [1.8, -1.5, 1.8, -0.3, 0.05]] : [])] : null;
     if (form) { if (nah(x, z) && frei(x, z)) { const c = Math.cos(ry), n = Math.sin(ry); for (const [a, b, d, e, w] of form) U.lang.push([x + a * c + b * n, z - a * n + b * c, x + d * c + e * n, z - d * n + e * c, w, 1]); } return; }
     if (art !== 'garten') { if (FAHR.fest[art] && nah(x, z) && frei(x, z)) U.rund.push([x, z, FAHR.fest[art], 1]); return; }
-    const { a, q } = zu, zug = (P, w, hart) => { for (let i = 0; i < P.length - 1; i++) if (nah(P[i][0], P[i][1], 20)) U.lang.push([...P[i], ...P[i + 1], w, hart]); };
+    const { a, q } = zu; if (a === 'busch') { if (q[2] > 0.6 && nah(x, z)) U.laub.push([x, z, q[3], q[2]]); return; } // Sträucher der Vorgärten: nur für Fußgänger und ihre Kamera (laufen.js)
+    const zug = (P, w, hart) => { for (let i = 0; i < P.length - 1; i++) if (nah(P[i][0], P[i][1], 20)) U.lang.push([...P[i], ...P[i + 1], w, hart]); };
     if (a === 'mauer') { if (q[1] > 0.28) zug(q[2], 0.15, 1); } else if (a === 'hecke') zug(q[3], q[2] * 0.35, 0); else if (a === 'zaun') { if (q[0] > 0.3) zug(q[1], 0.06, 1); } else if (a === 'gelaender') zug(q[0], 0.05, 1); else if (FAHR.fest[a] && nah(x, z)) U.rund.push([x, z, FAHR.fest[a], 1]);
   },
   // Bodenklasse der Orte (boden.js) an einer Stelle, −1 ohne Daten
@@ -347,10 +349,12 @@ const Fahrt = {
     const r = Ride.r, G = Game.G;
     if (G.season !== r.season) { Ride.stop(); return; }
     if (!$('#modal').hidden) { this.ton(null); return; }
+    if (r.fuss) { Lauf.tick(r, dt); return; }
     if (r.fp !== this.innen && this.fertig()) this.sicht(r);
     this.sammeln(r.x, r.z); this.um.dicht = this.um.lang.filter((o) => (o[6] === undefined || r.y > o[6] - 1.6) && nahSeg(r.x, r.z, o[0], o[1], o[2], o[3], 5 + r.v * 0.1)); // nur diese prüft jeder Teilschritt
     const [g, heb, tief] = this.untergrund(r); r.grund = g; r.U = FAHR.grund[r.kfz][g]; r.heb += (heb - r.heb) * Math.min(1, dt * 7); r.off = false; r.t += dt;
     if (r.fall <= 0) this.eingabe(r, dt); this.gaeste(r);
+    if (r.ab) { if (r.fall > 0) r.ab = false; else { r.gas = 0; r.rueck = 0; r.bre = r.brake = 1; if (r.v < 0.5 && !r.luft) { Lauf.ab(r); if (r.fuss) return; } } } // absteigen: erst anhalten
     const n = Math.max(1, Math.ceil(dt / 0.0125)); for (let i = 0; i < n && Ride.active; i++) this.schritt(r, dt / n);
     this.nass(r, tief, dt); if (r.blickT > 0) r.blickT -= dt; else if (Math.abs(r.u) > 1.5) { const k = Math.exp(-dt * 3); r.blickX *= k; r.blickY *= k; }
     this.zeichnen(r, dt); this.kameraZiel(1 - Math.exp(-dt * 4)); this.fahne(r, dt); this.spurZug(r); this.lichtTick(r); this.ton(r); this.hud();
@@ -426,7 +430,8 @@ const Fahrt = {
     if (r.stopp && Math.abs(r.u) < 1) { r.vx = r.vz = 0; } if (r.stopp) this.sagen('Achtung, Gäste! Erst vorbeilassen.');
   },
   // steht das eigene Fahrzeug dicht vor diesem Auto? (Verkehr, scene.js)
-  imWeg(a) { const r = S3.ride; if (!r || !r.kfz) return false; const d = Math.hypot(r.x - a.wx, r.z - a.wz); if (d > 11) return false; const v = a.vor || (a.vor = [0, 0]), dx = a.wx - (a.ox ?? a.wx), dz = a.wz - (a.oz ?? a.wz), l = Math.hypot(dx, dz); if (l > 0.02) { v[0] = dx / l; v[1] = dz / l; a.ox = a.wx; a.oz = a.wz; } else if (a.ox === undefined) { a.ox = a.wx; a.oz = a.wz; } return (r.x - a.wx) * v[0] + (r.z - a.wz) * v[1] > 0.5 * d; },
+  imWeg(a) { const r = S3.ride; return !!r && !!r.kfz && ((r.fuss && this.vorAuto(a, r.fuss)) || this.vorAuto(a, r)); },
+  vorAuto(a, r) { const d = Math.hypot(r.x - a.wx, r.z - a.wz); if (d > 11) return false; const v = a.vor || (a.vor = [0, 0]), dx = a.wx - (a.ox ?? a.wx), dz = a.wz - (a.oz ?? a.wz), l = Math.hypot(dx, dz); if (l > 0.02) { v[0] = dx / l; v[1] = dz / l; a.ox = a.wx; a.oz = a.wz; } else if (a.ox === undefined) { a.ox = a.wx; a.oz = a.wz; } return (r.x - a.wx) * v[0] + (r.z - a.wz) * v[1] > 0.5 * d; },
   // Wasser: Bäche und den Uferrand kann man furten, im tiefen Fluss oder See säuft der Motor ab
   nass(r, tief, dt) {
     if (tief) { r.tief += Math.max(0.6, r.v) * dt; if (r.tief > 4.5 && r.fall <= 0) { r.zurueck = true; r.fall = 1.1; this.knall(0.7); this.sagen('Zu tief – der Motor ist abgesoffen! Weiter geht es am Ufer.', true); } }
@@ -465,6 +470,7 @@ const Fahrt = {
   },
   // Kamera: aus den Augen des Fahrers oder weich nachgezogen schräg dahinter. Gerechnet je Bild in r.cam, gesetzt in kamera() (S3.syncCamera)
   kameraZiel(k) {
+    if (Ride.r.fuss) { Lauf.kamera(Ride.r, k); return; }
     const r = Ride.r, c = S3.cam, C = r.cam || (r.cam = { x: 0, y: 0, z: 0, yaw: r.h, nick: 0, roll: 0, d: 6 }); c.follow = null; c.hold = null;
     const ri = r.v > 2.5 && r.u > 0 && !r.luft ? Math.atan2(r.vz, r.vx) : r.h; let d = ri - r.camH; d = Math.atan2(Math.sin(d), Math.cos(d)); r.camH += d * (k >= 1 ? 1 : k * 0.95);
     S3.camera.fov = (r.fp ? 66 : 56) + Math.min(r.v, 32) * (r.fp ? 0.32 : 0.42);
@@ -486,7 +492,7 @@ const Fahrt = {
   kamera() {
     const r = Ride.r, C = r.cam, cam = S3.camera; cam.position.set(C.x, C.y, C.z);
     if (r.fp) { cam.rotation.set(C.nick + C.blick, Math.atan2(-Math.cos(C.yaw), -Math.sin(C.yaw)), -C.roll, 'YXZ'); } else cam.lookAt(C.zx, C.zy, C.zz);
-    cam.near = 0.8; cam.far = CURMAP ? 46000 : 26000; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); S3.sky.position.copy(cam.position); S3.stars.position.copy(cam.position);
+    cam.near = r.fuss ? 0.3 : 0.8; cam.far = CURMAP ? 46000 : 26000; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); S3.sky.position.copy(cam.position); S3.stars.position.copy(cam.position);
   },
   // Umsehen: Maus oder Finger ziehen (Ride.pdown … leiten weiter)
   pdown(e) { if (e.pointerType === 'touch' && Ride.pad) Ride.pad.hidden = false; this.schau = { id: e.pointerId, x: e.clientX, y: e.clientY }; },
@@ -533,7 +539,7 @@ const Fahrt = {
   hud(force) {
     const r = Ride.r, now = performance.now(), b = Ride.bar; if (!b || !r || (!force && now - (this.hudAt || 0) < 120)) return; this.hudAt = now;
     const bh = b.offsetHeight; if (bh && bh !== Ride.barH) { Ride.barH = bh; document.documentElement.style.setProperty('--rideh', bh + 'px'); }
-    b.querySelector('.rd-v').textContent = Math.round(Math.abs(r.u) * 3.6) + ' km/h'; b.querySelector('.rd-t').textContent = (r.km / 1000).toFixed(1).replace('.', ',') + ' km'; b.querySelector('.rd-h').textContent = fmtNum(Math.round(r.y)) + ' m';
+    const F = r.fuss || r; b.querySelector('.rd-v').textContent = Math.round(Math.abs(r.fuss ? F.v : r.u) * 3.6) + ' km/h'; b.querySelector('.rd-t').textContent = (F.km / 1000).toFixed(1).replace('.', ',') + ' km'; b.querySelector('.rd-h').textContent = fmtNum(Math.round(F.y)) + ' m';
   },
 
   // ---------- Ton ----------

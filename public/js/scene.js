@@ -6750,7 +6750,7 @@ const S3 = {
     const texel = 2 * (this.shadowR || 1400) / this.sun.shadow.mapSize.x; // Meter je Punkt der Schattenkarte
     // Im Fahrzeug reicht jedes zweite Bild, solange dessen Schatten dabei höchstens um einen Punkt der Karte nachhinkt (bis etwa 20 km/h);
     // der Schatten von allem, was steht, bleibt ohnehin genau: Karte und Lage der Sonnenkamera gehören zusammen
-    const fahrt = this.spartAn() && Math.abs(Ride.r.v || 0) * Math.min(0.1, this.lastDt || 0.03) < texel;
+    const fahrt = this.spartAn() && Math.abs((Ride.r.fuss || Ride.r).v || 0) * Math.min(0.1, this.lastDt || 0.03) < texel;
     let need = !fahrt && (!!this.photo || !!this.ride || c.dist < 700 || sp > 2);
     for (const f of ['x', 'y', 'z', 'dist', 'pitch', 'yaw']) if (!(Math.abs(c[f] - k[f]) <= 1e-3)) { k[f] = c[f]; if (!fahrt) need = true; }
     // Sonne gesprungen (Uhrzeit im Fotomodus, neuer Tag)? Gemessen am Stand der letzten Schattenkarte

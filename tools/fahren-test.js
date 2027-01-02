@@ -1,5 +1,5 @@
 'use strict';
-// Skidoo und Quad (public/js/fahren.js) im echten Spiel: Anklicken, Gas, Bremse, beide Ansichten, Absteigen, in
+// Skidoo und Quad (public/js/fahren.js) im echten Spiel: Anklicken, Gas, Bremse, beide Ansichten, Absteigen, Gehen, Aufsteigen, in
 // „Landschaft prüfen“ (Sommer und Winter) und im normalen Spiel an der Pistenraupen-Garage; nichts davon wird gespeichert.
 // --bilder <Ordner> legt Bildschirmfotos ab.
 const { loadPlaywright, startServer, BROWSER_ARGS, reporter, login, waitFor, startGame } = require('./testlib');
@@ -34,8 +34,16 @@ const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi +
     await page.keyboard.press('v'); await waitFor(page, (fp) => Ride.r.fp !== fp, a.fp, { timeout: 20000 }).catch(() => {}); await page.waitForTimeout(600); const b = await z(page); // die Fahrersicht wartet beim ersten Mal auf ihre Shader
     ok(b.fp !== a.fp && b.fahrer !== a.fahrer, name + ': Ansicht wechseln'); await bild(page, art + '-2');
     await page.keyboard.down('ArrowDown'); await waitFor(page, () => Ride.r.u < -0.5, null, { timeout: 25000 }).catch(() => {}); a = await z(page); await page.keyboard.up('ArrowDown'); ok(a.u < -0.5, name + ': bremsen, dann rückwärts', (a.u * 3.6).toFixed(0) + ' km/h');
+    // absteigen, ein Stück gehen, wieder aufsteigen
+    await page.keyboard.press('e'); await waitFor(page, () => Ride.r.fuss, null, { timeout: 15000 }).catch(() => {}); const w = await page.evaluate(() => { const r = Ride.r, f = r.fuss; return f && { x: f.x, z: f.z, sitzt: Fahrt.k.fahrer.visible || Fahrt.k.sitzt.some((o) => o.visible), da: !!Lauf.N, h: f.y - Fahrt.flaeche(f.x, f.z, f.y + 0.4), t: document.querySelector('.rd-um').textContent }; });
+    ok(w && !w.sitzt && w.da && Math.abs(w.h) < 0.3 && /Aufsteigen/.test(w.t), name + ': zu Fuß neben dem Fahrzeug', w ? w.t : 'nein');
+    if (w) {
+      await page.keyboard.down('w'); await waitFor(page, (q) => Math.hypot(Ride.r.fuss.x - q.x, Ride.r.fuss.z - q.z) > 2, w, { timeout: 20000 }).catch(() => {}); await bild(page, art + '-3'); await page.keyboard.up('w');
+      const g = await page.evaluate((q) => { const r = Ride.r, f = r.fuss; return { weg: Math.hypot(f.x - q.x, f.z - q.z), frei: Lauf.frei(r, f.x, f.z), u: r.v }; }, w); ok(g.weg > 1 && g.frei && g.u === 0, name + ': gehen', g.weg.toFixed(1) + ' m');
+      await page.evaluate((q) => { Ride.r.fuss.x = q.x; Ride.r.fuss.z = q.z; }, w); await page.keyboard.press('e'); await page.waitForTimeout(300); ok(await page.evaluate(() => !Ride.r.fuss && Fahrt.k.sitzt.every((o) => o.visible) && !Lauf.N.grp.visible), name + ': wieder aufsteigen');
+    }
     await page.keyboard.press('Escape'); await page.waitForTimeout(500);
-    ok(await page.evaluate(() => !Ride.active && !S3.ride && !S3.photo && !Fahrt.k), name + ': absteigen');
+    ok(await page.evaluate(() => !Ride.active && !S3.ride && !S3.photo && !Fahrt.k && !Lauf.N), name + ': beenden');
     ok(await page.evaluate(() => { const o = Fahrt.wo.get(window.Q0.key), g = Fahrt.parkt.get(window.Q0.key); return !!o && !!g && Math.hypot(g.position.x - o.x, g.position.z - o.z) < 0.5; }), name + ': bleibt stehen, wo man absteigt');
   };
   const pruefen = async () => {
@@ -59,7 +67,8 @@ const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi +
     await aufsteigen(page, true); await page.waitForTimeout(500); await bild(page, 'handy');
     const art = await page.evaluate(() => [Ride.r.kfz, Game.G.season]); ok(art[0] === (art[1] === 'winter' ? 'skidoo' : 'quad'), 'Handy: Antippen startet das Fahrzeug der Jahreszeit', art.join(', '));
     ok(await page.evaluate(() => { const r = Ride.bar.getBoundingClientRect(), b = [...Ride.bar.querySelectorAll('button')].filter((q) => q.offsetWidth).every((q) => { const k = q.getBoundingClientRect(); return k.left >= 0 && k.right <= innerWidth; }); return r.left >= 0 && r.right <= innerWidth && b; }), 'Handy: Leiste passt');
-    await page.evaluate(() => { Game.G.speed = 0; }); await page.click('.rd-view'); await page.waitForTimeout(400); await bild(page, 'handy-2'); await page.evaluate(() => { Ride.stop(); });
+    await page.evaluate(() => { Game.G.speed = 0; }); await page.click('.rd-view'); await page.waitForTimeout(400); await bild(page, 'handy-2');
+    await page.click('.rd-um'); await waitFor(page, () => Ride.r.fuss, null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500); ok(await page.evaluate(() => !!Ride.r.fuss), 'Handy: absteigen mit dem Knopf'); await bild(page, 'handy-3'); await page.evaluate(() => { Ride.stop(); });
     ok(await page.evaluate((v) => { const a = JSON.parse(v), b = JSON.parse(JSON.stringify(serialize(Game.G))); return a.money === b.money && JSON.stringify(a.buildings) === JSON.stringify(b.buildings) && !/skidoo|quad|kfz/.test(JSON.stringify(b)); }, vorher), 'Spielstand unverändert');
   };
   try { await Promise.all([pruefen(), spiel()]); } catch (e) { ok(false, 'Ablauf', e.message.slice(0, 300)); } finally { await browser.close(); server.stop(); }

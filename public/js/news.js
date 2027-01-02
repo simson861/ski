@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.38.0', items: [
+    '🚶 Absteigen und loslaufen: Mit E oder dem Knopf „Absteigen“ steigst du vom Skidoo oder Quad und gehst zu Fuß weiter, mit Umschalt rennst du, mit der Leertaste springst du. Am Fahrzeug steigst du wieder auf',
+    '🪑 An der Ruine Maria Hilf stehen jetzt normale Bänke statt der seltsamen Balken',
+    '🪞 Die Rückspiegel des Quads sind wieder schlichtes Spiegelglas, ohne das aufgemalte Straßenbild',
+  ] },
   { v: '3.37.0', items: [
     '🛞 Fahren mit Skidoo und Quad läuft am PC im Ort flüssiger: Was hinter Häusern und Hecken ohnehin nicht zu sehen ist, wird nicht mehr gezeichnet. Am Bild ändert sich nichts',
   ] },

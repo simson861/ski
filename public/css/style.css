@@ -738,3 +738,4 @@ body.viewing #foodleg { margin-bottom: 58px; } /* über der Leiste „Skigebiet 
 #ridebar .rd-blick span { font-size: 13px; }
 .lbl.fahrt { cursor: pointer; }
 @media (max-width: 480px) { #ridebar .rd-blick span { display: none; } }
+body.fuss #ridebar .rd-tilt { display: none; } /* zu Fuß wird nicht mit Neigen gelenkt */

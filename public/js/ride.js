@@ -339,6 +339,7 @@ const Ride = {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.code === 'KeyV') { if (down && !e.repeat) this.toggleView(); e.preventDefault(); return; }
     if (e.code === 'KeyR') { if (down && !e.repeat) this.again(); e.preventDefault(); return; }
+    if (this.r && this.r.kfz && (e.code === 'KeyE' || e.code.startsWith('Shift'))) { e.preventDefault(); if (e.code === 'KeyE') { if (down && !e.repeat) Lauf.um(); } else if (down) this.keys.add(e.code); else this.keys.delete(e.code); return; } // auf- und absteigen, rennen
     const a = RIDE_KEYS[e.code];
     if (!a) return;
     e.preventDefault();

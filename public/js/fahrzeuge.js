@@ -217,7 +217,27 @@ function fzArm(S, H, v, o, u) {
   const c = clamp((A * A + d * d - C * C) / (2 * A * d), -1, 1); K.set(0.62 * v, -0.72, -0.32).addScaledVector(D, -K.dot(D)).normalize(); E.copy(S).addScaledVector(D, A * c).addScaledVector(K, A * Math.sqrt(1 - c * c));
   for (const [t, p, q, l] of [[o, S, E, a], [u, E, H, b]]) { Y.copy(q).sub(p); const L = Y.length(); Y.normalize(); Z.copy(K).addScaledVector(Y, -K.dot(Y)).normalize(); X.crossVectors(Y, Z); t.position.copy(p); t.quaternion.setFromRotationMatrix(FZ_M.makeBasis(X, Y, Z)); t.scale.set(1, L / l, 1); }
 }
-const fzPerson = (art) => ({ arme: fzHaende(art), fahrer: fzRumpf(art), kopf: fzKopf(art), beine: fzBeine(art), oberarm: fzOberarm(art), unterarm: fzUnterarm(art) });
+// Zu Fuß (laufen.js): [Becken, Oberschenkel, Unterschenkel, Stiefel, Hand], je vom oberen Gelenk bei 0 nach unten (−y), die Hand nach +y wie der
+// Unterarm; links gebaut, rechts gespiegelt. FZ_BEIN: Länge Oberschenkel, Unterschenkel, Höhe des Knöchels
+const FZ_BEIN = [0.43, 0.42, 0.095];
+function fzGehen(art) {
+  const q = FZ_MENSCH[art], HO = q.hose, SW = 0x17191c, HG = 0x3a3e45, RE = 0xe4e8ea, HS = 0x1b1d21, [A, L, K] = FZ_BEIN, be = new GB(), os = new GB(), us = new GB(), st = new GB(), ha = new GB();
+  fzForm(be, [[0, -0.1, -0.008, 0.15, 0.118], [0, -0.03, -0.012, 0.172, 0.135], [0, 0.05, -0.004, 0.168, 0.13], [0, 0.11, 0, 0.158, 0.122]], { ts: 9, seg: 20, eck: 2.5, rund: 0.4, falte: (t, w) => fzFalte(t, w, 0.3, 0.3, 0.004, 0, 40, 2), farbe: () => [HO, 0] });
+  fzForm(os, [[0, 0.05, 0, 0.078, 0.09], [0.004, -0.06, 0.004, 0.092, 0.1], [0.002, -A * 0.55, 0.006, 0.082, 0.088], [0, -A * 0.9, 0.002, 0.071, 0.075], [0, -A - 0.01, 0, 0.068, 0.071]], { ts: 18, seg: 16, falte: (t, w) => fzFalte(t, w, 0.16, 0.16, 0.005, 0, 50, 2) + fzFalte(t, w, 0.92, 0.12, 0.005, Math.PI, 56, 1.5), farbe: (t, w) => [Math.sin(w) > 0.9 && t > 0.2 && t < 0.88 ? q.jacke : HO, 0] });
+  for (const [r, d, f] of [[0.06, 0.03, HG], [0.046, 0.044, SW]]) os.round(new THREE.SphereGeometry(r, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), f, new THREE.Matrix4().compose(new THREE.Vector3(0, -A + 0.01, d), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0.1, 1).normalize()), new THREE.Vector3(1, 0.72, 1.15))); // Knieschoner
+  fzForm(us, [[0, 0.02, 0, 0.066, 0.068], [0.002, -L * 0.25, -0.012, 0.07, 0.076], [0, -L * 0.6, -0.008, 0.066, 0.072], [0, -L * 0.72, -0.004, 0.07, 0.076]], { ts: fzRinge(16, 0.55, 0.64), seg: 16, falte: (t, w) => fzFalte(t, w, 0.1, 0.12, 0.005, Math.PI, 60, 1.5) + fzFalte(t, w, 0.9, 0.18, 0.007, 1, 44, 2), farbe: (t) => [t > 0.55 && t < 0.64 ? RE : HO, 0] });
+  // Schaft des Stiefels gehört zum Unterschenkel, Fuß und Sohle drehen um den Knöchel
+  fzForm(us, [[0, -L + 0.01, 0, 0.049, 0.059], [0, -L * 0.82, -0.004, 0.052, 0.062], [0, -L * 0.62, -0.006, 0.064, 0.071]], { ts: fzRinge(10, 0.88), seg: 16, rund: 0.3, falte: (t) => (t > 0.88 ? 0.004 : 0.002 * Math.sin(t * 30)), farbe: (t) => [t > 0.88 ? HG : SW, 0] });
+  for (const y of [0.9, 0.78, 0.67]) us.tube(Array.from({ length: 9 }, (_, i) => { const w = -0.8 + i * 0.4, r = 0.058 + (0.9 - y) * 0.06; return [Math.sin(w) * r * 0.9, -L * y, Math.cos(w) * (r + 0.008) - 0.003]; }), 0.0065, HG, 6);
+  fzForm(st, [[0, -0.036, -0.062, 0.042, 0.046], [0, -0.016, -0.004, 0.05, 0.062], [0.003, -0.036, 0.085, 0.05, 0.043], [0.005, -0.048, 0.155, 0.047, 0.033], [0.004, -0.052, 0.19, 0.036, 0.026]], { ts: 12, seg: 14, eck: 2.5, farbe: (t) => [t > 0.84 ? HG : SW, 0] });
+  for (const [z, l, w] of [[0.115, 0.17, 0.103], [-0.055, 0.09, 0.092]]) st.rbox(w, 0.026, l, 0.003, -K, z, 0x0e0f11, 0.008); st.rbox(0.088, 0.016, 0.12, 0, -K + 0.012, 0.03, 0x0e0f11, 0.004);
+  // Hand im Handschuh, locker gekrümmt
+  fzForm(ha, [[0, -0.05, 0, 0.044, 0.046], [0, -0.015, 0, 0.036, 0.036], [0, 0.03, 0, 0.027, 0.042], [0, 0.075, 0.002, 0.026, 0.046], [-0.003, 0.1, 0.002, 0.02, 0.043]], { ts: fzRinge(10, 0.2, 0.34), seg: 14, eck: 2.5, rund: 0.4, farbe: (t) => [t > 0.2 && t < 0.34 ? 0x30343a : HS, 0] });
+  for (let k = 0; k < 4; k++) { const z = (k - 1.5) * 0.022, l = [0.9, 1, 0.97, 0.82][k]; ha.tube(fzBogen([[-0.003, 0.085, z], [-0.006, 0.115 * l + 0.008, z], [-0.022, 0.145 * l, z], [-0.042, 0.152 * l, z]], 2), 0.0115, HS, 7); }
+  ha.tube(fzBogen([[0, 0.025, 0.03], [-0.012, 0.055, 0.052], [-0.024, 0.088, 0.054]], 2), 0.0125, HS, 7); ha.rbox(0.012, 0.05, 0.05, 0.025, 0.05, 0, q.jacke, 0.004);
+  return [be, os, us, st, ha].map((b) => b.build());
+}
+const fzPerson = (art) => ({ gehen: fzGehen(art), arme: fzHaende(art), fahrer: fzRumpf(art), kopf: fzKopf(art), beine: fzBeine(art), oberarm: fzOberarm(art), unterarm: fzUnterarm(art) });
 
 // ---------- Skidoo ----------
 function makeSkidoo() {
@@ -373,19 +393,9 @@ function makeQuad() {
   fzPaar((v) => {
     const P = [[0.14, 0.03], [0.24, 0.075], [0.36, 0.085], [0.47, 0.04], [0.5, -0.05]].map(([x, z]) => [[x, 0.07, z], [x + 0.005, 0.11, z + 0.03], [x, 0.19, z + 0.02], [x - 0.01, 0.215, z - 0.005]].map((p) => [p[0] * v, p[1], p[2]])); fzHaut(H, P, (j) => (j === 2 ? [0x33373b, 0] : [SW, 0]), (i) => [P[i][0][0], 0.14, P[i][0][2] - 0.3], false); H.tube([[0.25 * v, 0.14, 0], [0.26 * v, 0.14, 0.085]], 0.009, SW, 6);
     H.tube(fzBogen([[0.25 * v, 0.14, -0.02], [0.3 * v, 0.24, 0.02], [0.37 * v, 0.36, 0.03]], 4), 0.007, SW, 6);
-    const m = H.mat(0.4 * v, 0.415, 0.03, 0.12 * v, 0, -0.5 * v), sp = (r, d, f, mt) => H.mt(mt).round(new THREE.SphereGeometry(r, 14, 10), f, m.clone().multiply(new THREE.Matrix4().makeScale(0.72, 1.2, 0.3)).multiply(new THREE.Matrix4().makeTranslation(0, 0, d))); sp(0.072, 0, SW, 0); fzSpiegel(H, m);
+    const m = H.mat(0.4 * v, 0.415, 0.03, 0.12 * v, 0, -0.5 * v), sp = (r, d, f, mt) => H.mt(mt).round(new THREE.SphereGeometry(r, 14, 10), f, m.clone().multiply(new THREE.Matrix4().makeScale(0.72, 1.2, 0.3)).multiply(new THREE.Matrix4().makeTranslation(0, 0, d))); sp(0.072, 0, SW, 0); sp(0.064, -0.05, 0x8fa4b4, MT.AUTOGLAS); H.mt(0);
   });
   return { fest: B.build(), lenker: H.build(), rad: [fzRad(0.2), fzRad(0.25)], ...fzPerson('quad') };
-}
-// Spiegelbild im Rückspiegel, gemalt in Streifen: Himmel, Waldrand, Wiese und die Straße hinter einem (eine zweite Ansicht der Szene kostete zu viel)
-function fzSpiegel(B, m) {
-  const n = 22, rx = 0.049, ry = 0.08, z = -0.0225, P = (x, y) => new THREE.Vector3(x * rx, y * ry, z).applyMatrix4(m).toArray(), F = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
-  for (let j = 0; j < n; j++) {
-    const y0 = -1 + 2 * j / n, y1 = y0 + 2 / n, y = (y0 + y1) / 2, w0 = Math.sqrt(Math.max(0, 1 - y0 * y0)), w1 = Math.sqrt(Math.max(0, 1 - y1 * y1)), H = 0.08, S = [];
-    const str = (q) => Math.max(0, (H - q) * 0.62), teil = (a0, b0, a1, b1, c) => { a0 = clamp(a0, -w0, w0); b0 = clamp(b0, -w0, w0); a1 = clamp(a1, -w1, w1); b1 = clamp(b1, -w1, w1); if (b0 - a0 < 1e-4 && b1 - a1 < 1e-4) return; const Q = [...P(b0, y0), ...P(a0, y0), ...P(a1, y1), ...P(b1, y1)]; _col.set(c); B.eck(Q, 0, 3, 6); B.eck(Q, 0, 6, 9); };
-    if (y > H) { const c = F(0xdfe9ef, 0x8db4dc, (y - H) / 0.9), L = [-1, -0.62, -0.3, 0.12, 0.45, 0.78, 1], W = [0.42, 0.3, 0.2, 0.17, 0.26, 0.36]; for (let i = 0; i < 6; i++) teil(L[i], L[i + 1], L[i], L[i + 1], y < H + W[i] ? (i % 2 ? 0x3a5a2c : 0x446634) : c); continue; }
-    const a = str(y0), b = str(y1), g = F(0x6f8f45, 0x55752f, (H - y) / 1.1); teil(-1, -a, -1, -b, g); teil(a, 1, b, 1, g); const l = y < -0.1 && Math.floor((y + 1) * 5) % 2 ? 0.05 : 0; teil(-a, -a * l, -b, -b * l, 0x84848a); teil(a * l, a, b * l, b, 0x84848a); if (l) teil(-a * l, a * l, -b * l, b * l, 0xe8e8e4);
-  }
 }
 // Rad mit grobem Stollenprofil und Leichtmetallfelge (Achse entlang x, Nullpunkt in der Nabe, Außenseite +x)
 function fzRad(b) {
