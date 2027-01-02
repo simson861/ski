@@ -905,6 +905,9 @@ function buildLiftChain(G, plan, editOf) {
   return ls;
 }
 
+// Einebnung für etwas neu Gebautes, auf Zentimeter gerundet wie im Spielstand (serialize): Sonst kann nach dem Laden ein Geländepunkt am Rand
+// der Fläche auf die andere Seite fallen, und das Gelände sieht dort anders aus als beim Bauen
+const levelOp = (o) => { for (const k of ['x', 'z', 'w', 'd', 'rot']) o[k] = Math.round(o[k] * 100) / 100; return o; };
 function buildLift(G, plan, editOf) {
   let l = editOf;
   if (!l) {
@@ -922,7 +925,7 @@ function buildLift(G, plan, editOf) {
   if (editOf && editOf.type !== plan.type) l.age = 0; // neue Bahn (Modernisierung): kein Verschleiß
   const def = LIFTS[l.type];
   for (const s of liftStations(l)) {
-    const op = { x: s.x, z: s.z, w: s.w, d: s.d, rot: s.rot, pad: 6 };
+    const op = levelOp({ x: s.x, z: s.z, w: s.w, d: s.d, rot: s.rot, pad: 6 });
     applyLevel(G, op, true); G.levels.push(op); felsSync(G);
     for (const t of treesInRect(G, s.x, s.z, s.w, s.d, s.rot, 4)) cutTree(G, t);
     refreshLiftsNear(G, s.x, s.z, s.w); // eingeebnetes Gelände unter anderen Liften
@@ -1365,7 +1368,7 @@ function placeBuilding(G, plan, moveOf) {
   const small = def.w <= 6 || def.course || def.fly; // Rennstrecke und Startrampe folgen dem Hang, nichts einebnen
   if (def.course) b.course = 1;
   if (!small) {
-    const op = { x: b.x, z: b.z, w: def.w, d: def.d, rot: b.rot, pad: 8, cut: 1 };
+    const op = levelOp({ x: b.x, z: b.z, w: def.w, d: def.d, rot: b.rot, pad: 8, cut: 1 });
     applyLevel(G, op, true); G.levels.push(op); felsSync(G);
     // Bäume, wo das Gelände abgetragen wurde, fallen mit (sie stünden sonst in der Böschung, scene.js cutFor)
     if (G.H0) for (const k of treesInRect(G, b.x, b.z, def.w + CELL * 5, def.d + CELL * 5, b.rot, 0)) {
@@ -1456,7 +1459,7 @@ function placeZip(G, plan, moveOf) {
   const from = moveOf ? bFoot(moveOf) : [];
   Object.assign(b, { x: plan.x, z: plan.z, rot: plan.rot, ex: plan.ex, ez: plan.ez });
   // zwei kleine Einebnungen unter den Plattformen (nur abtragen, wie bei Gebäuden)
-  for (const f of bFoot(b)) { const op = { x: f.x, z: f.z, w: def.w, d: def.d, rot: b.rot, pad: 4, cut: 1 }; applyLevel(G, op, true); G.levels.push(op); }
+  for (const f of bFoot(b)) { const op = levelOp({ x: f.x, z: f.z, w: def.w, d: def.d, rot: b.rot, pad: 4, cut: 1 }); applyLevel(G, op, true); G.levels.push(op); }
   felsSync(G);
   b.y = buildingGround(G, b); b.ey = buildingGround(G, { x: b.ex, z: b.ez });
   for (const t of plan.trees) cutTree(G, t);

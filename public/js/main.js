@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.36.0';
+const GAME_VERSION = '3.36.1';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 // Auto-Grafik (Game.autoQuality): erst nach UP_WAIT Sekunden ruckelfreiem Lauf eine Stufe hinauf; misslingt der Versuch, der
@@ -360,7 +360,8 @@ const Game = {
     $('#s-sound').onclick = () => { Sound.toggle(); snd(); UI.updateSoundBtn(); };
     snd();
   },
-  // Gebietsauswahl: fiktiver Berg oder echtes Skigebiet
+  // Gebietsauswahl: echte Skigebiete. Der Fantasieberg (map = null) steht seit 3.36.1 nicht mehr zur Wahl; Spielstände darauf laufen weiter,
+  // und Startbildschirm und Benchmark nutzen ihn
   async pickArea(mode) {
     $('#s-main').hidden = true; $('#s-area').hidden = false;
     const land = mode === 'land', so = $('#s-season'); // Landschaft prüfen (land.js): statt der Zubringer wählt man die Jahreszeit
@@ -370,8 +371,7 @@ const Game = {
     list.innerHTML = '<p class="muted small">Gebiete werden geladen …</p>';
     const maps = await Maps.list();
     const km = (m) => String(Math.round(m / 100) / 10).replace('.', ',');
-    const items = [{ id: null, icon: '🏔️', name: 'Fantasieberg', sub: 'Erfundenes Tal mit See und Dorf', meta: 'Klassisch · 6,4 × 6,4 km' }]
-      .concat(maps.map((m) => ({ id: m.id, icon: m.hmax > 2000 ? '🗻' : '🌲', name: m.name, sub: m.sub, meta: fmtNum(m.hmin) + '–' + fmtNum(m.hmax) + ' m · ' + km(m.world) + ' × ' + km(m.world) + ' km · echte Karte' })));
+    const items = maps.map((m) => ({ id: m.id, icon: m.hmax > 2000 ? '🗻' : '🌲', name: m.name, sub: m.sub, meta: fmtNum(m.hmin) + '–' + fmtNum(m.hmax) + ' m · ' + km(m.world) + ' × ' + km(m.world) + ' km · echte Karte' }));
     list.innerHTML = '';
     for (const it of items) {
       const b = el('button', 'area');
@@ -385,7 +385,7 @@ const Game = {
       };
       list.appendChild(b);
     }
-    if (!maps.length) list.insertAdjacentHTML('beforeend', '<p class="muted small">Echte Gebiete sind gerade nicht erreichbar (offline?).</p>');
+    if (!maps.length) list.insertAdjacentHTML('beforeend', '<p class="muted small">Die Gebiete sind gerade nicht erreichbar. Bist du online?</p>');
     $('#s-feed-row').hidden = land || !maps.length;
   },
   // frac (0…1): Fortschrittsbalken unter dem Text; ohne Angabe nur der Kreisel

@@ -245,17 +245,31 @@ function gartenZug(S, P, st, f) {
     for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = lerp(a[0], b[0], t), z = lerp(a[1], b[1], t); if (S.ortFrei && !S.ortFrei(x, z)) { nr++; continue; } f(x, z, ry, l / n, S.groundH(x, z), nr++); }
   }
 }
+// Anteil Fahrbahn um (x, z), 0…1: geglättet über die halben Meter der Bodenkarte, damit die Schnittkante der Gartenflächen glatt läuft wie der Randstein
+function gartenFahrbahn(x, z) { let n = 0; for (const a of [-0.45, 0, 0.45]) for (const b of [-0.45, 0, 0.45]) { const k = Maps.bodenAt(CURMAP, x + a, z + b); if (k === 1 || (!k && Maps.onRoad(CURMAP, x + a, z + b, -0.2))) n++; } return n / 9; }
 const GARTEN_BAU = {
-  // auf das Gelände gelegte Fläche: Umriss an einem Meterraster zerschnitten, damit sie jeder Mulde folgt
+  // auf das Gelände gelegte Fläche: Umriss an einem Meterraster zerschnitten, damit sie jeder Mulde folgt. Was auf der Fahrbahn läge, fällt weg:
+  // Die Umrisse sind von Fotos abgelesen und reichen oft über die Straßenkante (gartenFahrbahn)
   belag(k, S, [art, P]) {
     const [c, mu, lift, rand] = GARTEN_BELAG[art], B = k.F, m = MT[mu], X = P.map((p) => p[0]), Z = P.map((p) => p[1]), st = 1, V = (p) => gartenEcke(B, [p[0], S.groundH(p[0], p[1]) + lift, p[1]], [0, 1, 0], c, m);
     const schnitt = (Q, ax, g, s) => { const r = []; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], da = (a[ax] - g) * s, db = (b[ax] - g) * s; if (da >= 0) r.push(a); if ((da > 0 && db < 0) || (da < 0 && db > 0)) { const t = da / (da - db); r.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]); } } return r; };
-    const T = THREE.ShapeUtils.triangulateShape(P.map((p) => new THREE.Vector2(p[0], p[1])), []);
+    const T = THREE.ShapeUtils.triangulateShape(P.map((p) => new THREE.Vector2(p[0], p[1])), []), merk = new Map();
+    const fb = (x, z) => { const h = Math.round(x * 2) * 65536 + Math.round(z * 2); let v = merk.get(h); if (v === undefined) merk.set(h, (v = gartenFahrbahn(x, z))); return v; };
+    const malen = (Q) => { const o = (Q[1][0] - Q[0][0]) * (Q[2][1] - Q[0][1]) - (Q[1][1] - Q[0][1]) * (Q[2][0] - Q[0][0]) > 0; for (let q = 1; q < Q.length - 1; q++) { V(Q[0]); V(Q[o ? q + 1 : q]); V(Q[o ? q : q + 1]); } };
+    const stueck = (Q, x, z) => {
+      const F = [fb(x, z), fb(x + 1, z), fb(x, z + 1), fb(x + 1, z + 1), fb(x + 0.5, z + 0.5)]; if (F.every((f) => f < 0.5)) { malen(Q); return; } if (F.every((f) => f > 0.99)) return;
+      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { // an der Kante in halben Metern, dort auf der Linie mit halbem Anteil geschnitten
+        const u = x + a / 2, v = z + b / 2, q = schnitt(schnitt(schnitt(schnitt(Q, 0, u, 1), 0, u + 0.5, -1), 1, v, 1), 1, v + 0.5, -1); if (q.length < 3) continue;
+        const f = [fb(u, v), fb(u + 0.5, v), fb(u, v + 0.5), fb(u + 0.5, v + 0.5)], g = (p) => { const c = (p[0] - u) * 2, d = (p[1] - v) * 2; return 0.5 - ((f[0] * (1 - c) + f[1] * c) * (1 - d) + (f[2] * (1 - c) + f[3] * c) * d); }, r = [];
+        for (let i = 0; i < q.length; i++) { const A = q[i], B2 = q[(i + 1) % q.length], da = g(A), db = g(B2); if (da >= 0) r.push(A); if ((da > 0 && db < 0) || (da < 0 && db > 0)) { const t = da / (da - db); r.push([lerp(A[0], B2[0], t), lerp(A[1], B2[1], t)]); } }
+        if (r.length > 2) malen(r);
+      }
+    };
     for (const t of T) {
       const D = t.map((i) => P[i]), x0 = Math.floor(Math.min(...D.map((p) => p[0])) / st), x1 = Math.max(...D.map((p) => p[0])), z0 = Math.floor(Math.min(...D.map((p) => p[1])) / st), z1 = Math.max(...D.map((p) => p[1]));
-      for (let i = x0; i * st < x1; i++) { const A = schnitt(schnitt(D, 0, i * st, 1), 0, (i + 1) * st, -1); if (A.length < 3) continue; for (let j = z0; j * st < z1; j++) { const Q = schnitt(schnitt(A, 1, j * st, 1), 1, (j + 1) * st, -1); if (Q.length < 3 || (S.ortFrei && !S.ortFrei(Q[0][0], Q[0][1]))) continue; const o = (Q[1][0] - Q[0][0]) * (Q[2][1] - Q[0][1]) - (Q[1][1] - Q[0][1]) * (Q[2][0] - Q[0][0]) > 0; for (let q = 1; q < Q.length - 1; q++) { V(Q[0]); V(Q[o ? q + 1 : q]); V(Q[o ? q : q + 1]); } } }
+      for (let i = x0; i * st < x1; i++) { const A = schnitt(schnitt(D, 0, i * st, 1), 0, (i + 1) * st, -1); if (A.length < 3) continue; for (let j = z0; j * st < z1; j++) { const Q = schnitt(schnitt(A, 1, j * st, 1), 1, (j + 1) * st, -1); if (Q.length < 3 || (S.ortFrei && !S.ortFrei(Q[0][0], Q[0][1]))) continue; stueck(Q, i * st, j * st); } }
     }
-    if (rand) gartenZug(S, [...P, P[0]], 1.2, (x, z, ry, l, y) => { k.an(x, y, z, ry); k.bx(l, 0.2, 0.09, 0, -0.08, 0, rand); });
+    if (rand) gartenZug(S, [...P, P[0]], 1.2, (x, z, ry, l, y) => { if (gartenFahrbahn(x, z) > 0.3) return; k.an(x, y, z, ry); k.bx(l, 0.2, 0.09, 0, -0.08, 0, rand); });
   },
   mauer(k, S, [art, h, P, farbe]) {
     if (art === 's') { // Bruchstein: unregelmäßige Steine in Lagen, oben Abdeckplatten

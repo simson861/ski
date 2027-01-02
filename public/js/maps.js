@@ -1,6 +1,8 @@
 'use strict';
 // Echte Gebiete: Kartendaten laden und aufbereiten (Höhen, Wald, Wasser, Tal, Gebäude, Straßen, Lifte)
 
+// Straßen im feinen Gelände (Maps.strEben): Querneigung, Anteil des Einschnitts bis zur Talseite, höchstens so viele Meter tiefer als die Mitte
+const EBEN = { quer: 0.02, tief: 0.85, max: 2.5 };
 const Maps = {
   index: null, cache: {},
   async list() {
@@ -159,6 +161,8 @@ const Maps = {
     for (const w of this.strNetz(M).W) if (w.a < 3) {
       const X = []; let rest = 0; for (let i = 0; i < w.q.length - 1; i++) { const [a, b] = [w.q[i], w.q[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); for (; rest < l; rest += 5) X.push([lerp(a[0], b[0], rest / l), lerp(a[1], b[1], rest / l)]); rest -= l; }
       const Y = X.map(([x, z]) => this.hAt(M, x, z)), feld = ([x, z]) => { const i = Math.floor(x / cs), j = Math.floor(z / cs), k = j * nc + i; if (i < 2 || j < 2 || i >= nc - 2 || j >= nc - 2 || r[k] > 4 || auf.get(k) >= 8) return; auf.set(k, 8); };
+      // quer zum Hang: Dort schneidet strEben die Straße ins Gelände ein, das geht nur mit feinen Punkten (sonst bliebe ein Damm, strBank)
+      X.forEach((p, i) => { const a = X[Math.max(0, i - 1)], b = X[Math.min(X.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * (w.hw + 2), nz = (b[0] - a[0]) / l * (w.hw + 2), q = Math.abs(this.hAt(M, p[0] + nx, p[1] + nz) - this.hAt(M, p[0] - nx, p[1] - nz)) / (2 * w.hw + 4); if (q > (w.a ? 0.08 : 0.14)) { feld(p); feld([p[0] + nx, p[1] + nz]); feld([p[0] - nx, p[1] - nz]); } });
       X.forEach((p, i) => { if (r[Math.floor(p[1] / cs) * nc + Math.floor(p[0] / cs)] === 4) feld(p); let m = 0, n = 0; for (let k = -3; k <= 3; k++) { const q = Math.min(i, X.length - 1 - i); if (Math.abs(k) <= q) { m += Y[i + k]; n++; } } if (Math.abs(Y[i] - m / n) > (w.a ? 0.25 : 0.32)) for (let k = Math.max(0, i - 4); k <= Math.min(X.length - 1, i + 4); k++) feld(X[k]); });
     }
     // ringsum mindestens ein grobes Feld: Nur dann lässt sich das Geländenetz an allen vier Ecken unter die Straße absenken (sag)
@@ -288,7 +292,9 @@ const Maps = {
           for (const q of T) { q.P = [0, 0, 0]; q.Y = [0, 0, 0]; for (let k = 0; k < 3; k++) { q.Y[k] = probe(q.x - q.dz * (k - 1) * q.hw, q.z + q.dx * (k - 1) * q.hw); q.P[k] = ix; } }
           const mittel = (A) => { // über die Enden hinaus punktgespiegelt: Dort bleibt die Höhe, und trotzdem wird bis zum Ende geglättet
             for (let t = 0; t < 2; t++) { const n = nT + 2 * m, a = A[0], b = A[nT - 1], C = new Float64Array(n + 1), B = new Float64Array(nT); for (let i = 0; i < n; i++) { const k = i - m; C[i + 1] = C[i] + (k < 0 ? 2 * a - A[Math.min(nT - 1, -k)] : k >= nT ? 2 * b - A[Math.max(0, 2 * nT - 2 - k)] : A[k]); } for (let i = 0; i < nT; i++) B[i] = (C[i + 2 * m + 1] - C[i]) / (2 * m + 1); A = B; } return A; };
-          const c = mittel(T.map((q) => (q.Y[0] + q.Y[1] + q.Y[2]) / 3)), gm = klasse ? 0.05 : 0.1, g = mittel(T.map((q) => clamp((q.Y[2] - q.Y[0]) / 2, -gm * q.hw, gm * q.hw))); // quer fast eben
+          // Am Hang liegt die Fahrbahn nicht auf halber Höhe, sondern fast auf der Höhe der Talseite: Sie ist in den Hang eingelassen statt aufgeschüttet
+          // (EBEN.tief; in den Orten nur gemittelt, dort stehen Häuser und Gärten daneben)
+          const c = mittel(T.map((q) => { const m = (q.Y[0] + q.Y[1] + q.Y[2]) / 3; return this.maskAt(M, M.built, q.x, q.z) ? m : m - Math.min(EBEN.max, Math.abs(q.Y[2] - q.Y[0]) / 2 * EBEN.tief); })), g = mittel(T.map((q) => clamp((q.Y[2] - q.Y[0]) / 2, -EBEN.quer * q.hw, EBEN.quer * q.hw))); // quer fast eben
           let d = 1e9; const rand = new Float64Array(nT).fill(1e9); for (let i = 0; i < nT; i++) { d = T[i].f ? d + 3 : 0; rand[i] = d; } d = 1e9; for (let i = nT - 1; i >= 0; i--) { d = T[i].f ? d + 3 : 0; rand[i] = Math.min(rand[i], d); }
           const soll = (p, Y, y, f) => { if (p >= 0) A.Z[p] = clamp(y - Y, -hub, hub) * f; }, ffs = T.map((q, i) => { const f = Math.min(1, rand[i] / 24); return f * f * (3 - 2 * f); });
           T.forEach((q, i) => {

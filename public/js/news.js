@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.36.1', items: [
+    '🏔️ Neue Spiele starten jetzt immer in einem echten Skigebiet: Der erfundene Fantasieberg steht nicht mehr zur Auswahl. Deine Spielstände darauf kannst du weiterspielen',
+    '🛣️ Straßen und Wege am Hang sind im Donautal jetzt ins Gelände eingelassen, statt auf einem Damm zu liegen',
+    '🏡 Hofflächen und Beete der Häuser in Fridingen ragen nicht mehr in die Fahrbahn',
+  ] },
   { v: '3.36.0', items: [
     '🛣️ Gerade Straßen verlaufen jetzt wirklich gerade: Knicke und Zickzack sind auf allen echten Karten geglättet, Kurven laufen in sauberen Bögen',
     '〰️ Im Donautal und in Fridingen sind die Buckel und Wellen auf Straßen und Feldwegen fast überall verschwunden. Das merkst du vor allem beim Fahren mit Skidoo und Quad',
