@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.39.1', items: [
+    '⛰️ Die Pistenraupe kommt jetzt auch die steilsten Pisten hoch, ohne zu rutschen',
+    '❄️ Hinter der Pistenraupe bleiben immer die Rillen vom Glättbrett. Mit F oder dem Knopf senkst du nur noch das Schild',
+    '🔊 Neuer Klang: ein großer Dieselmotor, der am Hang hörbar arbeitet, dazu rasselnde Ketten und die Fräse im Schnee',
+  ] },
   { v: '3.39.0', items: [
     '🚗 Einsteigen und losfahren: Zu Fuß kannst du in jedes geparkte Auto steigen (E oder „Einsteigen“), auch in die Urlauberautos auf der Straße. Aus der Nähe reicht ein Tipp auf den Wagen',
     '🛞 Kompaktwagen, Kombi, SUV und Van fahren sich verschieden, mit Innenraum, Lenkrad und Licht. Im Schnee wird es rutschig. Aussteigen kannst du überall, der Wagen bleibt dort stehen',

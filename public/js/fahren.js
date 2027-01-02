@@ -376,9 +376,9 @@ const Fahrt = {
     } else if (!r.luft) {
       const N = 1 / Math.sqrt(1 + r.sl * r.sl + r.sq * r.sq), gN = g * N, grenze = r.stopp ? 0 : 1;
       // Antrieb: unten raus begrenzt die Haftung, oben die Leistung
-      let a = r.rueck ? (u > -K.rueck ? -Math.min(2.4 + g * N * Math.max(0, -r.sl) + U.roll * gN, U.zug * gN) * r.bre : 0) : r.gas * grenze * Math.min(K.P / Math.max(Math.abs(u), 2.2), U.zug * gN, (K.zieh || 9) * g + g * Math.max(0, r.sl) * N);
+      let a = r.rueck ? (u > -K.rueck ? -Math.min(2.4 + g * N * Math.max(0, -r.sl) + U.roll * gN + (K.kette ? 0.6 : 0), U.zug * gN) * r.bre : 0) : r.gas * grenze * Math.min(K.P / Math.max(Math.abs(u), 2.2), U.zug * gN, (K.zieh || 9) * g + g * Math.max(0, r.sl) * N);
       const vm = K.vmax ? K.vmax * (r.werk ? K.arbeit : 1) : 0; if (vm && !r.rueck) a *= clamp((vm - u) * 1.5, 0, 1); a -= g * r.sl * N; // Kettenantrieb: fester Höchstwert, hält auch bergab
-      let br = U.roll * gN + (U.luft + K.luft) * u * u + (r.gas < 0.1 && !r.rueck ? K.mbr * Math.min(1, Math.abs(u) / 3) : 0) + (r.rueck ? 0 : r.bre * U.brems * gN) + r.hand * U.brems * 0.55 * gN + (r.stopp ? U.brems * gN : 0);
+      let br = U.roll * gN + (U.luft + K.luft) * u * u + (r.gas < 0.1 && !r.rueck ? K.mbr * Math.min(1, Math.abs(u) / 3) : 0) + (r.rueck ? 0 : r.bre * (K.kette ? Math.min(U.brems, 0.8) * gN + g * Math.max(0, -r.sl) * N : U.brems * gN)) + r.hand * U.brems * 0.55 * gN + (r.stopp ? U.brems * gN : 0);
       if (vm) { br += Math.max(0, Math.abs(u) - vm) * 4 + Math.abs(r.gier) * 0.5 + (r.werk ? 0.35 + 0.5 * (r.walze || 0) : 0); if (r.gas < 0.1 || Math.abs(u) > vm) br += g * Math.abs(r.sl) * N; br = Math.min(br, U.brems * gN); }
       if (Math.abs(u) < 0.5 && r.gas < 0.05 && !r.rueck) br = Math.max(br, U.zug * 0.85 * gN); // steht: Motor und Fliehkraftkupplung halten am Hang
       const u0 = u; u += a * dt; u = Math.sign(u) * Math.max(0, Math.abs(u) - br * dt); r.aL = (u - u0) / dt;
@@ -390,7 +390,7 @@ const Fahrt = {
       r.hakt = Math.abs(u) < 0.6 && (r.gas > 0.5 || r.rueck) ? (r.hakt || 0) + dt : 0; if (r.hakt > (K.hakt || 0) && Math.abs(r.steer) > 0.3) z = r.steer * 0.9 * (r.rueck ? -1 : 1); if (K.kette) z = r.steer * K.dreht * U.vorn * (1 - 0.35 * Math.min(1, Math.abs(u) / K.vmax)) * (r.werk ? 0.7 : 1) * (r.rueck && u < -0.2 ? -1 : 1); // hängt fest: das Heck herumsetzen, wie man es von Hand täte
       r.gier += (z - r.gier) * Math.min(1, dt * K.gier);
       // Kippen: Seitenkraft gegen Spurbreite
-      const ki = Math.abs(r.aF) * K.hs / gN; r.kipp = ki > 1 ? r.kipp + dt : Math.max(0, r.kipp - dt * 3); if (r.kipp > 0.4 || Math.abs(r.sq) > 1.25) { r.seite = r.aF > 0 ? -1 : 1; this.stuerzen(r, 'Umgekippt! Am Hang lieber gerade hinauf oder hinunter.'); }
+      const ki = Math.abs(r.aF) * K.hs / gN; r.kipp = ki > 1 ? r.kipp + dt : Math.max(0, r.kipp - dt * 3); if (r.kipp > 0.4 || Math.abs(r.sq) > (K.kette ? 1.9 : 1.25)) { r.seite = r.aF > 0 ? -1 : 1; this.stuerzen(r, 'Umgekippt! Am Hang lieber gerade hinauf oder hinunter.'); }
       r.vx = fx * u + rx * w; r.vz = fz * u + rz * w;
     } else { r.vy -= g * dt; r.aL = r.aF = 0; r.gier *= Math.exp(-dt * 0.8); r.nick += (clamp(Math.atan2(r.vy, Math.max(4, Math.abs(u))), -0.7, 0.6) * 0.6 - r.nick) * Math.min(1, dt * 1.6); r.luftT += dt; }
     const vx = r.x, vz = r.z, vh = r.h; r.h += r.gier * dt; r.x += r.vx * dt; r.z += r.vz * dt; r.u = u; r.w = w; r.v = Math.hypot(r.vx, r.vz); r.km += Math.abs(u) * dt; r.vmax = Math.max(r.vmax, r.v);
@@ -489,7 +489,8 @@ const Fahrt = {
       const f = k >= 1 ? 1 : Math.min(1, k * 4.5); C.x = v.x; C.y = k >= 1 ? v.y : C.y + (v.y - C.y) * Math.min(1, f * 1.5); C.z = v.z;
       C.yaw = r.h + r.blickX + clamp(r.gier * 0.14, -0.12, 0.12); C.nick += (r.nick * 0.85 + r.nickF * 0.5 - 0.1 - C.nick) * f; C.roll += ((r.roll * 0.75 + r.sturz * r.seite * 0.9) - r.steer * 0.05 * Math.min(1, r.v / 8) - C.roll) * f; C.blick = r.blickY; // der Fahrer lehnt sich in die Kurve
     } else {
-      const yaw0 = r.camH + r.blickX, hoch = 0.27 + r.blickY, zd = (6.1 + Math.min(r.v, 32) * 0.055) * (FAHR[r.kfz].zd || FAHR.s) * (S3.camera.aspect < 1 ? 1.35 : 1), ch = Math.cos(hoch), tx = r.x, ty = r.y + (FAHR[r.kfz].zielY || 1.25), tz = r.z, W = this.um.eck.filter((o) => o.hart && o.w > 5 && Math.hypot(o.x - tx, o.z - tz) < zd + (o.w + o.d) / 2);
+      const yaw0 = r.camH + r.blickX, hoch = 0.27 + r.blickY - (FAHR[r.kfz].kette ? clamp(r.nick, 0, 0.9) * 0.55 : 0), // bergauf tiefer: So sieht man Glättbrett und Rillen statt des Dachs
+         zd = (6.1 + Math.min(r.v, 32) * 0.055) * (FAHR[r.kfz].zd || FAHR.s) * (S3.camera.aspect < 1 ? 1.35 : 1), ch = Math.cos(hoch), tx = r.x, ty = r.y + (FAHR[r.kfz].zielY || 1.25), tz = r.z, W = this.um.eck.filter((o) => o.hart && o.w > 5 && Math.hypot(o.x - tx, o.z - tz) < zd + (o.w + o.d) / 2);
       C.d += (zd - C.d) * (k >= 1 ? 1 : k); const X = (t, y) => tx - Math.cos(y) * ch * t - Math.sin(y) * 1.15 * t / zd, Z = (t, y) => tz - Math.sin(y) * ch * t + Math.cos(y) * 1.15 * t / zd;
       const weit = (y) => { for (let t = 2; t < C.d; t += 0.5) { const x = X(t, y), z = Z(t, y); if (W.some((o) => pointInRect(o, x, z, 0.35))) return Math.max(2.2, t - 0.5); } return C.d; };
       // Wand im Rücken: zur freieren Seite schwenken (r.schw), erst dann näher heran und etwas höher
@@ -563,11 +564,12 @@ const Fahrt = {
     return (this.T = { ac, aus, tp, a, b, c, an: rau(420, 0.8, aus), roll: rau(700, 0.5, ac.destination), rut: rau(1500, 1.1, ac.destination), t: 0, still: true });
   },
   ton(r) {
-    if (!r || !Sound.on || !Sound.ctx || Sound.ctx.state !== 'running' || document.hidden) { const T = this.T; if (T && !T.still) { T.still = true; for (const q of [T.aus, T.an.g, T.roll.g, T.rut.g]) q.gain.setTargetAtTime(0, T.ac.currentTime, 0.08); } this.drehzahl(r); return; }
-    const T = this.tonBau(), K = FAHR[r.kfz], n = T.ac.currentTime; this.drehzahl(r); if (!T.still && n - T.t < 0.03) return; T.t = n; T.still = false; const f = r.rpm / 60 * K.dreh[2], x = (r.rpm - K.dreh[0]) / (K.dreh[1] - K.dreh[0]), last = r.gas, set = (p, v, t = 0.05) => p.setTargetAtTime(v, n, t);
-    set(T.a.frequency, f * 1.0); set(T.b.frequency, f * 0.5); set(T.c.frequency, f * 2.02); set(T.tp.frequency, 260 + 1500 * x * (0.5 + 0.5 * last)); set(T.aus.gain, (0.045 + 0.05 * x + 0.05 * last) * (r.fp ? 1 : 0.8) * (K.leise || 1)); set(T.an.g.gain, (0.25 * last * x + 0.03) * (K.leise || 1)); set(T.an.f.frequency, 300 + 900 * x);
+    if (!r || !Sound.on || !Sound.ctx || Sound.ctx.state !== 'running' || document.hidden) { const T = this.T; if (T && !T.still) { T.still = true; for (const q of [T.aus, T.an.g, T.roll.g, T.rut.g, ...(T.raupe ? [T.raupe.aus] : [])]) q.gain.setTargetAtTime(0, T.ac.currentTime, 0.08); } this.drehzahl(r); return; }
+    const T = this.tonBau(), K = FAHR[r.kfz], n = T.ac.currentTime; this.drehzahl(r); if (!T.still && n - T.t < 0.03) return; T.t = n; T.still = false; if (T.raupe || r.kfz === 'raupe') Raupe.ton(r, T, n); const f = r.rpm / 60 * K.dreh[2], x = (r.rpm - K.dreh[0]) / (K.dreh[1] - K.dreh[0]), last = r.gas, set = (p, v, t = 0.05) => p.setTargetAtTime(v, n, t);
+    set(T.a.frequency, f * 1.0); set(T.b.frequency, f * 0.5); set(T.c.frequency, f * 2.02); set(T.tp.frequency, 260 + 1500 * x * (0.5 + 0.5 * last)); const eigen = r.kfz === 'raupe' ? 0 : 1; set(T.aus.gain, eigen * (0.045 + 0.05 * x + 0.05 * last) * (r.fp ? 1 : 0.8) * (K.leise || 1)); set(T.an.g.gain, eigen * (0.25 * last * x + 0.03) * (K.leise || 1)); set(T.an.f.frequency, 300 + 900 * x);
     const boden = r.luft || r.fall > 0 ? 0 : 1, v = Math.min(1, r.v / 25); set(T.roll.g.gain, 0.05 * v * r.U.laut * boden); set(T.roll.f.frequency, 350 + 900 * v); set(T.rut.g.gain, boden * Math.min(1, Math.max(0, Math.abs(r.w) - 0.6) / 4 + (r.bre * Math.min(1, r.v / 8)) * 0.35) * (r.U.staub ? 0.05 : 0.04)); set(T.rut.f.frequency, r.grund === 'asphalt' ? 1900 : 900);
   },
-  drehzahl(r) { if (!r) return; const K = FAHR[r.kfz], [lo, hi] = K.dreh, v = clamp((Math.abs(r.u) + (K.kette ? Math.abs(r.gier) * 3 : 0)) / (K.vmax || 28), 0, 1), z = lo + (hi - lo) * clamp(r.gas * (0.62 + 0.38 * v) + (1 - r.gas) * v * 0.5 + (r.rueck ? 0.25 : 0) + (r.luft && r.gas > 0.3 ? 0.2 : 0), 0, 1); r.rpm = r.rpm ? r.rpm + (z - r.rpm) * 0.1 : lo; r.rpm += (Math.random() - 0.5) * 50; },
+  drehzahl(r) { if (!r) return; const K = FAHR[r.kfz], [lo, hi] = K.dreh, v = clamp((Math.abs(r.u) + (K.kette ? Math.abs(r.gier) * 3 : 0)) / (K.vmax || 28), 0, 1), z = lo + (hi - lo) * clamp(r.gas * (0.62 + 0.38 * v) + (1 - r.gas) * v * 0.5 + (r.rueck ? 0.25 : 0) + (r.luft && r.gas > 0.3 ? 0.2 : 0), 0, 1); r.rpm = r.rpm ? r.rpm + (z - r.rpm) * (K.kette ? 0.045 : 0.1) : lo; r.rpm += (Math.random() - 0.5) * (K.kette ? 3 : 50); // der große Diesel dreht träge und gleichmäßig
+   },
   knall(s) { if (s > 0.5) Sound.play('boom'); else if (Sound.on && s > 0.12) Sound.noise(0.18, 0.18 * s + 0.04, 320); },
 };
