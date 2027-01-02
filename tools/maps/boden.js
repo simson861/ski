@@ -396,4 +396,4 @@ if (!isMainThread && workerData && workerData.boden) {
     parentPort.postMessage({ r: { bx: j[0], bz: j[1], C, B: r.B.map(({ x, z, h, r, f }) => ({ x, z, h, r, f })), S: r.S, V: r.V } });
   });
 }
-Object.assign(module.exports, { umrechnen, nutzung, quellen, huelle, NUTZ, block, fuelle, abstand, mittel, flecken, K, ZELLE, KACHEL, BLOCK, NB, tif, inside });
+Object.assign(module.exports, { packe, umrechnen, nutzung, quellen, huelle, NUTZ, block, fuelle, abstand, mittel, flecken, K, ZELLE, KACHEL, BLOCK, NB, tif, inside });

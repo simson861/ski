@@ -40,8 +40,8 @@ Object.assign(S3, {
   klein() {
     if (this._klein) return this._klein;
     const map = this.leerTex(0), side = THREE.DoubleSide, M = (ohne, q) => [new THREE.Mesh(this.platzGeo(ohne), new THREE.MeshBasicMaterial({ transparent: true, ...q })), 0], L = (m) => [new THREE.Line(this.platzGeo(true), m), 0];
-    const deckend = this.platzGeo(true).clone(), spur = M(true, { side, vertexColors: true }); deckend.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12), 4)); spur[0].geometry = deckend;
-    return (this._klein = [spur, M(true, { map, side, fog: false }), M(true, { side }), M(true, { side, vertexColors: true }), M(false, {}), M(true, { map }), M(true, { map, fog: false }), M(true, { side, vertexColors: true, fog: false, toneMapped: false }),
+    const deckend = this.platzGeo(true).clone(), spur = M(true, { side, vertexColors: true }); deckend.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12), 4)); spur[0].geometry = deckend; const rillen = M(true, { map, side, vertexColors: true }); rillen[0].geometry = deckend; // Spur der Pistenraupe (raupe.js)
+    return (this._klein = [spur, rillen, M(true, { map, side, fog: false }), M(true, { side }), M(true, { side, vertexColors: true }), M(false, {}), M(true, { map }), M(true, { map, fog: false }), M(true, { side, vertexColors: true, fog: false, toneMapped: false }),
       M(false, { side, fog: false }), M(false, { map, fog: false, transparent: false }), L(new THREE.LineBasicMaterial()), L(new THREE.LineBasicMaterial({ transparent: true })), L(new THREE.LineDashedMaterial())]);
   },
   // Gelände-Material der Stufe als Platzhalter (terrMat: die Texturen zählen nur als „vorhanden“, der Inhalt nicht)

@@ -947,7 +947,7 @@ function makeBuilding(type, level = 1) {
       // Fässer, Reifenstapel und Schild neben dem Tor
       for (let k = 0; k < 3; k++) { B.cyl(0.32, 0.32, 0.95, 10, 7.9, 0, 5.0 - k * 0.75, [0x2f6a9a, 0xc8443a, 0x4a4a52][k]); B.cyl(0.33, 0.33, 0.06, 10, 7.9, 0.6, 5.0 - k * 0.75, 0x2b2b33); }
       B.cyl(0.05, 0.05, 1.6, 4, -6.6, 0, 4.4, PAL.metalD); B.box(0.6, 0.45, 0.05, -6.6, 1.5, 4.4, 0xf2c230);
-      addCat(B, 3, 0, 7.3, 0);
+      // die Pistenraupe vor dem Tor steht dort nur im Winter und lässt sich fahren (Fahrt.stellen)
       h = 7; break;
     }
     case 'flutlicht': {
@@ -1392,39 +1392,29 @@ function makeSite(r) {
   return B.build();
 }
 
-// Pistenraupe (Bug nach +z): Ketten mit Stegen und Laufrädern, Kabine, Räumschild, Fräse mit Glättbrett
+// Pistenraupe (Bug nach +z) in der einfachen Stufe: für die Ferne und an der Garage. Gleiche Maße wie das Nahmodell makeRaupe (fahrzeuge.js)
 let _catGeo = null;
 function catLocal() {
   if (_catGeo) return _catGeo;
-  const C = new GB(), red = 0xd6453a, redL = 0xe8574b, dk = 0x26282e, steel = 0xc9ced4;
-  for (const sx of [-1, 1]) {
-    const x = sx * 1.6;
-    C.ext([[-2.3, 0.28], [-2.05, 0.02], [2.0, 0.02], [2.35, 0.4], [2.2, 0.85], [1.9, 1.0], [-2.0, 1.0], [-2.3, 0.75]], 1.5, dk, 'x', x, 0, 0);
-    for (let k = 0; k < 11; k++) C.box(1.56, 0.07, 0.12, x, 1.0, -1.9 + k * 0.38, 0x4a4d55);
-    for (let k = 0; k < 5; k++) hcyl(C, 0.3, 0.1, x + sx * 0.73, 0.42, -1.7 + k * 0.85, 0x8f98a2, 'x', 10);
-  }
-  C.box(1.9, 0.7, 4.2, 0, 0.4, 0, 0x3a3d45);
-  // Aufbau mit Motorhaube, Kabine mit schräger Frontscheibe
-  C.ext([[-2.25, 1.05], [2.15, 1.05], [2.15, 1.55], [-0.1, 1.55], [-0.1, 2.15], [-1.6, 2.15], [-2.25, 1.7]], 3.2, red, 'x');
-  C.ext([[0, 1.55], [2.1, 1.55], [1.78, 3.25], [0, 3.25]], 2.5, 0x35485a, 'x');
-  C.box(2.7, 0.14, 2.0, 0, 3.25, 0.85, red); C.box(2.54, 1.7, 0.1, 0, 1.55, 0.95, redL); C.box(2.54, 0.5, 2.0, 0, 1.55, 1.02, redL);
+  const C = new GB(), red = 0xc8271f, dk = 0x1f2226, gr = 0x2f3338, glas = 0x33475a;
   for (const s of [-1, 1]) {
-    C.box(0.12, 1.7, 0.12, s * 1.22, 1.55, 0.04, redL); C.box(0.11, 1.73, 0.11, s * 1.22, 1.535, 1.94, redL, 0, -0.186);
-    C.box(0.35, 0.05, 0.05, s * 1.4, 2.75, 1.9, dk); C.box(0.08, 0.4, 0.25, s * 1.58, 2.4, 1.9, dk);
+    const x = s * 1.38;
+    C.ext([[-2.3, 0.5], [-1.5, 0.06], [1.4, 0.06], [2.2, 0.45], [2.15, 0.75], [1.85, 0.92], [-1.95, 0.99], [-2.3, 0.8]], 0.9, dk, 'x', x);
+    for (let k = 0; k < 10; k++) C.box(1.0, 0.06, 0.08, x, 0.92, -1.75 + k * 0.38, 0x9aa1a8);
+    for (let k = 0; k < 4; k++) hcyl(C, 0.3, 0.06, x + s * 0.45, 0.42, -1.13 + k * 0.75, 0x565c63, 'x', 8);
+    C.box(0.2, 0.6, 0.07, s * 1.42, 2.3, 1.86, dk); C.box(0.5, 0.05, 0.05, s * 1.27, 2.86, 1.83, dk);
+    C.box(0.14, 0.14, 1.0, s * 0.5, 0.56, 2.45, dk); C.box(0.14, 0.14, 0.95, s * 0.55, 0.42, -2.55, dk);
+    C.box(0.72, 0.95, 0.06, s * 1.86, 0.06, 3.16, gr, s * -0.48); // Seitenflügel
+    C.box(0.04, 0.4, 0.95, s * 1.18, 1.18, -1.85, dk);
   }
-  for (const x of [-0.9, -0.3, 0.3, 0.9]) C.box(0.22, 0.16, 0.14, x, 3.39, 1.7, 0xfff3c4);
-  C.cyl(0.1, 0.1, 0.18, 8, 0.9, 3.39, 0.25, 0xf29a1f);
-  C.box(2.4, 0.45, 0.06, 0, 1.15, -2.26, dk); C.box(1.6, 0.04, 0.9, 0, 2.15, -0.9, dk); C.cyl(0.09, 0.09, 1.1, 8, -1.2, 2.15, -0.5, 0x55595f);
-  C.box(3.22, 0.16, 1.5, 0, 1.25, -1.2, 0xf4f4f4);
-  // Räumschild (gewölbt) mit Seitenflügeln am Schubrahmen
-  C.ext([[2.75, 0.05], [3.05, 0.3], [3.12, 0.75], [3.02, 1.2], [2.8, 1.42], [2.72, 1.4], [2.92, 1.15], [3.0, 0.75], [2.94, 0.35], [2.7, 0.12]], 5.0, steel, 'x');
-  for (const s of [-1, 1]) { C.box(0.08, 1.3, 0.5, s * 2.5, 0.08, 2.85, steel); C.box(0.18, 0.18, 0.9, s * 0.9, 0.6, 2.4, dk); }
-  C.box(2.2, 0.3, 0.15, 0, 0.55, 2.72, dk); C.box(5.0, 0.08, 0.1, 0, 1.4, 2.76, red);
-  for (const s of [-1, 1]) C.tube([[s * 0.6, 0.8, 2.0], [s * 0.6, 1.05, 2.98]], 0.07, dk); // Hubarme zum Räumschild
-  // Fräse mit Glättbrett am Heck
-  for (const s of [-1, 1]) C.box(0.16, 0.16, 0.7, s * 1.0, 0.7, -2.5, dk);
-  hcyl(C, 0.34, 4.6, 0, 0.4, -2.75, 0xb8382e, 'x', 10);
-  C.box(4.7, 0.06, 0.6, 0, 0.1, -3.2, 0x2c2c34, 0, 0.14); C.box(4.7, 0.1, 0.08, 0, 0.16, -3.48, 0xf2c230);
+  C.box(1.9, 0.7, 4.3, 0, 0.4, -0.1, gr); C.box(2.5, 0.12, 2.4, 0, 1.06, -1.2, dk); C.box(1.75, 0.56, 0.86, 0, 1.14, -0.9, 0x24272b); C.box(0.8, 0.3, 0.42, 0.55, 1.18, -1.66, red);
+  // Kabine: rote Wanne, Glas, rotes Heckfeld, Dach
+  C.ext([[-0.42, 1.18], [1.98, 1.18], [2.13, 1.57], [-0.4, 1.57]], 2.3, red, 'x'); C.ext([[-0.3, 1.57], [2.1, 1.57], [1.72, 2.88], [-0.2, 2.88]], 2.1, glas, 'x');
+  for (const s of [-1, 1]) C.ext([[-0.4, 1.57], [0.28, 1.57], [-0.02, 2.88], [-0.3, 2.88]], 0.1, red, 'x', s * 1.06);
+  C.box(2.24, 0.14, 2.24, 0, 2.88, 0.73, red); for (const x of [-0.86, -0.5, 0.5, 0.86]) C.box(0.22, 0.13, 0.1, x, 2.97, 1.76, 0xfff3c4); C.cyl(0.07, 0.08, 0.17, 8, -0.82, 3.02, -0.05, 0xf29a1f); C.cyl(0.07, 0.07, 1.6, 8, -0.98, 1.1, -0.62, 0x8f969c);
+  // Räumschild, Fräse mit Glättbrett
+  C.ext([[3.13, 0.04], [2.98, 0.35], [2.98, 0.7], [3.12, 1.0], [3.06, 1.0], [2.92, 0.7], [2.92, 0.35], [3.05, 0.04]], 3.1, gr, 'x'); C.box(3.1, 0.24, 0.03, 0, 1.0, 3.1, dk); C.box(3.1, 0.1, 0.04, 0, 0.03, 3.13, 0xb4bac0); C.box(1.0, 0.2, 0.3, 0, 0.45, 2.8, dk);
+  C.ext([[-2.92, 0.2], [-2.96, 0.46], [-3.1, 0.6], [-3.3, 0.6], [-3.48, 0.48], [-3.56, 0.14]], 4.3, red, 'x'); C.box(4.3, 0.05, 0.8, 0, 0.1, -3.92, 0x24272b, 0, -0.16); C.box(4.3, 0.04, 0.08, 0, 0.58, -3.2, 0xf0c11e);
   return (_catGeo = C.build());
 }
 function addCat(B, x, y, z, ry) { B.merge(catLocal(), B.mat(x, y, z, ry)); }

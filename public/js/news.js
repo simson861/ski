@@ -3,6 +3,13 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.39.0', items: [
+    '🚗 Einsteigen und losfahren: Zu Fuß kannst du in jedes geparkte Auto steigen (E oder „Einsteigen“), auch in die Urlauberautos auf der Straße. Aus der Nähe reicht ein Tipp auf den Wagen',
+    '🛞 Kompaktwagen, Kombi, SUV und Van fahren sich verschieden, mit Innenraum, Lenkrad und Licht. Im Schnee wird es rutschig. Aussteigen kannst du überall, der Wagen bleibt dort stehen',
+    '🚜 Pistenraupe fahren: Im Winter steht vor jeder Pistenraupen-Garage eine Raupe bereit. Sie dreht auf der Stelle, klettert steile Hänge hinauf und hält dort von selbst',
+    '❄️ Mit F oder „Präparieren“ senkst du Schild und Fräse: Vor dem Schild türmt sich der Schnee, dahinter liegt frisch gerillte Piste. Auch die Raupen, die nachts arbeiten, sehen von Nahem viel genauer aus',
+    '🛣️ Gerade Straßenränder in den Orten: An geraden Strecken zacken die Bordsteine nicht mehr hin und her',
+  ] },
   { v: '3.38.0', items: [
     '🚶 Absteigen und loslaufen: Mit E oder dem Knopf „Absteigen“ steigst du vom Skidoo oder Quad und gehst zu Fuß weiter, mit Umschalt rennst du, mit der Leertaste springst du. Am Fahrzeug steigst du wieder auf',
     '🪑 An der Ruine Maria Hilf stehen jetzt normale Bänke statt der seltsamen Balken',

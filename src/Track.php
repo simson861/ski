@@ -90,7 +90,7 @@ final class Track
         ]],
         'funktion' => ['Sonderfunktion genutzt', [
             'name' => 'foto | foto_bild (Bild gespeichert) | fahren | fahren_ziel | fahren_ende | laufen (vom Fahrzeug abgestiegen) | bestenliste | gaestebuch | gastrokarte (Gastro-Ansicht geöffnet) | export | import',
-            'typ' => 'Weg- oder Pistentyp beim Selbstfahren, skidoo | quad beim Fahren mit dem Fahrzeug', 'sek' => 'Dauer in Echtsekunden (Selbstfahren)',
+            'typ' => 'Weg- oder Pistentyp beim Selbstfahren, skidoo | quad | raupe | kompakt | kombi | suv | van beim Fahren mit dem Fahrzeug', 'sek' => 'Dauer in Echtsekunden (Selbstfahren)',
         ]],
         'ui' => ['Zähler seit dem letzten Paket (höchstens eines je Minute)', [
             'reiter_<id>' => 'Menü-Reiter geöffnet (overview, finance, pisten, …)',

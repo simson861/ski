@@ -20,14 +20,12 @@ const Lauf = {
   um() {
     const r = Ride.r; if (!r || !r.kfz || r.fall > 0) return;
     if (!r.fuss) { r.ab = !r.ab; return; } // Fahrt.tick bremst und ruft dann ab()
-    if (Math.hypot(r.x - r.fuss.x, r.z - r.fuss.z) < LAUF.nah) { this.auf(r); return; }
-    let best = null, bd = LAUF.nah; for (const p of Fahrt.plaetze(Game.G)) { const g = p.key !== r.platz && Fahrt.parkt.get(p.key); if (!g) continue; const d = Math.hypot(g.position.x - r.fuss.x, g.position.z - r.fuss.z); if (d < bd) { bd = d; best = p; } }
-    if (best) Fahrt.start(best); else Fahrt.sagen('Geh näher an das ' + FAHR[r.kfz].name + ' heran, um aufzusteigen.', true);
+    const z = Wagen.naechstes(r); if (!z) Fahrt.sagen('Geh näher an ein Auto oder das ' + FAHR[r.kfz].name + ' heran, um einzusteigen.', true); else if (z.eigen) this.auf(r); else Wagen.nehmen(z);
   },
   ab(r) {
     r.ab = false; const c = Math.cos(r.h), n = Math.sin(r.h), y = r.y; let P = null; Fahrt.sammeln(r.x, r.z); r.vx = r.vz = r.u = r.w = r.v = r.gier = r.gas = r.bre = r.rueck = r.steer = 0;
     // links absteigen, sonst rechts, hinten oder vorn
-    for (const [a, b] of [[-0.3, -1.25], [-0.3, 1.25], [-2.3, 0], [-1.6, -1.5], [-1.6, 1.5], [2.3, 0]]) { const x = r.x + c * a - n * b, z = r.z + n * a + c * b; if (Math.abs(Fahrt.flaeche(x, z, y + 0.4) - y) < 0.9 && this.frei(r, x, z) && !Fahrt.untergrund({ x, z, y })[2]) { P = [x, z]; break; } }
+    const K = FAHR[r.kfz], se = K.breit + 0.6, la = K.lang[0] + 1; for (const [a, b] of [[-0.3, -se], [-0.3, se], [-la, 0], [-la * 0.7, -se - 0.25], [-la * 0.7, se + 0.25], [la, 0]]) { const x = r.x + c * a - n * b, z = r.z + n * a + c * b; if (Math.abs(Fahrt.flaeche(x, z, y + 0.4) - y) < 0.9 && this.frei(r, x, z) && !Fahrt.untergrund({ x, z, y })[2]) { P = [x, z]; break; } }
     if (!P) { Fahrt.sagen('Hier ist kein Platz zum Absteigen.', true); return; }
     Fahrt.zeichnen(r, 0); Fahrt.ton(null);
     r.fuss = { x: P[0], z: P[1], y: Fahrt.flaeche(P[0], P[1], y + 0.4), h: r.h, v: 0, vy: 0, luft: 0, ph: 0, beug: 0, dreh: 0, lauf: 0, heb: 0, km: 0, sl: 0, zeit: 0, camH: r.h + r.blickX };
@@ -49,7 +47,7 @@ const Lauf = {
     for (const o of U.rund) { const q = aus(x - o[0], z - o[1], R + o[2]); if (q) return q; }
     for (const o of U.lang) { if ((o[6] !== undefined && y <= o[6] - 1.6) || !nahSeg(x, z, o[0], o[1], o[2], o[3], R + o[4])) continue; const t = distSeg(x, z, o[0], o[1], o[2], o[3])[1], q = aus(x - lerp(o[0], o[2], t), z - lerp(o[1], o[3], t), R + o[4]); if (q) return q; }
     for (const L of [U.busch, U.laub]) for (const o of L) if (o[2] > 0.35) { const q = aus(x - o[0], z - o[1], R * 0.5 + o[2] * 0.7); if (q) return q; }
-    for (const arm of FAHR[r.kfz].stoss) { const q = aus(x - r.x - Math.cos(r.h) * arm, z - r.z - Math.sin(r.h) * arm, R + 0.5); if (q) return q; }
+    const ch = Math.cos(r.h), sh = Math.sin(r.h); for (const S of FAHR[r.kfz].stoss) { const [arm, quer, H] = S.length ? S : [S, 0, FAHR[r.kfz].breit], q = aus(x - r.x - ch * arm + sh * quer, z - r.z - sh * arm - ch * quer, R + H - 0.12); if (q) return q; }
     for (const a of S3.cars || []) if (a.wx !== undefined) { const q = aus(x - a.wx, z - a.wz, R + 1.2); if (q) return q; }
     return null;
   },
@@ -86,15 +84,15 @@ const Lauf = {
 
   // ---------- Person ----------
   aufbau(r) {
-    const m = Fahrt.modell(r.kfz), [be, os, us, st, ha] = m.gehen, grp = new THREE.Group(), rumpf = new THREE.Group(), N = (this.N = { grp, rumpf, art: r.kfz, root: S3.root }), K = (g, e) => { const n = Fahrt.netz(g, S3.matBody, e); n.frustumCulled = false; return n; };
-    grp.scale.setScalar(FAHR.s); grp.add(rumpf); K(m.fahrer, rumpf); N.kopf = new THREE.Group(); N.kopf.position.set(...fzGelenke(r.kfz).hals); rumpf.add(N.kopf); K(m.kopf, N.kopf); N.becken = K(be, grp);
+    const art = Fahrt.art(Game.G), m = Fahrt.modell(art), [be, os, us, st, ha] = m.gehen, grp = new THREE.Group(), rumpf = new THREE.Group(), N = (this.N = { grp, rumpf, art: Fahrt.art(Game.G), root: S3.root }), K = (g, e) => { const n = Fahrt.netz(g, S3.matBody, e); n.frustumCulled = false; return n; };
+    grp.scale.setScalar(FAHR.s); grp.add(rumpf); K(m.fahrer, rumpf); N.kopf = new THREE.Group(); N.kopf.position.set(...fzGelenke(art).hals); rumpf.add(N.kopf); K(m.kopf, N.kopf); N.becken = K(be, grp);
     N.ober = [1, -1].map(() => K(m.oberarm, grp)); N.unter = [1, -1].map(() => K(m.unterarm, grp)); N.hand = [1, -1].map((s) => { const q = K(ha, grp); q.scale.x = s; return q; });
     N.os = [1, -1].map((s) => { const q = K(os, grp); q.scale.x = s; return q; }); N.us = [1, -1].map((s) => { const q = K(us, grp); q.scale.x = s; return q; }); N.st = [1, -1].map((s) => { const q = K(st, grp); q.scale.x = s; return q; });
     grp.userData.bewegt = true; S3.root.add(grp); return N;
   },
   // Schritt: Der Fuß am Boden bleibt dort stehen (Standweg = Tempo × Standzeit), der andere schwingt nach vorn. Knie aus Hüfte und Knöchel gerechnet
   zeichnen(r, dt) {
-    let N = this.N; if (!r.fuss) { if (N) N.grp.visible = false; return; } if (!N || N.art !== r.kfz || N.root !== S3.root) { if (N) S3.drop(N.grp); N = this.aufbau(r); }
+    let N = this.N; if (!r.fuss) { if (N) N.grp.visible = false; return; } if (!N || N.art !== Fahrt.art(Game.G) || N.root !== S3.root) { if (N) S3.drop(N.grp); N = this.aufbau(r); }
     const w = r.fuss, [A, B, kn] = FZ_BEIN, s = FAHR.s; N.grp.visible = !r.fp; const v = Math.abs(w.v) / s, L = w.lauf, steht = lerp(0.6, 0.34, L), weg = Math.min(0.96, 0.42 + v * 0.27), alt = w.ph, gang = Math.min(1, v / 0.6);
     if (v > 0.05 && !w.luft) w.ph = (w.ph + Math.sign(w.v) * dt * v * steht / weg + 1) % 1; for (const q of [0, 0.5]) { const a = (alt + q) % 1, b = (w.ph + q) % 1; if (a > 0.7 && b < 0.3 && gang > 0.3) this.tritt(w, 0.7 + L * 0.6); }
     if (r.fp) return;
@@ -132,7 +130,8 @@ const Lauf = {
   },
   // Beschriftung des Knopfs: Absteigen, Aufsteigen oder wie weit es zum Fahrzeug ist
   knopf(r) {
-    const b = Ride.bar && Ride.bar.querySelector('.rd-um'); if (!b) return; const w = r.fuss, d = w ? Math.hypot(r.x - w.x, r.z - w.z) : 0, t = !w ? 'Absteigen' : d < LAUF.nah ? 'Aufsteigen' : fmtNum(Math.round(d)) + ' m'; if (b.dataset.t === t) return;
-    b.dataset.t = t; b.innerHTML = '<b>' + (w ? FAHR[r.kfz].icon : '🚶') + '</b><span>' + t + '</span>'; b.classList.toggle('primary', !!w && d < LAUF.nah); b.title = !w ? 'Absteigen und zu Fuß gehen (E)' : d < LAUF.nah ? 'Aufsteigen (E)' : 'So weit ist es zum ' + FAHR[r.kfz].name; b.setAttribute('aria-label', b.title);
+    const b = Ride.bar && Ride.bar.querySelector('.rd-um'); if (!b) return; const w = r.fuss, now = performance.now(); if (w && b.dataset.t && now - (this.knopfAt || 0) < 150) return; this.knopfAt = now;
+    const z = w ? Wagen.naechstes(r) : null, art = z ? z.art : r.kfz, au = FZ[art].auto || FZ[art].kette, d = w ? Math.hypot(r.x - w.x, r.z - w.z) : 0, t = (w ? (z ? (au ? 'Einsteigen' : 'Aufsteigen') : fmtNum(Math.round(d)) + ' m') : au ? 'Aussteigen' : 'Absteigen'); if (b.dataset.t === t + art) return;
+    b.dataset.t = t + art; b.innerHTML = '<b>' + (w ? FAHR[art].icon : '🚶') + '</b><span>' + t + '</span>'; b.classList.toggle('primary', !!z); b.title = !w ? t + ' und zu Fuß gehen (E)' : z ? t + ' (E)' : 'So weit ist es zum ' + FAHR[r.kfz].name; b.setAttribute('aria-label', b.title);
   },
 };

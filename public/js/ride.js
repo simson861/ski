@@ -340,6 +340,7 @@ const Ride = {
     if (e.code === 'KeyV') { if (down && !e.repeat) this.toggleView(); e.preventDefault(); return; }
     if (e.code === 'KeyR') { if (down && !e.repeat) this.again(); e.preventDefault(); return; }
     if (this.r && this.r.kfz && (e.code === 'KeyE' || e.code.startsWith('Shift'))) { e.preventDefault(); if (e.code === 'KeyE') { if (down && !e.repeat) Lauf.um(); } else if (down) this.keys.add(e.code); else this.keys.delete(e.code); return; } // auf- und absteigen, rennen
+    if (e.code === 'KeyF' && this.r && this.r.kfz === 'raupe') { e.preventDefault(); if (down && !e.repeat) Raupe.werk(); return; } // Schild und Fräse
     const a = RIDE_KEYS[e.code];
     if (!a) return;
     e.preventDefault();

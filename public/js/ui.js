@@ -1315,7 +1315,7 @@ const UI = {
       row.appendChild(btn('✥ Punkte bearbeiten', () => { this.cancelTool(); this.setTool({ kind: 'path', type: o.type, width: o.width, ctrl: o.ctrl.map((c) => [...c]), snaps: o.ctrl.map(() => ''), editOf: o }); this.replan(); }));
       this.alongBtns(row, o);
     } else {
-      if (o.type === 'pistenraupe' && !o.build) { const f = FAHR[Fahrt.art(G)]; row.appendChild(btn(f.icon + ' ' + f.name + ' fahren', () => Fahrt.vonSchild('b' + o.id), 'view-ok')); }
+      if (o.type === 'pistenraupe' && !o.build) { const f = FAHR[Fahrt.art(G)]; row.appendChild(btn(f.icon + ' ' + f.name + ' fahren', () => Fahrt.vonSchild('b' + o.id), 'view-ok')); if (G.season === 'winter') row.appendChild(btn('🚜 Pistenraupe fahren', () => Fahrt.vonSchild('b' + o.id + 'r'), 'view-ok')); }
       if ((o.level || 1) < maxLevel(o.type) && !o.build) {
         const nx = BLEVELS[o.type][(o.level || 1) - 1];
         row.appendChild(btn('⬆ Ausbauen: ' + escapeHtml(nx.name), () => this.upgradeDlg(o), 'primary'));

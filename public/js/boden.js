@@ -13,6 +13,8 @@ const BRUECK_DAZU = [
   [3342.3, 5099.5, 3399.7, 5127.1, 5, 1, 634.2, 635.1], [2978.7, 5433, 2979.2, 5404.6, 8, 2], [3139.1, 4621, 3139.3, 4610, 8, 2],
   [6774.4, 4867.9, 6765.2, 4854.1, 5, 1, 0, 627.3], [6761.3, 4849.4, 6750.1, 4837.5, 5, 1, 627.3, 0],
 ];
+// Karosserie (Nummer in AUTO_ARTEN) und Drehung eines geparkten Autos [x, z, Winkel, Lack, Karosserie]: aus dem Luftbild kennt man nur die Lage, den Rest bestimmt der Ort
+function autoArt([x, z, , , art]) { if (art !== undefined) return [AUTO_ARTEN.indexOf(art), 0]; const h = (n) => hash01(Math.round(x * 2), Math.round(z * 2), n); return [[0, 1, 0, 2, 1, 3, 0, 1][Math.floor(h(76) * 8)], h(75) < 0.5 ? Math.PI : 0]; }
 const ORT = {
   kachel: 128, n: 256, grob: 32,     // Meter je Kachel, Zellen je Kachel fein und grob
   fenster: 1024, px: 2048,           // Fenster in Metern und Bildpunkten
@@ -308,10 +310,10 @@ Object.assign(S3, {
     else if (A && A.key === key && A.O === O && Math.hypot(A.x - p.x, A.y - p.y, A.z - p.z) < A.weg) return;
     this.autoK = { key, O, x: p.x, y: p.y, z: p.z, weg: clamp((p.y - this.groundH(p.x, p.z)) * 0.5, 8, 60) };
     const L = [], m = this._m, q = this._q, e = this._e, v = this._v, s = this._s.set(1, 1, 1), c = this._c, hier = gartenAutos(), n = new Array(AUTO_ARTEN.length * 3).fill(0), MAX = [24, 140, 300], mob = this.isMobile(), S1 = this.photo ? AUTO_STUFE[1] : Math.min(AUTO_STUFE[1], this.Q.close + 30);
-    for (const a of [...O.autos, ...hier]) { const d = Math.hypot(a[0] - p.x, a[1] - p.z); if (d < R && this.ortFrei(a[0], a[1]) && (hier.includes(a) || !gartenHier(a[0], a[1]))) L.push([Math.hypot(d, p.y - this.groundH(a[0], a[1])), a]); }
+    for (const a of [...O.autos, ...hier]) { if (Wagen.geholt.has(a)) continue; const d = Math.hypot(a[0] - p.x, a[1] - p.z); if (d < R && this.ortFrei(a[0], a[1]) && (hier.includes(a) || !gartenHier(a[0], a[1]))) L.push([Math.hypot(d, p.y - this.groundH(a[0], a[1])), a]); }
     L.sort((a, b) => a[0] - b[0]); const je = [0, 0, 0]; let neu = 0, offen = false;
     for (const [d, [x, z, w, f, art]] of L) {
-      const h = hash01(Math.round(x * 2), Math.round(z * 2), 75), um = art === undefined && h < 0.5 ? Math.PI : 0, a = art !== undefined ? AUTO_ARTEN.indexOf(art) : [0, 1, 0, 2, 1, 3, 0, 1][Math.floor(hash01(Math.round(x * 2), Math.round(z * 2), 76) * 8)];
+      const [a, um] = autoArt([x, z, w, f, art]);
       let st = d < AUTO_STUFE[0] && !mob ? 0 : d < S1 ? 1 : 2; while (st < 2 && je[st] >= MAX[st]) st++; if (je[st] >= MAX[st]) continue; je[st]++;
       const k = a * 3 + st; if (!this.autoN[k] && !this.modelCache['auto' + AUTO_ARTEN[a] + st] && neu++ && !FX.trocken) { offen = true; continue; } // je Bild höchstens ein neues Modell bauen, die übrigen in den nächsten
       const N = this.autoN[k] || (this.autoN[k] = this.autoNetz(AUTO_ARTEN[a], st, MAX[st])), i = n[k]++;

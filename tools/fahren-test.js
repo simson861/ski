@@ -4,6 +4,8 @@
 // --bilder <Ordner> legt Bildschirmfotos ab.
 const { loadPlaywright, startServer, BROWSER_ARGS, reporter, login, waitFor, startGame } = require('./testlib');
 const path = require('path');
+// --teil sommer|winter|spiel: nur ein Teil; die drei sind unabhängig und können gleichzeitig laufen
+const ti = process.argv.indexOf('--teil'), TEIL = ti > 0 ? process.argv[ti + 1] : '';
 const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi + 1] : null;
 (async () => {
   const { chromium } = loadPlaywright(), R = reporter(), ok = (b, name, was) => R.check(name, !!b, was === undefined ? (b ? 'ja' : 'nein') : was);
@@ -46,14 +48,39 @@ const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi +
     ok(await page.evaluate(() => !Ride.active && !S3.ride && !S3.photo && !Fahrt.k && !Lauf.N), name + ': beenden');
     ok(await page.evaluate(() => { const o = Fahrt.wo.get(window.Q0.key), g = Fahrt.parkt.get(window.Q0.key); return !!o && !!g && Math.hypot(g.position.x - o.x, g.position.z - o.z) < 0.5; }), name + ': bleibt stehen, wo man absteigt');
   };
-  const pruefen = async () => {
-    const page = await seite(), fertig = () => waitFor(page, () => $('#loading').hidden && Game.viewing && Game.viewing.land, null, { timeout: 60000 });
-    await page.evaluate(() => { Land.season = 'summer'; Land.start('donautal', 'Donautal'); }); await fertig();
-    ok(await page.evaluate(() => Fahrt.plaetze(Game.G).length > 10), 'Landschaft prüfen: ein Fahrzeug in jedem Ort');
-    await runde(page, 'quad', 'Sommer');
-    await page.click('#viewbar .land-tabs button:has-text("Winter")'); await page.waitForTimeout(200); await fertig();
-    await runde(page, 'skidoo', 'Winter');
-    ok(await page.evaluate(() => Game.G.speed === 0 && Slots.used().length === 0), 'Landschaft prüfen: Zeit steht weiter, nichts gespeichert');
+  // zu Fuß in ein geparktes Auto steigen, fahren, aussteigen
+  const raupe = async (page) => { // Pistenraupe: nur im Winter
+    await page.click('#viewbar .land-raupe'); await waitFor(page, () => Ride.r && Ride.r.kfz === 'raupe' && Fahrt.fertig(), null, { timeout: 60000 }); await waitFor(page, () => !S3.baut(), null, { timeout: 60000 });
+    const a = await page.evaluate(() => { const q = Fahrt.frei(Game.G, Ride.r.x, Ride.r.z, 600, 12), r = Ride.r; if (q) { r.x = q.x; r.z = q.z; r.h = q.h; r.vx = r.vz = r.u = 0; Fahrt.um = null; Fahrt.sammeln(r.x, r.z); Fahrt.stand(r, true); } return [r.x, r.z, r.h]; });
+    await page.keyboard.down('ArrowRight'); await page.waitForTimeout(1500); await page.keyboard.up('ArrowRight'); const b = await page.evaluate(() => [Ride.r.x, Ride.r.z, Ride.r.h]);
+    ok(Math.abs(b[2] - a[2]) > 0.3 && Math.hypot(b[0] - a[0], b[1] - a[1]) < 1, 'Pistenraupe: dreht auf der Stelle', (b[2] - a[2]).toFixed(2));
+    await page.keyboard.press('KeyF'); await page.keyboard.down('ArrowUp'); await waitFor(page, () => Ride.r.hebS < 0.1 && Ride.r.hebF < 0.1 && Ride.r.walze > 0.02 && Fahrt.k.si > 0, null, { timeout: 15000 }).catch(() => {}); const c = await page.evaluate(() => [Ride.r.werk, Ride.r.hebS, Ride.r.hebF, Ride.r.u, Ride.r.walze, Ride.r.fall, Fahrt.k.si, Ride.r.grund]); await page.keyboard.up('ArrowUp');
+    ok(c[0] && c[1] < 0.1 && c[2] < 0.1 && c[3] > 0.8 && c[4] > 0.02 && !c[5] && c[6] > 0, 'Pistenraupe: fährt mit Schild und Fräse, hinterlässt die Spur', JSON.stringify(c));
+    await page.keyboard.press('KeyV'); await page.waitForTimeout(600); await page.click('#ridebar .rd-werk'); ok(await page.evaluate(() => !Ride.r.werk), 'Pistenraupe: Knopf hebt die Geräte'); await page.keyboard.press('KeyV');
+    await page.keyboard.press('KeyE'); await waitFor(page, () => Ride.r.fuss, null, { timeout: 8000 }); await page.waitForTimeout(300); await page.keyboard.press('KeyE'); await waitFor(page, () => !Ride.r.fuss, null, { timeout: 8000 }); ok(await page.evaluate(() => Ride.r.kfz === 'raupe'), 'Pistenraupe: aussteigen und wieder einsteigen');
+    await page.keyboard.press('Escape'); await waitFor(page, () => !Ride.active, null, { timeout: 8000 });
+  };
+  const auto = async (page, name) => {
+    await page.evaluate(() => { S3.setQuality('mittel', false, true); const P = CURMAP.gruen.autos.filter((a) => (!S3.ortFrei || S3.ortFrei(a[0], a[1])) && !gartenHier(a[0], a[1])), a = P[Math.floor(P.length / 2)]; S3.focus(a[0], a[1]); Fahrt.start({ key: 'hier', ...Fahrt.frei(Game.G, a[0], a[1], 200) }); });
+    await waitFor(page, () => S3.autoN && !Ride.r.luft && !S3.baut(), null, { timeout: 30000 }).catch(() => {}); const t0 = Date.now(); await page.keyboard.press('e'); await waitFor(page, () => Ride.r.fuss, null, { timeout: 15000 }).catch(() => {});
+    const c = await page.evaluate(() => { const f = Ride.r.fuss, L = f ? Wagen.um(f.x, f.z, 400).filter((q) => q[4].park) : []; L.sort((a, b) => Math.hypot(a[0] - f.x, a[1] - f.z) - Math.hypot(b[0] - f.x, b[1] - f.z)); const c = L[0]; if (!c) return null; f.x = c[0] + Math.sin(c[2]) * 1.8; f.z = c[1] - Math.cos(c[2]) * 1.8; return { x: c[0], z: c[1], art: c[3] }; });
+    ok(c, name + ': geparktes Auto in der Nähe', c ? c.art + ', abgestiegen nach ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s' : await page.evaluate(() => JSON.stringify({ an: Ride.active, ab: Ride.r && Ride.r.ab, v: Ride.r && Ride.r.v, luft: Ride.r && Ride.r.luft }))); if (!c) { await page.keyboard.press('Escape'); return; }
+    await waitFor(page, () => /Einsteigen/.test(document.querySelector('.rd-um').textContent), null, { timeout: 8000 }).catch(() => {}); ok(await page.evaluate(() => /Einsteigen/.test(document.querySelector('.rd-um').textContent)), name + ': Knopf „Einsteigen“'); await page.keyboard.press('e'); await waitFor(page, () => !Ride.r.fuss, null, { timeout: 8000 }).catch(() => {});
+    ok(await page.evaluate((q) => Ride.r.kfz === q.art && !Ride.r.fuss && Math.hypot(Ride.r.x - q.x, Ride.r.z - q.z) < 0.6 && Wagen.geholt.size === 1 && Wagen.liste.length === 2, c), name + ': im Auto, das Fahrzeug davor bleibt stehen');
+    const los = async (t) => { await page.keyboard.down(t); await waitFor(page, () => Math.abs(Ride.r.u) > 1.2, null, { timeout: 8000 }).catch(() => {}); const u = await page.evaluate(() => Ride.r.u); await bild(page, name + '-auto' + t); await page.keyboard.up(t); return Math.abs(u); };
+    const u = Math.max(await los('w'), await los('s')); ok(u > 1.2, name + ': Auto fährt', (u * 3.6).toFixed(0) + ' km/h');
+    await page.keyboard.press('v'); await page.waitForTimeout(500); await bild(page, name + '-auto'); await page.keyboard.press('e'); await waitFor(page, () => Ride.r.fuss, null, { timeout: 15000 }).catch(() => {}); ok(await page.evaluate(() => !!Ride.r.fuss), name + ': aussteigen');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(600); ok(await page.evaluate(() => !Ride.active && Fahrt.parkt.size > 1 && Wagen.liste.every((p) => Fahrt.parkt.has(p.key))), name + ': Auto bleibt stehen');
+    await page.evaluate(() => S3.setQuality('niedrig', false, true));
+  };
+  const landschaft = async (jahr) => {
+    const page = await seite(), fertig = () => waitFor(page, () => $('#loading').hidden && Game.viewing && Game.viewing.land, null, { timeout: 60000 }), name = jahr === 'winter' ? 'Winter' : 'Sommer';
+    await page.evaluate((j) => { Land.season = j; Land.start('donautal', 'Donautal'); }, jahr); await fertig();
+    ok(await page.evaluate(() => Fahrt.plaetze(Game.G).length > 10), name + ': Landschaft prüfen hat ein Fahrzeug in jedem Ort');
+    await runde(page, jahr === 'winter' ? 'skidoo' : 'quad', name); await auto(page, name); if (jahr === 'winter') await raupe(page);
+    await page.click('#viewbar .land-tabs button:has-text("' + (jahr === 'winter' ? 'Sommer' : 'Winter') + '")'); await page.waitForTimeout(200); await fertig();
+    ok(await page.evaluate(() => { Fahrt.plaetze(Game.G); return !Wagen.liste.length && !Wagen.geholt.size; }), name + ': nach dem Wechsel der Jahreszeit stehen die Autos wieder am Platz');
+    ok(await page.evaluate(() => Game.G.speed === 0 && Slots.used().length === 0), name + ': Zeit steht weiter, nichts gespeichert');
   };
   const spiel = async () => {
     const page = await seite({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
@@ -71,7 +98,7 @@ const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi +
     await page.click('.rd-um'); await waitFor(page, () => Ride.r.fuss, null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500); ok(await page.evaluate(() => !!Ride.r.fuss), 'Handy: absteigen mit dem Knopf'); await bild(page, 'handy-3'); await page.evaluate(() => { Ride.stop(); });
     ok(await page.evaluate((v) => { const a = JSON.parse(v), b = JSON.parse(JSON.stringify(serialize(Game.G))); return a.money === b.money && JSON.stringify(a.buildings) === JSON.stringify(b.buildings) && !/skidoo|quad|kfz/.test(JSON.stringify(b)); }, vorher), 'Spielstand unverändert');
   };
-  try { await Promise.all([pruefen(), spiel()]); } catch (e) { ok(false, 'Ablauf', e.message.slice(0, 300)); } finally { await browser.close(); server.stop(); }
+  try { await Promise.all([['sommer', () => landschaft('summer')], ['winter', () => landschaft('winter')], ['spiel', spiel]].filter(([n]) => !TEIL || TEIL === n).map(([, f]) => f())); } catch (e) { ok(false, 'Ablauf', e.message.slice(0, 300)); } finally { await browser.close(); server.stop(); }
   ok(!fehler.length, 'keine Fehler im Browser' + (fehler.length ? ': ' + fehler.slice(0, 3).join(' | ') : ''));
   R.finish();
 })().catch((e) => { console.error(e); process.exit(1); });

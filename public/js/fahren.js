@@ -39,31 +39,35 @@ const Fahrt = {
 
   // ---------- Stellplätze ----------
   // [{ key, x, y, z, h, name }]: je fertige Pistenraupen-Garage einer, beim Landschaft-Prüfen je Ort einer
-  plaetze(G) {
+  plaetze(G) { const L = this.stellen(G); return Wagen.liste.length ? L.concat(Wagen.liste) : L; }, // dazu alle Autos, die man bewegt hat (wagen.js)
+  kfz(p, G) { return p.kfz || this.art(G); },
+  stellen(G) {
     if (!G || Game.demo || Bench.on) return [];
     const sig = G.buildings.length + '|' + G.buildings.reduce((s, b) => s + (b.type === 'pistenraupe' ? b.id * 7 + b.x + b.z + (b.build ? 0.5 : 0) + (b.rot || 0) : 0), 0) + '|' + (Game.viewing && Game.viewing.land ? 1 : 0) + G.season;
     if (this.pG === G && this.pS === sig) return this.pL;
-    if (this.pG !== G || (this.pS && this.pS.slice(-6) !== sig.slice(-6))) this.wo.clear(); // anderes Spiel oder andere Jahreszeit: alle wieder am Platz
+    if (this.pG !== G || (this.pS && this.pS.slice(-6) !== sig.slice(-6))) { this.wo.clear(); Wagen.leeren(); } // anderes Spiel oder andere Jahreszeit: alle wieder am Platz
     const L = []; this.pG = G; this.pS = sig; this.pL = L;
     for (const b of G.buildings) {
       if (b.type !== 'pistenraupe' || b.build) continue;
       const s = BUILDINGS.pistenraupe.ms || 1, c = Math.cos(b.rot), n = Math.sin(b.rot), lx = -4.5 * s, lz = 5.9 * s;
       L.push({ key: 'b' + b.id, x: b.x + lx * c - lz * n, z: b.z + lx * n + lz * c, y: b.y + 0.03, h: b.rot + Math.PI / 2, name: b.name || bName(b) });
+      if (G.season === 'winter') L.push({ key: 'b' + b.id + 'r', kfz: 'raupe', x: b.x + (3 * c - 8.4 * n) * s, z: b.z + (3 * n + 8.4 * c) * s, y: b.y + 0.03, h: b.rot + Math.PI / 2, name: b.name || bName(b) });
     }
     if (Game.viewing && Game.viewing.land) {
       const P = CURMAP ? (CURMAP.places || []).filter((p) => p.name) : [{ ...VILLAGE, name: 'Dorf' }];
-      for (const p of P) { const q = this.frei(G, p.x, p.z, 160); if (q) L.push({ key: 'o' + Math.round(p.x) + '_' + Math.round(p.z), ...q, name: p.name }); }
+      for (const p of P) { const q = this.frei(G, p.x, p.z, 160); if (q) L.push({ key: 'o' + Math.round(p.x) + '_' + Math.round(p.z), ...q, name: p.name }); const w = q && G.season === 'winter' && this.frei(G, q.x, q.z, 120, 4, q); if (w) L.push({ key: 'o' + Math.round(p.x) + '_' + Math.round(p.z) + 'r', kfz: 'raupe', ...w, name: p.name }); }
     }
     return L;
   },
   // nächste freie, ebene Stelle um (x, z), gern neben einer Straße: { x, y, z, h } oder null
-  frei(G, x0, z0, weit = 120) {
+  // m: Abstand zu Hindernissen, weg: Stelle, die frei bleiben muss
+  frei(G, x0, z0, weit = 120, m = 2, weg = null) {
     const obs = obstacles(G, null, { x: x0, z: z0, r: weit + 30 }).filter((o) => Math.hypot(o.x - x0, o.z - z0) < weit + 40); let best = null;
     for (let r = 0; r <= weit; r += 4) {
       const n = r ? Math.ceil(r * 1.4) : 1;
       for (let i = 0; i < n; i++) {
         const a = i / n * Math.PI * 2, x = x0 + Math.cos(a) * r, z = z0 + Math.sin(a) * r;
-        if (x < 260 || z < 260 || x > WORLD - 260 || z > WORLD - 260 || tslope(G, x, z) > 0.3 || inLake(x, z, 3) || treesNear(G, x, z, 3).length || obs.some((o) => pointInRect(o, x, z, 2))) continue;
+        if (x < 260 || z < 260 || x > WORLD - 260 || z > WORLD - 260 || tslope(G, x, z) > 0.3 || inLake(x, z, 3) || treesNear(G, x, z, m + 1).length || obs.some((o) => pointInRect(o, x, z, m)) || (weg && Math.hypot(weg.x - x, weg.z - z) < 8)) continue;
         const M = CURMAP; let w = r + tslope(G, x, z) * 60, h = 0;
         if (M && M.segGrid) { if (Maps.onRoad(M, x, z, 1)) continue; if (!Maps.onRoad(M, x, z, 5)) w += 40; }
         if (best && best.w <= w) continue;
@@ -100,8 +104,8 @@ const Fahrt = {
   ort(p) { return this.wo.get(p.key) || p; },
 
   // ---------- Modelle ----------
-  modell(art) {
-    if (this.M[art]) return this.M[art];
+  modell(art, p) {
+    if (FZ[art].auto) return Wagen.modell(art, p || {}); if (this.M[art]) return this.M[art]; if (art === 'raupe') return (this.M.raupe = Raupe.modell());
     const m = art === 'skidoo' ? makeSkidoo() : makeQuad(), F = FZ[art];
     // abgestellt: alles fest in einem Netz
     const E = [m.fest, this.an(m.lenker, ...F.lenk)];
@@ -127,13 +131,13 @@ const Fahrt = {
     const koerper = S3.matBody.clone(); S3.patchBuildings(koerper); S3.patchSun(koerper);
     const glas = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }); S3.patchSun(glas);
     const glasNah = glas.clone(); S3.patchSun(glasNah); glasNah.opacity = 0.13;
-    return (this.mats = { glas, koerperNah: nah(koerper, 'fahrt-nah'), glasNah: nah(glasNah, 'fahrt-glas'), anzeigeNah: nah(new THREE.MeshBasicMaterial({ fog: false }), 'fahrt-anz') });
+    return (this.mats = { unsicht: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), glas, koerperNah: nah(koerper, 'fahrt-nah'), glasNah: nah(glasNah, 'fahrt-glas'), anzeigeNah: nah(new THREE.MeshBasicMaterial({ fog: false }), 'fahrt-anz') });
   },
   // Die Shader der Fahrersicht übersetzt der Browser beim allerersten Mal eine Sekunde und länger. Angemeldet werden sie, sobald ein Fahrzeug
   // in der Nähe steht. Bis sie fertig sind, bleibt die Ansicht von hinten (bis 3.32 stand das Bild so lange still)
   fertig() {
     if (!this.P) {
-      const W = this.stoffe(), E = S3.renderer.properties, L = [W.koerperNah, W.glasNah, W.anzeigeNah]; if (!W.anzeigeNah.map) W.anzeigeNah.map = S3.leerTex(0);
+      const W = this.stoffe(), E = S3.renderer.properties, L = [W.koerperNah, W.glasNah, W.anzeigeNah, W.unsicht]; if (!W.anzeigeNah.map) W.anzeigeNah.map = S3.leerTex(0);
       S3.anmelden(L.map((m) => [m, 0]), true); this.P = L.flatMap((m) => [...E.get(m).programs.values()]);
     }
     return this.P.every((p) => p.isReady());
@@ -145,14 +149,14 @@ const Fahrt = {
   zeigen() {
     const G = S3.G; if (!G || !S3.terrainGeo) return;
     if (this.sG !== S3.root) { this.sG = S3.root; this.parkt.clear(); }
-    const c = S3.camera.position, art = this.art(G), want = new Map(), fort = this.laeuft() ? Ride.r.platz : null;
-    for (const p of this.plaetze(G)) { if (p.key === fort) continue; const q = this.ort(p), d = Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z); if (d < FAHR.sicht) want.set(p.key, q); }
-    for (const [k, g] of this.parkt) { const q = want.get(k); if (!q || g.userData.art !== art || g.userData.q !== q) { S3.drop(g); this.parkt.delete(k); } }
-    for (const [k, q] of want) {
+    const c = S3.camera.position, want = new Map(), fort = this.laeuft() ? Ride.r.platz : null;
+    for (const p of this.plaetze(G)) { if (p.key === fort) continue; const q = this.ort(p), d = Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z); if (d < FAHR.sicht) want.set(p.key, [q, this.kfz(p, G), p]); }
+    for (const [k, g] of this.parkt) { const [q, art] = want.get(k) || []; if (!q || g.userData.art !== art || g.userData.q !== q) { S3.drop(g); this.parkt.delete(k); } }
+    for (const [k, [q, art, p]] of want) {
       if (this.parkt.has(k)) continue;
-      const m = this.modell(art), g = new THREE.Group(); this.netz(m.steht, S3.matBody, g); if (m.glas) this.netz(m.glas, this.stoffe().glas, g).renderOrder = 4;
-      g.scale.setScalar(FAHR.s); const [n, r] = q.nick === undefined ? this.hang(q.x, q.z, q.h, art) : [q.nick, q.roll]; this.lage(g, q.x, q.y, q.z, q.h, q.key && q.key[0] === 'b' ? 0 : n, q.key && q.key[0] === 'b' ? 0 : r);
-      g.userData.art = art; g.userData.q = q; S3.root.add(g); this.parkt.set(k, g); this.fertig();
+      const m = this.modell(art, p), g = new THREE.Group(); this.netz(m.steht, S3.matBody, g); if (m.glas) this.netz(m.glas, this.stoffe().glas, g).renderOrder = 4;
+      g.scale.setScalar(FAHR[art].s || FAHR.s); const [n, r] = q.nick === undefined ? this.hang(q.x, q.z, q.h, art) : [q.nick, q.roll]; this.lage(g, q.x, q.y + (q.nick === undefined ? FAHR[art].hub || 0 : 0), q.z, q.h, q.key && q.key[0] === 'b' ? 0 : n, q.key && q.key[0] === 'b' ? 0 : r);
+      g.userData.art = art; g.userData.q = q; g.userData.p = p; S3.root.add(g); this.parkt.set(k, g); this.fertig();
     }
   },
   hang(x, z, h, art) { const A = FZ[art].achse[0], s = FZ[art].spur, c = Math.cos(h), n = Math.sin(h), H = (a, b) => this.hoch(x + c * a - n * b, z + n * a + c * b); return [Math.atan2(H(A, 0) - H(-A, 0), 2 * A), -Math.atan2(H(0, s) - H(0, -s), 2 * s)]; },
@@ -166,28 +170,28 @@ const Fahrt = {
     }
     return best;
   },
-  tippen(px, py) { const p = this.amPunkt(px, py); if (!p) return false; this.start(p); return true; },
+  tippen(px, py) { const p = this.amPunkt(px, py); if (!p) return Wagen.tippen(px, py); this.start(p); return true; },
   // Schildchen über den Fahrzeugen in der Nähe (UI.updateLabels)
   schilder(want) {
-    const a = this.art(S3.G); if (S3.cam.dist > 520) return;
-    for (const [k, g] of this.parkt) want.set('f' + k, { x: g.position.x, y: g.position.y + 3, z: g.position.z, txt: FAHR[a].icon + ' ' + FAHR[a].name + ' fahren', cls: 'lbl fahrt', fahrt: k });
+    if (S3.cam.dist > 520) return;
+    for (const [k, g] of this.parkt) { const a = g.userData.art; want.set('f' + k, { x: g.position.x, y: g.position.y + 3, z: g.position.z, txt: FAHR[a].icon + ' ' + FAHR[a].name + ' fahren', cls: 'lbl fahrt', fahrt: k }); }
   },
   vonSchild(k) { const p = this.plaetze(S3.G).find((q) => q.key === k); if (p) this.start(p); },
   // Landschaft prüfen: aufsteigen, wo man gerade hinsieht
-  hier() { const G = Game.G, q = this.frei(G, S3.cam.x, S3.cam.z, 200); if (!q) { UI.toast('Hier ist kein Platz für ein Fahrzeug – schau auf eine freie, flache Stelle.', 'warn', null, 3500); return; } this.start({ key: 'hier', ...q }); },
+  hier(art) { const G = Game.G, q = this.frei(G, S3.cam.x, S3.cam.z, 200, art === 'raupe' ? 4 : 2); if (!q) { UI.toast('Hier ist kein Platz für ein Fahrzeug – schau auf eine freie, flache Stelle.', 'warn', null, 3500); return; } this.start({ key: 'hier', kfz: art, ...q }); },
 
   // ---------- Fahrt ----------
   start(p) {
     const G = Game.G; if (!G || Game.demo || !S3.terrainGeo) return;
     if (Ride.active) Ride.stop();
-    const art = this.art(G); Track.ride('fahren', { type: art });
+    const art = this.kfz(p, G); Track.ride('fahren', { type: art });
     Ride.enter(); S3.photo = false; // Nahstufen nur rings ums Fahrzeug: überall wie im Fotomodus wäre im Ort zu langsam
     if (Game.viewing && Game.viewing.land) G.speed = 0; // dort steht die Zeit
-    this.leiste(art); this.aufbau(art); this.setze(p); this.platzP = p; this.knopf(); this.fertig();
+    this.leiste(art); this.aufbau(art, p); this.setze(p); this.platzP = p; this.knopf(); this.fertig();
     Ride.r.ende = false; S3.ride = Ride.r; this.zeigen(); this.kameraZiel(1); this.hud(true);
   },
   setze(p) {
-    const G = Game.G, art = this.art(G), q = this.ort(p);
+    const G = Game.G, art = this.kfz(p, G), q = this.ort(p);
     Ride.r = { kfz: art, platz: p.key, season: G.season, x: q.x, z: q.z, y: q.y, h: q.h, camH: q.h, v: 0, vx: 0, vz: 0, vy: 0, u: 0, w: 0, gier: 0, lenk: 0, gas: 0, bre: 0, steer: 0, brake: 0, lean: 0, fall: 0, off: false, lift: null, ci: 0,
       nick: 0, roll: 0, wank: 0, wankV: 0, fed: 0, fedV: 0, nickF: 0, aF: 0, aL: 0, luft: 0, kipp: 0, sturz: 0, seite: 1, hand: 0, rueck: 0, dreh: 0, rad: 0, rpm: 0, heb: 0, km: 0, t: 0, vmax: 0, grund: 'weg', U: FAHR.grund[art].weg, tief: 0,
       trocken: { x: q.x, z: q.z, h: q.h }, fp: this.innen && this.fertig(), eyeY: 0, lookY: 0, pitch: 0, slow: 1, hm: 0, blickX: 0, blickY: 0, blickT: 0, pid: null };
@@ -205,33 +209,35 @@ const Fahrt = {
     const b = Ride.bar, zf = !!(Ride.r && Ride.r.fuss); if (Ride.hands) Ride.hands.hidden = true;
     const v = b.querySelector('.rd-view'); v.classList.add('rd-blick'); if (!b.querySelector('.rd-um')) { const u = el('button', 'btn rd-blick rd-um', ''); u.onclick = () => Lauf.um(); v.before(u); } b.querySelector('.rd-again').setAttribute('aria-label', 'Zurück zum Stellplatz'); b.querySelector('.rd-again').title = 'Zurück zum Stellplatz'; this.knopf();
     const tip = b.querySelector('.rd-tip'), hk = Ride.pad && Ride.pad.querySelector('[data-a=b]'); if (hk) { hk.textContent = zf ? '🏃' : '▼'; hk.setAttribute('aria-label', zf ? 'Rennen' : 'Bremsen'); } if (zf) { tip.classList.remove('fade'); clearTimeout(this.tipT); this.tipT = setTimeout(() => tip.classList.add('fade'), 8000); }
-    tip.textContent = zf ? (matchMedia('(pointer: coarse)').matches ? '◀ ▶ drehen · ▲ gehen · 🏃 rennen · wischen: umsehen' : '← → drehen · ↑ ↓ gehen · Umschalt rennen · Leertaste springen · Maus ziehen: umsehen · E aufsteigen · V Ansicht · Esc beenden') : matchMedia('(pointer: coarse)').matches ? '◀ ▶ lenken (oder Handy neigen) · ▲ Gas · ▼ Bremse, im Stand rückwärts · mit dem Finger wischen: umsehen'
-      : '← → lenken · ↑ Gas · ↓ Bremse, im Stand rückwärts · Leertaste ' + (art === 'quad' ? 'Handbremse' : 'Vollbremsung') + ' · V Ansicht · Maus ziehen: umsehen · R Stellplatz · E absteigen · Esc beenden';
+    Raupe.knopf(); const grob = matchMedia('(pointer: coarse)').matches ? 1 : 0; tip.textContent = !zf && FAHR[art].tip ? FAHR[art].tip[grob] : zf ? (matchMedia('(pointer: coarse)').matches ? '◀ ▶ drehen · ▲ gehen · 🏃 rennen · wischen: umsehen' : '← → drehen · ↑ ↓ gehen · Umschalt rennen · Leertaste springen · Maus ziehen: umsehen · E einsteigen oder aufsteigen · V Ansicht · Esc beenden') : matchMedia('(pointer: coarse)').matches ? '◀ ▶ lenken (oder Handy neigen) · ▲ Gas · ▼ Bremse, im Stand rückwärts · mit dem Finger wischen: umsehen'
+      : '← → lenken · ↑ Gas · ↓ Bremse, im Stand rückwärts · Leertaste ' + (FAHR[art].hand ? 'Handbremse' : 'Vollbremsung') + ' · V Ansicht · Maus ziehen: umsehen · R Stellplatz · E ' + (FZ[art].auto ? 'aussteigen' : 'absteigen') + ' · Esc beenden';
   },
   knopf() { if (Ride.r && Ride.r.kfz) Lauf.knopf(Ride.r); const v = Ride.bar && Ride.bar.querySelector('.rd-view'); if (!v) return; const i = this.innen; v.innerHTML = ICON('camera') + '<span>' + (i ? (Ride.r && Ride.r.fuss ? 'Ich-Sicht' : 'Fahrersicht') : 'Von hinten') + '</span>'; v.title = i ? 'Zur Ansicht schräg von hinten' : 'Zur Sicht des Fahrers'; v.setAttribute('aria-label', 'Ansicht wechseln, jetzt: ' + (i ? 'Fahrersicht' : 'von hinten')); },
   ansicht() { this.innen = !this.innen; const r = Ride.r; r.blickX = r.blickY = 0; this.knopf(); this.sicht(r); },
 
-  aufbau(art) {
-    const m = this.modell(art), F = FZ[art], W = this.stoffe(), grp = new THREE.Group(), auf = new THREE.Group(), k = (this.k = { grp, auf, art, raeder: [], ski: [], raupe: [], koerper: [] }), K = (g, e, y) => { const n = this.netz(g, S3.matBody, e, y); n.frustumCulled = false; k.koerper.push(n); return n; };
-    grp.scale.setScalar(FAHR.s); grp.add(auf); K(m.fest, auf);
+  aufbau(art, p) {
+    const m = this.modell(art, p), F = FZ[art], W = this.stoffe(), grp = new THREE.Group(), auf = new THREE.Group(), k = (this.k = { grp, auf, art, raeder: [], ski: [], raupe: [], koerper: [] }), K = (g, e, y) => { const n = this.netz(g, S3.matBody, e, y); n.frustumCulled = false; k.koerper.push(n); return n; };
+    grp.scale.setScalar(FAHR[art].s || FAHR.s); grp.add(auf); K(m.fest, auf); k.wagen = !!F.auto; if (k.wagen) { k.innen = [K(m.vorn, auf), K(m.innen, auf)]; for (const n of k.innen) n.castShadow = false; }
     if (m.glas) { k.glas = this.netz(m.glas, W.glas, auf); k.glas.renderOrder = 5; k.glas.frustumCulled = false; k.glas.castShadow = false; }
     // Lenker mit Armen; die Lenksäule ist nach hinten geneigt
     k.lenker = new THREE.Group(); k.lenker.position.set(...F.lenk); k.lenker.rotation.order = 'XYZ'; auf.add(k.lenker); K(m.lenker, k.lenker); k.sitzt = [K(m.arme, k.lenker)]; // was nur zu sehen ist, solange jemand drauf sitzt
     // Person: Oberkörper dreht sich um die Hüfte, der Kopf um den Hals, die Arme folgen dem Lenker (person)
-    const g = (k.gelenk = fzGelenke(art)); k.fahrer = new THREE.Group(); k.fahrer.position.set(...g.huefte); auf.add(k.fahrer); K(m.fahrer, k.fahrer); k.kopf = new THREE.Group(); k.kopf.position.set(...g.hals); k.fahrer.add(k.kopf); K(m.kopf, k.kopf); k.sitzt.push(K(m.beine, auf));
-    k.ober = [1, -1].map(() => K(m.oberarm, auf)); k.unter = [1, -1].map(() => K(m.unterarm, auf)); k.halt = { e: 0, n: 0, f: 0 };
+    const g = (k.gelenk = m.gelenk || fzGelenke(art)), P = (q, e) => (q ? K(q, e) : e.add(new THREE.Object3D()).children.at(-1)); k.fahrer = new THREE.Group(); k.fahrer.position.set(...g.huefte); auf.add(k.fahrer); P(m.fahrer, k.fahrer); k.kopf = new THREE.Group(); k.kopf.position.set(...g.hals); k.fahrer.add(k.kopf); P(m.kopf, k.kopf); k.sitzt.push(P(m.beine, auf));
+    k.ober = [1, -1].map(() => P(m.oberarm, auf)); k.unter = [1, -1].map(() => K(m.unterarm, auf)); k.halt = { e: 0, n: 0, f: 0 };
     if (m.ski) { for (const s of [1, -1]) { const n = K(m.ski, grp, [F.ski[0] * s, F.ski[1], F.ski[2]]); n.scale.x = s; k.ski.push(n); } k.raupe = m.raupe.map((g, i) => { const n = K(g, grp); n.visible = i === 0; return n; }); }
-    else F.rad.forEach(([x, z], i) => { for (const s of [1, -1]) { const halt = new THREE.Group(); halt.position.set(x * s, F.r, z); grp.add(halt); const n = K(m.rad[i], halt); n.rotation.order = 'YXZ'; k.raeder.push({ halt, n, s, vorn: i === 0 }); } });
+    else if (F.rad) F.rad.forEach(([x, z], i) => { for (const s of [1, -1]) { const halt = new THREE.Group(); halt.position.set(x * s, F.r, z); grp.add(halt); const n = K(m.rad[i], halt); n.rotation.order = 'YXZ'; k.raeder.push({ halt, n, s, vorn: i === 0 }); } });
     // Anzeige: Tempo, Drehzahl, gefahrene Kilometer
-    const [ax, ay, az, ab, ah, aw] = F.anzeige, cv = (k.cv = document.createElement('canvas')); cv.width = 256; cv.height = 128; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
-    k.anz = new THREE.MeshBasicMaterial({ map: tx, fog: false }); W.anzeigeNah.map = tx; W.anzeigeNah.needsUpdate = true; k.tafel = new THREE.Mesh(new THREE.PlaneGeometry(ab, ah), k.anz); k.tafel.position.set(ax, ay, az); k.tafel.rotation.set(aw, Math.PI, 0, 'YXZ'); k.tafel.frustumCulled = false; auf.add(k.tafel);
+    const [ax, ay, az, ab, ah, aw, ay2 = 0] = F.anzeige, cv = (k.cv = document.createElement('canvas')); cv.width = 256; cv.height = 128; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+    k.anz = new THREE.MeshBasicMaterial({ map: tx, fog: false }); W.anzeigeNah.map = tx; W.anzeigeNah.needsUpdate = true; k.tafel = new THREE.Mesh(new THREE.PlaneGeometry(ab, ah), k.anz); k.tafel.position.set(ax, ay, az); k.tafel.rotation.set(aw, Math.PI + ay2, 0, 'YXZ'); k.tafel.frustumCulled = false; auf.add(k.tafel);
     // Scheinwerfer: heller Fleck am Fahrzeug; was sie beleuchten, rechnet lampe() in scene.js
     const punkt = (p, farbe, s0) => { const s = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: S3.glowTex, color: farbe, depthWrite: false, transparent: true, opacity: 0, fog: false }))); s.position.set(...p); s.scale.set(s0, s0, 1); auf.add(s); return s; };
     k.rueck = F.schluss.map((p) => punkt(p, 0xff2a18, 0.5));
     k.schein = F.licht.map((p) => punkt([p[0], p[1], p[2] + 0.12], 0xfff2d8, 1.1));
-    grp.userData.bewegt = true; S3.root.add(grp); this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
+    if (art === 'raupe') Raupe.aufbau(k, m, grp, auf, K); grp.userData.bewegt = true; S3.root.add(grp); if (art === 'raupe') Raupe.spurNetz(k); else this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
   },
-  stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), zf = !!(r && r.fuss), fp = zf ? false : r ? r.fp : this.innen; if (!k) return; for (const o of k.sitzt) o.visible = !zf; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp && !zf; for (const o of k.ober) o.visible = !fp && !zf; for (const o of k.unter) o.visible = !zf; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp; },
+  stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), zf = !!(r && r.fuss), fp = zf ? false : r ? r.fp : this.innen; if (!k) return; for (const o of k.sitzt) o.visible = !zf; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp && !zf; for (const o of k.ober) o.visible = !fp && !zf; for (const o of k.unter) o.visible = !zf; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp;
+    // Auto: Von innen sieht man Haube, Spiegel und Innenraum, das Blech wirft nur noch Schatten; von außen sind die Scheiben dunkel
+    if (k.wagen) { for (const n of k.koerper) if (!k.innen.includes(n)) n.material = fp ? W.unsicht : S3.matBody; for (const o of [...k.innen, ...k.sitzt, ...k.unter, k.lenker, k.tafel]) o.visible = fp; for (const o of [...k.sitzt, ...k.unter, ...k.lenker.children]) o.material = W.koerperNah; } },
 
   // ---------- Umgebung ----------
   // Hindernisse im Umkreis (alle 20 m neu): rechtecke, kreise, strecken, büsche, ebene Höfe
@@ -241,11 +247,12 @@ const Fahrt = {
     for (const o of obstacles(G, null, { x, z, r: R + 40 })) {
       const q = o.ref; if (!nah(o.x, o.z, Math.max(o.w, o.d) / 2) || (q && (q.yard || q.dead))) continue;
       if (q && q.type && BUILDINGS[q.type]) U.hof.push({ x: o.x, z: o.z, w: o.w, d: o.d, rot: o.rot, y: q.y });
-      if (q && q.type === 'pistenraupe') { const s = BUILDINGS.pistenraupe.ms || 1, c = Math.cos(o.rot), n = Math.sin(o.rot), da = (lx, lz, w, d) => U.eck.push({ x: o.x + (lx * c - lz * n) * s, z: o.z + (lx * n + lz * c) * s, w: w * s, d: d * s, rot: o.rot, hart: 1 }); da((q.level || 1) > 1 ? -2.3 : 0, -1.5, (q.level || 1) > 1 ? 20 : 15, 10.3); da(3, 7.3, 4.6, 7); continue; } // davor ist Platz
+      if (q && q.type === 'pistenraupe') { const s = BUILDINGS.pistenraupe.ms || 1, c = Math.cos(o.rot), n = Math.sin(o.rot), da = (lx, lz, w, d) => U.eck.push({ x: o.x + (lx * c - lz * n) * s, z: o.z + (lx * n + lz * c) * s, w: w * s, d: d * s, rot: o.rot, hart: 1 }); da((q.level || 1) > 1 ? -2.3 : 0, -1.5, (q.level || 1) > 1 ? 20 : 15, 10.3); continue; } // davor ist Platz
       if (q && (q.dop || kleinWeg(q))) continue; // wird nicht gezeichnet
       const W = q && this.waende(q, x, z); if (W) { for (const w of W) U.lang.push(w); continue; }
       U.eck.push({ x: o.x, z: o.z, w: o.w, d: o.d, rot: o.rot || 0, hart: 1 });
     }
+    Wagen.hindernis(U, nah);
     for (const k of treesNear(G, x, z, R)) U.rund.push([G.trees[k * 4], G.trees[k * 4 + 1], 0.32, 1]);
     // alles, was sonst als Baum gezeichnet ist (Begleit-, Füll- und Ortsbäume)
     if (S.treeGeo) {
@@ -256,8 +263,8 @@ const Fahrt = {
     for (const l of G.lifts) for (const s of l.supports || []) if (nah(s.x, s.z)) U.rund.push([s.x, s.z, 0.7, 1]);
     const frei = (a, b) => !S.ortFrei || S.ortFrei(a, b);
     if (M && M.gruen) {
-      for (const a of M.gruen.autos) if (nah(a[0], a[1]) && frei(a[0], a[1]) && !gartenHier(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 3.75, d: 1.2, k: 0.3, rot: a[2], hart: 1 });
-      for (const a of gartenAutos()) if (nah(a[0], a[1]) && frei(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 3.75, d: 1.2, k: 0.3, rot: a[2], hart: 1 });
+      for (const a of M.gruen.autos) if (nah(a[0], a[1]) && !Wagen.geholt.has(a) && frei(a[0], a[1]) && !gartenHier(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 3.75, d: 1.2, k: 0.3, rot: a[2], hart: 1 });
+      for (const a of gartenAutos()) if (nah(a[0], a[1]) && !Wagen.geholt.has(a) && frei(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 3.75, d: 1.2, k: 0.3, rot: a[2], hart: 1 });
       for (let j = (z - R) >> 8; j <= (z + R) >> 8; j++) for (let i = (x - R) >> 8; i <= (x + R) >> 8; i++) {
         const T = M.gruen.tile.get(j * 256 + i); if (!T) continue;
         for (const q of T.h) if (nah(q[0], q[1]) && frei(q[0], q[1]) && !gartenHier(q[0], q[1])) U.eck.push({ x: q[0], z: q[1], w: q[2], d: Math.max(0.3, q[3] * 0.7), rot: q[5], hart: 0 });
@@ -329,9 +336,10 @@ const Fahrt = {
   },
   // Standfläche: Höhen unter Rädern oder Ski und Raupe → r.gy, Steigung längs r.sl und quer r.sq (rechts höher = +)
   stand(r, fest) {
-    const F = FZ[r.kfz], A = F.achse[0] * FAHR.s, B = F.achse[1] * FAHR.s, S = F.spur * FAHR.s, c = Math.cos(r.h), n = Math.sin(r.h), y = r.y + 0.4, H = (a, b) => this.flaeche(r.x + c * a - n * b, r.z + n * a + c * b, y);
+    const F = FZ[r.kfz], ma = FAHR[r.kfz].s || FAHR.s, A = F.achse[0] * ma, B = F.achse[1] * ma, S = F.spur * ma, c = Math.cos(r.h), n = Math.sin(r.h), y = r.y + 0.4, H = (a, b) => this.flaeche(r.x + c * a - n * b, r.z + n * a + c * b, y);
     const vl = H(A, -S), vr = H(A, S), hl = H(B, -S), hr = H(B, S), t = -B / (A - B); // t: Anteil der Mitte zwischen Hinter- und Vorderachse
-    r.gy = lerp((hl + hr) / 2, (vl + vr) / 2, t) + r.heb; r.sl = ((vl + vr) - (hl + hr)) / 2 / (A - B); r.sq = ((vr + hr) - (vl + hl)) / 2 / (2 * S);
+    r.gy = lerp((hl + hr) / 2, (vl + vr) / 2, t); if (FAHR[r.kfz].kette) r.gy += Math.max(0, H(0, 0) - r.gy) * 0.7; r.gy += r.heb + (FAHR[r.kfz].hub || 0); // lange Kette: über eine Kuppe trägt die Mitte
+     r.sl = ((vl + vr) - (hl + hr)) / 2 / (A - B); r.sq = ((vr + hr) - (vl + hl)) / 2 / (2 * S);
     r.verw = clamp((vr - vl) - (hr - hl), -0.3, 0.3); if (fest) { r.nick = Math.atan(r.sl); r.roll = -Math.atan(r.sq); r.y = r.gy; }
   },
 
@@ -340,8 +348,8 @@ const Fahrt = {
     const c = Ride.controls(), P = Ride.padOn, hand = Ride.keys.has('Space') ? 1 : 0; let s = c.steer;
     if (!c.soft) s /= RIDE.keySteer; else if (P.has('l') || P.has('r')) s = Math.sign(s) * 0.85; else s /= RIDE.tiltMax;
     const ks = c.soft && !P.has('l') && !P.has('r') ? 9 : Math.abs(s) < Math.abs(r.steer) || s * r.steer < 0 ? 6.5 : 3.4; // zurück in die Mitte geht schneller als einlenken
-    r.steer += clamp(clamp(s, -1, 1) - r.steer, -ks * dt, ks * dt); const b = c.brake && !(hand && r.kfz === 'quad') ? 1 : 0;
-    r.gas += clamp((c.push ? 1 : 0) - r.gas, -7 * dt, 3.2 * dt); r.bre += clamp(b - r.bre, -9 * dt, 6 * dt); r.hand = hand && r.kfz === 'quad' ? 1 : 0; r.brake = r.bre;
+    r.steer += clamp(clamp(s, -1, 1) - r.steer, -ks * dt, ks * dt); const hb = FAHR[r.kfz].hand, b = c.brake && !(hand && hb) ? 1 : 0;
+    r.gas += clamp((c.push ? 1 : 0) - r.gas, -7 * dt, 3.2 * dt); r.bre += clamp(b - r.bre, -9 * dt, 6 * dt); r.hand = hand && hb ? 1 : 0; r.brake = r.bre;
     // Rückwärtsgang: Bremse im Stand weiter halten
     if (c.push || r.hand) r.rueck = 0; else if (b && Math.abs(r.u) < 0.4) { r.rueckT = (r.rueckT || 0) + dt; if (r.rueckT > 0.3) r.rueck = 1; } else if (!b) { r.rueckT = 0; if (Math.abs(r.u) < 0.3) r.rueck = 0; }
   },
@@ -351,9 +359,9 @@ const Fahrt = {
     if (!$('#modal').hidden) { this.ton(null); return; }
     if (r.fuss) { Lauf.tick(r, dt); return; }
     if (r.fp !== this.innen && this.fertig()) this.sicht(r);
-    this.sammeln(r.x, r.z); this.um.dicht = this.um.lang.filter((o) => (o[6] === undefined || r.y > o[6] - 1.6) && nahSeg(r.x, r.z, o[0], o[1], o[2], o[3], 5 + r.v * 0.1)); // nur diese prüft jeder Teilschritt
+    this.sammeln(r.x, r.z); this.um.dicht = this.um.lang.filter((o) => (o[6] === undefined || r.y > o[6] - 1.6) && nahSeg(r.x, r.z, o[0], o[1], o[2], o[3], (FAHR[r.kfz].reich || 5) + r.v * 0.1)); // nur diese prüft jeder Teilschritt
     const [g, heb, tief] = this.untergrund(r); r.grund = g; r.U = FAHR.grund[r.kfz][g]; r.heb += (heb - r.heb) * Math.min(1, dt * 7); r.off = false; r.t += dt;
-    if (r.fall <= 0) this.eingabe(r, dt); this.gaeste(r);
+    if (r.fall <= 0) this.eingabe(r, dt); this.gaeste(r); if (r.kfz === 'raupe') Raupe.tick(r, dt);
     if (r.ab) { if (r.fall > 0) r.ab = false; else { r.gas = 0; r.rueck = 0; r.bre = r.brake = 1; if (r.v < 0.5 && !r.luft) { Lauf.ab(r); if (r.fuss) return; } } } // absteigen: erst anhalten
     const n = Math.max(1, Math.ceil(dt / 0.0125)); for (let i = 0; i < n && Ride.active; i++) this.schritt(r, dt / n);
     this.nass(r, tief, dt); if (r.blickT > 0) r.blickT -= dt; else if (Math.abs(r.u) > 1.5) { const k = Math.exp(-dt * 3); r.blickX *= k; r.blickY *= k; }
@@ -368,16 +376,18 @@ const Fahrt = {
     } else if (!r.luft) {
       const N = 1 / Math.sqrt(1 + r.sl * r.sl + r.sq * r.sq), gN = g * N, grenze = r.stopp ? 0 : 1;
       // Antrieb: unten raus begrenzt die Haftung, oben die Leistung
-      let a = r.rueck ? (u > -K.rueck ? -Math.min(2.4 + g * N * Math.max(0, -r.sl) + U.roll * gN, U.zug * gN) * r.bre : 0) : r.gas * grenze * Math.min(K.P / Math.max(Math.abs(u), 2.2), U.zug * gN, (K.zieh || 9) * g + g * Math.max(0, r.sl) * N); a -= g * r.sl * N;
+      let a = r.rueck ? (u > -K.rueck ? -Math.min(2.4 + g * N * Math.max(0, -r.sl) + U.roll * gN, U.zug * gN) * r.bre : 0) : r.gas * grenze * Math.min(K.P / Math.max(Math.abs(u), 2.2), U.zug * gN, (K.zieh || 9) * g + g * Math.max(0, r.sl) * N);
+      const vm = K.vmax ? K.vmax * (r.werk ? K.arbeit : 1) : 0; if (vm && !r.rueck) a *= clamp((vm - u) * 1.5, 0, 1); a -= g * r.sl * N; // Kettenantrieb: fester Höchstwert, hält auch bergab
       let br = U.roll * gN + (U.luft + K.luft) * u * u + (r.gas < 0.1 && !r.rueck ? K.mbr * Math.min(1, Math.abs(u) / 3) : 0) + (r.rueck ? 0 : r.bre * U.brems * gN) + r.hand * U.brems * 0.55 * gN + (r.stopp ? U.brems * gN : 0);
+      if (vm) { br += Math.max(0, Math.abs(u) - vm) * 4 + Math.abs(r.gier) * 0.5 + (r.werk ? 0.35 + 0.5 * (r.walze || 0) : 0); if (r.gas < 0.1 || Math.abs(u) > vm) br += g * Math.abs(r.sl) * N; br = Math.min(br, U.brems * gN); }
       if (Math.abs(u) < 0.5 && r.gas < 0.05 && !r.rueck) br = Math.max(br, U.zug * 0.85 * gN); // steht: Motor und Fliehkraftkupplung halten am Hang
       const u0 = u; u += a * dt; u = Math.sign(u) * Math.max(0, Math.abs(u) - br * dt); r.aL = (u - u0) / dt;
       // Seitenkraft: hält bis zur Haftgrenze, darüber rutscht es
-      w -= g * r.sq * N * dt; const halt = U.quer * gN * (r.hand ? 0.45 : 1) * (1 - 0.28 * r.gas * (r.kfz === 'quad' && U.quer < 0.7 ? 1 : 0.3)), w0 = w; w = Math.sign(w) * Math.max(0, Math.abs(w) - halt * dt); r.aF = (w - w0) / dt;
+      w -= g * r.sq * N * dt; const halt = U.quer * gN * (r.hand ? 0.45 : 1) * (1 - 0.28 * r.gas * (K.hand && U.quer < 0.7 ? 1 : 0.3)), w0 = w; w = Math.sign(w) * Math.max(0, Math.abs(w) - halt * dt); r.aF = (w - w0) / dt;
       // Lenken: Einschlag nach Tempo, begrenzt durch den Halt vorn. Gas entlastet die Ski (untersteuert), Gaswegnehmen und Bremsen drücken sie in den Boden
       const ein = r.steer * K.ein / (1 + (u / K.einV) ** 2 * 0.5); let z = u * Math.tan(ein) / K.L; const m = U.vorn * (1 - K.unter * r.gas * Math.min(1, K.P / Math.max(3, Math.abs(u)) / 8) + 0.14 * r.bre) * gN / Math.max(Math.abs(u), 2) * (r.hand ? 1.7 : 1); z = clamp(z, -m, m);
       if (Math.abs(u) > 3) z += 1.1 * Math.atan2(w, Math.abs(u)) * Math.sign(u); // Selbststabilisierung im Rutschen
-      if (Math.abs(u) < 0.6 && (r.gas > 0.5 || r.rueck) && Math.abs(r.steer) > 0.3) z = r.steer * 0.9 * (r.rueck ? -1 : 1); // hängt fest: das Heck herumsetzen, wie man es von Hand täte
+      r.hakt = Math.abs(u) < 0.6 && (r.gas > 0.5 || r.rueck) ? (r.hakt || 0) + dt : 0; if (r.hakt > (K.hakt || 0) && Math.abs(r.steer) > 0.3) z = r.steer * 0.9 * (r.rueck ? -1 : 1); if (K.kette) z = r.steer * K.dreht * U.vorn * (1 - 0.35 * Math.min(1, Math.abs(u) / K.vmax)) * (r.werk ? 0.7 : 1) * (r.rueck && u < -0.2 ? -1 : 1); // hängt fest: das Heck herumsetzen, wie man es von Hand täte
       r.gier += (z - r.gier) * Math.min(1, dt * K.gier);
       // Kippen: Seitenkraft gegen Spurbreite
       const ki = Math.abs(r.aF) * K.hs / gN; r.kipp = ki > 1 ? r.kipp + dt : Math.max(0, r.kipp - dt * 3); if (r.kipp > 0.4 || Math.abs(r.sq) > 1.25) { r.seite = r.aF > 0 ? -1 : 1; this.stuerzen(r, 'Umgekippt! Am Hang lieber gerade hinauf oder hinunter.'); }
@@ -395,7 +405,7 @@ const Fahrt = {
       const st = vg - vf; if (r.luft) { r.luft = 0; if (st > 10.5) this.stuerzen(r, 'Harte Landung!'); else if (r.luftT > 0.25) { this.knall(Math.min(1, st / 9)); this.wolke(r, 10 + st * 3); } }
       r.fedV -= clamp(st - g * dt, -2, 6) * 0.35; r.y = r.gy; r.vy = vg * 0.85;
     }
-    if (!r.luft) { const k = Math.min(1, dt * 11); r.nick += (Math.atan(r.sl) - r.nick) * k; r.roll += (-Math.atan(r.sq) - r.roll) * k; }
+    if (!r.luft) { const k = Math.min(1, dt * (K.kette ? 6 : 11)); r.nick += (Math.atan(r.sl) - r.nick) * k; r.roll += (-Math.atan(r.sq) - r.roll) * k; }
     // Aufbau federt, nickt beim Bremsen und neigt sich nach außen
     r.fedV += (-150 * r.fed - 15 * r.fedV) * dt; r.fed = clamp(r.fed + r.fedV * dt, -0.13, 0.07); r.wankV += ((-r.aF / g * K.wank - r.wank) * 90 - 11 * r.wankV) * dt; r.wank = clamp(r.wank + r.wankV * dt, -0.2, 0.2); r.nickF += (clamp(r.aL / g, -1, 1) * 0.085 - r.nickF) * Math.min(1, dt * 7);
     r.lean = r.roll;
@@ -403,14 +413,14 @@ const Fahrt = {
   // Aufprall gegen eine Fläche mit Richtung nach außen n: Das Fahrzeug bleibt stehen oder gleitet ab. Nur wer mit vollem Tempo frontal dagegen fährt
   // (FAHR.sturz), stürzt
   prall(r, nx, nz, hart) {
-    const vn = r.vx * nx + r.vz * nz; if (vn >= 0) return; const s = -vn;
-    if (hart && s > FAHR.sturz && r.fall <= 0) { r.vx -= nx * vn * 1.2; r.vz -= nz * vn * 1.2; r.seite = Math.sign(r.vx * Math.sin(r.h) - r.vz * Math.cos(r.h)) || 1; this.stuerzen(r, 'Autsch – das war ein Aufprall!'); return; }
+    const K = FAHR[r.kfz], vn = r.vx * nx + r.vz * nz; if (vn >= 0) return; const s = -vn;
+    if (hart && s > (K.sturz || FAHR.sturz) && r.fall <= 0) { r.vx -= nx * vn * 1.2; r.vz -= nz * vn * 1.2; r.seite = Math.sign(r.vx * Math.sin(r.h) - r.vz * Math.cos(r.h)) || 1; this.stuerzen(r, 'Autsch – das war ein Aufprall!'); return; }
     const f = hart ? 1.12 : 0.85; r.vx -= nx * vn * f; r.vz -= nz * vn * f; const reib = Math.exp(-Math.min(0.6, s * 0.05)); r.vx *= reib; r.vz *= reib; if (s > 1.5) { const q = Math.min(s, 11); this.knall(Math.min(1, s / 9)); r.fedV -= q * 0.05; r.wankV += q * 0.15 * (Math.random() - 0.5); if (s > 6) this.wolke(r, 6 + s); }
   },
   anstoss(r) {
-    const K = FAHR[r.kfz], U = this.um, R = K.breit, c = Math.cos(r.h), n = Math.sin(r.h), rein = (dx, dz, t, hart, arm) => { r.x += dx * t; r.z += dz * t; const q = (c * dz - n * dx) * arm, vn = r.vx * dx + r.vz * dz; if (vn < -0.5) r.gier += clamp(q * -vn * 0.06, -0.25, 0.25); this.prall(r, dx, dz, hart); };
-    for (const arm of K.stoss) { // Kreise an Bug und Heck, die genau so weit reichen wie das Modell
-      const px = () => r.x + c * arm, pz = () => r.z + n * arm;
+    const K = FAHR[r.kfz], U = this.um, c = Math.cos(r.h), n = Math.sin(r.h), rein = (dx, dz, t, hart, arm) => { r.x += dx * t; r.z += dz * t; const q = (c * dz - n * dx) * arm, vn = r.vx * dx + r.vz * dz; if (vn < -0.5) r.gier += clamp(q * -vn * 0.06, -0.25, 0.25); this.prall(r, dx, dz, hart); };
+    for (const S of K.stoss) { // Kreise an Bug und Heck, die genau so weit reichen wie das Modell; [längs, quer, Halbmesser] oder nur längs
+      const [arm, quer, R] = S.length ? S : [S, 0, K.breit], px = () => r.x + c * arm - n * quer, pz = () => r.z + n * arm + c * quer;
       for (const o of U.eck) {
         const a = Math.cos(o.rot), b = Math.sin(o.rot), dx = px() - o.x, dz = pz() - o.z, lx = dx * a + dz * b, lz = -dx * b + dz * a, ex = Math.abs(lx) - o.w / 2, ez = Math.abs(lz) - o.d / 2, m = R + (o.k || 0); if (ex > m || ez > m) continue;
         let nx, nz, t; if (ex > 0 && ez > 0) { const d = Math.hypot(ex, ez); if (d > m) continue; nx = Math.sign(lx) * ex / d; nz = Math.sign(lz) * ez / d; t = m - d; } else if (ex > ez) { nx = Math.sign(lx) || 1; nz = 0; t = m - ex; } else { nx = 0; nz = Math.sign(lz) || 1; t = m - ez; }
@@ -425,8 +435,8 @@ const Fahrt = {
   },
   // Gäste voraus: Das Fahrzeug bremst von selbst, niemand wird angefahren
   gaeste(r) {
-    const G = Game.G, d = Math.abs(r.u) * 0.55 + r.u * r.u / 11 + 2.6, s = r.u < -0.2 ? -1 : 1, c = Math.cos(r.h) * s, n = Math.sin(r.h) * s; r.stopp = false;
-    for (const q of G.skiers) { const dx = q.x - r.x, dz = q.z - r.z; if (Math.abs(dx) > d || Math.abs(dz) > d || FAHR.fliegt.has(q.st)) continue; const v = dx * c + dz * n; if (v > 0 && v < d && Math.abs(-dx * n + dz * c) < 1.5) { r.stopp = true; break; } }
+    const G = Game.G, d = Math.abs(r.u) * 0.55 + r.u * r.u / 11 + 1.75 + FAHR[r.kfz].lang[0], halb = Math.max(1.5, FAHR[r.kfz].breit + 0.6), s = r.u < -0.2 ? -1 : 1, c = Math.cos(r.h) * s, n = Math.sin(r.h) * s; r.stopp = false;
+    for (const q of G.skiers) { const dx = q.x - r.x, dz = q.z - r.z; if (Math.abs(dx) > d || Math.abs(dz) > d || FAHR.fliegt.has(q.st)) continue; const v = dx * c + dz * n; if (v > 0 && v < d && Math.abs(-dx * n + dz * c) < halb) { r.stopp = true; break; } }
     if (r.stopp && Math.abs(r.u) < 1) { r.vx = r.vz = 0; } if (r.stopp) this.sagen('Achtung, Gäste! Erst vorbeilassen.');
   },
   // steht das eigene Fahrzeug dicht vor diesem Auto? (Verkehr, scene.js)
@@ -446,23 +456,23 @@ const Fahrt = {
     const k = this.k, F = FZ[r.kfz]; if (!k) return; const um = r.sturz * r.seite * 1.25;
     this.lage(k.grp, r.x, r.y + Math.abs(Math.sin(um)) * 0.35, r.z, r.h, r.nick, r.roll + um);
     k.auf.position.y = r.fed; k.auf.rotation.set(-r.nickF, 0, r.wank);
-    const e = r.steer; k.lenker.rotation.set(0, -e * F.lenkW, 0);
-    this.person(r, dt); r.rad += r.u * dt / (F.r || 0.3) / FAHR.s; r.dreh = r.hand && Math.abs(r.u) > 1 ? 0 : r.u;
+    const e = r.steer; k.lenker.rotation.set(F.lenkX || 0, -e * F.lenkW, 0);
+    this.person(r, dt); r.rad += r.u * dt / (F.r || 0.3) / (FAHR[r.kfz].s || FAHR.s); r.dreh = r.hand && Math.abs(r.u) > 1 ? 0 : r.u;
     for (const q of k.raeder) { q.halt.rotation.y = (q.s < 0 ? Math.PI : 0) + (q.vorn ? -e * 0.5 : 0); q.n.rotation.x = q.s * (q.vorn || !r.hand ? r.rad : 0); q.halt.position.y = F.r + (q.vorn ? 1 : -1) * r.verw * 0.12 * (q.s > 0 ? -1 : 1); }
     k.ski.forEach((n, i) => { n.rotation.y = -e * 0.42; n.position.y = (i ? 1 : -1) * r.verw * 0.2; });
-    if (k.raupe.length) { const p = ((r.rad * 0.3 / F.teilung) % 1 + 1) % 1, i = Math.floor(p * 4); k.raupe.forEach((n, j) => { n.visible = j === 3 - i; }); }
+    if (k.raupe.length) { const p = ((r.rad * 0.3 / F.teilung) % 1 + 1) % 1, i = Math.floor(p * 4); k.raupe.forEach((n, j) => { n.visible = j === i; }); } if (k.ketten) Raupe.zeichnen(r, k, dt);
     const now = performance.now(); if (now - this.tafelZeit > 140) { this.tafelZeit = now; this.tafel(r); }
   },
   // Haltung: in die Kurve lehnen, beim Bremsen und Beschleunigen gegenhalten, mit dem Kopf in die Kurve schauen; Arme vom Rumpf zum Lenker
   person(r, dt) {
     const k = this.k, g = k.gelenk, h = k.halt, v = Math.min(1, Math.abs(r.u) / 9), s = Math.min(1, dt * 7), A = this.pv || (this.pv = [new THREE.Vector3(), new THREE.Vector3()]);
     h.e += (r.steer * (0.25 + 0.75 * v) - h.e) * s; h.n += (clamp((r.aL || 0) / 9.8, -1, 1) * 0.16 + 0.1 * Math.min(1, Math.abs(r.u) / 24) + (r.luft ? 0.1 : 0) - h.n) * Math.min(1, dt * 5); h.f += ((r.fedV || 0) * 0.05 - h.f) * Math.min(1, dt * 12);
-    k.fahrer.rotation.set(h.n + clamp(h.f, -0.06, 0.06), -h.e * 0.1, h.e * (r.kfz === 'quad' ? 0.24 : 0.19)); k.fahrer.position.x = g.huefte[0] - h.e * 0.035;
+    k.fahrer.rotation.set((g.lehne || 0) + h.n * (g.lehne ? 0.3 : 1) + clamp(h.f, -0.06, 0.06), -h.e * 0.1, h.e * (r.kfz === 'quad' ? 0.24 : k.wagen || k.ketten ? 0.03 : 0.19)); k.fahrer.position.x = g.huefte[0] - h.e * 0.035;
     k.kopf.rotation.set(-h.n * 0.8 - clamp(h.f, -0.06, 0.06), (r.rueck ? 0.9 : 0) - h.e * 0.42, -h.e * 0.14, 'YXZ'); k.fahrer.updateMatrix(); k.lenker.updateMatrix();
     for (const i of [0, 1]) { const q = i ? -1 : 1; fzArm(A[0].set(g.schulter[0] * q, g.schulter[1], g.schulter[2]).applyMatrix4(k.fahrer.matrix), A[1].set(g.hand[0] * q, g.hand[1], g.hand[2]).applyMatrix4(k.lenker.matrix), q, k.ober[i], k.unter[i]); }
   },
   tafel(r) {
-    const c = this.k.cv, g = c.getContext('2d'), v = Math.round(Math.abs(r.u) * 3.6), rp = clamp((r.rpm || 0) / 9000, 0, 1); g.fillStyle = '#0a1016'; g.fillRect(0, 0, 256, 128); g.textBaseline = 'middle';
+    const c = this.k.cv, g = c.getContext('2d'), v = Math.round(Math.abs(r.u) * 3.6), rp = clamp((r.rpm || 0) / (FAHR[r.kfz].anzeige || 9000), 0, 1); g.fillStyle = '#0a1016'; g.fillRect(0, 0, 256, 128); g.textBaseline = 'middle';
     for (let i = 0; i < 22; i++) { g.fillStyle = i / 22 < rp ? (i > 18 ? '#ff5a3c' : '#6fe3ff') : '#1d2a35'; g.fillRect(12 + i * 10.6, 12, 7.5, 16); }
     g.fillStyle = '#f2f8fc'; g.font = '700 66px system-ui, sans-serif'; g.textAlign = 'right'; g.fillText(v, 150, 72); g.font = '600 20px system-ui, sans-serif'; g.textAlign = 'left'; g.fillStyle = '#9fb4c2'; g.fillText('km/h', 160, 88);
     g.fillStyle = r.rueck ? '#ffb02e' : '#7fe08a'; g.font = '700 30px system-ui, sans-serif'; g.fillText(r.rueck ? 'R' : Math.abs(r.u) < 0.3 && r.gas < 0.1 ? 'N' : r.kfz === 'quad' ? 'H' : 'D', 162, 56); g.fillStyle = '#9fb4c2'; g.font = '500 17px system-ui, sans-serif'; g.fillText((r.km / 1000).toFixed(1).replace('.', ',') + ' km', 14, 115); g.textAlign = 'right'; g.fillText(fmtTime(Game.G.time), 242, 115);
@@ -479,7 +489,7 @@ const Fahrt = {
       const f = k >= 1 ? 1 : Math.min(1, k * 4.5); C.x = v.x; C.y = k >= 1 ? v.y : C.y + (v.y - C.y) * Math.min(1, f * 1.5); C.z = v.z;
       C.yaw = r.h + r.blickX + clamp(r.gier * 0.14, -0.12, 0.12); C.nick += (r.nick * 0.85 + r.nickF * 0.5 - 0.1 - C.nick) * f; C.roll += ((r.roll * 0.75 + r.sturz * r.seite * 0.9) - r.steer * 0.05 * Math.min(1, r.v / 8) - C.roll) * f; C.blick = r.blickY; // der Fahrer lehnt sich in die Kurve
     } else {
-      const yaw0 = r.camH + r.blickX, hoch = 0.27 + r.blickY, zd = (6.1 + Math.min(r.v, 32) * 0.055) * FAHR.s * (S3.camera.aspect < 1 ? 1.35 : 1), ch = Math.cos(hoch), tx = r.x, ty = r.y + 1.25, tz = r.z, W = this.um.eck.filter((o) => o.hart && o.w > 5 && Math.hypot(o.x - tx, o.z - tz) < zd + (o.w + o.d) / 2);
+      const yaw0 = r.camH + r.blickX, hoch = 0.27 + r.blickY, zd = (6.1 + Math.min(r.v, 32) * 0.055) * (FAHR[r.kfz].zd || FAHR.s) * (S3.camera.aspect < 1 ? 1.35 : 1), ch = Math.cos(hoch), tx = r.x, ty = r.y + (FAHR[r.kfz].zielY || 1.25), tz = r.z, W = this.um.eck.filter((o) => o.hart && o.w > 5 && Math.hypot(o.x - tx, o.z - tz) < zd + (o.w + o.d) / 2);
       C.d += (zd - C.d) * (k >= 1 ? 1 : k); const X = (t, y) => tx - Math.cos(y) * ch * t - Math.sin(y) * 1.15 * t / zd, Z = (t, y) => tz - Math.sin(y) * ch * t + Math.cos(y) * 1.15 * t / zd;
       const weit = (y) => { for (let t = 2; t < C.d; t += 0.5) { const x = X(t, y), z = Z(t, y); if (W.some((o) => pointInRect(o, x, z, 0.35))) return Math.max(2.2, t - 0.5); } return C.d; };
       // Wand im Rücken: zur freieren Seite schwenken (r.schw), erst dann näher heran und etwas höher
@@ -501,7 +511,7 @@ const Fahrt = {
 
   // Schnee- und Staubfahne, Spritzwasser
   fahne(r, dt) {
-    if (r.luft || r.fall > 0.6) return; const U = r.U, sl = Math.min(1, Math.abs(r.w) / 4) + (r.gas > 0.5 && r.v < 5 ? 0.5 : 0); if (!U.staub && !U.wasser) return;
+    if (r.luft || r.fall > 0.6) return; if (r.kfz === 'raupe') { Raupe.fahne(r, dt); return; } const U = r.U, sl = Math.min(1, Math.abs(r.w) / 4) + (r.gas > 0.5 && r.v < 5 ? 0.5 : 0); if (!U.staub && !U.wasser) return;
     let n = (Math.min(1, r.v / 16) * (U.tief ? 70 : U.wasser ? 60 : S3.G.season === 'winter' ? 26 : 16) + sl * 45) * dt * (S3.Q.powder === false ? 0.4 : 1); if (r.v < 1 && r.gas < 0.5) return; n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
     const c = Math.cos(r.h), s = Math.sin(r.h), K = FAHR[r.kfz], W = S3.G.season === 'winter';
     for (; n > 0; n--) {
@@ -513,13 +523,13 @@ const Fahrt = {
   wolke(r, n) { const f = r.U.staub || (r.U.wasser ? [0.85, 0.9, 0.95] : [0.6, 0.55, 0.45]); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * 3; S3.emit('soft', { x: r.x + Math.cos(a) * 0.7, y: r.y + 0.1, z: r.z + Math.sin(a) * 0.7, vx: r.vx * 0.3 + Math.cos(a) * v, vy: 0.8 + Math.random() * 2, vz: r.vz * 0.3 + Math.sin(a) * v, life: 0.8, max: 0.8, size: 0.4 + Math.random() * 0.5, grow: 1.8, col: f, g: -4, drag: 0.93 }); } },
   // Spuren im Boden: Ring aus flachen Vierecken je Kufe, Raupe oder Reifen
   spurNetz(k) {
-    const n = (k.sn = 420), B = (k.sb = k.art === 'skidoo' ? [[-0.55, 0.1], [0.55, 0.1], [0, 0.6]] : [[-0.47, 0.22], [0.47, 0.22]]), g = new THREE.BufferGeometry(), I = []; for (let i = 0; i < n * B.length; i++) I.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3);
+    const n = (k.sn = 420), B = (k.sb = k.art === 'skidoo' ? [[-0.55, 0.1], [0.55, 0.1], [0, 0.6]] : k.wagen ? [[-FZ[k.art].spur, 0.19], [FZ[k.art].spur, 0.19]] : [[-0.47, 0.22], [0.47, 0.22]]), g = new THREE.BufferGeometry(), I = []; for (let i = 0; i < n * B.length; i++) I.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3);
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * B.length * 12), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * B.length * 16), 4).setUsage(THREE.DynamicDrawUsage)); g.setIndex(I);
     k.spur = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); k.spur.frustumCulled = false; k.spur.renderOrder = 2; S3.root.add(k.spur); k.si = 0; k.sl = null;
   },
   spurLos() { if (this.k) this.k.sl = null; },
   spurZug(r) {
-    const k = this.k, c = Math.cos(r.h), n = Math.sin(r.h), rut = Math.abs(r.w) > 1.2 || (r.hand && r.v > 2), al = r.luft || r.fall > 0 ? 0 : r.U.spur ? 0.3 * r.U.spur : rut ? 0.28 : 0; if (!al) { k.sl = null; return; }
+    if (this.k.ketten) { Raupe.spurZug(r, this.k); return; } const k = this.k, c = Math.cos(r.h), n = Math.sin(r.h), rut = Math.abs(r.w) > 1.2 || (r.hand && r.v > 2), al = r.luft || r.fall > 0 ? 0 : r.U.spur ? 0.3 * r.U.spur : rut ? 0.28 : 0; if (!al) { k.sl = null; return; }
     if (k.sl && Math.hypot(r.x - k.sl.x, r.z - k.sl.z) < 0.55) return; const hint = FAHR[r.kfz].lang[1] * 0.7, W = S3.G.season === 'winter', f = W ? [0.05, 0.085, 0.15] : r.U.spur ? [0.035, 0.03, 0.014] : [0.006, 0.006, 0.006];
     const P = k.sb.map(([q, b]) => [q - b / 2, q + b / 2].map((s) => { const x = r.x + c * hint - n * s, z = r.z + n * hint + c * s; return [x, this.flaeche(x, z, r.y + 0.4) + r.heb + 0.025, z]; }));
     if (k.sl && Math.hypot(r.x - k.sl.x, r.z - k.sl.z) < 6) {
@@ -531,9 +541,9 @@ const Fahrt = {
   },
   // Scheinwerfer: Die Lichtrechnung steckt in allen beleuchteten Materialien (lampe in scene.js), sie trifft also auch Hecken, Häuser und Bäume
   lichtTick(r) {
-    const k = this.k, n = S3.night || 0, U = S3.sunU, c = Math.cos(r.h), s = Math.sin(r.h), v = Math.sin(r.nick) - 0.05, a = r.fall > 0 ? 0 : 1;
+    const k = this.k, n = S3.night || 0, U = S3.sunU, c = Math.cos(r.h), s = Math.sin(r.h), Q = FAHR[r.kfz], v = Math.sin(r.nick) + (Q.lampeV || -0.05), a = r.fall > 0 ? 0 : 1;
     for (const q of k.schein) q.material.opacity = 0.15 + n * 0.75; for (const q of k.rueck) q.material.opacity = r.bre > 0.2 && !r.rueck ? 0.95 : n * 0.5;
-    U.uLampP.value.set(r.x + c * 1.2, r.y + 1, r.z + s * 1.2, n > 0.05 ? n * a * 1.5 : 0); U.uLampD.value.set(c, v, s).normalize();
+    if (k.blink) Raupe.licht(r, k, n); const vo = Q.lampe || 1.2; U.uLampP.value.set(r.x + c * vo, r.y + (Q.lampeY || 1), r.z + s * vo, n > 0.05 ? n * a * (Q.hell || 1.5) : 0); U.uLampD.value.set(c, v, s).normalize();
   },
 
   hud(force) {
@@ -555,9 +565,9 @@ const Fahrt = {
   ton(r) {
     if (!r || !Sound.on || !Sound.ctx || Sound.ctx.state !== 'running' || document.hidden) { const T = this.T; if (T && !T.still) { T.still = true; for (const q of [T.aus, T.an.g, T.roll.g, T.rut.g]) q.gain.setTargetAtTime(0, T.ac.currentTime, 0.08); } this.drehzahl(r); return; }
     const T = this.tonBau(), K = FAHR[r.kfz], n = T.ac.currentTime; this.drehzahl(r); if (!T.still && n - T.t < 0.03) return; T.t = n; T.still = false; const f = r.rpm / 60 * K.dreh[2], x = (r.rpm - K.dreh[0]) / (K.dreh[1] - K.dreh[0]), last = r.gas, set = (p, v, t = 0.05) => p.setTargetAtTime(v, n, t);
-    set(T.a.frequency, f * 1.0); set(T.b.frequency, f * 0.5); set(T.c.frequency, f * 2.02); set(T.tp.frequency, 260 + 1500 * x * (0.5 + 0.5 * last)); set(T.aus.gain, (0.045 + 0.05 * x + 0.05 * last) * (r.fp ? 1 : 0.8)); set(T.an.g.gain, 0.25 * last * x + 0.03); set(T.an.f.frequency, 300 + 900 * x);
+    set(T.a.frequency, f * 1.0); set(T.b.frequency, f * 0.5); set(T.c.frequency, f * 2.02); set(T.tp.frequency, 260 + 1500 * x * (0.5 + 0.5 * last)); set(T.aus.gain, (0.045 + 0.05 * x + 0.05 * last) * (r.fp ? 1 : 0.8) * (K.leise || 1)); set(T.an.g.gain, (0.25 * last * x + 0.03) * (K.leise || 1)); set(T.an.f.frequency, 300 + 900 * x);
     const boden = r.luft || r.fall > 0 ? 0 : 1, v = Math.min(1, r.v / 25); set(T.roll.g.gain, 0.05 * v * r.U.laut * boden); set(T.roll.f.frequency, 350 + 900 * v); set(T.rut.g.gain, boden * Math.min(1, Math.max(0, Math.abs(r.w) - 0.6) / 4 + (r.bre * Math.min(1, r.v / 8)) * 0.35) * (r.U.staub ? 0.05 : 0.04)); set(T.rut.f.frequency, r.grund === 'asphalt' ? 1900 : 900);
   },
-  drehzahl(r) { if (!r) return; const K = FAHR[r.kfz], [lo, hi] = K.dreh, v = clamp(Math.abs(r.u) / 28, 0, 1), z = lo + (hi - lo) * clamp(r.gas * (0.62 + 0.38 * v) + (1 - r.gas) * v * 0.5 + (r.rueck ? 0.25 : 0) + (r.luft && r.gas > 0.3 ? 0.2 : 0), 0, 1); r.rpm = r.rpm ? r.rpm + (z - r.rpm) * 0.1 : lo; r.rpm += (Math.random() - 0.5) * 50; },
+  drehzahl(r) { if (!r) return; const K = FAHR[r.kfz], [lo, hi] = K.dreh, v = clamp((Math.abs(r.u) + (K.kette ? Math.abs(r.gier) * 3 : 0)) / (K.vmax || 28), 0, 1), z = lo + (hi - lo) * clamp(r.gas * (0.62 + 0.38 * v) + (1 - r.gas) * v * 0.5 + (r.rueck ? 0.25 : 0) + (r.luft && r.gas > 0.3 ? 0.2 : 0), 0, 1); r.rpm = r.rpm ? r.rpm + (z - r.rpm) * 0.1 : lo; r.rpm += (Math.random() - 0.5) * 50; },
   knall(s) { if (s > 0.5) Sound.play('boom'); else if (Sound.on && s > 0.12) Sound.noise(0.18, 0.18 * s + 0.04, 320); },
 };

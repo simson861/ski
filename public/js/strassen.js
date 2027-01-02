@@ -5,7 +5,7 @@
 // Der Shader muss wissen, wo die Fahrbahn verläuft: Ein Raster von 2 m um die Kamera (uStr, mitwandernd wie uOrt) nennt je Zelle den
 // Straßenabschnitt [Anfang x, z, Richtung + 8 × (Art + 8 × Nummer), Länge seit Anfang in cm + 36000 × halbe Breite in dm]. Daraus
 // rechnet er Lage quer (u) und längs (v) auf den Millimeter genau, ohne dass die Textur fein sein muss.
-const STRASSE = { zelle: 2, n: 512, kachel: 128, rand: 0.09, tief: 0.025 }; // rand, tief: Höhe des Bordsteins, abgesenkt vor Einfahrten (m)
+const STRASSE = { zelle: 2, n: 512, kachel: 128, rand: 0.09, tief: 0.025, gerade: 0.16 }; // rand, tief: Höhe des Bordsteins, abgesenkt vor Einfahrten; gerade: so weit darf er von der gemessenen Linie abweichen (m)
 // Gemeinsam für Geländeshader (Orte, boden.js) und Straßenband (außerorts, scene.js). Rauschen, Zufallswerte und Netzrisse kommen aus
 // einer kleinen Textur (uStrN, strRauschen): Als Rechnung im Shader kostete die Funktion jeden Geländepunkt Zeit, auch fern der Straßen
 const STRASSE_GLSL = `
@@ -193,14 +193,19 @@ Object.assign(S3, {
     while (J.i < J.Z.length) {
       const P = J.Z[J.i++], S = [], A = [0]; for (let i = 1; i < P.length; i++) A.push(A[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const l = A[A.length - 1], m = Math.max(1, Math.round(l)); if (l < 3) continue;
       for (let i = 0, k = 0; i <= m; i++) { const q = l * i / m; while (k < P.length - 2 && A[k + 1] < q) k++; const t = (q - A[k]) / (A[k + 1] - A[k] || 1); S.push([lerp(P[k][0], P[k + 1][0], t), lerp(P[k][1], P[k + 1][1], t)]); }
+      if (m > 8) { const R = S.map((q) => q.slice()); for (let i = 2; i < m - 1; i++) for (const e of [0, 1]) S[i][e] = (R[i - 2][e] + 2 * R[i - 1][e] + 3 * R[i][e] + 2 * R[i + 1][e] + R[i + 2][e]) / 9; } // Treppen des Rasters
       // je Punkt: Richtung nach außen, was dort liegt, Höhe des Steins (−1 = keiner)
-      const I = S.map(([x, z], i) => { const a = S[Math.max(0, i - 1)], b = S[Math.min(m, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L; if (Maps.bodenAt(M, x + nx * 0.7, z + nz * 0.7) === 1) { nx = -nx; nz = -nz; } let k = Maps.bodenAt(M, x + nx * 0.7, z + nz * 0.7); if (k === 7) k = Maps.bodenAt(M, x + nx * 1.4, z + nz * 1.4);
+      let um = 0; const NO = S.map(([x, z], i) => { const a = S[Math.max(0, i - 1)], b = S[Math.min(m, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L; um += (Maps.bodenAt(M, x + nx * 0.7, z + nz * 0.7) === 1) - (Maps.bodenAt(M, x - nx * 0.7, z - nz * 0.7) === 1); return [nx, nz]; }), sn = um > 0 ? -1 : 1; // außen liegt entlang der ganzen Linie auf derselben Seite
+      const I = S.map(([x, z], i) => { const nx = NO[i][0] * sn, nz = NO[i][1] * sn; let k = Maps.bodenAt(M, x + nx * 0.7, z + nz * 0.7); if (k === 7) k = Maps.bodenAt(M, x + nx * 1.4, z + nz * 1.4);
         const e = kern(x, z) || !this.ortFrei(x, z) ? null : this.strBei(J.L, x, z); return [nx, nz, k, e && Math.abs(e[1] - e[0][5]) < 3 && (k === 3 || ((k === 5 || k === 6) && e[0][6] !== 3 && e[0][6] !== 4)) ? STRASSE.rand : e && Math.abs(e[1] - e[0][5]) < 3 && (k === 4 || k === 9) ? STRASSE.tief : -1]; });
       for (let i = 1; i < m; i++) if (I[i][3] < 0 && I[i - 1][3] > 0 && I[i + 1][3] > 0) I[i][3] = Math.min(I[i - 1][3], I[i + 1][3]); // einzelne Aussetzer schließen
-      const X = S.map(([x, z], i) => { const [nx, nz] = I[i], y = this.groundH(x, z), y2 = this.groundH(x + nx * 0.32, z + nz * 0.32); return [[x, y - 0.06, z], [x + nx * 0.015, y, z + nz * 0.015], [x + nx * 0.14, y, z + nz * 0.14], [x + nx * 0.32, y2 - 0.01, z + nz * 0.32]]; });
-      for (let i = 0; i < m; i++) { const a = I[i], b = I[i + 1]; if (a[3] < 0 || b[3] < 0) continue;
-        const f = 0.9 + 0.2 * hash01(Math.round(S[i][0] * 3), Math.round(S[i][1] * 3), 41), st = gartenTon(winter ? 0xb9bcc2 : 0x928f88, f), ob = gartenTon(winter ? 0xd9dde4 : 0x9c9992, f), hi = winter ? 0xdfe3ea : a[2] === 3 ? 0x817e79 : a[2] === 4 || a[2] === 9 ? 0x8a877f : 0x56683a, [p0, p1, p2, p3] = X[i], [q0, q1, q2, q3] = X[i + 1], h = (p, o) => [p[0], p[1] + o, p[2]], n = [-a[0], 0.15, -a[1]];
-        const P1 = h(p1, a[3]), Q1 = h(q1, b[3]), P2 = h(p2, a[3] + 0.004), Q2 = h(q2, b[3] + 0.004); gartenRaute(B, [p0, q0, Q1, P1], n, st, MT.PLAIN); gartenRaute(B, [P1, Q1, Q2, P2], [0, 1, 0], ob, MT.PLAIN); gartenRaute(B, [P2, Q2, q3, p3], [0, 1, 0], hi, MT.PLAIN); }
+      // gerade Strecken brauchen nur wenige lange Steine: Zwischenpunkte entfallen, solange Linie und Höhe auf STRASSE.gerade genau stimmen
+      const X = S.map(([x, z], i) => { const [nx, nz] = I[i], y = this.groundH(x, z), y2 = this.groundH(x + nx * 0.32, z + nz * 0.32); return [[x, y - 0.06, z], [x + nx * 0.015, y, z + nz * 0.015], [x + nx * 0.14, y, z + nz * 0.14], [x + nx * 0.32, y2 - 0.01, z + nz * 0.32]]; }), TL = STRASSE.gerade, TY = TL / 5;
+      const teil = (a, b) => { let m = 1, k = -1; const [A0, , , A3] = X[a], [B0, , , B3] = X[b], dx = B0[0] - A0[0], dz = B0[2] - A0[2], L = dx * dx + dz * dz || 1, W = Math.sqrt(L); for (let i = a + 1; i < b; i++) { const [p, , , q] = X[i], u = clamp(((p[0] - A0[0]) * dx + (p[2] - A0[2]) * dz) / L, 0, 1), d = Math.max(Math.abs((p[0] - A0[0]) * dz - (p[2] - A0[2]) * dx) / W / TL, Math.abs(p[1] - lerp(A0[1], B0[1], u)) / TY, Math.abs(q[1] - lerp(A3[1], B3[1], u)) / TY); if (d > m) { m = d; k = i; } } if (k < 0 && b - a > 24) k = (a + b) >> 1; if (k < 0) return [b]; return [...teil(a, k), ...teil(k, b)]; };
+      const hg = (q) => (q[2] === 3 ? 1 : q[2] === 4 || q[2] === 9 ? 2 : 3), stein = (i, j) => {
+        const a = I[i], b = I[j], f = 0.9 + 0.2 * hash01(Math.round(S[i][0] * 3), Math.round(S[i][1] * 3), 41), st = gartenTon(winter ? 0xb9bcc2 : 0x928f88, f), ob = gartenTon(winter ? 0xd9dde4 : 0x9c9992, f), hi = winter ? 0xdfe3ea : a[2] === 3 ? 0x817e79 : a[2] === 4 || a[2] === 9 ? 0x8a877f : 0x56683a, [p0, p1, p2, p3] = X[i], [q0, q1, q2, q3] = X[j], h = (p, o) => [p[0], p[1] + o, p[2]], n = [-a[0], 0.15, -a[1]];
+        const P1 = h(p1, a[3]), Q1 = h(q1, b[3]), P2 = h(p2, a[3] + 0.004), Q2 = h(q2, b[3] + 0.004); gartenRaute(B, [p0, q0, Q1, P1], n, st, MT.PLAIN); gartenRaute(B, [P1, Q1, Q2, P2], [0, 1, 0], ob, MT.PLAIN); gartenRaute(B, [P2, Q2, q3, p3], [0, 1, 0], hi, MT.PLAIN); };
+      for (let i = 0; i < m;) { if (I[i][3] < 0 || I[i + 1][3] < 0) { i++; continue; } let j = i + 1; while (j < m && I[j + 1][3] === I[j][3] && I[j][3] === I[i][3] && hg(I[j]) === hg(I[i])) j++; let a = i; for (const b of teil(i, j)) { stein(a, b); a = b; } i = j; }
       if (performance.now() > until) return J.i >= J.Z.length;
     }
     return true;

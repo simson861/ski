@@ -41,8 +41,9 @@ class Blech {
   }
 }
 
-function makeAuto(art, stufe = 0) {
-  const A = AUTO_TYP[art], B = new Blech(), nah = stufe === 0, fern = stufe === 2, WS = 0xffffff, SW = 0x17191c, GL = 0x0d1318, CH = 0xb9bec3, LA = MT.AUTOLACK, AG = MT.AUTOGLAS;
+// radab: für die Fahrt (makeFahrAuto) – ohne Räder, dafür das linke Vorderrad einzeln als rad, um seine Nabe
+function makeAuto(art, stufe = 0, radab = false) {
+  const BR = radab ? new Blech() : null, A = AUTO_TYP[art], B = new Blech(), nah = stufe === 0, fern = stufe === 2, WS = 0xffffff, SW = 0x17191c, GL = 0x0d1318, CH = 0xb9bec3, LA = MT.AUTOLACK, AG = MT.AUTOGLAS;
   const [x0, x1] = A.x, W = A.W, sill = A.pl ? 0.26 : 0.2, R = A.r + 0.055, auf = A.pl ? 0.11 : art === 'van' ? 0.03 : 0; // auf: um so viel höher sitzt alles beim SUV
   const lin = (P, x) => { for (let i = 1; i < P.length; i++) if (x <= P[i][0] || i === P.length - 1) return lerp(P[i - 1][1], P[i][1], clamp((x - P[i - 1][0]) / (P[i][0] - P[i - 1][0]), 0, 1)); };
   // Seitenriss: Gürtellinie über x, Bug- und Hecklinie über y, Breite über y
@@ -126,16 +127,17 @@ function makeAuto(art, stufe = 0) {
   // ---- Räder: Reifen mit runder Schulter, Felge mit fünf Doppelspeichen
   const kreis = (n, r, x, z) => Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * 6.28319) * r, A.r + Math.sin(i / n * 6.28319) * r, z]);
   for (const c of A.ax) for (const v of [-1, 1]) {
-    const n = fern ? 8 : nah ? 24 : 12, za = (W - 0.02) * v, zi = (W - 0.24) * v, ring = (a, b, f, m, h) => { for (let i = 0; i < n; i++) { const k = (i + 1) % n, w = (i + 0.5) / n * 6.28319; B.q(a[i], b[i], b[k], a[k], f, m, 0, h ? [0, 0, v] : [Math.cos(w), Math.sin(w), 0]); } };
+    if (BR && (c !== A.ax[1] || v > 0)) continue; const RB = BR || B;
+    const n = fern ? 8 : nah ? 24 : 12, za = (W - 0.02) * v, zi = (W - 0.24) * v, ring = (a, b, f, m, h) => { for (let i = 0; i < n; i++) { const k = (i + 1) % n, w = (i + 0.5) / n * 6.28319; RB.q(a[i], b[i], b[k], a[k], f, m, 0, h ? [0, 0, v] : [Math.cos(w), Math.sin(w), 0]); } };
     const ro = kreis(n, A.r, c, za - 0.03 * v), sch = kreis(n, A.r - 0.03, c, za), fe = kreis(n, A.r * 0.71, c, za - 0.004 * v); ring(kreis(n, A.r, c, zi), ro, 0x131416, 0); ring(ro, sch, 0x16171a, 0, 1); ring(sch, fe, 0x1a1b1e, 0, 1);
-    const tief = kreis(n, A.r * 0.66, c, za - (fern ? 0.01 : 0.055) * v); if (!fern) ring(fe, tief, CH, AG, 1); { const m = [c, A.r, za - (fern ? 0.01 : 0.055) * v], rd = fern ? fe : tief; for (let i = 0; i < n; i++) B.tri(m, rd[i], rd[(i + 1) % n], fern ? 0x70767b : 0x26292d, 0, 0, [0, 0, v]); }
+    const tief = kreis(n, A.r * 0.66, c, za - (fern ? 0.01 : 0.055) * v); if (!fern) ring(fe, tief, CH, AG, 1); { const m = [c, A.r, za - (fern ? 0.01 : 0.055) * v], rd = fern ? fe : tief; for (let i = 0; i < n; i++) RB.tri(m, rd[i], rd[(i + 1) % n], fern ? 0x70767b : 0x26292d, 0, 0, [0, 0, v]); }
     if (fern) continue;
     const spe = nah ? 10 : 5, zo = za - 0.012 * v; for (let i = 0; i < spe; i++) {
       const w = nah ? Math.floor(i / 2) * 1.25664 + (i % 2 ? 0.2 : -0.2) : i * 1.25664, e = nah ? (i % 2 ? 0.1 : -0.1) : 0, br = nah ? 0.017 : 0.034, p = (r, s, z) => { const a = w + (r < 0.1 ? 0 : e * 0.6); return [c + Math.cos(a) * r - Math.sin(a) * s, A.r + Math.sin(a) * r + Math.cos(a) * s, z]; }, r1 = 0.03, r2 = A.r * 0.69;
-      B.q(p(r1, -br, zo), p(r2, -br * 1.25, zo - 0.012 * v), p(r2, br * 1.25, zo - 0.012 * v), p(r1, br, zo), 0x959ba0, AG, 0, [0, 0, v]);
-      if (nah) for (const s of [-1, 1]) B.q(p(r1, s * br, zo), p(r2, s * br * 1.25, zo - 0.012 * v), p(r2, s * br * 1.25, zo - 0.045 * v), p(r1, s * br, zo - 0.045 * v), 0x7d8388, 0, 0, [-Math.sin(w) * s, Math.cos(w) * s, 0]);
+      RB.q(p(r1, -br, zo), p(r2, -br * 1.25, zo - 0.012 * v), p(r2, br * 1.25, zo - 0.012 * v), p(r1, br, zo), 0x959ba0, AG, 0, [0, 0, v]);
+      if (nah) for (const s of [-1, 1]) RB.q(p(r1, s * br, zo), p(r2, s * br * 1.25, zo - 0.012 * v), p(r2, s * br * 1.25, zo - 0.045 * v), p(r1, s * br, zo - 0.045 * v), 0x7d8388, 0, 0, [-Math.sin(w) * s, Math.cos(w) * s, 0]);
     }
-    const na = kreis(nah ? 10 : 6, 0.05, c, zo + 0.004 * v); for (let i = 0; i < na.length; i++) B.tri([c, A.r, zo + 0.008 * v], na[i], na[(i + 1) % na.length], 0x9aa0a5, AG, 0, [0, 0, v]);
+    const na = kreis(nah ? 10 : 6, 0.05, c, zo + 0.004 * v); for (let i = 0; i < na.length; i++) RB.tri([c, A.r, zo + 0.008 * v], na[i], na[(i + 1) % na.length], 0x9aa0a5, AG, 0, [0, 0, v]);
   }
   // ---- Anbauteile
   const kasten = (x, y, z, l, h, b, f, m = 0, lk = 0, sch = 0) => { // Quader um (x, y, z); sch: oben um so viel nach hinten geneigt
@@ -173,5 +175,5 @@ function makeAuto(art, stufe = 0) {
   for (const [z0, z1] of [[0.52, -0.08], [-0.1, -0.62]]) { const p = (z, h) => { const t = Math.abs(z) / gz, w = h; return [lerp(wu + 0.12 * (1 - t * t), wt + 0.07 * (1 - t * t), w) + 0.03, lerp(gb + wo * (1 - t * t), dach, w) + 0.018, z]; }, a = p(z0, 0.02), b = p(z1, 0.07); B.q(a, [a[0], a[1] + 0.022, a[2]], [b[0], b[1] + 0.022, b[2]], b, 0x0d0e10, 0, 0, [1, 0.6, 0]); }
   { const a = [hu - 0.045, A.g[3] + 0.05, 0], b = [lerp(hu, ht, 0.22) - 0.05, lerp(A.g[3], dach, 0.22), 0.36]; B.q(a, [a[0], a[1] + 0.025, 0], [b[0], b[1] + 0.02, b[2]], b, 0x0d0e10, 0, 0, [-1, 0.4, 0]); }
   { const x = ht + 0.22, y = dach + dy(x) + 0.084, P = [[x + 0.09, y], [x - 0.07, y], [x - 0.075, y + 0.06]]; for (const v of [-1, 1]) B.tri(...P.map(([a, b], i) => [a, b, i < 2 ? 0.022 * v : 0]), WS, LA, 1, [0, 0.2, v]); }
-  return B.build();
+  const E = B.build(); if (BR) { const r = BR.build().rest; r.translate(-A.ax[1], -A.r, W - 0.13); E.rad = r; } return E;
 }

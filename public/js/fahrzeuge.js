@@ -411,3 +411,216 @@ function fzRad(b) {
   B.round(new THREE.CylinderGeometry(0.04, 0.052, 0.07, 14), FE, B.mat(b * 0.27, 0, 0, 0, 0, -q)); B.round(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 10), AL, B.mat(b * 0.27 + 0.04, 0, 0, 0, 0, q)); B.round(new THREE.CylinderGeometry(0.08, 0.08, 0.02, 16), 0x8d9398, B.mat(-b * 0.05, 0, 0, 0, 0, q));
   return B.build();
 }
+
+// ---------- Autos zum Selberfahren (wagen.js) ----------
+// Die vier Karosserien aus autos.js, gedreht nach +z vorn: fest (ohne Räder, mit eingefärbtem Lack), rad, lenker, vorn (was man vom Sitz aus vom
+// eigenen Wagen sieht: Haube und Außenspiegel), innen (Innenraum) und arme (Hände am Lenkrad). FZ[Karosserie] wie bei Skidoo und Quad
+for (const a of AUTO_ARTEN) {
+  const A = AUTO_TYP[a], [wu] = A.ws, gb = A.g[2], W = A.W;
+  FZ[a] = { auto: true, lenk: [0.36, gb - 0.07, wu - 0.6], lenkX: -1.17, lenkW: 1.05, auge: [0.36, A.H - 0.235, wu - 1.06], anzeige: [0.36, gb + 0.014, wu - 0.468, 0.21, 0.105, -0.3], licht: [[W * 0.74, A.g[0] - 0.09, A.x[1] - 0.1], [-W * 0.74, A.g[0] - 0.09, A.x[1] - 0.1]],
+    rad: [[W - 0.13, A.ax[1]], [W - 0.13, A.ax[0]]], r: A.r, achse: [A.ax[1], A.ax[0]], spur: W - 0.13, schluss: [[W * 0.8, A.g[3] - 0.1, A.x[0]], [-W * 0.8, A.g[3] - 0.1, A.x[0]]] };
+}
+// Dreiecke einer Geometrie auswählen: f(x-, y-, z-Werte der drei Ecken)
+function fzTeil(g, f) {
+  g = g.index ? g.toNonIndexed() : g; const P = g.attributes.position.array, I = []; for (let i = 0; i < P.length; i += 9) if (f([P[i], P[i + 3], P[i + 6]], [P[i + 1], P[i + 4], P[i + 7]], [P[i + 2], P[i + 5], P[i + 8]])) I.push(i / 3, i / 3 + 1, i / 3 + 2);
+  const r = new THREE.BufferGeometry(); for (const k in g.attributes) { const a = g.attributes[k], m = a.itemSize, o = new a.array.constructor(I.length * m); I.forEach((q, i) => { for (let j = 0; j < m; j++) o[i * m + j] = a.array[q * m + j]; }); r.setAttribute(k, new THREE.BufferAttribute(o, m, a.normalized)); } return r;
+}
+// GB, dessen rbox die Mitte statt der Unterkante nimmt
+function fzMitte() { const B = new GB(), f = B.rbox; B.rbox = (w, h, d, x, y, ...r) => f.call(B, w, h, d, x, y - h / 2, ...r); return B; }
+function fzLenkrad() {
+  const B = fzMitte(), SW = 0x17191c, R = 0.182; B.tube(Array.from({ length: 33 }, (_, i) => [Math.cos(i * Math.PI / 16) * R, 0, Math.sin(i * Math.PI / 16) * R]), 0.0165, SW, 10);
+  B.rbox(0.15, 0.045, 0.12, 0, -0.03, -0.005, 0x1d2024, 0.018); B.rbox(0.045, 0.012, 0.03, 0, -0.006, 0.005, 0x8d949a, 0.005); B.tube([[0, -0.03, 0], [0, -0.26, 0.03]], 0.035, 0x1b1d20, 10);
+  for (const [x, z] of [[1, 0.08], [-1, 0.08], [0, -1]]) { B.tube([[x * 0.05, -0.028, z * 0.05], [x * 0.12, -0.014, z * 0.12], [x * R, 0, z * R]], 0.0125, x ? 0x24272b : 0x8d949a, 8); }
+  for (const v of [1, -1]) { B.rbox(0.03, 0.01, 0.04, 0.062 * v, -0.004, 0.012, 0x3a3f45, 0.004); B.tube([[0.03 * v, -0.085, 0.03], [0.2 * v, -0.075, 0.07]], 0.0085, SW, 7); } // Tasten, Hebel für Blinker und Wischer
+  return B.build();
+}
+function fzInnen(art) {
+  const A = AUTO_TYP[art], P = new Blech(), B = fzMitte(), [wu, wt] = A.ws, [hu, ht] = A.hs, W = A.W, gb = A.g[2], gh = A.g[3], gz = W * 0.945 - 0.065, tz = W * (A.pl ? 0.7 : 0.68), da = A.H - 0.1, SW = 0x42454b, GR = 0x62676f, HE = 0xd4d5d9, AL = 0xa9afb5, e = FZ[art].auge, b = gz - 0.015;
+  // Armaturenbrett: Querschnitt [x, y] von der Scheibe zum Fahrer und nach unten (Wagenmaße: +x vorn)
+  const Q = [[wu + 0.13, gb - 0.01], [wu - 0.08, gb + 0.012], [wu - 0.28, gb + 0.008], [wu - 0.37, gb - 0.015], [wu - 0.4, gb - 0.055], [wu - 0.4, gb - 0.1], [wu - 0.395, gb - 0.125], [wu - 0.35, gb - 0.22], [wu - 0.27, gb - 0.38], [wu - 0.05, gb - 0.42]], X = [-b, -0.5, 0, 0.5, b];
+  for (let i = 0; i < Q.length - 1; i++) for (let j = 0; j < 4; j++) { const [xa, ya] = Q[i], [xb, yb] = Q[i + 1]; P.q([xa, ya, X[j]], [xb, yb, X[j]], [xb, yb, X[j + 1]], [xa, ya, X[j + 1]], i === 5 ? AL : i < 4 ? SW : 0x53575e, 0, 0, [(xa + xb) / 2 - wu, (ya + yb) / 2 - (gb - 0.3), 0]); }
+  // Boden, Himmel, Türen, Heck
+  P.q([hu + 0.1, 0.27, -b], [wu + 0.1, 0.27, -b], [wu + 0.1, 0.27, b], [hu + 0.1, 0.27, b], 0x2b2d31, 0, 0, [0, 1, 0]); P.q([ht, da, -tz], [wt + 0.06, da, -tz], [wt + 0.06, da, tz], [ht, da, tz], HE, 0, 0, [0, -1, 0]);
+  for (const v of [-1, 1]) { const Y = [0.27, 0.5, gb - 0.26, gb - 0.1, gb + 0.01], F = [SW, GR, 0x7a7f87, SW]; for (let i = 0; i < 4; i++) P.q([hu + 0.1, Y[i], b * v], [wu + 0.1, Y[i], b * v], [wu + 0.1, Y[i + 1], b * v], [hu + 0.1, Y[i + 1], b * v], F[i], 0, 0, [0, 0, -v]); }
+  P.q([hu + 0.14, 0.27, -b], [hu + 0.14, gh, -b], [hu + 0.14, gh, b], [hu + 0.14, 0.27, b], SW, 0, 0, [1, 0, 0]);
+  for (const v of [1, -1]) {
+    // Säulen mit Verkleidung, Brüstung der Türen, Armlehnen, Griffe
+    const s = (xu, xo, r, yu = gb) => B.tube([[gz * v, yu, xu], [lerp(gz, tz, 0.55) * v + 0.014 * v, lerp(yu, da, 0.55), lerp(xu, xo, 0.55)], [tz * v, da + 0.02, xo]], r, HE, 10); s(wu + 0.03, wt + 0.03, 0.027); s(A.B, A.B - 0.08, 0.05); s(A.C - 0.06, A.C - 0.08, 0.055, gh); s(hu + 0.1, ht + 0.06, 0.07, gh);
+    B.tube([[tz * v, da + 0.008, wt + 0.03], [tz * v, da + 0.015, (wt + ht) / 2], [tz * v, da + 0.008, ht + 0.06]], 0.036, HE, 10); B.tube([[gz * v, gb + 0.008, wu + 0.06], [gz * v, gb + 0.012, A.B], [gz * v, gh, hu + 0.1]], 0.026, SW, 8);
+    for (const z of [wu - 0.78, A.B - 0.55]) { B.rbox(0.07, 0.05, 0.42, (b - 0.025) * v, gb - 0.25, z, SW, 0.018); B.tube([[(b - 0.005) * v, gb - 0.14, z + 0.2], [(b - 0.035) * v, gb - 0.13, z + 0.17], [(b - 0.035) * v, gb - 0.13, z + 0.1]], 0.008, AL, 6); }
+    B.cyl(0.085, 0.085, 0.02, 18, (b - 0.01) * v, 0.43, wu - 0.45, 0x0f1012, 0, Math.PI / 2); // Lautsprecher
+    // Luftdüsen, Sonnenblende, Vordersitz
+    for (const x of [0.66, 0.15]) { B.rbox(0.12, 0.05, 0.02, x * v, gb - 0.078, wu - 0.403, 0x0c0d0f, 0.006); for (const y of [-0.012, 0.002, 0.016]) B.box(0.1, 0.004, 0.006, x * v, gb - 0.08 + y, wu - 0.415, 0x3c4147); }
+    B.rbox(0.32, 0.016, 0.15, 0.36 * v, da - 0.018, wt - 0.03, 0xaaa8a1, 0.007, 0, -0.1);
+    const z = e[2] - 0.02, S = MT.POLSTER; B.mt(S).rbox(0.5, 0.15, 0.52, 0.36 * v, 0.5, z + 0.04, GR, 0.055, 0, -0.08).rbox(0.48, e[1] - 0.68, 0.13, 0.36 * v, (e[1] + 0.48) / 2 + 0.02, z - 0.34, GR, 0.05, 0, -0.16).mt(0); B.rbox(0.25, 0.17, 0.09, 0.36 * v, e[1] + 0.0, z - 0.43, GR, 0.035, 0, -0.1);
+    for (const x of [-0.06, 0.06]) B.tube([[0.36 * v + x, e[1] - 0.22, z - 0.4], [0.36 * v + x, e[1] - 0.05, z - 0.43]], 0.007, AL, 6); B.rbox(0.44, 0.16, 0.5, 0.36 * v, 0.35, z + 0.02, SW, 0.02);
+  }
+  B.tube([[-tz, da + 0.004, wt + 0.06], [0, da + 0.03, wt + 0.1], [tz, da + 0.004, wt + 0.06]], 0.03, HE, 10); B.tube([[-tz, da, ht + 0.03], [tz, da, ht + 0.03]], 0.04, HE, 8);
+  // Rückbank
+  { const z = Math.max(A.C - 0.2, hu + 0.62); B.mt(MT.POLSTER).rbox(1.24, 0.15, 0.5, 0, 0.5, z + 0.2, GR, 0.05, 0, -0.08).rbox(1.24, gb - 0.42, 0.14, 0, gb / 2 + 0.3, z - 0.1, GR, 0.05, 0, -0.2).mt(0); B.rbox(1.2, 0.17, 0.46, 0, 0.35, z + 0.18, SW, 0.02); for (const x of [-0.4, 0.4]) B.rbox(0.24, 0.13, 0.08, x, gb + 0.13, z - 0.2, GR, 0.03, 0, -0.15); for (const x of [-0.45, -0.35, 0.35, 0.45]) B.tube([[x, gb - 0.05, z - 0.16], [x, gb + 0.1, z - 0.19]], 0.007, AL, 6); }
+  // Haube über den Instrumenten, Bildschirm in der Mitte, Mittelkonsole mit Wählhebel
+  B.rbox(0.33, 0.024, 0.13, 0.36, gb + 0.08, wu - 0.345, SW, 0.01); for (const v of [1, -1]) B.rbox(0.02, 0.11, 0.12, 0.36 + 0.155 * v, gb + 0.025, wu - 0.355, SW, 0.008); B.rbox(0.3, 0.13, 0.03, 0.36, gb + 0.02, wu - 0.425, 0x0c0d0f, 0.008, 0, 0.3);
+  B.rbox(0.27, 0.16, 0.024, -0.02, gb + 0.065, wu - 0.395, 0x0d0f12, 0.009, 0, 0.12); B.mt(MT.AUTOGLAS).rbox(0.25, 0.14, 0.004, -0.02, gb + 0.065, wu - 0.409, 0x16324a, 0.001, 0, 0.12).mt(0);
+  for (const x of [-0.07, 0, 0.07]) B.cyl(0.017, 0.019, 0.022, 14, x, gb - 0.17, wu - 0.385, AL, Math.PI / 2); B.rbox(0.3, 0.13, 0.012, -0.5, gb - 0.2, wu - 0.362, 0x24272c, 0.006, 0, -0.45); // Regler, Handschuhfach
+  B.rbox(0.19, 0.3, 0.95, 0, 0.42, wu - 0.85, SW, 0.03); B.rbox(0.15, 0.012, 0.3, 0, 0.574, wu - 0.66, AL, 0.005); B.tube([[0, 0.57, wu - 0.66], [0, 0.67, wu - 0.68]], 0.011, AL, 8); B.rbox(0.045, 0.075, 0.05, 0, 0.69, wu - 0.685, SW, 0.018); B.rbox(0.17, 0.09, 0.34, 0, 0.61, wu - 1.14, GR, 0.03);
+  for (const z of [-0.79, -0.87]) B.cyl(0.036, 0.036, 0.01, 16, 0, 0.567, wu + z, 0x08090a);
+  B.rbox(0.23, 0.065, 0.028, 0, da - 0.085, wt + 0.03, SW, 0.012); B.mt(MT.AUTOGLAS).rbox(0.21, 0.05, 0.004, 0, da - 0.085, wt + 0.014, 0x8fa4b4, 0.001).mt(0); B.tube([[0, da - 0.07, wt + 0.045], [0, da + 0.01, wt + 0.08]], 0.011, SW, 7); // Innenspiegel
+  const p = P.build().rest; p.rotateY(-Math.PI / 2); return [p, B.build()];
+}
+// Hände am Lenkrad bei Viertel vor drei: die Hände von fzHaende, vom Griff abgenommen und an den Kranz gedreht. Gibt auch das linke Handgelenk zurück
+function fzHaendeRad(mensch) {
+  const a = -FZ.kompakt.lenkX, [w, hoch, zu] = FZ_MENSCH[mensch].griff, g = fzHaende(mensch), R = 0.182, L = [], H = new THREE.Vector3(0.012, 0.016, -0.085), M = (v) => new THREE.Matrix4().makeTranslation(R * v, 0, 0.035).multiply(new THREE.Matrix4().makeRotationX(a)).multiply(new THREE.Matrix4().makeRotationZ(-Math.PI / 2 * v)).multiply(new THREE.Matrix4().makeTranslation(-w * 0.83 * v, -hoch - 0.004, zu * 0.82));
+  for (const v of [1, -1]) { const t = fzTeil(g, (x) => x[0] * v > 0); t.applyMatrix4(M(v)); L.push(t); }
+  H.set(w * 0.83 + 0.012, hoch + 0.02, -zu * 0.82 - 0.085).applyMatrix4(M(1)); return { L, hand: [H.x, H.y, H.z] };
+}
+// lack: Farbe; box: mit Skibox (Autos im Verkehr). fest, innen, arme sind Listen, die Fahrt.modell zusammenlegt
+function makeFahrAuto(art, lack, box) {
+  const A = AUTO_TYP[art], g = makeAuto(art, 0, true), c = new THREE.Color(lack), C = g.lack.attributes.color, [wu] = A.ws, E = [g.lack, g.rest]; for (let i = 0; i < C.count; i++) C.setXYZ(i, c.r, c.g, c.b); if (box) E.push(makeSkibox());
+  for (const q of [...E, g.rad]) q.rotateY(-Math.PI / 2); const ho = A.g[2] + 0.056;
+  const vorn = [g.lack, g.rest].map((q) => fzTeil(q, (x, y, z) => (Math.min(...z) > wu - 0.03 && Math.max(...y) < ho && Math.min(...y) > 0.5) || (Math.min(...x.map(Math.abs)) > A.W - 0.12 && Math.min(...y) > A.g[2] - 0.03 && Math.min(...z) > wu - 0.5)));
+  return { fest: E, rad: g.rad, lenker: fzLenkrad(), vorn, innen: fzInnen(art) };
+}
+function makeSkibox() {
+  const box = new GB(); for (const x of [0, -1.0]) box.box(0.06, 0.05, 1.1, x, 1.5, 0, 0x1c1f24); box.mt(MT.LACK).ext([[-1.3, 1.55], [0.2, 1.55], [0.42, 1.65], [0.15, 1.78], [-1.2, 1.8], [-1.34, 1.7]], 0.68, 0x2b2f36); return box.build();
+}
+
+// ---------- Pistenraupe (raupe.js) ----------
+// Arbeitsgerät für die Piste, ohne Marke: breite Ketten mit Stegen, rote Kabine mit großer Panoramascheibe, Räumschild mit Seitenflügeln, Fräse mit
+// Glättbrett. Der Fahrer sitzt links. Teile: fest, glas, lenker, schild (um FZ.raupe.schild), fraese (um FZ.raupe.fraese), rolle und stern (Laufrad,
+// Antrieb; drehen um x), raupe (Stege einer Kette um x = 0 in vier Stellungen), walze (Schnee vor dem Schild, Breite 1), dazu die Person
+FZ.raupe = { lenk: [0.42, 1.96, 1.2], lenkX: -1.17, lenkW: 1.3, auge: [0.42, 2.44, 0.7], anzeige: [-0.053, 1.903, 1.603, 0.34, 0.17, -0.2, -0.3], licht: [[0.86, 3.03, 1.74], [0.5, 3.03, 1.76], [-0.5, 3.03, 1.76], [-0.86, 3.03, 1.74], [0.86, 1.36, 2.08], [-0.86, 1.36, 2.08]],
+  achse: [1.45, -1.45], spur: 1.38, schluss: [[1.0, 1.3, -2.42], [-1.0, 1.3, -2.42]], teilung: 0.2, r: 0.3, kette: 1.38, schild: [0, 0.66, 2.05], fraese: [0, 0.82, -2.3],
+  rollen: [[0.4, 1.12], [0.4, 0.37], [0.4, -0.38], [0.4, -1.13]], sterne: [[0.6, -1.95], [0.55, 1.88]], blink: [-0.82, 3.2, -0.05] };
+FZ_MENSCH.raupe = { ...FZ_MENSCH.skidoo, jacke: 0xc9302a, akzent: 0xf1f1ee, pack: false };
+// Lauf der Kette: Antrieb hinten, Umlenkrad vorn, unten auf den Laufrädern; at wie fzRaupe
+function fzKette() {
+  const P = [], bogen = (z, y, r, a, b, n) => { for (let i = 0; i <= n; i++) { const w = a + (b - a) * i / n; P.push([z + Math.cos(w) * r, y + Math.sin(w) * r]); } };
+  bogen(1.88, 0.55, 0.36, 1.62, -0.85, 9); P.push([1.3, 0.05]); for (const z of [0.75, 0, -0.75]) P.push([z, 0.045]); P.push([-1.3, 0.05]); bogen(-1.95, 0.6, 0.38, -2.25, -4.66, 9); P.push([-1.1, 0.93]); P.push([-0.1, 0.905]); P.push([0.9, 0.885]);
+  const S = [0]; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; S.push(S[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); } const len = S[P.length];
+  return { len, at(s) { s = ((s % len) + len) % len; let i = 0; while (S[i + 1] < s) i++; const a = P[i], b = P[(i + 1) % P.length], l = S[i + 1] - S[i] || 1, t = (s - S[i]) / l, dz = (b[0] - a[0]) / l, dy = (b[1] - a[1]) / l; return { z: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, nz: -dy, ny: dz }; } };
+}
+// Stege aus Aluminium mit Greifkante und Führungshörnern, um den Anteil ph einer Teilung verschoben
+function fzStege(L, ph) {
+  const B = new GB(), n = Math.round(L.len / FZ.raupe.teilung), d = L.len / n, AL = 0x7f868d, HE = 0xa8afb5;
+  for (let i = 0; i < n; i++) {
+    const p = L.at((i + ph) * d), w = Math.atan2(p.nz, p.ny), m = (x, h) => B.mat(x, p.y + p.ny * h, p.z + p.nz * h, 0, w);
+    B.quader(1.0, 0.03, 0.075, AL, m(0, 0.012)); B.quader(0.98, 0.055, 0.016, HE, m(0, 0.05)); for (const x of [-0.14, 0.14]) B.quader(0.03, 0.08, 0.05, 0x3a3e44, m(x, -0.045));
+  }
+  return B.build();
+}
+function fzRolle() {
+  const B = new GB(), SW = 0x1a1c1f, FE = 0x33373c, K = (r, r2, l, x, f, n = 20) => B.round(new THREE.CylinderGeometry(r, r2, l, n), f, B.mat(x, 0, 0, 0, 0, Math.PI / 2));
+  for (const x of [-0.2, 0.2]) { K(0.345, 0.345, 0.15, x, SW); K(0.235, 0.235, 0.158, x, FE); K(0.1, 0.1, 0.19, x, 0x565c63, 12); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; B.round(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6), 0x8b9299, B.mat(x, Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0, 0, Math.PI / 2)); B.quader(0.164, 0.06, 0.025, 0x0e0f11, B.mat(x, Math.cos(a + 0.52) * 0.19, Math.sin(a + 0.52) * 0.19, 0, a + 0.52)); } }
+  K(0.06, 0.06, 0.5, 0, FE, 10); return B.build();
+}
+function fzStern() {
+  const B = new GB(), K = (r, l, x, f, n = 20) => B.round(new THREE.CylinderGeometry(r, r, l, n), f, B.mat(x, 0, 0, 0, 0, Math.PI / 2));
+  for (const x of [-0.2, 0.2]) { K(0.28, 0.05, x, 0x3d4248); K(0.13, 0.12, x, 0x70777e, 12); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; B.quader(0.05, 0.1, 0.075, 0x50565d, B.mat(x, Math.cos(a) * 0.305, Math.sin(a) * 0.305, 0, a)); } for (let i = 0; i < 5; i++) { const a = i * Math.PI / 2.5; B.quader(0.056, 0.085, 0.085, 0x17191b, B.mat(x, Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0, a)); } }
+  K(0.07, 0.5, 0, 0x33373c, 10); return B.build();
+}
+// Räumschild, Nullpunkt am Drehpunkt der Hubarme (FZ.raupe.schild)
+function fzSchild() {
+  const B = fzMitte(), SW = 0x1c1e22, GR = 0x2c3035, ST = 0xb4bac0, RO = 0xc8271f, Y = -0.64, P = [[1.1, 0], [0.99, 0.14], [0.93, 0.34], [0.92, 0.56], [0.97, 0.78], [1.08, 0.96]], dick = 0.045;
+  // gewölbtes Blech von (x0, z-Versatz) nach (x1, …), vorn glatt, hinten Rippen
+  const blech = (x0, v0, x1, v1, ri) => {
+    const R = (x, v, d) => P.map(([z, y]) => [x, y + Y, z + v - d]), a = R(x0, v0, 0), b = R(x1, v1, 0), c = R(x0, v0, dick), e = R(x1, v1, dick), fl = (L, M, f, s) => { for (let i = 0; i < P.length - 1; i++) { const T = [L[i], M[i], M[i + 1], L[i + 1]], g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute((s ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).flatMap((k) => T[k]), 3)); B.add(g, f); } };
+    B.mt(MT.LACK); fl(a, b, GR, false); B.mt(0); fl(c, e, SW, true); fl(a, c, SW, true); fl(b, e, SW, false);
+    const t = (q, x, v, h, d = 0) => [x, P[q][1] + Y + h, P[q][0] + v - d]; B.tube([t(5, x0, v0, 0, 0.02), t(5, x1, v1, 0, 0.02)], 0.035, SW, 8); B.tube([t(2, x0, v0, 0, 0.1), t(2, x1, v1, 0, 0.1)], 0.055, SW, 6);
+    // Schürfleiste mit Zähnen, Schrauben
+    const l = Math.hypot(x1 - x0, v1 - v0), w = -Math.atan2(v1 - v0, x1 - x0), n = Math.round(l / 0.11); B.quader(l, 0.12, 0.03, ST, B.mat((x0 + x1) / 2, Y + 0.07, (v0 + v1) / 2 + 1.065, w, -0.55));
+    for (let i = 0; i < n; i++) { const q = (i + 0.5) / n; B.quader(0.06, 0.07, 0.02, 0x8d949a, B.mat(lerp(x0, x1, q), Y - 0.005, lerp(v0, v1, q) + 1.1, w, -0.5)); }
+    for (let i = 0; i <= ri; i++) { const q = i / ri, x = lerp(x0, x1, q), v = lerp(v0, v1, q); B.ext([[0.9 + v, 0.1 + Y], [0.85 + v, 0.34 + Y], [0.84 + v, 0.56 + Y], [0.93 + v, 0.92 + Y], [0.98 + v, 0.8 + Y], [0.89 + v, 0.55 + Y], [0.9 + v, 0.34 + Y], [0.96 + v, 0.14 + Y]], 0.03, SW, 'x', x); }
+    // Schutzgitter oben
+    const o = (q, h) => [lerp(x0, x1, q), 0.96 + Y + h, lerp(v0, v1, q) + 1.06 + h * 0.15], m = Math.round(l / 0.16); B.tube([o(0, 0.02), o(0, 0.26), o(1, 0.26), o(1, 0.02)], 0.016, SW, 6); for (const h of [0.1, 0.18]) B.tube([o(0, h), o(1, h)], 0.006, SW, 4); for (let i = 1; i < m; i++) B.tube([o(i / m, 0), o(i / m, 0.26)], 0.006, SW, 4);
+  };
+  blech(-1.55, 0, 1.55, 0, 7); blech(1.55, 0, 2.2, 0.34, 2); blech(-2.2, 0.34, -1.55, 0, 2);
+  // Schubrahmen mit Hubarmen, Schwenkkopf und Zylindern
+  fzPaar((v) => {
+    B.tube([[0.55 * v, 0, -0.1], [0.55 * v, -0.06, 0.45], [0.42 * v, -0.14, 0.8]], 0.065, SW, 8); B.tube([[0.66 * v, 0.02, 0], [0.5 * v, 0.02, 0]], 0.09, GR, 10); B.tube([[0.2 * v, 0.1, 0.35], [1.0 * v, -0.06, 0.86]], 0.045, GR, 8); B.tube([[0.5 * v, 0.03, 0.54], [1.0 * v, -0.06, 0.86]], 0.026, 0xc9ced3, 8);
+    B.tube([[1.5 * v, -0.1, 0.84], [2.02 * v, -0.08, 1.12]], 0.035, GR, 8); B.tube([[1.66 * v, -0.1, 0.92], [2.1 * v, -0.08, 1.16]], 0.02, 0xc9ced3, 8);
+    B.rbox(0.05, 0.34, 0.1, 2.2 * v, 0.28, 1.34, RO, 0.01); B.tube([[2.18 * v, 0.1, 1.3], [2.18 * v, 0.95, 1.32]], 0.012, RO, 6); // Randmarken, damit man die Breite sieht
+    B.tube(fzBogen([[0.3 * v, 0.1, 0.05], [0.34 * v, 0.3, 0.3], [0.22 * v, 0.02, 0.72]], 4), 0.016, 0x0f1012, 6);
+  });
+  B.rbox(1.1, 0.16, 0.16, 0, -0.06, 0.42, GR, 0.03); B.rbox(0.5, 0.42, 0.2, 0, -0.14, 0.76, GR, 0.04); B.rbox(0.2, 0.5, 0.1, 0, -0.12, 0.88, SW, 0.02); return B.build();
+}
+// Fräse mit Glättbrett, Nullpunkt an der Heckaufhängung (FZ.raupe.fraese)
+function fzFraese() {
+  const B = fzMitte(), SW = 0x1a1c1f, GR = 0x30343a, RO = 0xc8271f, GE = 0xf0c11e, Y = -0.8;
+  fzPaar((v) => { B.tube([[0.5 * v, 0, 0.1], [0.5 * v, 0, -0.3], [0.62 * v, -0.18, -0.72]], 0.06, SW, 8); B.tube([[0.3 * v, 0.3, 0.05], [0.34 * v, 0.02, -0.62]], 0.045, GR, 8); B.tube([[0.31 * v, 0.24, -0.1], [0.36 * v, -0.12, -0.74]], 0.024, 0xc9ced3, 8); B.tube(fzBogen([[0.14 * v, 0.1, 0], [0.18 * v, 0.24, -0.3], [0.2 * v, -0.1, -0.7]], 4), 0.016, 0x0f1012, 6); });
+  B.rbox(1.5, 0.14, 0.14, 0, -0.16, -0.72, GR, 0.03); B.rbox(1.1, 0.1, 0.12, 0, 0, -0.3, GR, 0.02);
+  for (const v of [1, -1]) { // zwei Hälften, in der Mitte gelenkig
+    const x = 1.1 * v, w = 2.12;
+    B.mt(MT.LACK).ext([[-0.62, 0.3], [-0.66, 0.46], [-0.78, 0.58], [-0.98, 0.6], [-1.16, 0.5], [-1.24, 0.34], [-1.2, 0.33], [-1.13, 0.46], [-0.97, 0.55], [-0.8, 0.53], [-0.7, 0.43], [-0.66, 0.3]].map(([z, y]) => [z, y + Y]), w, RO, 'x', x).mt(0);
+    for (const e of [-1, 1]) B.ext([[-0.62, 0.16], [-0.66, 0.46], [-0.78, 0.58], [-0.98, 0.6], [-1.16, 0.5], [-1.26, 0.2]].map(([z, y]) => [z, y + Y]), 0.03, e === v ? GE : SW, 'x', x + e * w / 2);
+    B.round(new THREE.CylinderGeometry(0.1, 0.1, w - 0.04, 14), GR, B.mat(x, Y + 0.24, -0.93, 0, 0, Math.PI / 2)); for (let i = 0; i < 26; i++) for (const q of [0, Math.PI]) { const a = i * 0.72 + q; B.quader(0.024, 0.13, 0.045, 0x9aa1a8, B.mat(x - w / 2 + 0.06 + i * (w - 0.12) / 25, Y + 0.24 + Math.cos(a) * 0.14, -0.93 + Math.sin(a) * 0.14, 0, a)); }
+    B.rbox(w, 0.045, 0.08, x, Y + 0.57, -0.9, GE, 0.012); B.tube([[x - w / 2, Y + 0.36, -1.24], [x + w / 2, Y + 0.36, -1.24]], 0.028, SW, 8);
+    // Glättbrett aus Gummi: biegsame Matte, unten die Rippen für die Rillen
+    const M = [[-1.24, 0.34], [-1.38, 0.2], [-1.55, 0.085], [-1.78, 0.04], [-1.98, 0.035]]; B.ext([...M, ...M.map(([z, y]) => [z, y + 0.025]).reverse()].map(([z, y]) => [z, y + Y]), w, 0x24272b, 'x', x);
+    for (let i = 0; i < 17; i++) { const q = x - w / 2 + 0.065 + i * (w - 0.13) / 16; B.ext([[-1.5, 0.11], [-1.78, 0.02], [-2.06, 0.006], [-2.06, 0.05], [-1.8, 0.085], [-1.5, 0.14]].map(([z, y]) => [z, y + Y]), 0.05, i % 2 ? 0x1b1d20 : 0x2b2e33, 'x', q); }
+    B.rbox(w, 0.02, 0.05, x, Y + 0.075, -1.72, GE, 0.005); B.quader(0.22, 0.03, 0.9, RO, B.mat(x + v * (w / 2 + 0.1), Y + 0.06, -1.6, v * 0.16)); B.tube([[x + v * w / 2, Y + 0.3, -1.1], [x + v * (w / 2 + 0.1), Y + 0.08, -1.45]], 0.022, SW, 6);
+  }
+  return B.build();
+}
+function fzKopfFrei() { // Kopf ohne Helm: Strickmütze, Sonnenbrille, Gehörschutz (Nullpunkt am Hals)
+  const B = new GB(), HA = 0xd9a07c, BR = 0x14161a, K = (r, x, y, z, f, a = 1, b = 1, c = 1, t0 = 0, t1 = Math.PI) => B.round(new THREE.SphereGeometry(r, 18, 12, 0, Math.PI * 2, t0, t1), f, B.mat(x, y, z, 0, 0, 0, a, b, c));
+  B.round(new THREE.CylinderGeometry(0.056, 0.064, 0.14, 12), HA, B.mat(0, 0.03, 0.01)); K(0.1, 0, 0.17, 0.045, HA, 0.84, 1.18, 1.02); K(0.06, 0, 0.092, 0.07, HA, 0.95, 0.75, 1.0); K(0.021, 0, 0.155, 0.148, HA, 0.8, 1.3, 1); K(0.03, 0, 0.113, 0.128, 0xb86f5c, 0.9, 0.28, 0.5);
+  K(0.112, 0, 0.196, 0.035, 0x27486b, 0.88, 1.1, 1.04, 0, 1.45); B.round(new THREE.CylinderGeometry(0.103, 0.101, 0.045, 18, 1, true), 0xe8e6df, B.mat(0, 0.212, 0.036, 0, 0.1, 0, 0.9, 1, 1.05)); K(0.026, 0, 0.318, 0.03, 0xe8e6df);
+  fzPaar((v) => { B.mt(MT.AUTOGLAS); K(0.03, 0.036 * v, 0.178, 0.132, BR, 1.05, 0.78, 0.5); B.mt(0); B.tube([[0.064 * v, 0.184, 0.126], [0.088 * v, 0.184, 0.03]], 0.004, BR, 5); B.round(new THREE.CylinderGeometry(0.036, 0.036, 0.035, 14), 0xd8a51c, B.mat(0.098 * v, 0.165, 0.025, 0, 0, Math.PI / 2)); });
+  B.tube([[-0.014, 0.184, 0.143], [0.014, 0.184, 0.143]], 0.004, BR, 5); B.tube(fzBogen([[0.1, 0.18, 0.025], [0.104, 0.27, 0.025], [0, 0.332, 0.03], [-0.104, 0.27, 0.025], [-0.1, 0.18, 0.025]], 4), 0.008, BR, 6); return B.build();
+}
+function makeRaupe() {
+  const B = fzMitte(), G = fzMitte(), RO = 0xc8271f, SW = 0x17191c, GR = 0x2b2f34, GM = 0x4b5157, AL = 0x9aa1a8, HE = 0xdfe2e4, LA = MT.AUTOLACK, L = fzKette();
+  // Rahmen, Kettenträger, Bodenwanne
+  B.ext([[-2.3, 0.62], [-1.9, 0.38], [1.75, 0.38], [2.15, 0.62], [2.1, 1.08], [-2.3, 1.08]], 1.5, GR, 'x'); B.rbox(2.5, 0.07, 2.35, 0, 1.11, -1.2, SW, 0.02); B.rbox(2.2, 0.16, 2.6, 0, 1.13, 0.85, SW, 0.04);
+  fzPaar((v) => {
+    B.rbox(0.14, 0.2, 3.3, 0.84 * v, 0.55, -0.05, GM, 0.03); for (const [y, z] of [...FZ.raupe.rollen, ...FZ.raupe.sterne]) B.tube([[0.74 * v, y, z], [1.2 * v, y, z]], 0.05, GM, 8);
+    for (const [, z] of FZ.raupe.rollen) B.tube([[0.9 * v, 0.56, z + 0.22], [0.98 * v, 0.4, z]], 0.045, GM, 8);
+    // Gummibänder der Kette
+    for (const x of [-0.36, 0, 0.36]) { const n = 60, pos = [], nor = []; for (let i = 0; i < n; i++) for (const [d, s] of [[0.0, 1], [-0.022, -1]]) for (const [a, o] of [[i, -0.1], [i, 0.1], [i + 1, 0.1], [i, -0.1], [i + 1, 0.1], [i + 1, -0.1]]) { const p = L.at(a * L.len / n); pos.push(1.38 * v + x + o, p.y + p.ny * d, p.z + p.nz * d); nor.push(0, p.ny * s, p.nz * s); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex([...Array(pos.length / 3).keys()]); for (let t = 0; t < n * 4; t++) if (t % 4 > 1) { const I = g.index.array, a = I[t * 3]; I[t * 3] = I[t * 3 + 1]; I[t * 3 + 1] = a; } B.round(g, 0x1b1d20); }
+    // Trittstufe, Griff, Schmutzfänger
+    B.rbox(0.5, 0.04, 0.5, 1.4 * v, 1.13, 0.55, GM, 0.01); for (const z of [0.4, 0.5, 0.6, 0.7]) B.rbox(0.46, 0.015, 0.025, 1.4 * v, 1.155, z, AL, 0.004); B.tube([[1.1 * v, 1.12, 0.3], [1.2 * v, 1.12, 0.35]], 0.03, GM, 6); B.tube([[1.1 * v, 1.12, 0.78], [1.2 * v, 1.12, 0.72]], 0.03, GM, 6);
+  });
+  // Kabine: Querschnitt in Seitenansicht, unten breiter als oben
+  const w = (y) => (y < 1.75 ? 1.14 : 1.14 - (y - 1.75) * 0.095), P3 = (v, y, z, d = 0) => [v * (w(y) + d), y, z], R = (L0, r, f, s = 8) => fzPaar((v) => B.tube(L0.map(([y, z]) => P3(v, y, z)), r, f, s));
+  const flaeche = (Z, E, f, mt, hin) => { const g = new THREE.BufferGeometry(), a = E[0], b = E[1], c = E[2], n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])], s = n[0] * hin[0] + n[1] * hin[1] + n[2] * hin[2] < 0, I = []; for (let i = 1; i < E.length - 1; i++) I.push(...(s ? [0, i + 1, i] : [0, i, i + 1])); g.setAttribute('position', new THREE.Float32BufferAttribute(I.flatMap((i) => E[i]), 3)); Z.mt(mt).add(g, f).mt(0); };
+  // Blech mit Innenseite
+  const blech = (E, hin, f = RO) => { flaeche(B, E, f, LA, hin); flaeche(B, E.map((p) => p.map((q, i) => q - hin[i] * 0.03)), GM, 0, hin.map((q) => -q)); };
+  fzPaar((v) => {
+    blech([P3(v, 1.18, -0.42), P3(v, 1.18, 1.98), P3(v, 1.56, 2.13), P3(v, 1.56, -0.4)], [v, 0, 0]); blech([P3(v, 1.56, -0.4), P3(v, 1.56, 0.3), P3(v, 2.9, -0.02), P3(v, 2.9, -0.3)], [v, 0, 0]); // Seitenwand, schräges Heckfeld
+    for (let i = 0; i < 3; i++) { const y = 1.72 + i * 0.27, z = -0.06 - i * 0.05; flaeche(B, [P3(v, y, z - 0.2, 0.012), P3(v, y, z + 0.15 - i * 0.03, 0.012), P3(v, y + 0.17, z + 0.1 - i * 0.03, 0.012), P3(v, y + 0.17, z - 0.21, 0.012)], HE, LA, [v, 0, 0]); for (const o of [0.05, 0.1]) B.tube([P3(v, y + o, z - 0.19, 0.016), P3(v, y + o, z + 0.08 - i * 0.03, 0.016)], 0.006, GM, 4); } // Luftschlitze
+    flaeche(G, [P3(v, 1.58, 0.36), P3(v, 1.58, 2.1), P3(v, 2.88, 1.72), P3(v, 2.88, 0.03)], 0xb9cbd6, 0, [v, 0, 0]); // Türscheibe
+    B.tube([P3(v, 1.57, 0.33), P3(v, 2.9, 0.0)], 0.032, SW, 8); B.tube([P3(v, 1.57, 1.28, 0.006), P3(v, 2.88, 1.12, 0.006)], 0.014, SW, 6); B.tube([P3(v, 1.2, 0.34, 0.01), P3(v, 1.57, 0.34, 0.01)], 0.008, SW, 5); B.tube([P3(v, 1.2, 1.3, 0.01), P3(v, 1.57, 1.3, 0.01)], 0.008, SW, 5); B.rbox(0.03, 0.04, 0.16, 1.165 * v, 1.47, 0.5, SW, 0.01); B.tube(fzBogen([P3(v, 1.62, 0.3, 0.02), P3(v, 1.75, 0.3, 0.07), P3(v, 2.25, 0.18, 0.07), P3(v, 2.4, 0.13, 0.02)], 4), 0.013, SW, 7);
+  });
+  R([[1.18, 1.98], [1.57, 2.13], [2.9, 1.74]], 0.034, SW); // A-Säulen
+  blech([[-1.14, 1.18, 1.98], [1.14, 1.18, 1.98], [1.14, 1.56, 2.13], [-1.14, 1.56, 2.13]], [0, -0.3, 0.95]); flaeche(G, [[-1.14, 1.58, 2.13], [1.14, 1.58, 2.13], [w(2.88), 2.88, 1.74], [-w(2.88), 2.88, 1.74]], 0xb9cbd6, 0, [0, 0.3, 0.95]); // Bug und Panoramascheibe
+  B.tube([[-1.14, 1.57, 2.135], [1.14, 1.57, 2.135]], 0.03, SW, 8); blech([[-1.14, 1.18, -0.42], [1.14, 1.18, -0.42], [1.14, 1.8, -0.4], [-1.14, 1.8, -0.4]], [0, 0, -1]); flaeche(G, [[-1.1, 1.8, -0.4], [1.1, 1.8, -0.4], [1.0, 2.88, -0.3], [-1.0, 2.88, -0.3]], 0xb9cbd6, 0, [0, 0, -1]); B.tube([[-1.13, 1.8, -0.4], [1.13, 1.8, -0.4]], 0.025, SW, 7); R([[1.2, -0.42], [1.8, -0.4], [2.9, -0.3]], 0.03, SW);
+  for (const x of [-0.5, 0, 0.5]) B.tube([[x, 1.8, -0.43], [x * 0.95, 2.88, -0.34]], 0.014, SW, 6); // Steinschlaggitter
+  // Dach mit Lichtleiste, Himmel, Klimagerät, Rundumlicht, Funkantenne
+  B.mt(LA).rbox(2.24, 0.13, 2.24, 0, 2.95, 0.73, RO, 0.045).mt(0); B.rbox(2.0, 0.02, 2.0, 0, 2.877, 0.72, 0xc9c8c2, 0.006); B.rbox(2.02, 0.05, 0.1, 0, 3.0, 1.72, SW, 0.015); B.mt(LA).rbox(1.0, 0.12, 0.8, -0.1, 3.05, 0.4, HE, 0.04).mt(0); for (let i = 0; i < 5; i++) B.rbox(0.84, 0.012, 0.03, -0.1, 3.113, 0.14 + i * 0.13, GM, 0.004);
+  for (const [x, y, z] of FZ.raupe.licht) { const o = y > 2; B.rbox(0.25, 0.14, 0.12, x, y, z - 0.03, SW, 0.03); B.mt(MT.AUTOGLAS).rbox(0.21, 0.1, 0.03, x, y, z + 0.035, 0xf4f1e4, 0.01).mt(0); if (!o) B.rbox(0.29, 0.18, 0.05, x, y, z - 0.06, HE, 0.02); }
+  for (const x of [-0.7, 0.7]) { B.rbox(0.22, 0.12, 0.1, x, 3.0, -0.4, SW, 0.03); B.mt(MT.AUTOGLAS).rbox(0.18, 0.08, 0.03, x, 3.0, -0.455, 0xf4f1e4, 0.01).mt(0); } // Arbeitslicht nach hinten
+  B.round(new THREE.CylinderGeometry(0.075, 0.085, 0.05, 14), SW, B.mat(FZ.raupe.blink[0], 3.035, -0.05)); B.mt(MT.LACK).round(new THREE.CylinderGeometry(0.055, 0.07, 0.15, 14), 0xf08a12, B.mat(FZ.raupe.blink[0], 3.13, -0.05)).mt(0); B.tube([[0.8, 3.0, -0.1], [0.82, 3.75, -0.3]], 0.006, SW, 5);
+  // Spiegel an Bügeln, Wischer, Handlauf am Dach
+  fzPaar((v) => { B.tube(fzBogen([[1.03 * v, 2.84, 1.72], [1.34 * v, 2.84, 1.98], [1.42 * v, 2.72, 2.02], [1.42 * v, 2.1, 2.05], [1.34 * v, 1.94, 2.08], [1.12 * v, 1.8, 2.07]], 4), 0.016, SW, 7); B.rbox(0.22, 0.42, 0.07, 1.42 * v, 2.46, 2.04, SW, 0.03, 0, 0, 0); B.mt(MT.AUTOGLAS).rbox(0.19, 0.38, 0.012, 1.42 * v, 2.46, 2.0, 0x8fa4b4, 0.004).mt(0); B.rbox(0.18, 0.13, 0.06, 1.41 * v, 2.14, 2.05, SW, 0.02);
+    B.tube([[0.5 * v, 1.57, 2.17], [0.16 * v, 2.36, 1.935]], 0.011, SW, 6); B.tube([[0.28 * v, 1.9, 2.06], [0.1 * v, 2.62, 1.85]], 0.013, SW, 5); B.rbox(0.07, 0.05, 0.05, 0.5 * v, 1.57, 2.16, SW, 0.012); });
+  // Motorhaube mit Gittern, Auspuff, Luftfilter, Ladefläche mit Geländer, Tank
+  B.mt(LA).rbox(1.75, 0.56, 0.86, 0, 1.42, -0.9, 0x24272b, 0.06).mt(0); fzPaar((v) => { for (let i = 0; i < 7; i++) B.rbox(0.015, 0.03, 0.6, 0.878 * v, 1.24 + i * 0.06, -0.9, GM, 0.004); }); for (let i = 0; i < 6; i++) B.rbox(1.2, 0.012, 0.04, 0, 1.704, -1.18 + i * 0.1, GM, 0.004);
+  B.tube([[-0.98, 1.1, -0.62], [-0.98, 2.55, -0.62], [-0.98, 2.68, -0.72]], 0.055, AL, 12); B.round(new THREE.CylinderGeometry(0.09, 0.09, 0.8, 14), GM, B.mat(-0.98, 1.85, -0.62)); B.rbox(0.14, 0.05, 0.05, -0.9, 1.6, -0.62, GM, 0.01); B.round(new THREE.CylinderGeometry(0.13, 0.13, 0.36, 16), GR, B.mat(0.98, 1.4, -0.64)); B.round(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 16), SW, B.mat(0.98, 1.6, -0.64));
+  B.rbox(2.4, 0.05, 1.0, 0, 1.17, -1.86, GM, 0.01); for (let i = 0; i < 9; i++) B.rbox(2.3, 0.012, 0.03, 0, 1.2, -2.28 + i * 0.105, AL, 0.004);
+  B.tube([[1.18, 1.18, -1.38], [1.18, 1.56, -1.38], [1.18, 1.56, -2.32], [-1.18, 1.56, -2.32], [-1.18, 1.56, -1.38], [-1.18, 1.18, -1.38]], 0.02, SW, 8); for (const [x, z] of [[1.18, -1.85], [-1.18, -1.85], [1.18, -2.32], [-1.18, -2.32], [0.4, -2.32], [-0.4, -2.32]]) B.tube([[x, 1.18, z], [x, 1.56, z]], 0.016, SW, 6); B.tube([[1.18, 1.37, -1.38], [1.18, 1.37, -2.32], [-1.18, 1.37, -2.32], [-1.18, 1.37, -1.38]], 0.013, SW, 6);
+  B.rbox(0.8, 0.28, 0.42, 0.55, 1.34, -1.66, RO, 0.03); B.rbox(0.84, 0.05, 0.46, 0.55, 1.49, -1.66, 0xa51f18, 0.015); B.rbox(0.1, 0.06, 0.03, 0.55, 1.42, -1.44, AL, 0.008); for (let i = 0; i < 4; i++) B.tube([[-0.95 + i * 0.07, 1.22, -1.5], [-0.95 + i * 0.07, 1.22, -2.25]], 0.022, [0xe0762a, 0x2f6a9a][i % 2], 6); // Werkzeugkiste, Markierungsstangen
+  for (const [x, y, z] of FZ.raupe.schluss) { B.rbox(0.2, 0.1, 0.05, x, y, z + 0.06, SW, 0.015); B.mt(MT.AUTOGLAS).rbox(0.16, 0.07, 0.02, x, y, z + 0.03, 0xb3160f, 0.006).mt(0); } B.rbox(1.6, 0.34, 0.06, 0, 0.9, -2.31, GM, 0.015); // Heckplatte
+  // Innenraum: Boden, zwei Sitze, Armaturenbrett, Armlehne mit Steuerknüppel, Bildschirm
+  B.rbox(2.2, 0.04, 2.36, 0, 1.23, 0.8, 0x24262a, 0.01); B.ext([[2.06, 1.24], [2.1, 1.58], [1.98, 1.66], [1.72, 1.64], [1.66, 1.55], [1.8, 1.24]], 2.1, 0x3a3e44, 'x');
+  for (const s of [1, -1]) { const x = 0.42 * s, z = 0.5; B.rbox(0.44, 0.3, 0.46, x, 1.4, z, SW, 0.03); B.mt(MT.POLSTER).rbox(0.52, 0.14, 0.54, x, 1.62, z + 0.04, 0x26292e, 0.05, 0, -0.06).rbox(0.3, 0.03, 0.44, x, 1.692, z + 0.06, RO, 0.012, 0, -0.06).rbox(0.5, 0.74, 0.13, x, 2.02, z - 0.28, 0x26292e, 0.05, 0, -0.12).rbox(0.28, 0.6, 0.03, x, 2.03, z - 0.205, RO, 0.012, 0, -0.12).rbox(0.27, 0.2, 0.1, x, 2.5, z - 0.35, 0x26292e, 0.04, 0, -0.1).mt(0); for (const q of [-0.07, 0.07]) B.tube([[x + q, 2.3, z - 0.32], [x + q, 2.46, z - 0.35]], 0.008, AL, 6); }
+  B.rbox(0.13, 0.06, 0.52, 0.06, 1.86, 0.66, 0x33373c, 0.02); B.tube([[0.06, 1.3, 0.56], [0.06, 1.84, 0.6]], 0.03, GM, 8); B.tube([[0.06, 1.88, 0.86], [0.06, 2.02, 0.88]], 0.016, SW, 8); B.rbox(0.05, 0.1, 0.06, 0.06, 2.06, 0.885, SW, 0.02); for (const [x, f] of [[0.03, RO], [0.06, 0xe8c020], [0.09, 0x3a9a4a]]) B.rbox(0.018, 0.012, 0.018, x, 1.895, 0.76, f, 0.004);
+  B.rbox(0.38, 0.21, 0.03, -0.06, 1.9, 1.625, SW, 0.01, -0.3, 0.2); B.tube([[-0.07, 1.62, 1.74], [-0.065, 1.84, 1.65]], 0.018, SW, 7); B.tube([[0.42, 1.55, 1.66], [0.42, 1.92, 1.24]], 0.03, SW, 8);
+  for (let i = 0; i < 6; i++) B.rbox(0.03, 0.012, 0.03, -0.75 + i * 0.07, 1.665, 1.84, i % 3 ? AL : RO, 0.004); for (const x of [-0.85, 0.9]) B.rbox(0.22, 0.02, 0.06, x, 1.66, 1.95, 0x0c0d0f, 0.006); B.rbox(0.12, 0.17, 0.05, 0.25, 1.34, 1.52, GM, 0.01, 0, 0.5); B.rbox(0.12, 0.17, 0.05, 0.58, 1.34, 1.52, GM, 0.01, 0, 0.5); B.rbox(0.5, 0.08, 0.16, 0, 2.83, 1.5, SW, 0.02); for (const x of [-0.14, 0, 0.14]) B.rbox(0.05, 0.02, 0.05, x, 2.785, 1.5, AL, 0.005);
+  // Fahrer: sitzt aufrecht, ohne Helm
+  const H = new GB(), HO = 0x23262b, hu = [0.42, 1.79, 0.42]; fzPaar((v) => { const x = hu[0] + 0.11 * v, kx = hu[0] + 0.16 * v; fzForm(H, [[x, 1.78, 0.4, 0.095, 0.085], [kx, 1.81, 0.68, 0.082, 0.078], [kx, 1.8, 0.9, 0.066, 0.066]], { farbe: () => [HO, 0] }); fzForm(H, [[kx, 1.82, 0.89, 0.066, 0.066], [kx, 1.56, 1.08, 0.06, 0.06], [kx, 1.36, 1.2, 0.062, 0.062]], { farbe: () => [HO, 0] }); H.rbox(0.105, 0.11, 0.29, kx, 1.25, 1.3, 0x191b1e, 0.03); });
+  // Schneewalze: weiche Klumpen
+  const W = new GB(); { const n = 40, m = 12, pos = [], I = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const x = i / n - 0.5, a = j / m * Math.PI, r = (0.9 + 0.09 * Math.sin(i * 1.3 + j * 0.8) + 0.07 * Math.sin(i * 2.9 - j * 1.7)) * Math.sqrt(Math.max(0, 1 - (2 * x) ** 8)); pos.push(x, Math.sin(a) * r, Math.cos(a) * r * 0.9); if (i < n && j < m) { const k = i * (m + 1) + j; I.push(k, k + m + 2, k + m + 1, k, k + 1, k + m + 2); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(I); g.computeVertexNormals(); W.round(g, 0xf3f7fc); }
+  const hr = fzHaendeRad('skidoo');
+  return { fest: B.build(), glas: G.build(), lenker: fzLenkrad(), schild: fzSchild(), fraese: fzFraese(), rolle: fzRolle(), stern: fzStern(), raupe: [0, 1, 2, 3].map((k) => fzStege(L, k / 4)), walze: W.build(), arme: hr.L, fahrer: fzRumpf('raupe'), kopf: fzKopfFrei(), beine: H.build(), oberarm: fzOberarm('raupe'), unterarm: fzUnterarm('raupe'),
+    gelenk: { ...fzGelenke('skidoo'), huefte: hu, hand: hr.hand, lehne: -0.2 } };
+}

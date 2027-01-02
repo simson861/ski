@@ -75,7 +75,7 @@ const Land = {
     s.options[0].text = '🖥️ Auto' + (S3.autoQ ? ' (' + QUAL[S3.quality].name + ')' : ''); s.value = S3.autoQ ? 'auto' : S3.quality;
   },
   // Fahrzeug der Jahreszeit auf dem Knopf
-  kfzKnopf() { const q = $('#viewbar .land-kfz'), k = FAHR[Fahrt.art(Game.G)]; if (q) { q.textContent = k.icon; q.title = k.name + ' fahren, wo du gerade hinsiehst'; q.setAttribute('aria-label', k.name + ' fahren'); } },
+  kfzKnopf() { const q = $('#viewbar .land-kfz'), k = FAHR[Fahrt.art(Game.G)]; if (q) { q.textContent = k.icon; q.title = k.name + ' fahren, wo du gerade hinsiehst'; q.setAttribute('aria-label', k.name + ' fahren'); } const w = $('#viewbar .land-raupe'); if (w) w.hidden = Game.G.season !== 'winter'; },
   // Leiste unten (Game.viewUi)
   bar(bar) {
     const G = Game.G;
@@ -98,7 +98,7 @@ const Land = {
     r.onchange = () => r.blur(); // Tasten steuern danach wieder die Kamera
     r.oninput = () => { G.time = +r.value; z.firstElementChild.textContent = fmtTime(G.time); Game.lastInput = performance.now(); };
     bar.appendChild(z);
-    const q = btn('', () => Fahrt.hier()); q.classList.add('land-kfz'); bar.appendChild(q); this.kfzKnopf();
+    const q = btn('', () => Fahrt.hier()); q.classList.add('land-kfz'); bar.appendChild(q); const w = btn('🚜', () => Fahrt.hier('raupe')); w.classList.add('land-raupe'); w.title = 'Pistenraupe fahren, wo du gerade hinsiehst'; w.setAttribute('aria-label', 'Pistenraupe fahren'); bar.appendChild(w); this.kfzKnopf();
     const f = btn('📷', () => Photo.open()); f.title = 'Fotomodus: bis auf Augenhöhe'; f.setAttribute('aria-label', 'Fotomodus'); bar.appendChild(f);
     bar.appendChild(btn('Zurück', () => Game.endView(), 'primary'));
   },

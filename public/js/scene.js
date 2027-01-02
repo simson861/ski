@@ -3064,6 +3064,7 @@ const S3 = {
     }
     // 5. Skidoo oder Quad an den Pistenraupen-Garagen (fahren.js)
     const kfz = Fahrt.art(G); add('kfz-' + kfz, () => { C['kfz-' + kfz] = Fahrt.modell(kfz); });
+    if (G.season === 'winter' && (countB(G, 'pistenraupe') || (Game.viewing && Game.viewing.land))) { add('kfz-raupe', () => { C['kfz-raupe'] = Fahrt.modell('raupe'); }); if (this.Q.close && !this.lowMem) add('cat-nah', () => { C['cat-nah'] = Raupe.nah(); }); }
     Xmas.pre(G, add); // Weihnachtsschmuck (nur in der Weihnachtszeit)
     return Q.length;
   },
@@ -3621,10 +3622,9 @@ const S3 = {
   },
   buildTraffic() {
     const mk = (geo, n) => { const im = this.instBody(geo, n); im.castShadow = true; im.count = 0; this.root.add(im); return im; };
-    const car = makeAuto('kombi', 1), box = new GB(); // Urlauber: Kombi mit Skibox auf der Reling
-    for (const x of [0, -1.0]) box.box(0.06, 0.05, 1.1, x, 1.5, 0, 0x1c1f24); box.mt(MT.LACK).ext([[-1.3, 1.55], [0.2, 1.55], [0.42, 1.65], [0.15, 1.78], [-1.2, 1.8], [-1.34, 1.7]], 0.68, 0x2b2f36);
+    const car = makeAuto('kombi', 1); // Urlauber: Kombi mit Skibox auf der Reling
     this.carMesh = mk(car.lack, 60); // Lack: je Auto eingefärbt
-    this.carRest = mk(car.rest, 60); this.carRest.castShadow = false; this.carBox = mk(box.build(), 60); this.carBox.castShadow = false; // Scheiben, Räder, Lichter: feste Farben
+    this.carRest = mk(car.rest, 60); this.carRest.castShadow = false; this.carBox = mk(makeSkibox(), 60); this.carBox.castShadow = false; // Scheiben, Räder, Lichter: feste Farben
     this.busMesh = mk(makeBus(), 8);
     const t = makeTrain();
     this.train = new THREE.Group();
@@ -3732,7 +3732,7 @@ const S3 = {
     let n = 0, hid = false;
     for (const a of this.cars) {
       if (!(a.wx !== undefined && Fahrt.imWeg(a))) a.d += a.sp * move * dt; // wartet, wenn man mit Quad oder Skidoo vor ihm steht
-      const L = place(a, -2.2); a.wx = hid ? undefined : m.elements[12]; a.wz = m.elements[14];
+      const L = place(a, -2.2); a.wx = hid ? undefined : m.elements[12]; a.wz = m.elements[14]; a.wh = Math.atan2(m.elements[2], m.elements[0]);
       if (a.d >= L) a.dead = true;
       if (hid) continue;
       c.set(a.col); this.carMesh.setMatrixAt(n, m); this.carRest.setMatrixAt(n, m); this.carBox.setMatrixAt(n, m); this.setInstCol(this.carMesh, n, c.r, c.g, c.b); n++;
@@ -5312,6 +5312,7 @@ const S3 = {
     }
     const cat = makeCat();
     this.catMesh = this.instBody(cat, 12); this.catMesh.castShadow = true; this.root.add(this.catMesh);
+    this.catNear = null; // Nahmodell, erst bei Bedarf
     this.sledMesh = this.instBody(makeSled(), 80); this.root.add(this.sledMesh);
     this.coasterMesh = this.instBody(makeCoaster(), 64); this.coasterMesh.castShadow = true; this.root.add(this.coasterMesh);
     // Kühe an den Almen (Fleckvieh, Braunvieh)
@@ -5510,18 +5511,18 @@ const S3 = {
       }
     }
     // Pistenraupen
-    let n = 0;
+    let n = 0, nn = 0; const cNah = this.Q.close && !this.lowMem ? this.Q.close * 1.3 : 0, cp = this.camera.position;
     G.cats.forEach((c, i) => {
       if (i >= 12) return;
-      const y = this.terrainGeo ? this.walkH(c.x, c.z) + 0.05 : th(G, c.x, c.z); // auf der Schneebank
+      const y = this.terrainGeo ? this.walkH(c.x, c.z) + 0.1 : th(G, c.x, c.z); // auf der Schneebank
       this._e.set(0, Math.PI / 2 - c.head, 0); this._q.setFromEuler(this._e);
-      this._m.compose(this._v.set(c.x, y, c.z), this._q, this._s.set(1.4, 1.4, 1.4));
-      this.catMesh.setMatrixAt(n, this._m);
+      this._m.compose(this._v.set(c.x, y, c.z), this._q, this._s.setScalar(FAHR.raupe.s));
+      if (Math.hypot(c.x - cp.x, y - cp.y, c.z - cp.z) < cNah) { if (!this.catNear) { this.catNear = this.instBody(this.modelCache['cat-nah'] || Raupe.nah(), 12); this.catNear.castShadow = true; this.root.add(this.catNear); } this.catNear.setMatrixAt(nn++, this._m); } else this.catMesh.setMatrixAt(i - nn, this._m);
       const hl = this.headlights[n];
       hl.position.set(c.x + Math.cos(c.head) * 6, y + 3, c.z + Math.sin(c.head) * 6); hl.material.opacity = this.night * 0.9; hl.visible = this.night > 0;
       n++;
     });
-    this.flushInst(this.catMesh, n);
+    this.flushInst(this.catMesh, n - nn); if (this.catNear) this.flushInst(this.catNear, nn);
     for (let i = n; i < 12; i++) { this.headlights[i].material.opacity = 0; this.headlights[i].visible = false; }
     this.drawRescue(G, winter);
     this.drawAir(G);

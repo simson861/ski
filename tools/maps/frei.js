@@ -8,11 +8,12 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const KACHEL = 128, PI = Math.PI, JS = path.join(__dirname, '..', '..', 'public', 'js');
 
 function spiel(json, D) {
-  const ctx = { console, performance: { now: () => 0 }, S3: {}, atob: (x) => Buffer.from(x, 'base64').toString('binary'), btoa: (x) => Buffer.from(x, 'binary').toString('base64') };
+  const alt = JSON.parse(/KLEIN_LICHT = [^;]*?alt: (\[[^\]]*\])/.exec(fs.readFileSync(path.join(JS, 'kleines.js'), 'utf8'))[1]); // Kreis um die Altstadt
+  const ctx = { __alt: alt, console, performance: { now: () => 0 }, S3: {}, atob: (x) => Buffer.from(x, 'base64').toString('binary'), btoa: (x) => Buffer.from(x, 'binary').toString('base64') };
   vm.createContext(ctx); ctx.__j = json; ctx.__d = new Uint8Array(D);
   vm.runInContext(['util', 'data', 'maps', 'formen', 'terrain', 'world', 'strassen', 'boden'].map((f) => fs.readFileSync(path.join(JS, f + '.js'), 'utf8')).join('\n;\n'), ctx, { filename: 'spiel.js' });
   return vm.runInContext(`(() => { const M = Maps.prepare(JSON.parse(__j)); Maps.bodenPrep(M, __d); setWorld(M); S3.roadKind = (k) => (k === 'tertiary' ? 2 : k === 'secondary' ? 3 : /primary|trunk|motorway/.test(k) ? 4 : 1); S3.strNetz();
-    return { M, kl: (x, z) => Maps.bodenAt(M, x, z), belag: (x, z, r) => Maps.belagAt(M, x, z, r), teile: S3.strN.flatMap((R) => S3.strTeile(R, R.nr)) }; })()`, ctx);
+    return { M, kl: (x, z) => Maps.bodenAt(M, x, z), teil: (k) => Maps.bodenTeil(M, k), alt: (x, z) => { const a = M.id === 'donautal' ? __alt : [...friUm(__alt), __alt[2]]; return Math.hypot(x - a[0], z - a[1]) < a[2] + 25 || ((TOWN_STYLE[M.id] || {}).kern || []).some((q) => Math.hypot(x - q[0], z - q[1]) < q[2]); }, belag: (x, z, r) => Maps.belagAt(M, x, z, r), teile: S3.strN.flatMap((R) => S3.strTeile(R, R.nr)) }; })()`, ctx);
 }
 async function refreshFrei(R, deps) {
   if (!R.lod2) return; const f = path.join(deps.OUT, R.id + '.boden'), fj = path.join(deps.OUT, R.id + '.json'), D = fs.readFileSync(f), json = fs.readFileSync(fj, 'utf8'), M = JSON.parse(json), n = D.readUInt16LE(0); let p = 2 + n * 6;
@@ -61,4 +62,4 @@ async function refreshFrei(R, deps) {
   M.bodenV = require('crypto').createHash('sha1').update(roh).digest('hex').slice(0, 8); fs.writeFileSync(f, roh); fs.writeFileSync(fj, JSON.stringify(M));
   console.log('▶', R.name, '· Fahrbahnen frei', JSON.stringify(Z), ((Date.now() - t0) / 1000).toFixed(1) + ' s');
 }
-module.exports = { refreshFrei };
+module.exports = { refreshFrei, spiel };
