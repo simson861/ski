@@ -402,7 +402,7 @@ Object.assign(S3, {
       J.k.an(x, this.groundH(x, z) - 0.03, z, ry); KLEIN_BAU[e[0]](J.k, h, e[3], x, z, ry);
     }
     if (g.grp) this.drop(g.grp); const k = g.job.k, grp = (g.grp = new Bund()); g.key = best.key; g.job = null;
-    const laub = k.B.gr.build(); if (laub) { const m = new THREE.Mesh(laub, this.matHecke); m.castShadow = !this.isMobile(); m.receiveShadow = true; grp.add(m); }
+    const laub = k.B.gr.build(); if (laub) { const m = new THREE.Mesh(laub, this.matHecke); m.castShadow = !this.isMobile(); m.receiveShadow = true; grp.add(this.schattenHuelle(m)); }
     if (!k.B.empty) { const m = new THREE.Mesh(k.B.build(), this.matBody); m.castShadow = m.receiveShadow = true; grp.add(m); } if (!k.W.empty) grp.add(new THREE.Mesh(k.W.build(), this.matWin)); if (!k.F.empty) { const m = new THREE.Mesh(k.F.build(), this.matBelag); m.receiveShadow = true; grp.add(m); }
     grp.messen().traverse((o) => { o.matrixAutoUpdate = false; }); this.root.add(grp); this.castersDirty = true; for (const m of grp.children) if (m.material !== this.matHecke) this.feinSort(m, 0.8);
   },

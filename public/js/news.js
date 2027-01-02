@@ -3,6 +3,17 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.35.0', items: [
+    '🛷 Das Skidoo klettert jetzt auch steile Hänge hinauf. Bisher blieb es auf steilen Straßen und im Tiefschnee einfach stehen',
+    '🏍️ Auch das Quad kommt auf Wiesen und im Wald besser den Berg hinauf',
+    '🌲 Auf Waldwegen ist Platz: Keine Äste von Fichten und Lärchen hängen mehr in den Weg',
+    '🛣️ Landstraßen am Hang kippen nicht mehr zur Seite: Sie liegen eben auf einer Böschung, und die Randlinien laufen in sauberen Bögen',
+    '🔦 Die Scheinwerfer von Skidoo und Quad leuchten nachts weiter und treffen jetzt auch Häuser, Hecken, Bäume und Autos',
+    '🪞 In den Rückspiegeln des Quads sieht man Himmel, Wald und Straße statt einer grauen Fläche',
+    '🕳️ Schachtdeckel sind kleiner und seltener',
+    '🚪 Haustüren, Garagen- und Scheunentore haben jetzt Rahmen mit Tiefe wie die Fenster. An Scheunentoren sieht man Flügel, Bänder, Streben und Riegel',
+    '🏠 Beim Fahren bekommen zuerst die Häuser vor einem ihre Details',
+  ] },
   { v: '3.34.0', items: [
     '🌳 Auf Straßen und Feldwegen stehen keine Bäume mehr, auch keine Hecken, Büsche und Vorgartenmauern',
     '🏍️ Das Quad fährt rund ein Viertel langsamer und zieht ruhiger an',

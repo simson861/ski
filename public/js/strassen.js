@@ -45,9 +45,9 @@ const STRASSE_GLSL = `
     if (li > 0.0) { li *= 1.0 - 0.75 * max(ri, te); li *= mix(0.9, smoothstep(0.22, 0.42, sN(p * 13.0) * 0.6 + sN(p * 1.3) * 0.5), fein); a = mix(a, vec3(0.6, 0.6, 0.575), li * 0.9); }
     if (ort > 0.5 && fein > 0.0) {
       // Schachtdeckel: Gussring mit Betonfüllung oder ganz aus Guss mit Noppen, im frischeren Asphaltkragen; dazu kleine Wasserkappen
-      c = vec2(floor(v / 37.0), id + 250.0); h = sH(c); if (h < 0.85) {
-        vec2 q = vec2(mod(v, 37.0) - 6.0 - 25.0 * sH(c + 9.0), u - (h - 0.42) * hw * 0.9); float kd = length(q), e = 0.006 + fw;
-        a = mix(a, neu, (1.0 - smoothstep(0.52, 0.52 + e, max(abs(q.x), abs(q.y)))) * 0.75); a = mix(a, teer, sLin(max(abs(q.x), abs(q.y)) - 0.52, 0.03, fw) * 0.8);
+      c = vec2(floor(v / 37.0), id + 250.0); h = sH(c); if (h < 0.5) {
+        vec2 q = vec2(mod(v, 37.0) - 6.0 - 25.0 * sH(c + 9.0), u - (h - 0.25) * hw * 1.5) * 1.17; float kd = length(q), e = 0.006 + fw;
+        a = mix(a, neu, (1.0 - smoothstep(0.42, 0.42 + e, kd)) * 0.55); a = mix(a, teer, sLin(kd - 0.42, 0.02, fw) * 0.5);
         if (kd < 0.5) { vec2 g = abs(fract(q * 14.0) - 0.5); float nop = smoothstep(0.38, 0.28, max(g.x, g.y)) * (1.0 - smoothstep(0.008, 0.03, fw)); vec3 gu = vec3(0.125, 0.112, 0.1) * (1.0 + 0.7 * nop), be = vec3(0.29, 0.28, 0.255) * (0.9 + 0.2 * sN(p * 30.0));
           vec3 de = sH(c + 3.0) < 0.55 ? mix(be, gu, max(smoothstep(0.235, 0.235 + e, kd), 1.0 - smoothstep(0.05, 0.05 + e, kd))) : gu; de = mix(de, vec3(0.025), sLin(kd - 0.3, 0.014, fw)); de = mix(de, vec3(0.02), 1.0 - smoothstep(0.02, 0.02 + e, length(vec2(abs(q.x) - 0.17, q.y)))); a = mix(a, de, (1.0 - smoothstep(0.35, 0.35 + e, kd)) * fein); } }
       c = vec2(floor(v / 29.0), id + 290.0); h = sH(c); if (h < 0.4) { float kd = length(vec2(mod(v, 29.0) - 4.0 - 20.0 * sH(c + 5.0), u - (h < 0.2 ? -0.62 : 0.62) * hw) * vec2(0.8, 1.0)); a = mix(a, neu, (1.0 - smoothstep(0.2, 0.22 + fw, kd)) * 0.7 * fein); a = mix(a, mix(vec3(0.045), vec3(0.12, 0.11, 0.1), 1.0 - smoothstep(0.065, 0.07 + fw, kd)), (1.0 - smoothstep(0.09, 0.095 + fw, kd)) * fein); }
@@ -201,4 +201,83 @@ Object.assign(S3, {
     }
     return true;
   },
+});
+
+// Straßenbank: Straßen und Feldwege, die quer zum Hang laufen, liegen fast eben. Wie bei der Schneebank der Pisten bleibt die Bergkante
+// auf dem Gelände, die Talseite wird angehoben, darunter liegt eine Böschung. Nur Bild und Selbstfahren (walkH); die Simulation kennt sie nicht
+const STRBANK = { keep: 0.025, max: 4.5, min: 0.12, fade: 14, smooth: 4 };
+Object.assign(S3, {
+  // Linienzug mit gerundeten Ecken: Randlinien und Fahrbahn knicken sonst an jedem Punkt der Karte. Höchstens 0,8 m neben der Karte
+  strRund(P) {
+    if (P.length < 3) return P; const Q = [P[0]];
+    for (let i = 1; i < P.length - 1; i++) {
+      const [a, b, c] = [P[i - 1], P[i], P[i + 1]], l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]); if (l1 < 0.5 || l2 < 0.5) { Q.push(b); continue; }
+      const u = [(b[0] - a[0]) / l1, (b[1] - a[1]) / l1], w = [(c[0] - b[0]) / l2, (c[1] - b[1]) / l2], f = Math.acos(clamp(u[0] * w[0] + u[1] * w[1], -1, 1)); if (f < 0.05) { Q.push(b); continue; }
+      const d = Math.min(l1 * 0.48, l2 * 0.48, 1.6 / Math.sin(f / 2), 30), n = Math.max(2, Math.ceil(f / 0.14));
+      for (let k = 0; k <= n; k++) { const t = k / n, p = (1 - t) * (1 - t), q = 2 * t * (1 - t), r = t * t; Q.push([p * (b[0] - u[0] * d) + q * b[0] + r * (b[0] + w[0] * d), p * (b[1] - u[1] * d) + q * b[1] + r * (b[1] + w[1] * d)]); }
+    }
+    Q.push(P[P.length - 1]); return Q;
+  },
+  // Ketten: Straßenstücke gleicher Art, die geradeaus ineinander übergehen, gelten als eine Straße (sonst fiele die Bank an jeder Nahtstelle ab).
+  // J: Einmündungen [x, z, Punkt daneben auf der anderen Straße]
+  strKetten() {
+    const M = CURMAP; if (this.strK && this.strK.M === M) return this.strK;
+    const W = []; for (const r of M.roads) W.push({ p: r.p, hw: r.w / 2, a: this.roadKind(r.k) }); for (const t of M.tracks || []) { const p = []; for (let i = 1; i + 1 < t.length; i += 2) p.push([t[i], t[i + 1]]); W.push({ p, hw: TRACK_W / 2, a: 0 }); }
+    const key = (q) => Math.round(q[0]) + ',' + Math.round(q[1]), V = new Map(), E = new Map(); // V: Punkte, E: Enden
+    W.forEach((w, i) => { w.p.forEach((q, k) => { const s = key(q); (V.get(s) || V.set(s, []).get(s)).push([i, k]); if (!k || k === w.p.length - 1) (E.get(s) || E.set(s, []).get(s)).push([i, k ? 1 : 0]); }); w.n = [null, null]; });
+    const aus = (w, e) => { const p = w.p, a = e ? p[p.length - 1] : p[0], b = e ? p[p.length - 2] : p[1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+    for (const L of E.values()) { const C = []; for (let i = 0; i < L.length; i++) for (let k = i + 1; k < L.length; k++) { const A = W[L[i][0]], B = W[L[k][0]]; if (A === B || Math.min(A.a, 1) !== Math.min(B.a, 1)) continue; const a = aus(A, L[i][1]), b = aus(B, L[k][1]), c = a[0] * b[0] + a[1] * b[1]; if (c < -0.8) C.push([c + Math.abs(A.a - B.a) * 0.1, L[i], L[k]]); }
+      C.sort((a, b) => a[0] - b[0]); for (const [, a, b] of C) if (!W[a[0]].n[a[1]] && !W[b[0]].n[b[1]]) { W[a[0]].n[a[1]] = b; W[b[0]].n[b[1]] = a; } }
+    return (this.strK = { M, W, V, key });
+  },
+  // Bank der Straße i berechnen und in das Raster von walkH eintragen (einmal je Stand der Karte)
+  strBank(i) {
+    const B = this.strBk || (this.strBk = new Set()); if (B.has(i)) return; B.add(i);
+    const K = this.strKetten(), w = K.W[i], G = this.G, M = CURMAP, hw = w.hw, P = this.strRund(w.p); if (!w.p[1]) return;
+    // In den Orten (Belag aus boden.js) bleibt alles am Gelände, nur steile Landesstraßen heben sich ab. Querschnitte alle 4 m, über die Enden hinaus 24 m auf der Fortsetzung (zum Glätten)
+    const S = [], lauf = (Q, ab, bis, zu) => { let s = 0; for (let k = 0; k < Q.length - 1; k++) { const [a, b] = [Q[k], Q[k + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / 4)); for (let q = 0; q < n; q++) { const t = s + l * q / n; if (t > ab && t < bis) zu.push([lerp(a[0], b[0], q / n), lerp(a[1], b[1], q / n)]); } s += l; } return s; };
+    const fort = (e) => { if (!w.n[e]) return []; const [j, f] = w.n[e], q = this.strRund(K.W[j].p), R = []; lauf(f ? q.slice().reverse() : q, 0, 24, R); return R; };
+    const vor = fort(0).reverse(), nach = fort(1); S.push(...vor); const n0 = vor.length; lauf(P, -1, Infinity, S); S.push(P[P.length - 1]); const n1 = S.length; S.push(...nach); const R = S.length;
+    const D = S.map((_, r) => { const a = S[Math.max(0, r - 1)], b = S[Math.min(R - 1, r + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; });
+    const yl = new Float64Array(R), yr = new Float64Array(R), gl = new Float64Array(R), gr = new Float64Array(R), ort = new Uint8Array(R), raw = new Float64Array(R); let any = false;
+    // Ortsgrenze: Im Ort liegt die Straße genau am Gelände, draußen über den Felszellen (bis 1,5 m höher). Über zehn Reihen überblenden, sonst bricht sie dort ab
+    const ab = new Uint8Array(R); for (let r = 0; r < R; r++) ab[r] = M.boden && Maps.bodenAt(M, ...S[r]) ? (r && ab[r - 1] < 10 ? ab[r - 1] + 1 : 10) : 0; for (let r = R - 2; r >= 0; r--) if (ab[r]) ab[r] = Math.min(ab[r], ab[r + 1] + 1);
+    for (let r = 0; r < R; r++) { const [dx, dz] = D[r], [x, z] = S[r]; gl[r] = this.groundH(x + dz * hw, z - dx * hw); gr[r] = this.groundH(x - dz * hw, z + dx * hw); ort[r] = ab[r] > 9 ? 1 : 0; if (ort[r]) { yl[r] = gl[r]; yr[r] = gr[r]; if (w.a < 3) continue; } else { const f = ab[r] / 10; yl[r] = lerp(this.roadH(x + dz * hw, z - dx * hw), gl[r], f); yr[r] = lerp(this.roadH(x - dz * hw, z + dx * hw), gr[r], f); } const q = (yl[r] - yr[r]) / (2 * hw); raw[r] = Math.sign(q) * clamp((Math.abs(q) - STRBANK.keep) * 2 * hw, 0, STRBANK.max); if (raw[r] || yl[r] > gl[r] + 0.1 || yr[r] > gr[r] + 0.1) any = true; }
+    if (!any) return;
+    // Wellen längs der Kante glätten: gleitendes Mittel über ±20 m (gleich weit nach beiden Seiten, ein Gefälle bleibt also erhalten), so weit
+    // angehoben, dass nirgends Gelände herausschaut
+    const glattY = (Y) => { const W = 5, m = new Float64Array(R), e = new Float64Array(R), g = new Float64Array(R), h = new Float64Array(R); for (let r = 0; r < R; r++) { const k = Math.min(W, r, R - 1 - r); let q = 0; for (let j = r - k; j <= r + k; j++) q += Y[j]; m[r] = q / (2 * k + 1); e[r] = Math.max(0, Y[r] - m[r]); }
+      for (let r = 0; r < R; r++) for (let j = Math.max(0, r - 4); j <= Math.min(R - 1, r + 4); j++) g[r] = Math.max(g[r], e[j]);
+      for (let r = 0; r < R; r++) { let q = 0, n = 0; for (let j = Math.max(0, r - 4); j <= Math.min(R - 1, r + 4); j++) { q += g[j]; n++; } h[r] = clamp(m[r] + q / n - Y[r], 0, 1); }
+      // Stufe im Gelände (Fels quer zur Straße): davor und danach höchstens 32 % steil, als Rampe aufgefüllt
+      const st = (r, v) => { const z = Y[v] + h[v] - 0.32 * Math.hypot(S[r][0] - S[v][0], S[r][1] - S[v][1]) - Y[r]; if (z > h[r]) h[r] = Math.min(z, 3); }; for (let r = 1; r < R; r++) st(r, r - 1); for (let r = R - 2; r >= 0; r--) st(r, r + 1); return h; }, wl = glattY(yl), wr = glattY(yr);
+    // Sperren: Brücken, Gehwege, Häuser und fremde Straßen am Fuß, Bauten des Spielers, Einmündungen von der Talseite, freie Enden
+    const s = new Float64Array(R), dm = new Float64Array(R).fill(1e9); for (let r = 1; r < R; r++) s[r] = s[r - 1] + Math.hypot(S[r][0] - S[r - 1][0], S[r][1] - S[r - 1][1]);
+    const sperr = (r, pad = 0) => { dm[r] = Math.min(dm[r], -pad); }, near = decorNear(G), fern = (q) => w.p.every((p) => p !== q);
+    for (let r = 0; r < R; r++) {
+      if (!raw[r]) continue; const [x, z] = S[r], [dx, dz] = D[r], t = raw[r] > 0 ? 1 : -1, at = (o) => [x - dz * t * o, z + dx * t * o], fuss = hw + 0.8 + Math.abs(raw[r]) * 1.6;
+      if (Maps.unterBruecke(M, x, z, 4) || this.onBridge(x, z) || inLake(...at(fuss), 1)) { sperr(r); continue; }
+      if (M.boden && [1, -1].some((u) => { const c = Maps.bodenAt(M, x - dz * u * (hw + 1.6), z + dx * u * (hw + 1.6)), d = c === 1 ? Maps.bodenAt(M, x - dz * u * (hw + 3.2), z + dx * u * (hw + 3.2)) : 0; return (c > 1 && c < 5) || c === 7 || c === 9 || d === 1; })) { sperr(r); continue; }
+      const [fx, fz] = at(fuss), [mx, mz] = at((hw + fuss) / 2); if (near(fx, fz, 3).some((o) => pointInRect(o, fx, fz, 1.5) || pointInRect(o, mx, mz, 1.5)) || G.buildings.some((b) => Math.hypot(b.x - x, b.z - z) < 35) || G.lifts.some((l) => l.a && l.b && (Math.hypot(l.a.x - x, l.a.z - z) < 30 || Math.hypot(l.b.x - x, l.b.z - z) < 30)) || G.paths.some((p) => p.pts.length > 1 && distToPath(p, x, z)[0] < p.width / 2 + fuss)) { sperr(r); continue; }
+      // Straße darunter am Hang (Kehre): Die Böschung darf nicht auf ihr landen
+      const q = Math.min(Math.abs(raw[r]) / (2 * hw) + STRBANK.keep, 0.65), weit = Math.min((Math.abs(raw[r]) + 1.6) / (1.05 - q), 18) + 1;
+      for (let u = hw + 1; u < hw + weit + 2; u += 2) { const o = Maps.roadSeg(M, ...at(u), 1.5); if (o && distSeg(x, z, o[0], o[1], o[2], o[3])[0] > o[4] + 0.5 && Math.abs((o[2] - o[0]) * dx + (o[3] - o[1]) * dz) > 0.5 * Math.hypot(o[2] - o[0], o[3] - o[1])) { sperr(r); break; } }
+    }
+    const ende = (e) => w.p[e ? w.p.length - 1 : 0]; for (const e of [0, 1]) if (!w.n[e] && (K.V.get(K.key(ende(e))) || []).length > 1) sperr(e ? n1 - 1 : n0); // mündet selbst ein
+    for (const q of w.p) for (const [j, k] of K.V.get(K.key(q)) || []) { if (j === i) continue; const u = K.W[j]; for (const m of [k - 1, k + 1]) { const g = u.p[m]; if (!g || !fern(g)) continue; let br = -1, bd = 400; for (let r = 0; r < R; r++) { const d = (S[r][0] - q[0]) ** 2 + (S[r][1] - q[1]) ** 2; if (d < bd) { bd = d; br = r; } } if (br < 0) continue;
+      const l = Math.hypot(g[0] - q[0], g[1] - q[1]) || 1, quer = ((g[1] - q[1]) * D[br][0] - (g[0] - q[0]) * D[br][1]) / l; if (Math.abs(quer) > 0.35 && quer * raw[br] > 0) sperr(br, u.hw); } }
+    for (let r = 1; r < R; r++) dm[r] = Math.min(dm[r], dm[r - 1] + s[r] - s[r - 1]); for (let r = R - 2; r >= 0; r--) dm[r] = Math.min(dm[r], dm[r + 1] + s[r + 1] - s[r]);
+    const Z = (r) => { // angehobene Höhen und Fuß der Böschung im Querschnitt r
+      let m = 0, n = 0; for (let j = Math.max(0, r - STRBANK.smooth); j <= Math.min(R - 1, r + STRBANK.smooth); j++) { m += raw[j]; n++; } m /= n;
+      const f = clamp(dm[r] / STRBANK.fade, 0, 1), ff = f * f * (3 - 2 * f), klein = ort[r] ? 0.3 : STRBANK.min, re = m > 0, nah = ff * (1 - ab[r] / 10), hl = yl[r] + wl[r] * nah, hr = yr[r] + wr[r] * nah; let a = Math.min(Math.abs(m) * ff, Math.max(0, re ? hl - hr : hr - hl)); a = a < klein ? 0 : a < 2 * klein ? (a - klein) * 2 : a;
+      const e = { yl: hl + (re ? 0 : a), yr: hr + (re ? a : 0), al: 0, ar: 0, kl: 0, kr: 0, fl: 0, fr: 0 }, q = Math.min(Math.abs(gl[r] - gr[r]) / (2 * hw), 0.65);
+      for (const [t, y, g, A, k, h] of [[-1, e.yl, gl[r], 'al', 'kl', 'fl'], [1, e.yr, gr[r], 'ar', 'kr', 'fr']]) { const d = y - g; e[h] = g; if (d < 0.03) continue; e[A] = d; e[k] = d / (re === t > 0 ? 1.05 - q : 1.05 + q); e[h] = this.groundH(S[r][0] - D[r][1] * t * (hw + e[k]), S[r][1] + D[r][0] * t * (hw + e[k])); }
+      return e;
+    };
+    const list = []; let A = Z(n0); for (let r = n0; r < n1 - 1; r++) { const C = Z(r + 1); if ((A.al || A.ar || C.al || C.ar) && s[r + 1] - s[r] > 0.01) list.push({ pid: 's' + i, x0: S[r][0], z0: S[r][1], dx0: D[r][0], dz0: D[r][1], x1: S[r + 1][0], z1: S[r + 1][1], dx1: D[r + 1][0], dz1: D[r + 1][1], hw, yl0: A.yl, yl1: C.yl, yr0: A.yr, yr1: C.yr, al0: A.al, al1: C.al, ar0: A.ar, ar1: C.ar, kl0: A.kl, kl1: C.kl, kr0: A.kr, kr1: C.kr, fl0: A.fl, fl1: C.fl, fr0: A.fr, fr1: C.fr }); A = C; }
+    this.bankSet('s' + i, list);
+  },
+  // alles verwerfen (Karte, Gelände oder Bauten des Spielers geändert); die Kacheln des Straßenbands rechnen neu
+  strBankWeg() { if (this.strBk) for (const i of this.strBk) if (this.bankOf) this.bankSet('s' + i, null); this.strBk = null; },
+  strBankNeu() { const G = this.G, k = this.pathSig() + ':' + G.buildings.reduce((a, b) => a + b.x * 3 + b.z, 0) + ':' + G.lifts.reduce((a, l) => a + (l.a ? l.a.x + l.b.z * 3 : 0), 0); if (this.strBkSig !== undefined && this.strBkSig !== k && this.roadT) { this.strBankWeg(); this.roadVer++; for (const t of this.roadT) t.job = null; } this.strBkSig = k; },
 });

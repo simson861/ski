@@ -54,8 +54,8 @@ const Maps = {
     M.trackGrid = { GS, gn, cells: new Map() };
     for (const t of M.tracks || []) for (let k = 3; k + 1 < t.length; k += 2) {
       const sg = [t[k - 2], t[k - 1], t[k], t[k + 1], TRACK_W / 2];
-      for (let j = Math.max(0, Math.floor((Math.min(sg[1], sg[3]) - 4) / GS)); j <= Math.min(gn - 1, Math.floor((Math.max(sg[1], sg[3]) + 4) / GS)); j++)
-        for (let i = Math.max(0, Math.floor((Math.min(sg[0], sg[2]) - 4) / GS)); i <= Math.min(gn - 1, Math.floor((Math.max(sg[0], sg[2]) + 4) / GS)); i++) {
+      for (let j = Math.max(0, Math.floor((Math.min(sg[1], sg[3]) - 9) / GS)); j <= Math.min(gn - 1, Math.floor((Math.max(sg[1], sg[3]) + 9) / GS)); j++)
+        for (let i = Math.max(0, Math.floor((Math.min(sg[0], sg[2]) - 9) / GS)); i <= Math.min(gn - 1, Math.floor((Math.max(sg[0], sg[2]) + 9) / GS)); i++) {
           const key = j * gn + i; let c = M.trackGrid.cells.get(key); if (!c) M.trackGrid.cells.set(key, (c = [])); c.push(sg);
         }
     }
@@ -301,6 +301,8 @@ const Maps = {
     if (c) for (const s of c) if (nahSeg(x, z, s[0], s[1], s[2], s[3], s[4] + pad)) return true;
     return false;
   },
+  // Ragt eine Krone mit Radius r, deren Äste fast bis zum Boden reichen (Fichte, Lärche), über einen Weg oder eine Straße?
+  ragtInWeg(M, x, z, r) { return this.onTrack(M, x, z, r) || this.onRoad(M, x, z, r); },
   // Liegt (x, z) auf einer Fahrbahn oder einem Feldweg (plus Abstand pad)? In den Orten zählt der wirkliche Belag, die Linien der Karte liegen bis zu
   // 2 m daneben; außerhalb die Linie. Hier steht kein Baum (terrain.js, scene.js, tools/maps/frei.js)
   belagAt(M, x, z, pad = 0) {

@@ -10,19 +10,19 @@ const FAHR = {
   sicht: 700, tipp: 30,            // abgestellte Fahrzeuge: sichtbar bis (m), Tippfläche (Bildpunkte)
   // P Leistung je kg (W), luft Luftwiderstand, L Radstand, ein größter Lenkeinschlag, einV Tempo, bei dem er sich halbiert, zieh Anzug in der Ebene höchstens (g), gier wie schnell
   // es dreht, hs Schwerpunkthöhe zu halber Spur (kippt ab Seitenkraft 1/hs g), mbr Motorbremse, unter Untersteuern unter Gas, rueck Rückwärtstempo
-  skidoo: { name: 'Skidoo', icon: '🛷', P: 84, luft: 0.0028, L: 1.75, ein: 0.5, einV: 7, gier: 5, hs: 0.72, mbr: 1.5, unter: 0.3, rueck: 3.5, wank: 0.12, breit: 0.62, lang: [1.35, -1.35], stoss: [1.15, 0, -1.15], dreh: [1500, 7800, 1.5] },
+  skidoo: { name: 'Skidoo', icon: '🛷', P: 84, luft: 0.0028, zieh: 0.5, L: 1.75, ein: 0.5, einV: 7, gier: 5, hs: 0.72, mbr: 1.5, unter: 0.3, rueck: 3.5, wank: 0.12, breit: 0.62, lang: [1.35, -1.35], stoss: [1.15, 0, -1.15], dreh: [1500, 7800, 1.5] },
   quad: { name: 'Quad', icon: '🏍️', P: 42, luft: 0.003, zieh: 0.5, L: 1.39, ein: 0.56, einV: 7.5, gier: 7, hs: 0.95, mbr: 1.1, unter: 0.06, rueck: 5.5, wank: 0.17, breit: 0.64, lang: [0.85, -0.85], stoss: [0.63, -0.63], dreh: [1400, 7600, 0.5] },
   // Untergründe je Art: zug Antrieb, brems Bremse, quer Seitenhalt hinten, vorn Seitenhalt vorn (alle × Gewichtskraft), roll Rollwiderstand, luft Zusatz mal v²;
   // staub Farbe der Fahne, spur Abdruck im Boden, laut Rollgeräusch
   grund: {
     quad: {
       asphalt: { zug: 0.8, brems: 0.8, quer: 0.86, vorn: 0.8, roll: 0.02, luft: 0, laut: 0.35 }, weg: { zug: 0.58, brems: 0.55, quer: 0.6, vorn: 0.66, roll: 0.032, luft: 0.0002, staub: [0.62, 0.55, 0.44], spur: 0.5, laut: 1 },
-      wiese: { zug: 0.56, brems: 0.5, quer: 0.62, vorn: 0.65, roll: 0.055, luft: 0.0008, spur: 1, laut: 0.55 }, wald: { zug: 0.52, brems: 0.46, quer: 0.58, vorn: 0.6, roll: 0.08, luft: 0.002, spur: 0.8, laut: 0.8 },
+      wiese: { zug: 0.64, brems: 0.5, quer: 0.62, vorn: 0.65, roll: 0.055, luft: 0.0008, spur: 1, laut: 0.55 }, wald: { zug: 0.62, brems: 0.46, quer: 0.58, vorn: 0.6, roll: 0.08, luft: 0.002, spur: 0.8, laut: 0.8 },
       bach: { zug: 0.42, brems: 0.5, quer: 0.45, vorn: 0.45, roll: 0.2, luft: 0.02, wasser: 1, laut: 1 },
     },
     skidoo: {
-      piste: { zug: 0.55, brems: 0.5, quer: 0.72, vorn: 0.72, roll: 0.042, luft: 0, staub: [0.97, 0.98, 1], spur: 1, laut: 0.7 }, tief: { zug: 0.5, brems: 0.6, quer: 0.62, vorn: 0.6, roll: 0.1, luft: 0.0022, staub: [0.97, 0.98, 1], spur: 1, tief: 1, laut: 0.4 },
-      weg: { zug: 0.52, brems: 0.5, quer: 0.66, vorn: 0.66, roll: 0.05, luft: 0, staub: [0.95, 0.96, 1], spur: 1, laut: 0.8 }, strasse: { zug: 0.5, brems: 0.45, quer: 0.58, vorn: 0.54, roll: 0.085, luft: 0.0006, staub: [0.9, 0.92, 0.96], spur: 0.4, laut: 1.2 },
+      piste: { zug: 0.72, brems: 0.5, quer: 0.72, vorn: 0.72, roll: 0.042, luft: 0, staub: [0.97, 0.98, 1], spur: 1, laut: 0.7 }, tief: { zug: 0.68, brems: 0.6, quer: 0.62, vorn: 0.6, roll: 0.1, luft: 0.0022, staub: [0.97, 0.98, 1], spur: 1, tief: 1, laut: 0.4 },
+      weg: { zug: 0.68, brems: 0.5, quer: 0.66, vorn: 0.66, roll: 0.05, luft: 0, staub: [0.95, 0.96, 1], spur: 1, laut: 0.8 }, strasse: { zug: 0.66, brems: 0.45, quer: 0.58, vorn: 0.54, roll: 0.085, luft: 0.0006, staub: [0.9, 0.92, 0.96], spur: 0.4, laut: 1.2 },
       eis: { zug: 0.24, brems: 0.16, quer: 0.15, vorn: 0.2, roll: 0.02, luft: 0, spur: 0.3, laut: 0.9 }, aper: { zug: 0.5, brems: 0.6, quer: 0.55, vorn: 0.4, roll: 0.18, luft: 0.002, laut: 1.3 }, bach: { zug: 0.35, brems: 0.5, quer: 0.45, vorn: 0.4, roll: 0.26, luft: 0.02, wasser: 1, laut: 1 },
     },
   },
@@ -198,7 +198,7 @@ const Fahrt = {
   ende(r) {
     this.ton(null); this.schau = null;
     const G = Game.G; if (r.platz !== 'hier' && G && r.season === G.season) this.wo.set(r.platz, { x: r.x, y: r.y, z: r.z, h: r.h, nick: r.nick, roll: r.roll, key: 'w' });
-    if (this.k) { S3.drop(this.k.grp); S3.drop(this.k.spur); S3.drop(this.k.licht); this.k.anz.map.dispose(); freeCanvas(this.k.cv); this.k.licht.material.dispose(); for (const s of [...this.k.schein, ...this.k.rueck]) s.material.dispose(); this.k = null; }
+    if (this.k) { S3.drop(this.k.grp); S3.drop(this.k.spur); this.k.anz.map.dispose(); freeCanvas(this.k.cv); S3.sunU.uLampP.value.w = 0; for (const s of [...this.k.schein, ...this.k.rueck]) s.material.dispose(); this.k = null; }
     return { x: r.x, z: r.z, y: r.y, dist: 60, pitch: 0.45, yaw: r.h + Math.PI / 2, hold: null };
   },
   leiste(art) {
@@ -224,11 +224,11 @@ const Fahrt = {
     // Anzeige: Tempo, Drehzahl, gefahrene Kilometer
     const [ax, ay, az, ab, ah, aw] = F.anzeige, cv = (k.cv = document.createElement('canvas')); cv.width = 256; cv.height = 128; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
     k.anz = new THREE.MeshBasicMaterial({ map: tx, fog: false }); W.anzeigeNah.map = tx; W.anzeigeNah.needsUpdate = true; k.tafel = new THREE.Mesh(new THREE.PlaneGeometry(ab, ah), k.anz); k.tafel.position.set(ax, ay, az); k.tafel.rotation.set(aw, Math.PI, 0, 'YXZ'); k.tafel.frustumCulled = false; auf.add(k.tafel);
-    // Scheinwerfer: heller Fleck am Fahrzeug, Lichtkegel auf dem Boden
+    // Scheinwerfer: heller Fleck am Fahrzeug; was sie beleuchten, rechnet lampe() in scene.js
     const punkt = (p, farbe, s0) => { const s = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: S3.glowTex, color: farbe, depthWrite: false, transparent: true, opacity: 0, fog: false }))); s.position.set(...p); s.scale.set(s0, s0, 1); auf.add(s); return s; };
     k.rueck = F.schluss.map((p) => punkt(p, 0xff2a18, 0.5));
     k.schein = F.licht.map((p) => punkt([p[0], p[1], p[2] + 0.12], 0xfff2d8, 1.1));
-    grp.userData.bewegt = true; S3.root.add(grp); this.lichtNetz(k); this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
+    grp.userData.bewegt = true; S3.root.add(grp); this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
   },
   stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), fp = r ? r.fp : this.innen; if (!k) return; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp; for (const o of k.ober) o.visible = !fp; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp; },
 
@@ -523,15 +523,11 @@ const Fahrt = {
     }
     k.sl = { x: r.x, z: r.z, P, a: k.sb.map((_, j) => (k.sa && k.sa[j]) || 0) };
   },
-  // Lichtkegel nachts: Gitter auf dem Boden vor dem Fahrzeug
-  lichtNetz(k) {
-    const X = 9, Z = 14, pos = new Float32Array((X + 1) * (Z + 1) * 3), uv = [], I = []; for (let j = 0; j <= Z; j++) for (let i = 0; i <= X; i++) uv.push(i / X, j < 3 ? [0, 0.25, 0.42][j] : 0.5 + (j - 3) / (Z - 3) * 0.5); for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) { const a = j * (X + 1) + i; I.push(a, a + 1, a + X + 1, a + X + 1, a + 1, a + X + 2); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(I);
-    k.licht = new THREE.Mesh(g, glowBlend(new THREE.MeshBasicMaterial({ map: S3.lightPoolTex, color: 0xfff0d0, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))); k.licht.frustumCulled = false; k.licht.renderOrder = 3; k.licht.visible = false; k.licht.userData.X = X; k.licht.userData.Z = Z; S3.root.add(k.licht);
-  },
+  // Scheinwerfer: Die Lichtrechnung steckt in allen beleuchteten Materialien (lampe in scene.js), sie trifft also auch Hecken, Häuser und Bäume
   lichtTick(r) {
-    const k = this.k, n = S3.night || 0, L = k.licht; L.visible = n > 0.05 && r.fall <= 0; for (const s of k.schein) s.material.opacity = 0.15 + n * 0.75; for (const s of k.rueck) s.material.opacity = r.bre > 0.2 && !r.rueck ? 0.95 : n * 0.5; if (!L.visible) return; L.material.opacity = n * 0.9;
-    const { X, Z } = L.userData, p = L.geometry.attributes.position, c = Math.cos(r.h), s = Math.sin(r.h); for (let j = 0, i = 0; j <= Z; j++) { const a = 2 + 38 * (j / Z) ** 1.5, b = 1.2 + a * 0.36; for (let q = 0; q <= X; q++, i++) { const w = (q / X * 2 - 1) * b, x = r.x + c * a - s * w, z = r.z + s * a + c * w; p.setXYZ(i, x, this.flaeche(x, z, r.y + 1) + 0.16, z); } } p.needsUpdate = true;
+    const k = this.k, n = S3.night || 0, U = S3.sunU, c = Math.cos(r.h), s = Math.sin(r.h), v = Math.sin(r.nick) - 0.05, a = r.fall > 0 ? 0 : 1;
+    for (const q of k.schein) q.material.opacity = 0.15 + n * 0.75; for (const q of k.rueck) q.material.opacity = r.bre > 0.2 && !r.rueck ? 0.95 : n * 0.5;
+    U.uLampP.value.set(r.x + c * 1.2, r.y + 1, r.z + s * 1.2, n > 0.05 ? n * a * 1.5 : 0); U.uLampD.value.set(c, v, s).normalize();
   },
 
   hud(force) {

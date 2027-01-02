@@ -845,7 +845,7 @@ function fassadeWand(Z, e, P, nn, detail) {
         feld(c - hw, c + hw, y, y + h, 0.08, zu || PAL.glassD, 0, zu ? B : W); continue;
       }
       if (r) feld(c - hw - rb, c + hw + rb, y - rb, y + h + rb, 0.15, r);
-      if (sh && !zu) for (const v of [-1, 1]) { const m = c + v * (hw + rb + lw / 2 + 0.03); feld(m - lw / 2, m + lw / 2, y - 0.04, y + h + 0.04, 0.17, sh, wahl('sm') || MT.BOARD); }
+      if (sh && !zu) for (const v of [-1, 1]) { const m = c + v * (hw + rb + lw / 2 + 0.03); if (e.list.some((w) => w.t !== 'f' && Math.abs(w.c - m) < w.q[2] / 2 + lw / 2 + 0.04 && w.y < y + h && w.y + w.q[3] > y - 0.1)) continue; /* nicht über eine Tür */ feld(m - lw / 2, m + lw / 2, y - 0.04, y + h + 0.04, 0.17, sh, wahl('sm') || MT.BOARD); }
       if (zu) { const g = [zu >> 16, zu >> 8 & 255, zu & 255]; const ro = Math.max(...g) - Math.min(...g) < 26; feld(c - hw, c + hw, y, y + h, 0.18, zu, ro ? MT.LADEN : MT.BOARD);
         if (ro) { // Führungsschienen, Schlussleiste, Schatten unter dem Sturz, Fensterbank
           const sc = dunkler(zu, 0.72), ra = Math.min(0.045, hw * 0.2); for (const v of [-1, 1]) feld(c + v * (hw - ra / 2) - ra / 2, c + v * (hw - ra / 2) + ra / 2, y, y + h, 0.2, fc); feld(c - hw + ra, c + hw - ra, y + h - 0.07, y + h, 0.19, 0x4a4a48); feld(c - hw + ra, c + hw - ra, y + 0.01, y + 0.07, 0.195, sc);
@@ -860,7 +860,7 @@ function fassadeWand(Z, e, P, nn, detail) {
       if (x.gi) { const gc = 0x3a3e42, n = Math.max(2, Math.round(bw / 0.13)); for (let i = 1; i < n; i++) feld(c - hw + bw * i / n - 0.01, c - hw + bw * i / n + 0.01, y, y + h, 0.235, gc); for (const q of [0.25, 0.75]) feld(c - hw, c + hw, y + h * q - 0.012, y + h * q + 0.012, 0.24, gc); } // Gitter vor Kellerfenstern
       if (x.ag) { const gc = x.ag === 1 ? 0x5a5f64 : x.ag, a = c - hw - 0.06, b = c + hw + 0.06, n = Math.max(3, Math.round((b - a) / 0.13)); for (const h of [0.06, 0.95]) Kasten(a, b, y + h, y + h + 0.04, 0.27, 0.31, gc); for (let i = 0; i <= n; i++) feld(a + (b - a - 0.02) * i / n, a + (b - a - 0.02) * i / n + 0.02, y + 0.06, y + 0.97, 0.29, gc); for (const t of [a, b - 0.04]) for (const h of [0.2, 0.85]) Kasten(t, t + 0.04, y + h, y + h + 0.04, 0.1, 0.29, gc); }
     } else {
-      const [art, , bw, h, cl] = q, hw = bw / 2, r = wahl('r') || 0, y0 = it.y + (x.y || 0), y1 = y0 + h, oR = detail ? 0.15 : 0.05, oT = detail ? 0.18 : 0.08, rb = x.rb || 0.16;
+      const [art, , bw, h, cl] = q, hw = bw / 2, r = wahl('r') || 0, y0 = it.y + (x.y || 0), y1 = y0 + h, oR = detail ? 0.15 : 0.05, oT = detail ? 0.135 : 0.08, rb = x.rb || 0.16;
       const form = (hb, yo) => { // Umriss: gerade, Rundbogen oder abgeschrägte Ecken
         if (art === 'r') { const n = 10, bo = Math.min(hb, h * 0.5) * (x.fl || 1), P0 = [[-hb, y0]]; for (let i = 0; i <= n; i++) { const a = Math.PI * i / n; P0.push([-hb * Math.cos(a), yo - bo + bo * Math.sin(a)]); } P0.push([hb, y0]); return P0; }
         if (art === 'k') { const a = Math.min(0.6, hb * 0.4); return [[-hb, y0], [-hb, yo - a], [-hb + a, yo], [hb - a, yo], [hb, yo - a], [hb, y0]]; }
@@ -868,30 +868,50 @@ function fassadeWand(Z, e, P, nn, detail) {
       };
       const flaeche = (V, off, col, m, G = B) => { for (let i = 1; i < V.length - 1; i++) T3(G, P(c + V[0][0], V[0][1], off), P(c + V[i + 1][0], V[i + 1][1], off), P(c + V[i][0], V[i][1], off), nn, col, m); };
       const scheibe = (a, b, u, v, off, f, k, sp = 1) => W.win(P(a, u, off), P(b, u, off), P(b, v, off), P(a, v, off), nn, f, b - a, v - u, fenArt(k, sp), hash01(Math.round(a * 20), Math.round(u * 20), Math.round(e.o.x + e.u0 * 3))); // Glas mit Rahmen und Tiefe wie bei den Fenstern
-      if (x.r !== 0 && (r || x.r)) flaeche(form(hw + rb, y1 + rb), oR, x.r || r, MT.PLAIN);
+      const rC = x.r !== 0 && (r || x.r), um = (d) => form(hw + d, y1 + d).map(([t, v]) => [c + t, v]);
+      if (rC) { if (detail) formRahmen(qN, B, P, nn, um(0), um(rb), 0.09, oT, 0.23, rC); else flaeche(form(hw + rb, y1 + rb), oR, rC, MT.PLAIN); }
       if (art === 'v') { const n = Math.max(1, Math.round(bw / 1.5)); scheibe(c - hw, c + hw, y0, y1, oT, cl, n, h > 2.4 ? 2 : 1); if (detail) for (let i = 0; i <= n; i++) { const a = c - hw + bw * i / n; feld(a - 0.035, a + 0.035, y0, y1, 0.2, cl); } continue; }
       const hz = hash01(Math.round(c * 20), Math.round(e.o.x * 3 + e.u0 * 7), 5), cr = cl >> 16, cb = cl & 255, holz = cr > cb + 24, stehtB = !(x.y > 0.1);
       const sekt = art === 'b' && bw > 1.9 && h < 3.6 && stehtB && !x.of && x.m === undefined && !x.g && !x.q && (!holz || hz < 0.35); // Sektionaltor mit waagrechten Feldern statt Brettertor
+      // Rahmen: bei Holz Balken, sonst Zarge, halb in der Öffnung; das Blatt liegt 9 cm dahinter, am Rand mit Schattenfuge
+      const tor = bw > 1.75, rw = tor ? (holz ? 0.15 : 0.11) : 0.09, zf = dunkler(cl, holz ? (tor ? 0.7 : 0.78) : cr > 200 ? 0.86 : 0.76), ri = rC ? -rw : -rw / 2, ra = rC ? 0 : rw / 2;
+      if (!detail && !rC) flaeche(form(hw + 0.07, y1 + 0.07), 0.065, zf, MT.PLAIN);
+      if (detail) { formRahmen(qN, B, P, nn, um(ri), um(ra), 0.09, oT, rC ? 0.2 : 0.225, zf, holz && tor ? MT.BOARD : MT.PLAIN); if (!x.of) formRahmen(qN, B, P, nn, um(ri - 0.05), um(ri), 1, 1, oT + 0.008, dunkler(cl, 0.5)); }
       flaeche(form(hw, y1), oT, cl, detail ? (x.m === undefined ? (sekt || (bw < 1.7 && !holz) ? MT.PLAIN : MT.BOARD) : x.m) : MT.PLAIN);
       if (x.of) { // offener Durchgang: dunkler Raum, hinten Wand mit Regal, vorn heller Boden
-        flaeche(form(hw * 0.97, y1 - 0.05), oT + 0.01, 0x24221f, MT.PLAIN); if (detail) { const a = c - hw * 0.94, b = c + hw * 0.94, g = hw * 0.16, yb = y0 + h * 0.2, yo = y1 - h * 0.12; feld(a + g, b - g, yb, yo, 0.195, 0x35322d); qN(B, P(a, y0 + 0.02, 0.195), P(b, y0 + 0.02, 0.195), P(b - g, yb, 0.195), P(a + g, yb, 0.195), nn, 0x5c5851, MT.PLAIN);
-          for (let i = 0; i < 3; i++) { const u = a + g + (b - a - 2 * g) * (0.08 + i * 0.3 + hz * 0.05), w = (b - a) * (0.1 + ((hz * 7 + i * 0.37) % 1) * 0.08), t = yb + h * (0.12 + ((hz * 13 + i * 0.53) % 1) * 0.28); feld(u, u + w, yb, t, 0.2, [0x4a4038, 0x3d4650, 0x54483a, 0x5b3d36][Math.floor(hz * 31 + i) % 4]); } } }
+        flaeche(form(hw * 0.97, y1 - 0.05), oT + 0.005, 0x24221f, MT.PLAIN); if (detail) { const a = c - hw * 0.94, b = c + hw * 0.94, g = hw * 0.16, yb = y0 + h * 0.2, yo = y1 - h * 0.12; feld(a + g, b - g, yb, yo, 0.15, 0x35322d); qN(B, P(a, y0 + 0.02, 0.15), P(b, y0 + 0.02, 0.15), P(b - g, yb, 0.15), P(a + g, yb, 0.15), nn, 0x5c5851, MT.PLAIN);
+          for (let i = 0; i < 3; i++) { const u = a + g + (b - a - 2 * g) * (0.08 + i * 0.3 + hz * 0.05), w = (b - a) * (0.1 + ((hz * 7 + i * 0.37) % 1) * 0.08), t = yb + h * (0.12 + ((hz * 13 + i * 0.53) % 1) * 0.28); feld(u, u + w, yb, t, 0.16, [0x4a4038, 0x3d4650, 0x54483a, 0x5b3d36][Math.floor(hz * 31 + i) % 4]); } } }
       if (!detail) continue;
       if (sekt) { // Rahmen, Fugen, Griff
-        const du = dunkler(cl, 0.72), n = Math.max(3, Math.round(h / 0.52)); for (let i = 1; i < n; i++) feld(c - hw, c + hw, y0 + h * i / n - 0.012, y0 + h * i / n + 0.012, 0.19, du);
-        feld(c - 0.12, c + 0.12, y0 + 0.62, y0 + 0.66, 0.2, 0x5a5e62); for (const v of [-1, 1]) Kasten(c + v * (hw + 0.05) - 0.05, c + v * (hw + 0.05) + 0.05, y0 - 0.3, y1 + 0.1, 0.1, 0.22, dunkler(cl, 0.9)); Kasten(c - hw, c + hw, y1, y1 + 0.1, 0.1, 0.22, dunkler(cl, 0.9)); continue;
+        const du = dunkler(cl, 0.72), n = Math.max(3, Math.round(h / 0.52)); for (let i = 1; i < n; i++) feld(c - hw, c + hw, y0 + h * i / n - 0.012, y0 + h * i / n + 0.012, 0.147, du);
+        feld(c - 0.12, c + 0.12, y0 + 0.62, y0 + 0.66, 0.16, 0x5a5e62); continue;
       }
       if (art === 'b' && bw < 1.75 && h > 1.7 && !x.of) { // Haustür: Zarge, Griff, Glasstreifen, Trittstufe, Leuchte und Briefkasten
-        const zf = holz ? dunkler(cl, 0.8) : cr > 200 ? 0xbfc2c2 : dunkler(cl, 0.8), sd = hz < 0.5 ? 1 : -1; for (const v of [-1, 1]) Kasten(c + v * (hw + 0.035) - 0.035, c + v * (hw + 0.035) + 0.035, y0, y1 + 0.07, 0.1, 0.23, zf); Kasten(c - hw, c + hw, y1, y1 + 0.07, 0.1, 0.23, zf);
-        if (!x.g) { if (hz < 0.45) scheibe(c - sd * hw * 0.5 - 0.1, c - sd * hw * 0.5 + 0.1, y0 + h * 0.2, y0 + h * 0.88, 0.2, dunkler(cl, 0.85), 1); else if (hz < 0.8) scheibe(c - hw * 0.5, c + hw * 0.5, y0 + h * 0.62, y0 + h * 0.88, 0.2, dunkler(cl, 0.85), 2); }
-        Kasten(c + sd * hw * 0.74 - 0.02, c + sd * hw * 0.74 + 0.02, y0 + h * 0.42, y0 + h * 0.42 + 0.26, 0.19, 0.25, 0xb9bcbe);
+        const sd = hz < 0.5 ? 1 : -1;
+        if (!x.g) { if (hz < 0.45) scheibe(c - sd * hw * 0.5 - 0.1, c - sd * hw * 0.5 + 0.1, y0 + h * 0.2, y0 + h * 0.88, 0.155, dunkler(cl, 0.85), 1); else if (hz < 0.8) scheibe(c - hw * 0.5, c + hw * 0.5, y0 + h * 0.62, y0 + h * 0.88, 0.155, dunkler(cl, 0.85), 2); else for (const [u, v] of [[0.1, 0.44], [0.52, 0.9]]) { const b = formEck(c, hw * 0.62, y0 + h * u, y0 + h * v), a = formEck(c, hw * 0.62 - 0.03, y0 + h * u + 0.03, y0 + h * v - 0.03); formRahmen(qN, B, P, nn, a, b, 1, 1, 0.15, dunkler(cl, 0.62)); feld(c - hw * 0.62, c + hw * 0.62, y0 + h * u, y0 + h * u + 0.03, 0.15, dunkler(cl, 0.62)); } }
+        Kasten(c + sd * hw * 0.74 - 0.02, c + sd * hw * 0.74 + 0.02, y0 + h * 0.42, y0 + h * 0.42 + 0.26, 0.13, 0.2, 0xb9bcbe);
         if (stehtB) Kasten(c - hw - 0.2, c + hw + 0.2, y0 - 0.5, y0 + 0.06, 0.09, 0.6, 0xa09b91);
         const nah = (t) => t < 0.3 || t > L - 0.3 || e.list.some((w) => w !== it && Math.abs(w.c - t) < w.q[w.t === 'f' ? 1 : 2] / 2 + 0.3 && w.y < y0 + 2.2), l1 = [c + sd * (hw + 0.4), c - sd * (hw + 0.4)].find((t) => !nah(t));
         if (l1 !== undefined) { Kasten(l1 - 0.07, l1 + 0.07, y0 + 1.75, y0 + 2, 0.1, 0.24, 0x3c4044); if (hz > 0.3) Kasten(l1 - 0.17, l1 + 0.17, y0 + 1.05, y0 + 1.4, 0.1, 0.22, [0x8e9396, 0xb9bcbe, 0x4a4e52][Math.floor(hz * 97) % 3]); }
       }
-      if (bw > 1.7 && !x.of) { feld(c - 0.02, c + 0.02, y0, y1 - 0.05, 0.195, 0x3a3026); if (x.q) feld(c - hw, c + hw, y0 + h * 0.52, y0 + h * 0.52 + 0.06, 0.195, 0x3a3026); }
-      if (x.g) { const g = x.g === 1 ? [0.55, 0.9, 0.55] : x.g; scheibe(c - hw * g[2], c + hw * g[2], y0 + h * g[0], y0 + h * g[1], 0.2, dunkler(cl, 0.9), Math.max(1, Math.round(bw * g[2] / 0.75)), h * (g[1] - g[0]) > 1.4 && hz < 0.6 ? 3 : 1); }
-      if (x.bo) { const V = [[-hw + 0.04, y0 + 0.04]]; for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI / 2; V.push([-hw + 0.04 + (bw - 0.08) * (1 - Math.cos(a)) * 0.75, y1 - 0.05 - (h - 0.1) * Math.sin(a)]); } for (let i = 1; i < V.length - 1; i++) T3(B, P(c + V[0][0], V[0][1], 0.2), P(c + V[i + 1][0], V[i + 1][1], 0.2), P(c + V[i][0], V[i][1], 0.2), nn, x.bo, MT.PLAIN); }
+      if (tor && !x.of) { // zwei Flügel: Fuge, Rahmenhölzer und Streben oder Langbänder, Riegel; in hohen Toren manchmal eine Schlupftür
+        const fu = 0.025, hi = hw + ri, go = art === 'r' ? y1 - Math.min(hw, h * 0.5) * (x.fl || 1) : art === 'k' ? y1 - Math.min(0.6, hw * 0.4) : y1 + ri, dk = dunkler(cl, 0.78), ei = 0x2c2a28, g = x.g ? (x.g === 1 ? [0.55, 0.9] : x.g) : null, glas = (u, v) => g && v > y0 + h * g[0] - 0.02 && u < y0 + h * g[1] + 0.02, art2 = x.q || hz > 0.6;
+        feld(c - fu / 2, c + fu / 2, y0, y1 + ri - 0.02, oT + 0.012, 0x1e1a16);
+        const yr = [y0 + 0.1, ...(h > 2.9 ? [(y0 + go) / 2] : []), go - 0.24].filter((v) => !glas(v, v + 0.15)), leiste = holz && !x.q ? MT.BOARD : MT.PLAIN;
+        for (const v of [-1, 1]) {
+          const a = v < 0 ? c - hi + 0.06 : c + 0.04, b = v < 0 ? c - 0.04 : c + hi - 0.06, an = v < 0 ? a : b; // an = Seite der Bänder
+          if (art2) for (const y of yr) { const l = (b - a) * 0.8, t0 = v < 0 ? an : an - l; feld(t0, t0 + l, y + 0.04, y + 0.09, oT + 0.02, ei); Kasten(an - 0.04, an + 0.04, y, y + 0.13, oT, oT + 0.05, ei); }
+          else {
+            for (const y of yr) Kasten(a, b, y, y + 0.14, oT, oT + 0.045, dk, leiste);
+            if (!g && !x.q) for (let i = 0; i + 1 < yr.length; i++) { const u = yr[i] + 0.14, o = yr[i + 1], p = v < 0 ? a : b, r = v < 0 ? b : a, s = v * -0.16, K = [P(p, u, oT + 0.035), P(p + s, u, oT + 0.035), P(r, o, oT + 0.035), P(r - s, o, oT + 0.035)]; if (o - u > 0.5) qN(B, ...(v < 0 ? K : [K[1], K[0], K[3], K[2]]), nn, dk, MT.PLAIN); }
+          }
+        }
+        const gy = Math.min(y0 + 1.15, y0 + h * 0.45), vg = glas(gy, gy + 0.4), gx = vg ? c + Math.min(hw * ((x.g[2] || 0.55)) + 0.08, hi - 0.08) : c + 0.05; Kasten(gx, gx + 0.04, gy, gy + 0.24, oT, oT + 0.075, ei); if (!vg) Kasten(c - 0.16, c + 0.16, gy + 0.32, gy + 0.37, oT, oT + 0.06, ei); // neben dem Glas, nicht davor
+        if (!g && !x.q && bw > 3 && h > 2.9 && hz < 0.3) { const m = c + hi * 0.5, E = formEck(m, 0.42, y0 + 0.12, y0 + 2); formRahmen(qN, B, P, nn, formEck(m, 0.39, y0 + 0.12, y0 + 1.97), E, 1, 1, oT + 0.05, dunkler(cl, 0.45)); }
+        if (x.q) feld(c - hi, c + hi, y0 + h * 0.52, y0 + h * 0.52 + 0.06, oT + 0.014, 0x3a3026);
+      }
+      if (x.g) { const g = x.g === 1 ? [0.55, 0.9, 0.55] : x.g; scheibe(c - hw * g[2], c + hw * g[2], y0 + h * g[0], y0 + h * g[1], 0.165, dunkler(cl, 0.9), Math.max(1, Math.round(bw * g[2] / 0.75)), h * (g[1] - g[0]) > 1.4 && hz < 0.6 ? 3 : 1); }
+      if (x.bo) { const V = [[-hw + 0.04, y0 + 0.04]]; for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI / 2; V.push([-hw + 0.04 + (bw - 0.08) * (1 - Math.cos(a)) * 0.75, y1 - 0.05 - (h - 0.1) * Math.sin(a)]); } for (let i = 1; i < V.length - 1; i++) T3(B, P(c + V[0][0], V[0][1], 0.16), P(c + V[i + 1][0], V[i + 1][1], 0.16), P(c + V[i][0], V[i][1], 0.16), nn, x.bo, MT.PLAIN); }
       if (x.vd) { const a = x.vd; Kasten(c - hw - 0.35, c + hw + 0.35, y1 + 0.2, y1 + 0.3, 0.09, a[0], a[1]); } // Vordach [Tiefe, Farbe]
       if (x.y > 0.15 && x.y < 2.7 && x.tr !== 0) { const n = Math.ceil(x.y / 0.2); for (let i = 0; i < n; i++) Kasten(c - hw - 0.25 - (n - i) * 0.02, c + hw + 0.25, it.y - 0.6, it.y + x.y * (n - i) / n, 0.09, 0.09 + 0.32 * (i + 1), 0xa8a49a, MT.STONE);
         // Geländer: Handlauf mit Stäben die Treppe hinab, oben am Podest entlang

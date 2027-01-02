@@ -165,11 +165,13 @@ class FHaus {
   }
   // Tür oder Tor: k Gewände, b Bogen, m Muster des Blatts, t geteilt (zwei Flügel)
   to(s, u, w, h, color, o = {}) {
-    const y = o.y ?? 0, at = o.at;
-    if (o.k != null) { this.B.mt(MT.PLAIN); this.wf(this.B, s, this.bogen(u, y - 0.3, w + 0.4, h + 0.5, o.b), 0.07, o.k, at); }
+    // Rahmen mit Tiefe (Gewände in Farbe k oder Holzrahmen), das Blatt liegt dahinter
+    const y = o.y ?? 0, at = o.at, um = (d) => { const Q = this.bogen(u, y - 0.3, w + d * 2, h + 0.3 + d, o.b); return [Q[0], ...Q.slice(2).reverse(), Q[1]]; }, K = ([a, v], f) => this.p(s, a, v, f, at);
+    const ring = (I, A, o0, oi, o1, c) => { for (let i = 0; i + 1 < I.length; i++) { const a = I[i], b = I[i + 1], e = A[i], f = A[i + 1]; this.fl(this.B, [K(e, o1), K(a, o1), K(b, o1), K(f, o1)], c); if (oi < o1) this.fl(this.B, [K(a, o1), K(a, oi), K(b, oi), K(b, o1)], c); if (o0 < o1) this.fl(this.B, [K(f, o1), K(f, o0), K(e, o0), K(e, o1)], c); } };
+    this.B.mt(MT.PLAIN); ring(um(0), um(o.k != null ? 0.2 : 0.09), 0, 0.11, 0.22, o.k ?? dunkler(color, 0.72)); ring(um(-0.045), um(0), 1, 1, 0.12, dunkler(color, 0.5));
     this.B.mt(o.m ?? MT.BOARD); this.wf(this.B, s, this.bogen(u, y - 0.3, w, h + 0.3, o.b), 0.11, color, at); this.B.mt(MT.PLAIN);
-    if (o.t) this.wf(this.B, s, [[u - 0.03, y], [u + 0.03, y], [u + 0.03, y + h * 0.94], [u - 0.03, y + h * 0.94]], 0.15, 0x241a14, at);
-    if (o.gl) { this.W.mt(MT.PLAIN); this.wf(this.W, s, [[u - w * 0.32, y + h * 0.5], [u + w * 0.32, y + h * 0.5], [u + w * 0.32, y + h * 0.9], [u - w * 0.32, y + h * 0.9]], 0.15, PAL.win, at); }
+    if (o.t) { this.wf(this.B, s, [[u - 0.02, y], [u + 0.02, y], [u + 0.02, y + h * 0.94], [u - 0.02, y + h * 0.94]], 0.125, 0x241a14, at); this.ka(this.B, s, u + 0.09, y + Math.min(1.1, h * 0.42), 0.04, 0.24, 0.11, 0.18, 0x2c2a28, at); }
+    if (o.gl) { const p = (a, v) => this.p(s, a, v, 0.13, at), g = w * 0.32, N = this.p(s, u, y, 1.13, at), A = p(u, y); this.W.win(p(u - g, y + h * 0.5), p(u + g, y + h * 0.5), p(u + g, y + h * 0.9), p(u - g, y + h * 0.9), [N[0] - A[0], 0, N[2] - A[2]], dunkler(color, 0.8), g * 2, h * 0.4, fenArt(w > 1.5 ? 2 : 1, 1), hash01(Math.round(u * 20) + s * 900, 7, Math.round(this.x * 40))); }
     return this;
   }
   // Schriftzug, h Buchstabenhöhe, u linker Rand

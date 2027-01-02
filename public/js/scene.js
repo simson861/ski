@@ -58,7 +58,13 @@ const CLOUD_TILE = 8192; // Kachelgröße der Wolkenschatten in Metern
 // Sonnenlicht am Ort xz: Bergschatten (zwei Zeitpunkte gemischt) und ziehende Wolkenschatten
 const SUN_FRAG = `
   uniform sampler2D uSunMask; uniform vec4 uSunW; uniform float uSunB; uniform vec2 uSunUV; uniform sampler2D uCloudTex; uniform vec4 uCloud;
+  uniform vec4 uLampP; uniform vec3 uLampD; // Scheinwerfer des eigenen Fahrzeugs (fahren.js): Ort und Stärke, Richtung
   float gSunL = 1.0;
+  float lampe(vec3 vp, vec3 n) { // flacher, breiter Kegel; streifend beleuchteter Boden bleibt hell genug
+    vec3 l = vp - (viewMatrix * vec4(uLampP.xyz, 1.0)).xyz, D = mat3(viewMatrix) * uLampD, H = mat3(viewMatrix)[1]; float d = length(l); l /= max(d, 0.01);
+    float h = dot(l, H) - dot(D, H), k = dot(normalize(l - H * dot(l, H)), normalize(D - H * dot(D, H)));
+    return uLampP.w * smoothstep(0.8, 0.97, k) * smoothstep(0.34, 0.04, h) * smoothstep(0.6, 2.2, d) * (0.4 + 0.6 * max(dot(n, -l), 0.0)) / (1.0 + d * d * 0.0035);
+  }
   float sunLit(vec2 xz) {
     float s = uSunB + dot(texture2D(uSunMask, xz * uSunUV.x + uSunUV.y), uSunW);
     if (uCloud.w > 0.0) s *= 1.0 - uCloud.w * smoothstep(uCloud.z, uCloud.z + 0.2, texture2D(uCloudTex, vec2(xz.x * 0.92 + xz.y * 0.39, xz.y * 0.92 - xz.x * 0.39) * ${(1 / CLOUD_TILE).toFixed(8)} + uCloud.xy).r);
@@ -194,7 +200,8 @@ const ROCK_GLSL = `
 const ROCK_HOCH = ROCK_GLSL.replace(/\b(p|dx|dy)\.(zy|xy)\b/g, (m, a, b) => a + (b === 'zy' ? '.yz' : '.yx')).replace(/vec3\(0\.0, q\.yx\)/g, 'vec3(0.0, q)').replace(/vec3\(q, 0\.0\)/g, 'vec3(q.yx, 0.0)')
   .replace('p *= sc; dx *= sc; dy *= sc;', 'vec3 sv = vec3(sc, sc * 0.45, sc); p *= sv; dx *= sv; dy *= sv;');
 const SUN_LIGHT = (xz) => `#include <lights_fragment_begin>
-  gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;`;
+  gSunL = sunLit(${xz}); reflectedLight.directDiffuse *= gSunL; reflectedLight.directSpecular *= gSunL;
+  if (uLampP.w > 0.0) reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.93, 0.8) * lampe(-vViewPosition, normal);`;
 
 // Speicher einer Leinwand sofort freigeben. iOS begrenzt den Speicher aller Leinwände einer Seite (je nach Gerät rund
 // 224–384 MB) und räumt unbenutzte erst spät weg; darüber bleiben neue Leinwände leer – das Gelände wird grau.
@@ -888,6 +895,12 @@ const S3 = {
   // Netz im Schattenpass mit dem Index zeichnen, der nur gleiche Lagen kennt
   schattenIndex(me) {
     if (me.geometry.idxS) { me.onBeforeShadow = (r, o, c, sc, g) => { g.idxM = g.index; g.index = g.idxS; }; me.onAfterShadow = (r, o, c, sc, g) => { g.index = g.idxM; }; }
+    return me;
+  },
+  // Hecken: Schatten wirft nur die Hülle. Die Blattbüschel liegen dicht auf ihr und waren die Hälfte aller Dreiecke der Schattenkarte
+  schattenHuelle(me) {
+    const n = me.geometry.userData.huelle;
+    if (n) { me.onBeforeShadow = (r, o, c, sc, g) => { g.drawRange.count = n; }; me.onAfterShadow = (r, o, c, sc, g) => { g.drawRange.count = Infinity; }; }
     return me;
   },
   // Instanzen mit dem Gebäudematerial tragen immer eine Farbe (weiß = unverändert): Ohne wäre es für three.js ein zweiter Shader,
@@ -2401,12 +2414,15 @@ const S3 = {
     const regions = Array.from({ length: rn * rn }, () => []);
     // Laubbäume unterhalb leafAlt() in Gruppen (Rauschen über rund 140 m), nach oben seltener: Mischwald. Die Art wird nur
     // zum Zeichnen bestimmt, gefällte Bäume in Spielständen bleiben dieselben.
-    const LA = leafAlt(), lnz = makeNoise(G.seed + 707);
+    const LA = leafAlt(), lnz = makeNoise(G.seed + 707), KRONE = 3.3; // KRONE: Radius der untersten Äste von Fichte und Lärche
     const kindOf = (k) => {
       if (k >= N0) return OB.art[k - N0];
       const x = G.trees[k * 4], z = G.trees[k * 4 + 1], y = th(G, x, z), vr = G.trees[k * 4 + 3];
       if (y < LA && lnz.n2(x / 140, z / 140) * 0.8 + hash01(k, 3, 5) * 0.2 < clamp((LA - y) / 250, 0, 1) * 0.75) return 3;
-      return y > 1750 ? (vr < 2 ? 1 : 0) : y > 1250 && vr === 3 ? 2 : 0;
+      const a = y > 1750 ? (vr < 2 ? 1 : 0) : y > 1250 && vr === 3 ? 2 : 0;
+      // am Waldweg keine Fichte oder Lärche, deren Äste fast bis zum Boden in den Weg hingen: ein Laubbaum, weiter oben eine Zirbe
+      if (a !== 1 && CURMAP && Maps.ragtInWeg(CURMAP, x, z, KRONE * G.trees[k * 4 + 2])) return y < LA ? 3 : 1;
+      return a;
     };
     const place = (k) => {
       if (k >= N0) { this.ortBaum(k - N0, v, s, e, c); q.setFromEuler(e); m.compose(v, q, s); return; }
@@ -2467,6 +2483,7 @@ const S3 = {
       if (CURMAP && CURMAP.fels && (felsSteil(x, z) > FELS_KAHL || waldFrei(CURMAP.id, x, z))) return false;
       if (Cl) { const sd = Maps.cliffSide(Cl, x, z); if (sd >= 0 && sd < 7 && cliffAdd(x, z, true) > 3) return false; }
       const s2 = sc * (fill ? 0.8 + hash01(k, i, 13) * 0.55 : 0.55 + hash01(k, i, 13) * 0.5), jit = 0.85 + hash01(k, i, 16) * 0.3;
+      if (CURMAP && Maps.ragtInWeg(CURMAP, x, z, KRONE * s2)) { const a = kindOf(k); if (a === 0 || a === 2) return false; }
       e.set(0, hash01(k, i, 14) * 6.283, 0); q.setFromEuler(e);
       v.set(x, th(G, x, z) - 0.3, z); s.set(s2, s2 * (0.9 + hash01(k, i, 15) * 0.25), s2);
       m.compose(v, q, s); c.setRGB(jit, jit * 1.03, jit * 0.97); tone(x, z);
@@ -2519,12 +2536,13 @@ const S3 = {
         // Waldsaum (Sommer): Laubbüsche, wo der Wald ausdünnt, unterhalb der Latschen
         if (kind < 0 && !winter && hh < 0.5) { const dd = denAt(x, z); if (dd > 38 && dd < 85 && (TL < -1e8 || y < TL - 100) && tslope(G, x, z) < 0.8) kind = K_SHRUB; }
         if (kind < 0) continue;
-        if (blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK)) || inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.onTrack(CURMAP, x, z, 1.5) || Maps.aufAsphalt(CURMAP, x, z) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) continue;
+        if (blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK)) || inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.onTrack(CURMAP, x, z, 2.5) || Maps.aufAsphalt(CURMAP, x, z) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) continue;
         if (G.buildings.some((b) => Math.hypot(b.x - x, b.z - z) < 30) || G.lifts.some((l) => l.a && (distSeg(x, z, l.a.x, l.a.z, l.b.x, l.b.z)[0] < 12 || Math.hypot(l.a.x - x, l.a.z - z) < 30 || Math.hypot(l.b.x - x, l.b.z - z) < 30))) continue;
         e.set(hh * 3, hash01(ch.bi, gi, 24) * 6.283, 0); q.setFromEuler(e);
         if (kind === K_BUSH) { // Latschen: dichte Gruppe aus drei Büschen (einzelne wirken aus der Ferne wie Punkte)
           for (let b = 0; b < 3; b++) {
             const a = hash01(ch.bi, gi * 97 + gj, 30 + b) * 6.283, d = b ? 2 + hh * 2.5 : 0, bx = x + Math.cos(a) * d, bz = z + Math.sin(a) * d;
+            if (CURMAP && Maps.ragtInWeg(CURMAP, bx, bz, 2.5)) continue;
             const sz = 1 + hash01(ch.bi, gj, 33 + b) * 0.8; e.set(0, a * 1.7, 0); q.setFromEuler(e);
             v.set(bx, th(G, bx, bz) - 0.2, bz); s.set(sz, sz * (0.8 + n * 0.4), sz); c.setRGB(1 + hh * 0.2, 1.05 + hh * 0.15, 0.95);
             m.compose(v, q, s); push(kind);
@@ -2555,7 +2573,7 @@ const S3 = {
       const cv = cliffAt && cliffAt.get(ch.bi);
       if (cv) for (let r = 0; r < cv.length; r += 5) {
         const x = cv[r], y = cv[r + 1], z = cv[r + 2], h = cv[r + 3], pine = h < (cv[r + 4] ? 0.25 : 0.5);
-        if ((winter && !pine) || blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK))) continue;
+        if ((winter && !pine) || (CURMAP && Maps.ragtInWeg(CURMAP, x, z, 3)) || blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK))) continue;
         if (pine) {
           const sz = 0.35 + h * 0.9; e.set((h - 0.25) * 0.5, h * 40, 0); q.setFromEuler(e); // leicht schief aus der Wand
           v.set(x, y - 0.3, z); s.set(sz, sz * (0.8 + h * 0.4), sz); c.setRGB(0.9 + h * 0.2, 1, 0.92); tone(x, z);
@@ -3474,8 +3492,12 @@ const S3 = {
     if (!T || (!force && !this.townBusy && (this.townTick = (this.townTick || 0) + 1) % 2)) return;
     const c = this.cam, R = this.Q.town, on = R > 0 && (this.photo || c.dist < TOWN_LOD.dist), p = this.camera.position, gy = this.photo ? 0 : (p.y - c.y) ** 2, hyp = (x, y, z) => Math.sqrt(x * x + y + z * z); // auch weit vor der Kamera (cam weit weg) keine Kleinteile: Abstand zur Kamera zählt ab weit × Umkreis
     let built = 0, busy = false;
-    for (const cl of T.list) {
-      const d = on ? Math.max(hyp(cl.cx - c.x, 0, cl.cz - c.z), this.photo ? 0 : hyp(cl.cx - p.x, gy, cl.cz - p.z) / TOWN_LOD.weit) : Infinity;
+    // beim Fahren zählt, wo man in gut zwei Sekunden ist; die nächste Kachel kommt zuerst (bis 3.34 nach der Reihe: Das Haus vor einem blieb lange grob)
+    const r = this.ride && this.ride.kfz ? this.ride : null, vx = r ? r.vx * 2.2 : 0, vz = r ? r.vz * 2.2 : 0;
+    for (const cl of T.list) cl.dn = on ? Math.max(Math.min(hyp(cl.cx - c.x, 0, cl.cz - c.z), r ? hyp(cl.cx - c.x - vx, 0, cl.cz - c.z - vz) : Infinity), this.photo ? 0 : hyp(cl.cx - p.x, gy, cl.cz - p.z) / TOWN_LOD.weit) : Infinity;
+    const offen = on ? T.list.filter((cl) => !cl.meshes && cl.dn < R).sort((a, b) => a.dn - b.dn) : [];
+    for (const cl of offen.length > 1 ? offen.concat(T.list.filter((q) => !offen.includes(q))) : T.list) {
+      const d = cl.dn;
       if (cl.meshes && d > R + TOWN_LOD.keep) { for (const me of cl.meshes) { this.root.remove(me); me.geometry.dispose(); } cl.meshes = null; }
       else if (cl.meshes) { const v = d < R * 1.1; for (const me of cl.meshes) me.visible = v; } // im Speicher bleibt die Kachel länger, als sie gezeichnet wird
       else if (d < R) {
@@ -3702,7 +3724,7 @@ const S3 = {
       const r = RT.roads[o.h] || RT.roads[0], s0 = o.dir > 0 ? r.len - o.d : o.d, p = this.routeAt(r, s0, o.dir > 0 ? lane : -lane);
       const dx = o.dir > 0 ? -p.tx : p.tx, dz = o.dir > 0 ? -p.tz : p.tz;
       e.set(0, -Math.atan2(dz, dx), 0); q.setFromEuler(e);
-      m.compose(v.set(p.x, this.brueckY(p.x, p.z) ?? th(G, clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD)) + 0.1, p.z), q, sc);
+      m.compose(v.set(p.x, this.brueckY(p.x, p.z) ?? (this.bankN ? this.walkH(clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD)) : th(G, clamp(p.x, 0, WORLD), clamp(p.z, 0, WORLD))) + 0.1, p.z), q, sc);
       hid = this.inGallery(p.x, p.z, lane < -2.3 ? 6 : 2.5);
       return r.len;
     };
@@ -3758,6 +3780,7 @@ const S3 = {
     this.syncFelsen(); this.syncCrosses();
     this.bridgeList(); // vor den Wegen: ihre Bänder liegen auf den Brücken
     this.bankPrep(); // Hindernisse für die Schneebank der Bänder
+    if (this.roadT) this.strBankNeu();
     for (const p of G.paths) { live.add(p.id); this.syncPath(p); }
     this.syncCuts();
     for (const [id, o] of this.objs) if (!live.has(id)) {
@@ -4622,13 +4645,14 @@ const S3 = {
     const M = CURMAP; if (!M) return; // Kachellisten auch auf „Niedrig“: ein Wechsel der Stufe braucht sie
     const RT = 16, TS = WORLD / RT, tiles = Array.from({ length: RT * RT }, () => []);
     // Linienzüge in Kachelstücke teilen (jedes Stück endet am Punkt, mit dem das nächste beginnt: keine Fugen)
+    let nr = 0; this.strBankWeg(); // nr: Nummer der Straße wie in strKetten
     const add = (pts, kind, hw) => {
-      let cur = null, ct = -1;
+      let cur = null, ct = -1; const w = nr++; pts = this.strRund(pts);
       for (let i = 0; i < pts.length - 1; i++) {
         const mx = (pts[i][0] + pts[i + 1][0]) / 2, mz = (pts[i][1] + pts[i + 1][1]) / 2;
         if (mx < 0 || mz < 0 || mx >= WORLD || mz >= WORLD) { cur = null; ct = -1; continue; }
         const t = Math.floor(mz / TS) * RT + Math.floor(mx / TS);
-        if (t !== ct) { if (cur) cur.p.push(pts[i]); cur = { kind, hw, p: [pts[i]], v0: 0 }; tiles[t].push(cur); ct = t; }
+        if (t !== ct) { if (cur) cur.p.push(pts[i]); cur = { kind, hw, p: [pts[i]], v0: 0, w }; tiles[t].push(cur); ct = t; }
         else cur.p.push(pts[i]);
         if (i === pts.length - 2) cur.p.push(pts[i + 1]);
       }
@@ -4648,7 +4672,9 @@ const S3 = {
   // Gelände unter Kacheln geändert (Einebnung): diese neu bauen
   touchRoads(x0, x1, z0, z1) {
     if (!this.roadT) return;
-    for (const t of this.roadT) if (t.x + t.half > x0 && t.x - t.half < x1 && t.z + t.half > z0 && t.z - t.half < z1) { if (t.mesh) t.key = ''; t.job = null; }
+    let da = false;
+    for (const t of this.roadT) if (t.list.length && t.x + t.half > x0 && t.x - t.half < x1 && t.z + t.half > z0 && t.z - t.half < z1) { if (t.mesh) t.key = ''; t.job = null; da = true; }
+    if (da) this.strBankWeg();
   },
   // Höhe des Straßenbands: im feinen Felsgelände (fels.js) die höchste Stelle in 2 m Umkreis, sonst stießen Buckel zwischen den
   // Querschnitten durch die Fahrbahn
@@ -4682,7 +4708,10 @@ const S3 = {
           float n1 = rNoise(vec2(u * 0.8, v * 0.3)), n2 = rNoise(vec2(u * 3.0, v * 1.5)), fw = fwidth(v) + 1e-4;
           float snow = uWinter * smoothstep(8.0, 25.0, rSnowAt(vRy)); // bei dünner Decke apern Wege früher aus als die Wiese
           vec3 c;
-          if (kind < 0.5) { // Feldweg: Schotter, zwei Fahrspuren, Grasnarbe in der Mitte, ausgefranster Rand
+          if (kind > 6.5) { // Böschung: Schotterkante, darunter Gras, im Winter Schnee
+            float g1 = rNoise(vRp * 0.35), g2 = rNoise(vec2(u * 2.0, v * 5.0)), g3 = rNoise(vec2(u * 7.0, v * 17.0)); c = mix(vec3(0.05, 0.066, 0.02), vec3(0.085, 0.105, 0.034), g1) * (0.72 + 0.34 * g2 + 0.3 * g3); c = mix(vec3(0.27, 0.245, 0.2) * (0.8 + 0.4 * n2), c, smoothstep(0.15, 0.6, u + n1 * 0.3));
+            c = mix(c, mix(vec3(0.78, 0.81, 0.88), vec3(0.88, 0.9, 0.95), n1), snow);
+          } else if (kind < 0.5) { // Feldweg: Schotter, zwei Fahrspuren, Grasnarbe in der Mitte, ausgefranster Rand
             vec3 grass = mix(vec3(0.1, 0.16, 0.045), vec3(0.16, 0.23, 0.07), n1);
             c = mix(vec3(0.4, 0.36, 0.27), vec3(0.54, 0.49, 0.37), n2) * (0.92 + 0.16 * n1);
             c = mix(c, min(c * 1.12, vec3(1.0)), rLine(au - 0.8, 0.5)); // festgefahrene, staubige Spuren
@@ -4712,16 +4741,16 @@ const S3 = {
             }
           }
           // in den Orten zeichnet der Geländeshader den echten Belag (boden.js), hier bleiben nur die Mittellinie der Bundes- und Landesstraßen und außerorts die Randlinien
-          if (uOrtC.z > 0.5) {
+          if (uOrtC.z > 0.5 && kind < 6.5 && fract(kind) < 0.35) { // angehobene Straßen (+ 0,45, strBank) zeichnet das Band ganz
             vec2 od = abs(vRp - uOrtC.xy); vec4 o = texture2D(uOrt, vRp / ${ORT.fenster}.0);
             if (max(od.x, od.y) < uOrtC.z * 0.46 && max(o.r, max(o.g, o.b)) + o.a > 0.4) { float ml = max(rLine(u, 0.13) * step(fract(v / 9.0), 0.4), fract(kind) > 0.12 ? rLine(au - (hw - 0.4), 0.13) : 0.0); vec2 sd = abs(vRp - uStrC.xy); if (kind < 2.5 || snow > 0.5 || ml < 0.1 || (fract(kind) < 0.12 && max(sd.x, sd.y) < uStrC.z * 0.42)) discard; c = mix(vec3(0.19), vec3(0.6, 0.6, 0.58), min(ml * 1.3, 1.0)); }
           }
           // Schneewall neben geräumten Straßen: weiß; ohne Schnee nicht da
-          if (au > hw + 0.01) { if (snow < 0.5) discard; c = mix(vec3(0.8, 0.83, 0.9), vec3(0.9, 0.92, 0.97), n2); }
+          if (kind < 6.5 && au > hw + 0.01) { if (snow < 0.5) discard; c = mix(vec3(0.8, 0.83, 0.9), vec3(0.9, 0.92, 0.97), n2); }
           diffuseColor.rgb = c;
         }`);
     };
-    mat.customProgramCacheKey = () => 'road6';
+    mat.customProgramCacheKey = () => 'road7';
     this.patchSun(mat);
     mat.userData.q = key;
     if (this.roadMat) this.roadMat.dispose();
@@ -4738,6 +4767,7 @@ const S3 = {
   // Eine dichte Kachel kostete am Stück bis zu 18 ms.
   roadMesh(tile, until = Infinity) {
     const winter = this.G.season === 'winter', walls = winter && this.Q.std;
+    for (const st of tile.list) if (!this.strBk || !this.strBk.has(st.w)) { this.strBank(st.w); if (performance.now() > until) return undefined; } // erst alle Bänke der Kachel: Einmündungen liegen auf ihnen
     const J = tile.job || { i: 0, pos: [], rd: [], idx: [] }, pos = J.pos, rd = J.rd, idx = J.idx;
     while (J.i < tile.list.length) {
       if (J.i > J.i0 && performance.now() > until) return undefined; // mindestens ein Linienzug je Aufruf
@@ -4758,7 +4788,7 @@ const S3 = {
       const ort = st.kind >= 3 && this.ortAn(); // im Ort bleibt vom Band nur die Mittellinie: höher, damit das fein gewellte Gelände sie nicht verschluckt
       const cols = hw > 3.6 ? [-hw, 0, hw] : [-hw, hw];
       const prof = wall ? [[-hw - 1.2, 0], [-hw - 0.6, 0.5], ...cols.map((c) => [c, 0]), [hw + 0.6, 0.5], [hw + 1.2, 0]] : cols.map((c) => [c, 0]);
-      const row = (s) => { const [nx, nz] = nrm(s); return prof.map(([c, up]) => { const x = S[s][0] + nx * c, z = S[s][1] + nz * c; return [x, this.roadH(x, z) + lift + up + (ort && Maps.bodenAt(CURMAP, x, z) ? 0.22 : 0), z, c]; }); };
+      const row = (s) => { const [nx, nz] = nrm(s); return prof.map(([c, up]) => { const x = S[s][0] + nx * c, z = S[s][1] + nz * c; const g = this.groundH(x, z), b = this.walkH(x, z); return [x, (b > g + 0.03 ? b : ort && Maps.bodenAt(CURMAP, x, z) ? g + 0.06 : this.roadH(x, z)) + lift + up, z, c, b - g]; }); }; // auf der Bank genau ihre Höhe: Darauf fährt man
       // ausdünnen: Querschnitt weglassen, wenn er auf der Geraden zwischen seinen Nachbarn liegt
       const rows = [row(0)], keep = [0];
       let prev = rows[0], ahead = null, aheadS = -1; // der Blick voraus ist der Querschnitt der nächsten Runde: nicht zweimal rechnen
@@ -4773,7 +4803,13 @@ const S3 = {
         rows.push(r); keep.push(s); prev = r;
       }
       const base = pos.length / 3, nc = prof.length;
-      rows.forEach((r, k) => { for (const [x, y, z, c] of r) { pos.push(x, y, z); rd.push(c, S[keep[k]][2], hw, st.kind + (ort && !this.ortRand(r, hw) ? 0.25 : 0)); } });
+      rows.forEach((r, k) => { const hoch = st.kind > 0 && r.some((q) => q[4] > 0.1) ? 0.45 : ort && !this.ortRand(r, hw) ? 0.25 : 0; for (const [x, y, z, c] of r) { pos.push(x, y, z); rd.push(c, S[keep[k]][2], hw, st.kind + hoch); } });
+      // Böschung unter der angehobenen Talseite (strBank): eigene Ecken mit Art 7
+      for (const [c, t] of [[0, -1], [nc - 1, 1]]) {
+        const F = rows.map((r) => { const q = r[c]; if (q[4] < 0.03) return null; const o = r[c ? c - 1 : 1], l = Math.hypot(q[0] - o[0], q[2] - o[2]) || 1, ux = (q[0] - o[0]) / l, uz = (q[2] - o[2]) / l, y = q[1], n = Math.max(0.05, this.groundH(q[0] + ux, q[2] + uz) - q[1] + q[4]); let k = 0.3; for (; k < 14; k += 0.3) if (this.groundH(q[0] + ux * k, q[2] + uz * k) >= y - k * 1.05) break; return n && [q[0] + ux * k, this.groundH(q[0] + ux * k, q[2] + uz * k) - 0.1, q[2] + uz * k, k]; });
+        const I = F.map((f, k) => { if (!f && !F[k - 1] && !F[k + 1]) return -1; const a = rows[k][c], g = f || [a[0], a[1] - 0.05, a[2], 0], i = pos.length / 3; for (const [q, d] of [[a, 0], [g, g[3]]]) { pos.push(q[0], q[1], q[2]); rd.push(d, S[keep[k]][2], 99, 7); } return i; });
+        for (let k = 0; k < rows.length - 1; k++) { if (!F[k] && !F[k + 1]) continue; const i = I[k], q = I[k + 1]; if (t > 0) idx.push(i, i + 1, q, i + 1, q + 1, q); else idx.push(i, q, i + 1, i + 1, q, q + 1); }
+      }
       for (let k = 0; k < rows.length - 1; k++) for (let c = 0; c < nc - 1; c++) {
         const a = base + k * nc + c, b = a + 1, d = a + nc, e = d + 1;
         idx.push(a, b, d, b, e, d); // gegen den Uhrzeigersinn von oben gesehen (Vorderseite oben)
@@ -5721,6 +5757,7 @@ const S3 = {
     this.sunU = {
       uSunMask: { value: tex }, uSunW: { value: new THREE.Vector4() }, uSunB: { value: 1 }, uSunUV: { value: new THREE.Vector2(1, 0) },
       uCloudTex: { value: ct }, uCloud: { value: new THREE.Vector4(0, 0, 0.6, 0) },
+      uLampP: { value: new THREE.Vector4() }, uLampD: { value: new THREE.Vector3(1, 0, 0) },
     };
     // Höhe der Schattengrenze je Punkt (unter ihr liegt die Luft im Bergschatten): für die Lichtstrahlen im Dunst (FX, nur Computer)
     this.shTex = null; this.shW = new THREE.Vector4();

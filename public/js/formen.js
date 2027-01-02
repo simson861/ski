@@ -78,6 +78,18 @@ function formKasten(q, B, P, nn, t0, t1, y0, y1, o0, o1, c, m) {
   q(B, P(t0, y0, o1), P(t1, y0, o1), P(t1, y1, o1), P(t0, y1, o1), nn, c, m); q(B, P(t0, y1, o1), P(t1, y1, o1), P(t1, y1, o0), P(t0, y1, o0), [0, 1, 0], c, m); q(B, P(t1, y0, o1), P(t0, y0, o1), P(t0, y0, o0), P(t1, y0, o0), [0, -1, 0], c, m);
   q(B, P(t0, y0, o0), P(t0, y0, o1), P(t0, y1, o1), P(t0, y1, o0), [tx, 0, tz], c, m); q(B, P(t1, y0, o1), P(t1, y0, o0), P(t1, y1, o0), P(t1, y1, o1), [-tx, 0, -tz], c, m);
 }
+// Rahmen einer Tür oder eines Tors mit Tiefe: I und A = innerer und äußerer Umriss gleicher Länge, [längs, Höhe] von unten links über den
+// Sturz nach unten rechts; steht von der Wand (o0) bis o1 vor, innen geht die Laibung zurück bis zum Blatt (oi)
+function formRahmen(q, B, P, nn, I, A, o0, oi, o1, c, m = 0) {
+  const rx = [nn[2], 0, -nn[0]], n = (a, b, v) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = (b[1] - a[1]) / l * v, y = (a[0] - b[0]) / l * v; return [rx[0] * t, y, rx[2] * t]; }, K = (p, o) => P(p[0], p[1], o);
+  for (let i = 0; i + 1 < I.length; i++) {
+    const a = I[i], b = I[i + 1], e = A[i], f = A[i + 1];
+    q(B, K(e, o1), K(a, o1), K(b, o1), K(f, o1), nn, c, m);
+    if (oi < o1) q(B, K(a, o1), K(a, oi), K(b, oi), K(b, o1), n(a, b, 1), c, m);
+    if (o0 < o1) q(B, K(f, o1), K(f, o0), K(e, o0), K(e, o1), n(e, f, -1), c, m);
+  }
+}
+const formEck = (c, hw, y0, y1, d = 0) => [[c - hw - d, y0], [c - hw - d, y1 + d], [c + hw + d, y1 + d], [c + hw + d, y0]]; // Umriss einer eckigen Tür, um d erweitert
 // Unter dem Dachüberstand (Nahstufe): Sparrenköpfe und Fallrohr an der Traufe, Pfettenköpfe am Giebel. h0/h1 = Wandhöhe links/rechts,
 // g = Dachneigung, s = 1 Traufe, 0 Giebel
 function formDachholz({ rohr, q, B, P, nn, L, h0, h1, g, s, c, ri, hh, gb, frei }) {
@@ -369,7 +381,11 @@ function formHaus(Z, o, y0, ST, kern, detail) {
         Z.wand(false);
         if (k !== 1 && !(o.w * o.d >= 330 && !neben && L > 6 && [0.2, 0.5, 0.8].every((t) => !dran(-1, b[0] + (a[0] - b[0]) * t + nn[0] * 0.6, -99, b[2] + (a[2] - b[2]) * t + nn[2] * 0.6)))) continue; // lange freie Wände ohne Dachüberstand bekommen auch Fenster
         if (neben) { // Garage: Tor auf der Schmalseite, sonst glatte Wände
-          if (T.tk === wk) { const c = L / 2, w = Math.min(2.6, L - 0.6) / 2; const g0 = clamp(gb, 0, Math.max(0, mn - 2.2)); quad(B, P(c - w, g0, 0.06), P(c + w, g0, 0.06), P(c + w, g0 + 2.1, 0.06), P(c - w, g0 + 2.1, 0.06), nn, (FD && FD.nt) || [0xe4e4e0, 0x7a5a3e, 0x8f979c, 0x5f4a3a][(hh >>> 12) & 3], MT.BOARD); }
+          if (T.tk === wk) { const c = L / 2, w = Math.min(2.6, L - 0.6) / 2; const g0 = clamp(gb, 0, Math.max(0, mn - 2.2)); const tc = (FD && FD.nt) || [0xe4e4e0, 0x7a5a3e, 0x8f979c, 0x5f4a3a][(hh >>> 12) & 3], ho = (tc >> 16) > (tc & 255) + 24, h = 2.1, rc2 = dunkler(tc, ho ? 0.7 : 0.82);
+            const fl = (o, t0, t1, y0, y1, cc, mt) => quad(B, P(t0, y0, o), P(t1, y0, o), P(t1, y1, o), P(t0, y1, o), nn, cc, mt);
+            if (!detail) { fl(0.045, c - w - 0.1, c + w + 0.1, g0, g0 + h + 0.1, rc2, 0); fl(0.06, c - w, c + w, g0, g0 + h, tc, MT.BOARD); }
+            else { fl(0.08, c - w, c + w, g0, g0 + h, tc, ho ? MT.BOARD : MT.PLAIN); formRahmen(qN, B, P, nn, formEck(c, w, g0, g0 + h, -0.05), formEck(c, w, g0, g0 + h), 0.08, 0.08, 0.09, dunkler(tc, 0.55)); formRahmen(qN, B, P, nn, formEck(c, w, g0, g0 + h, 0), formEck(c, w, g0, g0 + h, 0.12), 0, 0.08, 0.2, rc2, ho ? MT.BOARD : 0);
+              for (let i = 1; i < 4; i++) fl(0.09, c - w, c + w, g0 + h * i / 4 - 0.012, g0 + h * i / 4 + 0.012, dunkler(tc, 0.62), 0); formKasten(qN, B, P, nn, c - 0.1, c + 0.1, g0 + 0.72, g0 + 0.77, 0.08, 0.13, 0x5a5e62, 0); } }
           continue;
         }
         if (gr && detail && L > 5) for (let i = 0, m = Math.max(1, Math.round(L / 16)); i <= m; i++) { const t = 0.3 + (L - 0.6) * i / m; if (!werk && i && i < m) continue; formKasten(qN, B, P, nn, t - 0.06, t + 0.06, Math.min(gb, 0) - 0.2, Math.min(b[1] + (a[1] - b[1]) * t / L, 99) - 0.15, 0, 0.14, 0x7e868a, MT.PLAIN); } // Fallrohre
@@ -411,7 +427,7 @@ function formHaus(Z, o, y0, ST, kern, detail) {
             W.win(P(c - w3, y1 - 0.06, 0.13), P(c + w3, y1 - 0.06, 0.13), P(c + w3, y1 + h2 + 0.06, 0.13), P(c - w3, y1 + h2 + 0.06, 0.13), nn, fc, w3 * 2, h2 + 0.12, fenArt(w2 > 0.4 ? 2 : 1, kern && w2 > 0.4 ? 3 : 1, ro), zu(4));
             if (!tuere) { const u = y1 - 0.06, a = w3 + 0.08, bk = 0xcfcac0; re(B, c, u - 0.08, 0.08, a, 0.24, bk, 0); qN(B, P(c - a, u, 0.24), P(c + a, u, 0.24), P(c + a, u, 0.07), P(c - a, u, 0.07), [0, 1, 0], bk, 0); // Fensterbank, im Winter mit Schnee
               qN(R, P(c - a, u - 0.01, 0.26), P(c + a, u - 0.01, 0.26), P(c + a - 0.03, u + 0.08, 0.21), P(c - a + 0.03, u + 0.08, 0.21), nn, PAL.snow, MT.SCHNEE); qN(R, P(c - a + 0.03, u + 0.08, 0.21), P(c + a - 0.03, u + 0.08, 0.21), P(c + a - 0.06, u + 0.12, 0.12), P(c - a + 0.06, u + 0.12, 0.12), [0, 1, 0], PAL.snow, MT.SCHNEE); }
-            if (laeden && w2 > 0.4) { const lw = Math.min(0.25, ((t1 - t0) / m / 2 - w3 - 0.06) / 2); if (lw > 0.12) for (const s of [-1, 1]) { const e = c + s * (w3 + 0.03 + lw * 2), k = c + s * (w3 + 0.03 + lw), u = y1 - 0.05, v = y1 + h2 + 0.05; re(B, k, u, v - u, lw, 0.18, shut, shM); qN(B, P(e, u, 0.07), P(e, u, 0.18), P(e, v, 0.18), P(e, v, 0.07), [-tx * s, 0, -tz * s], shut, 0); } }
+            if (laeden && w2 > 0.4) { const lw = Math.min(0.25, ((t1 - t0) / m / 2 - w3 - 0.06) / 2); if (lw > 0.12) for (const s of [-1, 1]) { const e = c + s * (w3 + 0.03 + lw * 2), k = c + s * (w3 + 0.03 + lw), u = y1 - 0.05, v = y1 + h2 + 0.05; if (tuer && tuer.P === P && u < tuer.g0 + 2.3 && Math.abs(k - L / 2) < 0.7 + lw) continue; /* nicht über die Haustür */ re(B, k, u, v - u, lw, 0.18, shut, shM); qN(B, P(e, u, 0.07), P(e, u, 0.18), P(e, v, 0.18), P(e, v, 0.07), [-tx * s, 0, -tz * s], shut, 0); } }
             if (tuere && wk === te && (hh >>> 22) % 4 === 0) { const mc = [0xd9793a, 0xd8c9a0, 0xb8483a, 0x8a9a6a][(hh >>> 11) & 3], u = w2 + 0.7; qN(B, P(c - u, y1 + h2 - 0.2, 2), P(c + u, y1 + h2 - 0.2, 2), P(c + u, y1 + h2 + 0.35, 0.1), P(c - u, y1 + h2 + 0.35, 0.1), [nn[0] * 0.27, 0.96, nn[2] * 0.27], mc, (hh >>> 13) % 4 ? MT.PLAIN : MT.MARKISE); qN(B, P(c + u, y1 + h2 - 0.22, 2), P(c - u, y1 + h2 - 0.22, 2), P(c - u, y1 + h2 + 0.33, 0.1), P(c + u, y1 + h2 + 0.33, 0.1), [0, -1, 0], mc, MT.PLAIN); qN(B, P(c - u, y1 + h2 - 0.42, 2), P(c + u, y1 + h2 - 0.42, 2), P(c + u, y1 + h2 - 0.2, 2), P(c - u, y1 + h2 - 0.2, 2), nn, mc, MT.PLAIN); }
           }
         }
@@ -459,7 +475,12 @@ function formHaus(Z, o, y0, ST, kern, detail) {
     }
   });
   // ---- Haustür, Balkon
-  if (tuer && !werk) { const { L, nn, g0 } = tuer, P = (t, y, v) => tuer.P(t, y + g0, v), c = L / 2, cl = [0x5b4030, 0x8f979c, 0x34506b, 0x6a2f24, 0xe4e4e0][(hh >>> 25) % 5]; quad(B, P(c - 0.55, 0, 0.08), P(c + 0.55, 0, 0.08), P(c + 0.55, 2.15, 0.08), P(c - 0.55, 2.15, 0.08), nn, cl, MT.BOARD);
+  if (tuer && !werk) { const { L, nn, g0 } = tuer, P = (t, y, v) => tuer.P(t, y + g0, v), c = L / 2, cl = [0x5b4030, 0x8f979c, 0x34506b, 0x6a2f24, 0xe4e4e0][(hh >>> 25) % 5], rf = dunkler(cl, cl === 0xe4e4e0 ? 0.85 : 0.72), fl = (o, x0, x1, y0, y1, cc, m) => quad(B, P(x0, y0, o), P(x1, y0, o), P(x1, y1, o), P(x0, y1, o), nn, cc, m);
+    if (!detail) { fl(0.06, c - 0.64, c + 0.64, 0, 2.24, rf, 0); fl(0.08, c - 0.55, c + 0.55, 0, 2.15, cl, MT.BOARD); }
+    else { // Blatt hinter dem Rahmen, Schattenfuge, Glas, Griff
+      fl(0.1, c - 0.55, c + 0.55, 0, 2.15, cl, MT.BOARD); formRahmen(qN, B, P, nn, formEck(c, 0.55, 0, 2.15, -0.04), formEck(c, 0.55, 0, 2.15), 0.1, 0.1, 0.11, dunkler(cl, 0.5)); formRahmen(qN, B, P, nn, formEck(c, 0.55, 0, 2.15), formEck(c, 0.55, 0, 2.15, 0.1), 0, 0.1, 0.22, rf);
+      const v = (hh >>> 9) & 1 ? [-0.3, 0.3, 1.35, 1.9] : [-0.38, -0.16, 0.45, 1.9]; W.win(P(c + v[0], v[2], 0.12), P(c + v[1], v[2], 0.12), P(c + v[1], v[3], 0.12), P(c + v[0], v[3], 0.12), nn, rf, v[1] - v[0], v[3] - v[2], fenArt(1, 1), hash01(hh % 9973, 3, 8)); formKasten(qN, B, P, nn, c + 0.38, c + 0.42, 0.95, 1.2, 0.1, 0.17, 0xb9bcbe, 0);
+    }
     if (detail) { qN(B, P(c - 1, 2.45, 1.1), P(c + 1, 2.45, 1.1), P(c + 1, 2.55, 0), P(c - 1, 2.55, 0), [0, 1, 0], 0x6b5a4a, MT.PLAIN); Z.schnee(P(c - 1, 2.45, 1.1), P(c + 1, 2.45, 1.1), [nn[0], nn[2]], 0.09, 0.17, 0.4, 9); qN(B, P(c - 1, 2.35, 1.1), P(c + 1, 2.35, 1.1), P(c + 1, 2.45, 1.1), P(c - 1, 2.45, 1.1), nn, 0x6b5a4a, MT.PLAIN); } }
   if (balkon) {
     const { P, nn, y, tx, tz, a, b } = balkon, u = y - 0.95, c = [PAL.wood, 0xe6e2d8, PAL.woodD, 0x8a5a36][(hh >>> 27) & 3], t = 1.3, rl = [MT.BOARD, MT.ZIER, MT.ZIER3, MT.ZIER2][(hh >>> 16) & 3];

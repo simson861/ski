@@ -1971,9 +1971,10 @@ function makeTownBlocks(items, yAt, detail = false) {
         bx(R, cu, yb + ht, -hd - 0.45, 2.8, 0.16, 1.1, rc, rm);
       }
       // Tür mit Rahmen und Griff, Podest und Stufe, Vordach auf zwei Stützen
-      bx(B, du, y0 + 0.95, hd + 0.13, 1.7, 2.2, 0.1, fc, 0);
-      bx(B, du, y0 + 0.95, hd + 0.16, 1.3, 2.0, 0.12, o.big ? 0x4a2f1e : [PAL.woodD, 0x2f5d3a, 0x34506b, 0x7a2f24][(hh >>> 25) & 3], MT.BOARD);
-      bx(B, du + 0.42, y0 + 1.9, hd + 0.24, 0.1, 0.1, 0.06, 0xc8a24a, 0);
+      for (const s of [-1, 1]) bx(B, du + s * 0.74, y0 + 0.95, hd + 0.13, 0.18, 2.18, 0.22, fc, 0);
+      bx(B, du, y0 + 2.95, hd + 0.13, 1.3, 0.18, 0.22, fc, 0);
+      bx(B, du, y0 + 0.95, hd + 0.08, 1.3, 2.0, 0.12, o.big ? 0x4a2f1e : [PAL.woodD, 0x2f5d3a, 0x34506b, 0x7a2f24][(hh >>> 25) & 3], MT.BOARD);
+      bx(B, du + 0.42, y0 + 1.9, hd + 0.16, 0.1, 0.1, 0.08, 0xc8a24a, 0);
       bx(B, du, y0, hd + 0.75, 2.2, 0.95, 1.1, PAL.stoneD, MT.STONE); bx(B, du, y0, hd + 1.6, 2.2, 0.65, 0.6, PAL.stoneD, MT.STONE);
       bx(R, du, y0 + 3.22, hd + 0.75, 2.5, 0.14, 1.4, rc, rm); bx(R, du, y0 + 3.34, hd + 0.75, 2.44, 0.16, 1.34, PAL.snow, MT.SCHNEE);
       for (const s of [-1, 1]) bx(B, du + s * 1.05, y0 + 0.95, hd + 1.28, 0.12, 2.27, 0.12, PAL.woodD, MT.BOARD);

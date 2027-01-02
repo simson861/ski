@@ -105,7 +105,7 @@ function fzHaende(art) {
     for (let k = 0; k < 4; k++) { const x = (k - 1.5) * 0.0235, l = [0.94, 1.02, 1, 0.9][k], F = [[x, 0.04, 0.008], [x, 0.036 * l, 0.032 * l], [x, 0.008, 0.041 * l], [x, -0.02 * l, 0.028], [x, -0.026, 0.008]]; B.tube(fzBogen(F.map((p) => P(...p)), 2), 0.0118, HS, 7); B.rbox(0.017, 0.017, 0.009, ...P(x, 0.03 * l, 0.043 * l), HG, 0.004, 0, 0.7); }
     B.tube(fzBogen([P(-0.032, 0.022, -0.045), P(-0.056, 0.006, -0.03), P(-0.06, -0.016, -0.008), P(-0.046, -0.026, 0.012)], 2), 0.0135, HS, 7);
     // Stulpe mit Klettband
-    fzForm(B, [[h[0] * v + 0.01 * v, h[1] - 0.006, h[2] - 0.055, 0.05, 0.045], [h[0] * v + 0.004 * v, h[1], h[2] - 0.01, 0.042, 0.036], [h[0] * v, h[1] + 0.004, h[2] + 0.02, 0.034, 0.028]], { ts: [0, 0.2, 0.45, 0.7, 1], seg: 12, rund: 0.2, farbe: (t) => [t > 0.45 && t < 0.7 ? HG : HS, 0] });
+    fzForm(B, [[h[0] * v + 0.01 * v, h[1] - 0.006, h[2] - 0.062, 0.058, 0.054], [h[0] * v + 0.004 * v, h[1], h[2] - 0.01, 0.045, 0.04], [h[0] * v, h[1] + 0.004, h[2] + 0.02, 0.034, 0.028]], { ts: [0, 0.2, 0.45, 0.7, 1], seg: 12, rund: 0.2, farbe: (t) => [t > 0.45 && t < 0.7 ? HG : HS, 0] });
   });
   return B.build();
 }
@@ -119,9 +119,9 @@ function fzOberarm(art) {
 }
 function fzUnterarm(art) {
   const B = new GB(), q = FZ_MENSCH[art], SW = 0x23262c, L = FZ_ARM[1];
-  fzForm(B, [[0, -0.008, 0, 0.058, 0.061], [0, L * 0.22, 0.004, 0.061, 0.062], [0, L * 0.6, 0.002, 0.052, 0.053], [0, L * 0.86, 0, 0.045, 0.046], [0, L - 0.012, 0, 0.041, 0.042]], { ts: fzRinge(16, 0.7, 0.78, 0.93), seg: 16,
-    falte: (t, w) => fzFalte(t, w, 0.06, 0.15, 0.0055, 0, 58) + fzFalte(t, w, 0.82, 0.1, 0.0025, 1, 70) + (t > 0.93 ? 0.004 : 0),
-    farbe: (t, w) => (t > 0.7 && t < 0.78 ? [0xe4e8ea, 0] : t > 0.93 || t < 0.2 ? [SW, 0] : [q.jacke, 0]) });
+  fzForm(B, [[0, -0.008, 0, 0.058, 0.061], [0, L * 0.22, 0.004, 0.061, 0.062], [0, L * 0.6, 0.002, 0.052, 0.053], [0, L * 0.84, 0, 0.041, 0.041], [0, L - 0.012, 0, 0.032, 0.03]], { ts: fzRinge(16, 0.5, 0.58), seg: 16,
+    falte: (t, w) => fzFalte(t, w, 0.06, 0.15, 0.0055, 0, 58) + fzFalte(t, w, 0.68, 0.08, 0.0022, 1, 70),
+    farbe: (t, w) => (t > 0.5 && t < 0.58 ? [0xe4e8ea, 0] : t < 0.2 ? [SW, 0] : [q.jacke, 0]) });
   // Ellbogenschutz
   B.add(new THREE.SphereGeometry(0.043, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), 0x3a3e45, new THREE.Matrix4().makeTranslation(0, 0.014, -0.033).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
   return B.build();
@@ -373,9 +373,19 @@ function makeQuad() {
   fzPaar((v) => {
     const P = [[0.14, 0.03], [0.24, 0.075], [0.36, 0.085], [0.47, 0.04], [0.5, -0.05]].map(([x, z]) => [[x, 0.07, z], [x + 0.005, 0.11, z + 0.03], [x, 0.19, z + 0.02], [x - 0.01, 0.215, z - 0.005]].map((p) => [p[0] * v, p[1], p[2]])); fzHaut(H, P, (j) => (j === 2 ? [0x33373b, 0] : [SW, 0]), (i) => [P[i][0][0], 0.14, P[i][0][2] - 0.3], false); H.tube([[0.25 * v, 0.14, 0], [0.26 * v, 0.14, 0.085]], 0.009, SW, 6);
     H.tube(fzBogen([[0.25 * v, 0.14, -0.02], [0.3 * v, 0.24, 0.02], [0.37 * v, 0.36, 0.03]], 4), 0.007, SW, 6);
-    const m = H.mat(0.4 * v, 0.415, 0.03, 0.12 * v, 0, -0.5 * v), sp = (r, d, f, mt) => H.mt(mt).round(new THREE.SphereGeometry(r, 14, 10), f, m.clone().multiply(new THREE.Matrix4().makeScale(0.72, 1.2, 0.3)).multiply(new THREE.Matrix4().makeTranslation(0, 0, d))); sp(0.072, 0, SW, 0); sp(0.064, -0.05, 0x8fa4b4, MT.AUTOGLAS); H.mt(0);
+    const m = H.mat(0.4 * v, 0.415, 0.03, 0.12 * v, 0, -0.5 * v), sp = (r, d, f, mt) => H.mt(mt).round(new THREE.SphereGeometry(r, 14, 10), f, m.clone().multiply(new THREE.Matrix4().makeScale(0.72, 1.2, 0.3)).multiply(new THREE.Matrix4().makeTranslation(0, 0, d))); sp(0.072, 0, SW, 0); fzSpiegel(H, m);
   });
   return { fest: B.build(), lenker: H.build(), rad: [fzRad(0.2), fzRad(0.25)], ...fzPerson('quad') };
+}
+// Spiegelbild im Rückspiegel, gemalt in Streifen: Himmel, Waldrand, Wiese und die Straße hinter einem (eine zweite Ansicht der Szene kostete zu viel)
+function fzSpiegel(B, m) {
+  const n = 22, rx = 0.049, ry = 0.08, z = -0.0225, P = (x, y) => new THREE.Vector3(x * rx, y * ry, z).applyMatrix4(m).toArray(), F = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
+  for (let j = 0; j < n; j++) {
+    const y0 = -1 + 2 * j / n, y1 = y0 + 2 / n, y = (y0 + y1) / 2, w0 = Math.sqrt(Math.max(0, 1 - y0 * y0)), w1 = Math.sqrt(Math.max(0, 1 - y1 * y1)), H = 0.08, S = [];
+    const str = (q) => Math.max(0, (H - q) * 0.62), teil = (a0, b0, a1, b1, c) => { a0 = clamp(a0, -w0, w0); b0 = clamp(b0, -w0, w0); a1 = clamp(a1, -w1, w1); b1 = clamp(b1, -w1, w1); if (b0 - a0 < 1e-4 && b1 - a1 < 1e-4) return; const Q = [...P(b0, y0), ...P(a0, y0), ...P(a1, y1), ...P(b1, y1)]; _col.set(c); B.eck(Q, 0, 3, 6); B.eck(Q, 0, 6, 9); };
+    if (y > H) { const c = F(0xdfe9ef, 0x8db4dc, (y - H) / 0.9), L = [-1, -0.62, -0.3, 0.12, 0.45, 0.78, 1], W = [0.42, 0.3, 0.2, 0.17, 0.26, 0.36]; for (let i = 0; i < 6; i++) teil(L[i], L[i + 1], L[i], L[i + 1], y < H + W[i] ? (i % 2 ? 0x3a5a2c : 0x446634) : c); continue; }
+    const a = str(y0), b = str(y1), g = F(0x6f8f45, 0x55752f, (H - y) / 1.1); teil(-1, -a, -1, -b, g); teil(a, 1, b, 1, g); const l = y < -0.1 && Math.floor((y + 1) * 5) % 2 ? 0.05 : 0; teil(-a, -a * l, -b, -b * l, 0x84848a); teil(a * l, a, b * l, b, 0x84848a); if (l) teil(-a * l, a * l, -b * l, b * l, 0xe8e8e4);
+  }
 }
 // Rad mit grobem Stollenprofil und Leichtmetallfelge (Achse entlang x, Nullpunkt in der Nabe, Außenseite +x)
 function fzRad(b) {

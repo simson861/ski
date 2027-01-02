@@ -35,7 +35,7 @@ Object.assign(S3, {
     return T[i];
   },
   // Bauvorschau, Ansichten, Ereignisse: kleine Shader, die beim ersten Mal trotzdem jeder 10 bis 30 ms aufhielten. Die Materialien
-  // entstehen erst dort (strip, handleMesh, ringMesh, radiusDiscMat, cLabelMat, foodMat; led und beam in show.js; Spur und Lichtkegel in
+  // entstehen erst dort (strip, handleMesh, ringMesh, radiusDiscMat, cLabelMat, foodMat; led und beam in show.js; Spur in
   // fahren.js): hier mit denselben Angaben für Nebel, Seiten, Durchsichtigkeit, Textur, Farbe je Ecke (drei oder vier Werte) und „hat Normalen“
   klein() {
     if (this._klein) return this._klein;

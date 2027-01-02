@@ -27,7 +27,9 @@ async function startServer(extra) {
   const root = path.join(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-test-'));
   const env = { ...process.env, APP_ENV: 'development', APP_DATA_DIR: data, DEV_LOGIN_EMAIL: 'browser-test@example.invalid', ...extra };
   cp.execFileSync('php', ['bin/console', 'migrate'], { cwd: root, env, stdio: 'ignore' });
-  const port = 18000 + Math.floor(Math.random() * 2000);
+  // freier Port: Auf einem belegten antwortete sonst der Server eines anderen Tests (mit dessen Admin-Rechten)
+  const frei = (p) => new Promise((r) => { const t = require('net').createServer(); t.once('error', () => r(false)); t.listen(p, '127.0.0.1', () => t.close(() => r(true))); });
+  let port; do port = 18000 + Math.floor(Math.random() * 2000); while (!(await frei(port)));
   const srv = cp.spawn('php', ['-S', '127.0.0.1:' + port, '-t', 'public', 'tests/dev-router.php'], { cwd: root, env: { ...env, PHP_CLI_SERVER_WORKERS: '4' }, stdio: 'ignore' });
   const url = 'http://127.0.0.1:' + port;
   for (let i = 0; i < 50; i++) { try { await fetch(url + '/health'); break; } catch (e) { await new Promise((r) => setTimeout(r, 200)); } }

@@ -244,7 +244,8 @@ Object.assign(S3, {
   },
   // Lage, Größe und Farbe eines Ortsbaums (buildTrees). Maße der Modelle: Fichte 15,2 m hoch mit 3 m Radius, Laubbaum 12 m mit 3,7 m
   ortBaum(i, v, s, e, c) {
-    const O = CURMAP.gruen, x = O.x[i], z = O.z[i], h = Math.max(2.6, O.h[i]), nadel = O.art[i] === 0, H = nadel ? 15.2 : 12, r = clamp(Math.max(O.r[i], h * 0.17), 0.9, h * (nadel ? 0.3 : 0.52)), h1 = hash01(i, 7, 3), h2 = hash01(i, 8, 5);
+    const O = CURMAP.gruen, x = O.x[i], z = O.z[i], h = Math.max(2.6, O.h[i]), nadel = O.art[i] === 0, H = nadel ? 15.2 : 12, h1 = hash01(i, 7, 3), h2 = hash01(i, 8, 5);
+    let r = clamp(Math.max(O.r[i], h * 0.17), 0.9, h * (nadel ? 0.3 : 0.52)); if (nadel) while (r > 1 && Maps.ragtInWeg(CURMAP, x, z, r * 1.1)) r -= 0.3; // Äste hängen nicht in die Straße
     e.set(0, h1 * 6.283, 0); v.set(x, th(this.G, x, z) - 0.2, z);
     s.set(r / (nadel ? 3 : 3.6) * (0.95 + h2 * 0.15), h / H, r / (nadel ? 3 : 3.6) * (1.1 - h2 * 0.15));
     const F = ORT.laub[nadel ? 3 : O.f[i]] || ORT.laub[0], j = 0.88 + h2 * 0.24; c.setRGB(F[0] * j * (0.94 + h1 * 0.12), F[1] * j, F[2] * j);
@@ -347,7 +348,7 @@ Object.assign(S3, {
     const g = best.g; if (!g.job || g.job.key !== key) g.job = { key, i: 0, B: new Gruen(), nah: true };
     if (!this.gruenNetz(g.job, g.T, this.bgUntil(3))) return true;
     if (g.mesh) this.drop(g.mesh); g.mesh = null; g.key = key; const geo = g.job.B.build(); g.job = null; if (!geo) return true;
-    const me = new THREE.Mesh(geo, this.matHecke); me.receiveShadow = true; me.castShadow = !this.isMobile(); me.matrixAutoUpdate = false; g.mesh = me; this.root.add(me); return true;
+    const me = new THREE.Mesh(geo, this.matHecke); me.receiveShadow = true; me.castShadow = !this.isMobile(); this.schattenHuelle(me); me.matrixAutoUpdate = false; g.mesh = me; this.root.add(me); return true;
   },
   gruenStep() {
     const O = CURMAP && CURMAP.gruen, R = O ? this.gruenR() : 0, L = this.gruenT || (this.gruenT = new Map());
@@ -497,7 +498,7 @@ const gruenBuckel = (x, y, z) => 0.5 + 0.5 * Math.sin(x * 4.1 + 1.4 * Math.sin(z
 // geparktes Auto, sparsam (rund 150 Dreiecke): Lack wird je Auto eingefärbt; Fenster, Räder und Lichter fest
 // Netzbauer für Hecken und Büsche (Attribute wie TB in models.js)
 class Gruen {
-  constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.f = []; this.i = []; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.f = []; this.i = []; this.ib = []; } // ib: Blattbüschel, im Netz hinter der Hülle
   v(x, y, z, nx, ny, nz, F, k, snow, fu, fv) { const l = Math.hypot(nx, ny, nz) || 1; this.p.push(x, y, z); this.n.push(nx / l, ny / l, nz / l); this.c.push(F[0] * k, F[1] * k, F[2] * k); this.s.push(snow); this.f.push(fu % 64, fv % 64, 2); return this.p.length / 3 - 1; }
   // kleines Blattbüschel zwischen den Eckpunkten a und b (Anteil f): schräge Fläche, deren Rand der Shader nach dem Blattmuster
   // ausschneidet (aFol.z = 3, aFol.xy = Lage −1…1). Farbe und Schnee wie die Hülle dort, damit es mit ihr verschmilzt
@@ -506,7 +507,7 @@ class Gruen {
     const l = Math.hypot(nx, nz), tx = l > 0.2 ? -nz / l : 1, tz = l > 0.2 ? nx / l : 0, ux = -ny * tz, uy = nz * -tx + nx * tz, uz = ny * tx, ca = Math.cos(w), sa = Math.sin(w), k = 0.82 + 0.36 * ((s * 29.3) % 1), q = [];
     const vx = tx * ca + ux * sa, vy = uy * sa, vz = tz * ca + uz * sa, wx = -tx * sa + ux * ca, wy = uy * ca, wz = -tz * sa + uz * ca, F = [m(c, 0), m(c, 1), m(c, 2)], sn = this.s[a] * (1 - f) + this.s[b] * f;
     for (const [e, d] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const o = (0.25 + d * 0.55) * g; const i = this.v(m(p, 0) + (vx * e + wx * d * 0.8) * g + nx * o, m(p, 1) + (vy * e + wy * d * 0.8) * g + ny * o, m(p, 2) + (vz * e + wz * d * 0.8) * g + nz * o, nx, ny, nz, F, k * (d > 0 ? 1.1 : 0.85), sn, 0, 0); this.f[i * 3] = e; this.f[i * 3 + 1] = d; this.f[i * 3 + 2] = 3; q.push(i); }
-    this.q(q[0], q[1], q[2], q[3]); this.q(q[3], q[2], q[1], q[0]);
+    this.ib.push(q[0], q[1], q[2], q[0], q[2], q[3], q[3], q[2], q[1], q[3], q[1], q[0]);
   }
   // Stirnseite eines Querschnitts in waagrechten Streifen (als Fächer zöge sich der Schnee von oben keilförmig herunter)
   kappe(R, um) { for (let k = 0, m = R.length - 1; k < m - 1; k++, m--) { const Q = [R[k], R[k + 1], R[m - 1], R[m]]; if (um) Q.reverse(); if (k + 1 === m - 1) this.t(Q[0], Q[1], Q[3]); else this.q(...Q); } }
@@ -516,6 +517,7 @@ class Gruen {
     if (!this.i.length) return null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('aSnow', new THREE.Float32BufferAttribute(this.s, 1)); g.setAttribute('aFol', new THREE.Float32BufferAttribute(this.f, 3));
-    g.setIndex(this.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.i, 1) : new THREE.Uint16BufferAttribute(this.i, 1)); g.computeBoundingSphere(); return g;
+    const ix = this.ib.length ? this.i.concat(this.ib) : this.i; if (this.ib.length) g.userData.huelle = this.i.length;
+    g.setIndex(this.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(ix, 1) : new THREE.Uint16BufferAttribute(ix, 1)); g.computeBoundingSphere(); return g;
   }
 }
