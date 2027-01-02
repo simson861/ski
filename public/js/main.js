@@ -1,7 +1,7 @@
 'use strict';
 // Start, Spielschleife, Speichern, PWA
 
-const GAME_VERSION = '3.33.0';
+const GAME_VERSION = '3.34.0';
 // längste Standzeit des Ladebalkens beim Vorbauen der Modelle (Millisekunden); der Rest entsteht im Leerlauf
 const PRE_MAX = 8000;
 // Auto-Grafik (Game.autoQuality): erst nach UP_WAIT Sekunden ruckelfreiem Lauf eine Stufe hinauf; misslingt der Versuch, der
@@ -554,7 +554,7 @@ const Game = {
     bar.hidden = false;
     $('#toolbar').hidden = true;
   },
-  endView() { const adm = this.viewing && this.viewing.admin, land = this.viewing && this.viewing.land; this.viewing = null; this.viewUi(); UI.cancelTool(); UI.closeSheet(); this.showStart(); if (adm) Admin.open(); if (land) Land.open(); },
+  endView() { const adm = this.viewing && this.viewing.admin, land = this.viewing && this.viewing.land; this.viewing = null; this.viewUi(); UI.cancelTool(); UI.closeSheet(); this.showStart(); Land.stufeZurueck(); if (adm) Admin.open(); if (land) Land.open(); },
   // während des Spiels zu einem anderen Spielstand wechseln: aktuellen vorher speichern
   switchSlot(n) {
     if (this.G && !this.demo) this.save();

@@ -50,10 +50,32 @@ const Land = {
     const G = Game.G; if (!Game.viewing || !Game.viewing.land) return;
     Game.loading(true, this.season === 'winter' ? 'Es schneit …' : 'Der Schnee schmilzt …');
     setTimeout(() => {
-      try { this.weather(G); S3.onSeason(); for (const o of S3.objs.values()) o.sig = ''; S3.syncAll(); } catch (e) { Game.fail(e, 'Landschaft'); }
+      try { this.weather(G); this.kfzKnopf(); S3.onSeason(); for (const o of S3.objs.values()) o.sig = ''; S3.syncAll(); } catch (e) { Game.fail(e, 'Landschaft'); }
       S3.warten(); Game.preBegin(); Game.lastInput = performance.now(); // die Anzeige verschwindet mit dem ersten Bild
     }, 50);
   },
+  // Grafikstufe nur für diesen Modus: nichts wird gemerkt, beim Verlassen (Game.endView) gilt wieder die eigene Einstellung
+  stufe(k) {
+    if (!this.vorher) this.vorher = { q: S3.quality, autoQ: S3.autoQ, lowMem: S3.lowMem, lowMem2: S3.lowMem2 };
+    Game.loading(true, 'Grafikstufe wird gewechselt …');
+    setTimeout(() => {
+      try {
+        if (k === 'auto') { S3.autoQ = true; Game.aq = null; S3.setQuality(this.vorher.q, false, true); } else { S3.autoQ = S3.lowMem = S3.lowMem2 = false; S3.setQuality(k, false, true); }
+      } catch (e) { Game.fail(e, 'Landschaft'); }
+      S3.warten(); Game.preBegin(); this.stufeZeigen(); Game.lastInput = performance.now(); // die Anzeige verschwindet mit dem ersten Bild
+    }, 50);
+  },
+  stufeZurueck() {
+    const v = this.vorher; if (!v) return; this.vorher = null;
+    S3.autoQ = v.autoQ; S3.lowMem = v.lowMem; S3.lowMem2 = v.lowMem2; Game.aq = null; if (S3.quality !== v.q) S3.setQuality(v.q, false, true);
+  },
+  // Auswahl an die geltende Stufe angleichen (auch wenn Auto sie ändert, siehe S3.setQuality)
+  stufeZeigen() {
+    const s = $('#viewbar .land-stufe'); if (!s) return;
+    s.options[0].text = '🖥️ Auto' + (S3.autoQ ? ' (' + QUAL[S3.quality].name + ')' : ''); s.value = S3.autoQ ? 'auto' : S3.quality;
+  },
+  // Fahrzeug der Jahreszeit auf dem Knopf
+  kfzKnopf() { const q = $('#viewbar .land-kfz'), k = FAHR[Fahrt.art(Game.G)]; if (q) { q.textContent = k.icon; q.title = k.name + ' fahren, wo du gerade hinsiehst'; q.setAttribute('aria-label', k.name + ' fahren'); } },
   // Leiste unten (Game.viewUi)
   bar(bar) {
     const G = Game.G;
@@ -67,12 +89,16 @@ const Land = {
       s.onchange = () => { const p = P[s.value]; s.blur(); if (p) { S3.focus(p.x, p.z); Object.assign(S3.cam, { dist: 420, pitch: 0.5 }); Game.lastInput = performance.now(); } };
       bar.appendChild(s);
     }
+    const g = el('select', 'land-ort land-stufe'); g.setAttribute('aria-label', 'Grafikstufe'); g.title = 'Grafikstufe (gilt nur hier)';
+    for (const k of ['auto', 'minimal', 'niedrig', 'mittel', 'hoch', 'ultra']) g.appendChild(new Option('🖥️ ' + (k === 'auto' ? 'Auto' : QUAL[k].name), k));
+    g.onchange = () => { g.blur(); this.stufe(g.value); };
+    bar.appendChild(g); this.stufeZeigen();
     const z = el('label', 'land-zeit', '<small>' + fmtTime(G.time) + '</small><input type="range" min="360" max="1320" step="10" aria-label="Uhrzeit">'), r = z.querySelector('input');
     r.value = G.time;
     r.onchange = () => r.blur(); // Tasten steuern danach wieder die Kamera
     r.oninput = () => { G.time = +r.value; z.firstElementChild.textContent = fmtTime(G.time); Game.lastInput = performance.now(); };
     bar.appendChild(z);
-    const k = FAHR[Fahrt.art(G)], q = btn(k.icon, () => Fahrt.hier()); q.title = k.name + ' fahren, wo du gerade hinsiehst'; q.setAttribute('aria-label', k.name + ' fahren'); bar.appendChild(q);
+    const q = btn('', () => Fahrt.hier()); q.classList.add('land-kfz'); bar.appendChild(q); this.kfzKnopf();
     const f = btn('📷', () => Photo.open()); f.title = 'Fotomodus: bis auf Augenhöhe'; f.setAttribute('aria-label', 'Fotomodus'); bar.appendChild(f);
     bar.appendChild(btn('Zurück', () => Game.endView(), 'primary'));
   },

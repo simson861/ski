@@ -514,7 +514,7 @@ function toUtm32(la, lo) { // Umkehrung von utm32
   return [5e5 + K0 * N * (a + (1 - T + C) * a ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * EP) * a ** 5 / 120), K0 * (M + N * Math.tan(p) * (a * a / 2 + (5 - T + 9 * C + 4 * C * C) * a ** 4 / 24))];
 }
 const DEPS = { OUT, CACHE, proj, cached, get, unzip, utm32, toUtm32, decodePNG, lglQuelle, overpass };
-const boden = async (R) => { await require('./boden')(R, { ...DEPS, dgmSampler }); await require('./hecken').refreshHecken(R, DEPS); };
+const boden = async (R) => { await require('./boden')(R, { ...DEPS, dgmSampler }); await require('./hecken').refreshHecken(R, DEPS); await require('./frei').refreshFrei(R, DEPS); };
 const formen = (R) => require('./formen')(R, { OUT, proj, cached, get, unzip, utm32, toUtm32, decodePNG, lglQuelle });
 async function refreshRocks(R) {
   if (!R.dgm) return;
@@ -693,7 +693,8 @@ if (require.main === module) {
     if (args.includes('--flur')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshLand(R); refreshIndexSizes(); return; }
     if (args.includes('--dach')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshRoofs(R); refreshIndexSizes(); return; }
     if (args.includes('--formen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await formen(R); refreshIndexSizes(); return; }
-    if (args.includes('--hecken')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await require('./hecken').refreshHecken(R, DEPS); refreshIndexSizes(); return; }
+    if (args.includes('--hecken')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) { await require('./hecken').refreshHecken(R, DEPS); await require('./frei').refreshFrei(R, DEPS); } refreshIndexSizes(); return; }
+    if (args.includes('--frei')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await require('./frei').refreshFrei(R, DEPS); refreshIndexSizes(); return; }
     if (args.includes('--boden')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await boden(R); refreshIndexSizes(); return; }
     if (args.includes('--hoehen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshHeights(R); refreshIndexSizes(); return; }
     if (args.includes('--konturen')) { for (const R of REGIONS) if (!ids.length || ids.includes(R.id)) await refreshRocks(R); refreshIndexSizes(); return; }

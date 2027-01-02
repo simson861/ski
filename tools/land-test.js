@@ -40,8 +40,12 @@ const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi +
       await page.keyboard.press('Space'); ok((await z()).v === 0, 'Leertaste startet die Zeit nicht');
       await page.click('#viewbar .land-tabs button:has-text("Winter")'); await page.waitForTimeout(200); await fertig(); await ruhe(); await bild('winter');
       a = await z(); ok(a.s === 'winter' && a.w === 1 && a.x === x, 'Winter an derselben Stelle');
+      ok(await page.evaluate(() => $('.land-kfz').getAttribute('aria-label') === 'Skidoo fahren'), 'im Winter steht das Skidoo auf dem Knopf');
       await page.evaluate(() => { const r = $('.land-zeit input'); r.value = 1260; r.dispatchEvent(new Event('input')); }); await ruhe(); await bild('nacht');
       ok((await z()).t === 1260, 'Uhrzeit einstellbar');
+      const q = () => page.evaluate(() => ({ q: S3.quality, auto: S3.autoQ, tx: $('.land-stufe').selectedOptions[0].text, st: Store.get('gipfelglueck-quality') })), q0 = await q();
+      for (const k of ['ultra', 'minimal', 'mittel']) { await page.selectOption('.land-stufe', k); await page.waitForTimeout(200); await fertig(); await ruhe(); const b = await q(); ok(b.q === k && !b.auto && b.st === q0.st, 'Grafikstufe ' + b.tx + ', ohne sie zu merken'); await bild('stufe-' + k); }
+      a = await z(); ok(a.s === 'winter' && a.t === 1260 && a.x === x, 'Ort, Jahreszeit und Uhrzeit bleiben dabei');
       await page.click('#viewbar button[aria-label="Fotomodus"]'); ok(await page.evaluate(() => Photo.active), 'Fotomodus'); await page.click('.ph-close');
       ok((await z()).slots === 0, 'nichts gespeichert');
       await page.setViewportSize({ width: 390, height: 780 }); await page.waitForTimeout(500); await bild('handy');
@@ -49,6 +53,7 @@ const bi = process.argv.indexOf('--bilder'), BILDER = bi > 0 ? process.argv[bi +
       await page.setViewportSize({ width: 1100, height: 720 });
       await page.click('#viewbar button:has-text("Zurück")'); await page.waitForTimeout(600);
       ok(await page.evaluate(() => Game.demo && !$('#s-area').hidden && !document.body.classList.contains('land')), 'Zurück führt zur Auswahl');
+      ok(await page.evaluate((o) => S3.quality === o.q && S3.autoQ === o.auto, q0), 'danach gilt wieder die eigene Grafikstufe');
       await page.click('#s-back'); await page.click('#s-sandbox'); await page.waitForTimeout(500);
       ok(await page.evaluate(() => $('#s-season').hidden && !$('#s-feed-row').hidden), 'normale Auswahl unverändert');
       await page.click('#s-area-list .area'); await waitFor(page, () => !Game.demo && Game.G && $('#loading').hidden, null, { timeout: 60000 });

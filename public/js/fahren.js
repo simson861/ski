@@ -6,11 +6,12 @@
 
 const FAHR = {
   s: 1.1, g: 9.81,                 // Maßstab wie die Figuren (MAN)
+  sturz: 20,                       // erst ab diesem Tempo gegen ein Hindernis (m/s) stürzt man
   sicht: 700, tipp: 30,            // abgestellte Fahrzeuge: sichtbar bis (m), Tippfläche (Bildpunkte)
-  // P Leistung je kg (W), luft Luftwiderstand, L Radstand, ein größter Lenkeinschlag, einV Tempo, bei dem er sich halbiert, gier wie schnell
+  // P Leistung je kg (W), luft Luftwiderstand, L Radstand, ein größter Lenkeinschlag, einV Tempo, bei dem er sich halbiert, zieh Anzug in der Ebene höchstens (g), gier wie schnell
   // es dreht, hs Schwerpunkthöhe zu halber Spur (kippt ab Seitenkraft 1/hs g), mbr Motorbremse, unter Untersteuern unter Gas, rueck Rückwärtstempo
-  skidoo: { name: 'Skidoo', icon: '🛷', P: 84, luft: 0.0028, L: 1.75, ein: 0.5, einV: 7, gier: 5, hs: 0.72, mbr: 1.5, unter: 0.3, rueck: 3.5, wank: 0.12, breit: 0.62, lang: [1.35, -1.35], dreh: [1500, 7800, 1.5] },
-  quad: { name: 'Quad', icon: '🏍️', P: 62, luft: 0.0019, L: 1.39, ein: 0.56, einV: 7.5, gier: 7, hs: 0.95, mbr: 1.1, unter: 0.06, rueck: 5.5, wank: 0.17, breit: 0.62, lang: [0.85, -0.85], dreh: [1400, 7600, 0.5] },
+  skidoo: { name: 'Skidoo', icon: '🛷', P: 84, luft: 0.0028, L: 1.75, ein: 0.5, einV: 7, gier: 5, hs: 0.72, mbr: 1.5, unter: 0.3, rueck: 3.5, wank: 0.12, breit: 0.62, lang: [1.35, -1.35], stoss: [1.15, 0, -1.15], dreh: [1500, 7800, 1.5] },
+  quad: { name: 'Quad', icon: '🏍️', P: 42, luft: 0.003, zieh: 0.5, L: 1.39, ein: 0.56, einV: 7.5, gier: 7, hs: 0.95, mbr: 1.1, unter: 0.06, rueck: 5.5, wank: 0.17, breit: 0.64, lang: [0.85, -0.85], stoss: [0.63, -0.63], dreh: [1400, 7600, 0.5] },
   // Untergründe je Art: zug Antrieb, brems Bremse, quer Seitenhalt hinten, vorn Seitenhalt vorn (alle × Gewichtskraft), roll Rollwiderstand, luft Zusatz mal v²;
   // staub Farbe der Fahne, spur Abdruck im Boden, laut Rollgeräusch
   grund: {
@@ -25,7 +26,7 @@ const FAHR = {
       eis: { zug: 0.24, brems: 0.16, quer: 0.15, vorn: 0.2, roll: 0.02, luft: 0, spur: 0.3, laut: 0.9 }, aper: { zug: 0.5, brems: 0.6, quer: 0.55, vorn: 0.4, roll: 0.18, luft: 0.002, laut: 1.3 }, bach: { zug: 0.35, brems: 0.5, quer: 0.45, vorn: 0.4, roll: 0.26, luft: 0.02, wasser: 1, laut: 1 },
     },
   },
-  fest: { bank: 0.5, weiser: 0.15, bus: 1.2, kreuz: 0.3, bildstock: 0.5, brocken: 0.9, stein: 0.4, laterne: 0.15, tisch: 0.7, post: 0.3, hochsitz: 1, brunnen: 1, tafel: 0.4, findling: 0.5, kugelbaum: 0.15, baum: 0.2, schirm: 0.1, ortstafel: 0.1 }, // kleine Dinge mit Halbmesser
+  fest: { bank: 0.5, weiser: 0.15, bus: 0.1, kreuz: 0.3, bildstock: 0.5, brocken: 0.9, stein: 0.4, laterne: 0.15, tisch: 0.7, post: 0.3, hochsitz: 1, brunnen: 1, tafel: 0.4, findling: 0.5, kugelbaum: 0.15, baum: 0.2, schirm: 0.1, ortstafel: 0.1 }, // kleine Dinge mit Halbmesser
   fliegt: new Set(['ride', 'inside', 'gone', 'air', 'rodel', 'queue']), // Gäste in diesem Zustand stehen nicht im Weg
 };
 
@@ -211,10 +212,13 @@ const Fahrt = {
 
   aufbau(art) {
     const m = this.modell(art), F = FZ[art], W = this.stoffe(), grp = new THREE.Group(), auf = new THREE.Group(), k = (this.k = { grp, auf, art, raeder: [], ski: [], raupe: [], koerper: [] }), K = (g, e, y) => { const n = this.netz(g, S3.matBody, e, y); n.frustumCulled = false; k.koerper.push(n); return n; };
-    grp.scale.setScalar(FAHR.s); grp.add(auf); K(m.fest, auf); k.fahrer = K(m.fahrer, auf);
+    grp.scale.setScalar(FAHR.s); grp.add(auf); K(m.fest, auf);
     if (m.glas) { k.glas = this.netz(m.glas, W.glas, auf); k.glas.renderOrder = 5; k.glas.frustumCulled = false; k.glas.castShadow = false; }
     // Lenker mit Armen; die Lenksäule ist nach hinten geneigt
     k.lenker = new THREE.Group(); k.lenker.position.set(...F.lenk); k.lenker.rotation.order = 'XYZ'; auf.add(k.lenker); K(m.lenker, k.lenker); K(m.arme, k.lenker);
+    // Person: Oberkörper dreht sich um die Hüfte, der Kopf um den Hals, die Arme folgen dem Lenker (person)
+    const g = (k.gelenk = fzGelenke(art)); k.fahrer = new THREE.Group(); k.fahrer.position.set(...g.huefte); auf.add(k.fahrer); K(m.fahrer, k.fahrer); k.kopf = new THREE.Group(); k.kopf.position.set(...g.hals); k.fahrer.add(k.kopf); K(m.kopf, k.kopf); K(m.beine, auf);
+    k.ober = [1, -1].map(() => K(m.oberarm, auf)); k.unter = [1, -1].map(() => K(m.unterarm, auf)); k.halt = { e: 0, n: 0, f: 0 };
     if (m.ski) { for (const s of [1, -1]) { const n = K(m.ski, grp, [F.ski[0] * s, F.ski[1], F.ski[2]]); n.scale.x = s; k.ski.push(n); } k.raupe = m.raupe.map((g, i) => { const n = K(g, grp); n.visible = i === 0; return n; }); }
     else F.rad.forEach(([x, z], i) => { for (const s of [1, -1]) { const halt = new THREE.Group(); halt.position.set(x * s, F.r, z); grp.add(halt); const n = K(m.rad[i], halt); n.rotation.order = 'YXZ'; k.raeder.push({ halt, n, s, vorn: i === 0 }); } });
     // Anzeige: Tempo, Drehzahl, gefahrene Kilometer
@@ -226,7 +230,7 @@ const Fahrt = {
     k.schein = F.licht.map((p) => punkt([p[0], p[1], p[2] + 0.12], 0xfff2d8, 1.1));
     grp.userData.bewegt = true; S3.root.add(grp); this.lichtNetz(k); this.spurNetz(k); this.tafelZeit = 0; this.stoffwahl();
   },
-  stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), fp = r ? r.fp : this.innen; if (!k) return; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp; },
+  stoffwahl() { const k = this.k, r = Ride.r, W = this.stoffe(), fp = r ? r.fp : this.innen; if (!k) return; for (const n of k.koerper) n.material = fp ? W.koerperNah : S3.matBody; if (k.glas) k.glas.material = fp ? W.glasNah : W.glas; k.tafel.material = fp ? W.anzeigeNah : k.anz; k.fahrer.visible = !fp; for (const o of k.ober) o.visible = !fp; for (const s of [...k.schein, ...k.rueck]) s.visible = !fp; },
 
   // ---------- Umgebung ----------
   // Hindernisse im Umkreis (alle 20 m neu): rechtecke, kreise, strecken, büsche, ebene Höfe
@@ -237,6 +241,8 @@ const Fahrt = {
       const q = o.ref; if (!nah(o.x, o.z, Math.max(o.w, o.d) / 2) || (q && (q.yard || q.dead))) continue;
       if (q && q.type && BUILDINGS[q.type]) U.hof.push({ x: o.x, z: o.z, w: o.w, d: o.d, rot: o.rot, y: q.y });
       if (q && q.type === 'pistenraupe') { const s = BUILDINGS.pistenraupe.ms || 1, c = Math.cos(o.rot), n = Math.sin(o.rot), da = (lx, lz, w, d) => U.eck.push({ x: o.x + (lx * c - lz * n) * s, z: o.z + (lx * n + lz * c) * s, w: w * s, d: d * s, rot: o.rot, hart: 1 }); da((q.level || 1) > 1 ? -2.3 : 0, -1.5, (q.level || 1) > 1 ? 20 : 15, 10.3); da(3, 7.3, 4.6, 7); continue; } // davor ist Platz
+      if (q && (q.dop || kleinWeg(q))) continue; // wird nicht gezeichnet
+      const W = q && this.waende(q, x, z); if (W) { for (const w of W) U.lang.push(w); continue; }
       U.eck.push({ x: o.x, z: o.z, w: o.w, d: o.d, rot: o.rot || 0, hart: 1 });
     }
     for (const k of treesNear(G, x, z, R)) U.rund.push([G.trees[k * 4], G.trees[k * 4 + 1], 0.32, 1]);
@@ -245,11 +251,12 @@ const Fahrt = {
       if (!this.bG || this.bG.v !== S.treeGeo) { this.bG = { v: S.treeGeo, s: new Set(Object.keys(S.treeGeo).filter((k) => /^(\d|f\d|o)[sw]$/.test(k)).map((k) => S.treeGeo[k])) }; }
       for (const ch of S.treeChunks || []) { if (!nah(ch.x, ch.z, 260)) continue; for (const me of [...(ch.nears || []), ...(ch.comps || [])]) { const fels = me.geometry === S.treeGeo.boulder; if (!fels && !this.bG.s.has(me.geometry)) continue; const a = me.instanceMatrix.array; for (let i = 0; i < me.instanceMatrix.count; i++) { const o = i * 16; if (a[o + 5] < (fels ? 0.5 : 0.3) || !nah(a[o + 12], a[o + 14], -20)) continue; U.rund.push([a[o + 12], a[o + 14], fels ? 0.7 * a[o + 5] : 0.15 + 0.17 * Math.min(1.2, a[o + 5]), 1]); } } }
     }
+    for (const b of S.brueckL || []) if (nah(b.cx, b.cz, b.h)) for (const q of [-1, 1]) { const o = q * (b.b - 0.12); U.lang.push([b.cx - b.ux * b.h - b.uz * o, b.cz - b.uz * b.h + b.ux * o, b.cx + b.ux * b.h - b.uz * o, b.cz + b.uz * b.h + b.ux * o, 0.05, 1, Math.min(b.y0, b.y1)]); } // Geländer, darunter kommt man durch
     for (const l of G.lifts) for (const s of l.supports || []) if (nah(s.x, s.z)) U.rund.push([s.x, s.z, 0.7, 1]);
     const frei = (a, b) => !S.ortFrei || S.ortFrei(a, b);
     if (M && M.gruen) {
-      for (const a of M.gruen.autos) if (nah(a[0], a[1]) && frei(a[0], a[1]) && !gartenHier(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 4.5, d: 1.9, rot: a[2], hart: 1 });
-      for (const a of gartenAutos()) if (nah(a[0], a[1]) && frei(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 4.5, d: 1.9, rot: a[2], hart: 1 });
+      for (const a of M.gruen.autos) if (nah(a[0], a[1]) && frei(a[0], a[1]) && !gartenHier(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 3.75, d: 1.2, k: 0.3, rot: a[2], hart: 1 });
+      for (const a of gartenAutos()) if (nah(a[0], a[1]) && frei(a[0], a[1])) U.eck.push({ x: a[0], z: a[1], w: 3.75, d: 1.2, k: 0.3, rot: a[2], hart: 1 });
       for (let j = (z - R) >> 8; j <= (z + R) >> 8; j++) for (let i = (x - R) >> 8; i <= (x + R) >> 8; i++) {
         const T = M.gruen.tile.get(j * 256 + i); if (!T) continue;
         for (const q of T.h) if (nah(q[0], q[1]) && frei(q[0], q[1]) && !gartenHier(q[0], q[1])) U.eck.push({ x: q[0], z: q[1], w: q[2], d: Math.max(0.3, q[3] * 0.7), rot: q[5], hart: 0 });
@@ -257,13 +264,35 @@ const Fahrt = {
       }
       const L = S.kleinPrep && S.kleinPrep();
       if (L) {
-        const kl = (k, TS, off) => { for (let j = Math.floor((z - R) / TS); j <= Math.floor((z + R) / TS); j++) for (let i = Math.floor((x - R) / TS); i <= Math.floor((x + R) / TS); i++) for (const e of k.get(j * off + i) || []) this.klein(U, e, nah, frei); };
+        const kl = (k, TS, off) => { for (let j = Math.floor((z - R) / TS); j <= Math.floor((z + R) / TS); j++) for (let i = Math.floor((x - R) / TS); i <= Math.floor((x + R) / TS); i++) for (const e of k.get(j * off + i) || []) { if (e[0] === 'garten') { this.klein(U, e, nah, frei); continue; } if (!FAHR.fest[e[0]] || !nah(e[1], e[2])) continue; const [a, b, ry] = S.kleinOrt(e); if (S.kleinFrei(a, b, e[0] === 'laterne' ? 0.3 : 0.1)) this.klein(U, [e[0], a, b, e[3], ry], nah, frei); } }; // dort, wo es gezeichnet ist
         kl(L, 256, 256); if (L.garten) kl(L.garten, GARTEN_S, 1024);
       }
     }
     return U;
   },
-  klein(U, [art, x, z, zu], nah, frei) {
+  // Wände eines Hauses, wie sie gezeichnet sind: [[ax, az, bx, bz, halbe Dicke, hart]], null = das Rechteck aus der Karte gilt. Das Rechteck reicht
+  // bei verwinkelten Häusern bis auf die Straße, und im Stadttor steckte man fest
+  waende(o, x, z) {
+    if (!this.wG || this.wG.G !== Game.G) this.wG = { G: Game.G, T: new Map() }; const T = this.wG.T, alt = T.get(o); if (alt && alt.y === o.fy) return alt.L; let L = null;
+    if (o.fh && STADT[o.fh] && S3.houseSets) { // Modell nach Fotos: Schnitt 0,7 m über dem Boden
+      if (Math.hypot(o.x - x, o.z - z) > 45 + Math.hypot(o.w, o.d) / 2 || !isFinite(o.fy)) return null;
+      const m = STADT[o.fh](), g = m.body.index ? m.body.toNonIndexed() : m.body, P = g.attributes.position.array, c = Math.cos(o.rot), n = Math.sin(o.rot), S = [], H = (a, b) => { const k = S3.brueckY ? S3.brueckY(a, b) : null; return k !== null ? k : S3.groundH(a, b); };
+      for (let i = 0; i < P.length; i += 9) {
+        const y0 = Math.min(P[i + 1], P[i + 4], P[i + 7]), y1 = Math.max(P[i + 1], P[i + 4], P[i + 7]); if (y1 - y0 < 0.25) continue;
+        const mx = (P[i] + P[i + 3] + P[i + 6]) / 3, mz = (P[i + 2] + P[i + 5] + P[i + 8]) / 3; if (y0 > 12) continue; const h = H(o.x + mx * c - mz * n, o.z + mx * n + mz * c) + 0.7 - o.fy; if (h <= y0 || h >= y1) continue;
+        const Q = []; for (let k = 0; k < 3; k++) { const a = i + k * 3, b = i + (k + 1) % 3 * 3, u = P[a + 1] - h, v = P[b + 1] - h; if (u * v < 0) { const t = u / (u - v); Q.push(P[a] + (P[b] - P[a]) * t, P[a + 2] + (P[b + 2] - P[a + 2]) * t); } }
+        if (Q.length === 4) S.push([o.x + Q[0] * c - Q[1] * n, o.z + Q[0] * n + Q[1] * c, o.x + Q[2] * c - Q[3] * n, o.z + Q[2] * n + Q[3] * c]);
+      }
+      // Sprossen, Steine und Zierleisten stecken in der Wand: nur behalten, was nicht schon von einem längeren Stück abgedeckt ist
+      const l = (s) => Math.hypot(s[2] - s[0], s[3] - s[1]); S.sort((a, b) => l(b) - l(a)); L = []; for (const s of S) { if (!L.some((w) => nahSeg(s[0], s[1], w[0], w[1], w[2], w[3], 0.2) && nahSeg(s[2], s[3], w[0], w[1], w[2], w[3], 0.2))) L.push([...s, 0.05, 1]); }
+      for (const k of ['body', 'roof', 'win']) if (m[k]) m[k].dispose();
+    } else if (o.fo && !o.fh) { L = []; for (const q of o.fo.T) for (const F of q.F) F.Q.forEach((a, i) => { const b = F.Q[(i + 1) % F.Q.length]; if (F.e[i] === 1 || F.e[i] === 2 || !o.fo.T.some((t) => t.F.some((f) => f !== F && f.Q.some((c) => Math.hypot(c[0] - a[0], c[2] - a[2]) < 0.3) && f.Q.some((c) => Math.hypot(c[0] - b[0], c[2] - b[2]) < 0.3)))) L.push([o.x + a[0], o.z + a[2], o.x + b[0], o.z + b[2], 0.05, 1]); }); }
+    T.set(o, { y: o.fy, L }); return L;
+  },
+  klein(U, [art, x, z, zu, ry = 0], nah, frei) {
+    // Bank, Tisch und Haltestelle so, wie sie gezeichnet sind (Strecken im Modell, gedreht wie Klein.an)
+    const form = art === 'bank' ? [[-0.75, -0.05, 0.75, -0.05, 0.2]] : art === 'tisch' ? [[-0.45, 0, 0.45, 0, 0.6]] : art === 'bus' ? [[zu ? 2.4 : 0, 0.3, zu ? 2.41 : 0.01, 0.3, 0.08], ...(zu ? [[-1.8, -1.5, 1.8, -1.5, 0.05], [-1.8, -1.5, -1.8, -0.3, 0.05], [1.8, -1.5, 1.8, -0.3, 0.05]] : [])] : null;
+    if (form) { if (nah(x, z) && frei(x, z)) { const c = Math.cos(ry), n = Math.sin(ry); for (const [a, b, d, e, w] of form) U.lang.push([x + a * c + b * n, z - a * n + b * c, x + d * c + e * n, z - d * n + e * c, w, 1]); } return; }
     if (art !== 'garten') { if (FAHR.fest[art] && nah(x, z) && frei(x, z)) U.rund.push([x, z, FAHR.fest[art], 1]); return; }
     const { a, q } = zu, zug = (P, w, hart) => { for (let i = 0; i < P.length - 1; i++) if (nah(P[i][0], P[i][1], 20)) U.lang.push([...P[i], ...P[i + 1], w, hart]); };
     if (a === 'mauer') { if (q[1] > 0.28) zug(q[2], 0.15, 1); } else if (a === 'hecke') zug(q[3], q[2] * 0.35, 0); else if (a === 'zaun') { if (q[0] > 0.3) zug(q[1], 0.06, 1); } else if (a === 'gelaender') zug(q[0], 0.05, 1); else if (FAHR.fest[a] && nah(x, z)) U.rund.push([x, z, FAHR.fest[a], 1]);
@@ -319,7 +348,7 @@ const Fahrt = {
     if (G.season !== r.season) { Ride.stop(); return; }
     if (!$('#modal').hidden) { this.ton(null); return; }
     if (r.fp !== this.innen && this.fertig()) this.sicht(r);
-    this.sammeln(r.x, r.z);
+    this.sammeln(r.x, r.z); this.um.dicht = this.um.lang.filter((o) => (o[6] === undefined || r.y > o[6] - 1.6) && nahSeg(r.x, r.z, o[0], o[1], o[2], o[3], 5 + r.v * 0.1)); // nur diese prüft jeder Teilschritt
     const [g, heb, tief] = this.untergrund(r); r.grund = g; r.U = FAHR.grund[r.kfz][g]; r.heb += (heb - r.heb) * Math.min(1, dt * 7); r.off = false; r.t += dt;
     if (r.fall <= 0) this.eingabe(r, dt); this.gaeste(r);
     const n = Math.max(1, Math.ceil(dt / 0.0125)); for (let i = 0; i < n && Ride.active; i++) this.schritt(r, dt / n);
@@ -335,7 +364,7 @@ const Fahrt = {
     } else if (!r.luft) {
       const N = 1 / Math.sqrt(1 + r.sl * r.sl + r.sq * r.sq), gN = g * N, grenze = r.stopp ? 0 : 1;
       // Antrieb: unten raus begrenzt die Haftung, oben die Leistung
-      let a = r.rueck ? (u > -K.rueck ? -Math.min(2.4 + g * N * Math.max(0, -r.sl) + U.roll * gN, U.zug * gN) * r.bre : 0) : r.gas * grenze * Math.min(K.P / Math.max(Math.abs(u), 2.2), U.zug * gN); a -= g * r.sl * N;
+      let a = r.rueck ? (u > -K.rueck ? -Math.min(2.4 + g * N * Math.max(0, -r.sl) + U.roll * gN, U.zug * gN) * r.bre : 0) : r.gas * grenze * Math.min(K.P / Math.max(Math.abs(u), 2.2), U.zug * gN, (K.zieh || 9) * g + g * Math.max(0, r.sl) * N); a -= g * r.sl * N;
       let br = U.roll * gN + (U.luft + K.luft) * u * u + (r.gas < 0.1 && !r.rueck ? K.mbr * Math.min(1, Math.abs(u) / 3) : 0) + (r.rueck ? 0 : r.bre * U.brems * gN) + r.hand * U.brems * 0.55 * gN + (r.stopp ? U.brems * gN : 0);
       if (Math.abs(u) < 0.5 && r.gas < 0.05 && !r.rueck) br = Math.max(br, U.zug * 0.85 * gN); // steht: Motor und Fliehkraftkupplung halten am Hang
       const u0 = u; u += a * dt; u = Math.sign(u) * Math.max(0, Math.abs(u) - br * dt); r.aL = (u - u0) / dt;
@@ -367,23 +396,24 @@ const Fahrt = {
     r.fedV += (-150 * r.fed - 15 * r.fedV) * dt; r.fed = clamp(r.fed + r.fedV * dt, -0.13, 0.07); r.wankV += ((-r.aF / g * K.wank - r.wank) * 90 - 11 * r.wankV) * dt; r.wank = clamp(r.wank + r.wankV * dt, -0.2, 0.2); r.nickF += (clamp(r.aL / g, -1, 1) * 0.085 - r.nickF) * Math.min(1, dt * 7);
     r.lean = r.roll;
   },
-  // Aufprall gegen eine Fläche mit Richtung nach außen n
+  // Aufprall gegen eine Fläche mit Richtung nach außen n: Das Fahrzeug bleibt stehen oder gleitet ab. Nur wer mit vollem Tempo frontal dagegen fährt
+  // (FAHR.sturz), stürzt
   prall(r, nx, nz, hart) {
     const vn = r.vx * nx + r.vz * nz; if (vn >= 0) return; const s = -vn;
-    if (hart && s > 9 && r.fall <= 0) { r.vx -= nx * vn * 1.2; r.vz -= nz * vn * 1.2; r.seite = Math.sign(r.vx * Math.sin(r.h) - r.vz * Math.cos(r.h)) || 1; this.stuerzen(r, 'Autsch – das war ein Aufprall!'); return; }
-    const f = hart ? 1.12 : 0.85; r.vx -= nx * vn * f; r.vz -= nz * vn * f; const reib = Math.exp(-Math.min(0.6, s * 0.05)); r.vx *= reib; r.vz *= reib; if (s > 1.5) { this.knall(Math.min(1, s / 9)); r.fedV -= s * 0.05; r.wankV += s * 0.15 * (Math.random() - 0.5); }
+    if (hart && s > FAHR.sturz && r.fall <= 0) { r.vx -= nx * vn * 1.2; r.vz -= nz * vn * 1.2; r.seite = Math.sign(r.vx * Math.sin(r.h) - r.vz * Math.cos(r.h)) || 1; this.stuerzen(r, 'Autsch – das war ein Aufprall!'); return; }
+    const f = hart ? 1.12 : 0.85; r.vx -= nx * vn * f; r.vz -= nz * vn * f; const reib = Math.exp(-Math.min(0.6, s * 0.05)); r.vx *= reib; r.vz *= reib; if (s > 1.5) { const q = Math.min(s, 11); this.knall(Math.min(1, s / 9)); r.fedV -= q * 0.05; r.wankV += q * 0.15 * (Math.random() - 0.5); if (s > 6) this.wolke(r, 6 + s); }
   },
   anstoss(r) {
     const K = FAHR[r.kfz], U = this.um, R = K.breit, c = Math.cos(r.h), n = Math.sin(r.h), rein = (dx, dz, t, hart, arm) => { r.x += dx * t; r.z += dz * t; const q = (c * dz - n * dx) * arm, vn = r.vx * dx + r.vz * dz; if (vn < -0.5) r.gier += clamp(q * -vn * 0.06, -0.25, 0.25); this.prall(r, dx, dz, hart); };
-    for (const arm of K.lang) {
+    for (const arm of K.stoss) { // Kreise an Bug und Heck, die genau so weit reichen wie das Modell
       const px = () => r.x + c * arm, pz = () => r.z + n * arm;
       for (const o of U.eck) {
-        const a = Math.cos(o.rot), b = Math.sin(o.rot), dx = px() - o.x, dz = pz() - o.z, lx = dx * a + dz * b, lz = -dx * b + dz * a, ex = Math.abs(lx) - o.w / 2, ez = Math.abs(lz) - o.d / 2; if (ex > R || ez > R) continue;
-        let nx, nz, t; if (ex > 0 && ez > 0) { const d = Math.hypot(ex, ez); if (d > R) continue; nx = Math.sign(lx) * ex / d; nz = Math.sign(lz) * ez / d; t = R - d; } else if (ex > ez) { nx = Math.sign(lx) || 1; nz = 0; t = R - ex; } else { nx = 0; nz = Math.sign(lz) || 1; t = R - ez; }
+        const a = Math.cos(o.rot), b = Math.sin(o.rot), dx = px() - o.x, dz = pz() - o.z, lx = dx * a + dz * b, lz = -dx * b + dz * a, ex = Math.abs(lx) - o.w / 2, ez = Math.abs(lz) - o.d / 2, m = R + (o.k || 0); if (ex > m || ez > m) continue;
+        let nx, nz, t; if (ex > 0 && ez > 0) { const d = Math.hypot(ex, ez); if (d > m) continue; nx = Math.sign(lx) * ex / d; nz = Math.sign(lz) * ez / d; t = m - d; } else if (ex > ez) { nx = Math.sign(lx) || 1; nz = 0; t = m - ex; } else { nx = 0; nz = Math.sign(lz) || 1; t = m - ez; }
         rein(nx * a - nz * b, nx * b + nz * a, Math.min(t, 0.6), o.hart, arm);
       }
       for (const o of U.rund) { const dx = px() - o[0], dz = pz() - o[1], d = Math.hypot(dx, dz), m = R + o[2]; if (d < m && d > 1e-4) rein(dx / d, dz / d, m - d, o[3], arm); }
-      for (const o of U.lang) { const [d, t] = distSeg(px(), pz(), o[0], o[1], o[2], o[3]), m = R + o[4]; if (d >= m) continue; const qx = px() - lerp(o[0], o[2], t), qz = pz() - lerp(o[1], o[3], t), l = Math.hypot(qx, qz) || 1; rein(qx / l, qz / l, m - d, o[5], arm); }
+      for (const o of U.dicht || U.lang) { const [d, t] = distSeg(px(), pz(), o[0], o[1], o[2], o[3]), m = R + o[4]; if (d >= m) continue; const qx = px() - lerp(o[0], o[2], t), qz = pz() - lerp(o[1], o[3], t), l = Math.hypot(qx, qz) || 1; rein(qx / l, qz / l, m - d, o[5], arm); }
       for (const a of S3.cars || []) if (a.wx !== undefined) { const dx = px() - a.wx, dz = pz() - a.wz, d = Math.hypot(dx, dz); if (d < R + 1.3 && d > 1e-4) rein(dx / d, dz / d, R + 1.3 - d, 1, arm); }
     }
     for (const o of U.busch) if (Math.hypot(r.x - o[0], r.z - o[1]) < o[2] + 0.4) { const k = Math.max(0, 1 - 0.03 * Math.min(1, r.v / 4)); r.vx *= k; r.vz *= k; }
@@ -412,11 +442,19 @@ const Fahrt = {
     this.lage(k.grp, r.x, r.y + Math.abs(Math.sin(um)) * 0.35, r.z, r.h, r.nick, r.roll + um);
     k.auf.position.y = r.fed; k.auf.rotation.set(-r.nickF, 0, r.wank);
     const e = r.steer; k.lenker.rotation.set(0, -e * F.lenkW, 0);
-    r.rad += r.u * dt / (F.r || 0.3) / FAHR.s; r.dreh = r.hand && Math.abs(r.u) > 1 ? 0 : r.u;
+    this.person(r, dt); r.rad += r.u * dt / (F.r || 0.3) / FAHR.s; r.dreh = r.hand && Math.abs(r.u) > 1 ? 0 : r.u;
     for (const q of k.raeder) { q.halt.rotation.y = (q.s < 0 ? Math.PI : 0) + (q.vorn ? -e * 0.5 : 0); q.n.rotation.x = q.s * (q.vorn || !r.hand ? r.rad : 0); q.halt.position.y = F.r + (q.vorn ? 1 : -1) * r.verw * 0.12 * (q.s > 0 ? -1 : 1); }
     k.ski.forEach((n, i) => { n.rotation.y = -e * 0.42; n.position.y = (i ? 1 : -1) * r.verw * 0.2; });
     if (k.raupe.length) { const p = ((r.rad * 0.3 / F.teilung) % 1 + 1) % 1, i = Math.floor(p * 4); k.raupe.forEach((n, j) => { n.visible = j === 3 - i; }); }
     const now = performance.now(); if (now - this.tafelZeit > 140) { this.tafelZeit = now; this.tafel(r); }
+  },
+  // Haltung: in die Kurve lehnen, beim Bremsen und Beschleunigen gegenhalten, mit dem Kopf in die Kurve schauen; Arme vom Rumpf zum Lenker
+  person(r, dt) {
+    const k = this.k, g = k.gelenk, h = k.halt, v = Math.min(1, Math.abs(r.u) / 9), s = Math.min(1, dt * 7), A = this.pv || (this.pv = [new THREE.Vector3(), new THREE.Vector3()]);
+    h.e += (r.steer * (0.25 + 0.75 * v) - h.e) * s; h.n += (clamp((r.aL || 0) / 9.8, -1, 1) * 0.16 + 0.1 * Math.min(1, Math.abs(r.u) / 24) + (r.luft ? 0.1 : 0) - h.n) * Math.min(1, dt * 5); h.f += ((r.fedV || 0) * 0.05 - h.f) * Math.min(1, dt * 12);
+    k.fahrer.rotation.set(h.n + clamp(h.f, -0.06, 0.06), -h.e * 0.1, h.e * (r.kfz === 'quad' ? 0.24 : 0.19)); k.fahrer.position.x = g.huefte[0] - h.e * 0.035;
+    k.kopf.rotation.set(-h.n * 0.8 - clamp(h.f, -0.06, 0.06), (r.rueck ? 0.9 : 0) - h.e * 0.42, -h.e * 0.14, 'YXZ'); k.fahrer.updateMatrix(); k.lenker.updateMatrix();
+    for (const i of [0, 1]) { const q = i ? -1 : 1; fzArm(A[0].set(g.schulter[0] * q, g.schulter[1], g.schulter[2]).applyMatrix4(k.fahrer.matrix), A[1].set(g.hand[0] * q, g.hand[1], g.hand[2]).applyMatrix4(k.lenker.matrix), q, k.ober[i], k.unter[i]); }
   },
   tafel(r) {
     const c = this.k.cv, g = c.getContext('2d'), v = Math.round(Math.abs(r.u) * 3.6), rp = clamp((r.rpm || 0) / 9000, 0, 1); g.fillStyle = '#0a1016'; g.fillRect(0, 0, 256, 128); g.textBaseline = 'middle';

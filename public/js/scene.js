@@ -500,7 +500,7 @@ const S3 = {
       this.buildTrees();
       this.warten();
     }
-    this.syncSplatRes();
+    this.syncSplatRes(); Land.stufeZeigen();
   },
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -2462,6 +2462,7 @@ const S3 = {
       const i0 = Math.max(0, Math.floor((x - 8) / tg.CS)), i1 = Math.min(tg.cn - 1, Math.floor((x + 8) / tg.CS)), j0 = Math.max(0, Math.floor((z - 8) / tg.CS)), j1 = Math.min(tg.cn - 1, Math.floor((z + 8) / tg.CS));
       for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) for (const t of tg.cells[j * tg.cn + ii]) if (!G.treeAlive[t] && Math.hypot(G.trees[t * 4] - x, G.trees[t * 4 + 1] - z) < 8) return false;
       if (inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.onTrack(CURMAP, x, z, 2) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) return false;
+      if (CURMAP && Maps.aufAsphalt(CURMAP, x, z)) return false;
       // direkt vor einer Felswand stünde der Baum in der Wand (wie genTreesReal)
       if (CURMAP && CURMAP.fels && (felsSteil(x, z) > FELS_KAHL || waldFrei(CURMAP.id, x, z))) return false;
       if (Cl) { const sd = Maps.cliffSide(Cl, x, z); if (sd >= 0 && sd < 7 && cliffAdd(x, z, true) > 3) return false; }
@@ -2518,7 +2519,7 @@ const S3 = {
         // Waldsaum (Sommer): Laubbüsche, wo der Wald ausdünnt, unterhalb der Latschen
         if (kind < 0 && !winter && hh < 0.5) { const dd = denAt(x, z); if (dd > 38 && dd < 85 && (TL < -1e8 || y < TL - 100) && tslope(G, x, z) < 0.8) kind = K_SHRUB; }
         if (kind < 0) continue;
-        if (blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK)) || inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) continue;
+        if (blocked.has(Math.floor(z / BK) * 8192 + Math.floor(x / BK)) || inLake(x, z, 4) || (CURMAP ? Maps.onRoad(CURMAP, x, z, 3) || Maps.onTrack(CURMAP, x, z, 1.5) || Maps.aufAsphalt(CURMAP, x, z) || Maps.maskAt(CURMAP, CURMAP.built, x, z) : inVillage(x, z))) continue;
         if (G.buildings.some((b) => Math.hypot(b.x - x, b.z - z) < 30) || G.lifts.some((l) => l.a && (distSeg(x, z, l.a.x, l.a.z, l.b.x, l.b.z)[0] < 12 || Math.hypot(l.a.x - x, l.a.z - z) < 30 || Math.hypot(l.b.x - x, l.b.z - z) < 30))) continue;
         e.set(hh * 3, hash01(ch.bi, gi, 24) * 6.283, 0); q.setFromEuler(e);
         if (kind === K_BUSH) { // Latschen: dichte Gruppe aus drei Büschen (einzelne wirken aus der Ferne wie Punkte)
@@ -3405,19 +3406,21 @@ const S3 = {
   // den Boden). Ändert sich dort das Gelände, werden die Netze ihrer Gruppe neu gebaut. Das Fernmodell steht immer bereit.
   seatHouses() {
     if (!this.houseSets || !this.terrainGeo) return;
+    let steg = false; // ein Steg steht anders: seine Rampen neu (bruecken)
     for (const s of this.houseSets) {
       let neu = !s.far;
       for (const d of s.items) {
         const ux = Math.cos(d.rot), uz = Math.sin(d.rot); let y = -Infinity;
         for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) { const a = i * d.w / 4, b = k * d.d / 4; y = Math.max(y, this.surfH(d.x + ux * a - uz * b, d.z + uz * a + ux * b)); }
         if (d.y0 && y < d.y0 + (HANGHAUS.has(d.fh) ? 14 : d.fh.startsWith('wild') ? 9 : 2.5)) y = d.y0; // Burggraben: außen liegt der Boden viel höher; feste Nullhöhe (Kloster, Burg), außer das Gelände wurde dort hoch aufgeschüttet
-        if (!(Math.abs(y - d.fy) < 0.02)) { d.fy = y; neu = true; }
+        if (!(Math.abs(y - d.fy) < 0.02)) { d.fy = y; neu = true; if (d.fh.startsWith('steg_')) steg = true; }
       }
       if (!neu) continue;
       this.houseDrop(s, 'far'); this.houseDrop(s, 'near'); s.job = null;
       s.far = this.houseMeshes(s.items.map((d) => [d, fridFern(d.fh)]));
       this.castersDirty = true;
     }
+    if (steg && this.brueckL) this.bruecken();
   },
   houseDrop(s, k) { if (s[k]) { this.drop(s[k]); s[k] = null; this.castersDirty = true; this.nightList = null; } },
   // Modelle einer Gruppe zu je einem Netz pro Material zusammenführen; Lichtpunkte bleiben eigene Objekte

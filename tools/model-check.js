@@ -30,7 +30,7 @@ const LIMITS = {
   station3S: 5000, // makeStation3S (Tal mit Anbau und Anstellgitter, Berg mit Stütze)
   baumFuell: 60, baumOrt: 2000,        // makeTreeFill je Art und Jahreszeit (Füllbäume im dichten Wald, bis zu einigen Hunderttausend Stück)
   hausEcht: 5000, hausGross: 8000, hausFern: 360, // STADT (Häuser nach Fotos in Fridingen und Mühlheim, je eines) und ihre Fernmodelle; hausGross: Hinteres Schloss, Pilgerheim
-  fahrzeugFest: 11000, fahrzeugTeil: 6500,  // makeSkidoo, makeQuad (fahren.js): das eine gefahrene Fahrzeug, geparkt höchstens eines je Garage
+  fahrzeugFest: 11000, fahrzeugTeil: 6500, fahrzeugPerson: 8000,  // makeSkidoo, makeQuad (fahren.js): das eine gefahrene Fahrzeug, geparkt höchstens eines je Garage
   autoNah: 6000, autoMittel: 2200, autoFern: 700, // makeAuto je Stufe (geparkte Autos: höchstens 24 nah, 140 mittel, 300 fern; Verkehr: 60 mittel)
   busch: 40,            // makeShrub (Laubbusch am Waldsaum und Ufer)
 };
@@ -196,7 +196,7 @@ const harness = `
   for (const w of [false, true]) check('Ortsbaum' + (w ? ' Winter' : ' Sommer'), [makeTreeOrt(w)], 'baumOrt', false);
   for (const id in STADT) { const m = STADT[id](), f = fridFern(id); check('Haus ' + id, [m.body, m.roof, m.win], ['hinteres_m', 'pilger_o', 'knopf_f'].includes(id) ? 'hausGross' : 'hausEcht', false); check('Haus ' + id + ' fern', [f.body, f.roof, f.win], 'hausFern', false); }
   for (const a of AUTO_ARTEN) [0, 1, 2].forEach((s) => { const m = makeAuto(a, s); check('Auto ' + a + [' nah', ' mittel', ' fern'][s], [m.lack, m.rest], ['autoNah', 'autoMittel', 'autoFern'][s], false); });
-  for (const [n, f] of [['Skidoo', makeSkidoo], ['Quad', makeQuad]]) { const m = f(); for (const k in m) [].concat(m[k]).forEach((g, i) => { if (g) check(n + ' ' + k + (Array.isArray(m[k]) ? ' ' + i : ''), [g], k === 'fest' ? 'fahrzeugFest' : 'fahrzeugTeil', k === 'fest'); }); }
+  for (const [n, f] of [['Skidoo', makeSkidoo], ['Quad', makeQuad]]) { const m = f(); for (const k in m) [].concat(m[k]).forEach((g, i) => { if (g) check(n + ' ' + k + (Array.isArray(m[k]) ? ' ' + i : ''), [g], k === 'fest' ? 'fahrzeugFest' : k === 'beine' ? 'fahrzeugPerson' : 'fahrzeugTeil', k === 'fest'); }); }
   check('Laubbusch', [makeShrub()], 'busch', false);
   check('Heli', [makeHeli()], 'heli'); check('Rodel', [makeSled()], 'rodel'); check('Sommerrodel', [makeCoaster()], 'sommerrodel'); check('Pistenraupe', [makeCat()], 'pistenraupe');
   // GB.merge mit einer Vorlage, deren Ecken geteilt sind (S3.teilen setzt einen Index, sobald sie auch als Instanz dient): muss dasselbe

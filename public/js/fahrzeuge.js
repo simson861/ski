@@ -2,7 +2,8 @@
 // Fahrzeuge zum Selberfahren: Skidoo (Winter) und Quad (Sommer). Nur Modelle, ohne Szene und DOM; gefahren wird in fahren.js.
 // Maße in Metern nach üblichen Arbeitsfahrzeugen dieser Art, ohne Marken und Schriftzüge. Vorn ist +z, oben y, Boden y = 0, links +x.
 // makeSkidoo/makeQuad geben Teile zurück: fest (Aufbau), glas (Scheibe), lenker (dreht um FZ[art].lenk), rad/ski (je Seite eines,
-// um seine Aufhängung), raupe (Stollen in vier Stellungen), arme (Hände am Lenker, drehen mit), fahrer (Körper für die Außensicht)
+// um seine Aufhängung), raupe (Stollen in vier Stellungen) und die Person (fzPerson): arme (Hände am Lenker, drehen mit), fahrer (Oberkörper um die
+// Hüfte), kopf (um den Hals), beine, oberarm und unterarm (je einmal für beide Seiten). fahren.js stellt sie je Bild (Fahrt.person)
 
 const FZ = {
   skidoo: { lenk: [0, 1.06, 0.2], lenkW: 0.5, auge: [0, 1.58, -0.56], anzeige: [0, 1.198, 0.372, 0.2, 0.1, -0.85], licht: [[0.17, 0.84, 1.08], [-0.17, 0.84, 1.08]],
@@ -51,43 +52,172 @@ function fzLenker(B, w, hoch, zurueck) {
     B.rbox(0.014, 0.014, 0.012, ...at(-0.14, 0.012, -0.026), v > 0 ? 0xc22a1c : 0xd8a020, 0.003); B.rbox(0.014, 0.014, 0.012, ...at(-0.08, 0.008, -0.026), 0x5d6268, 0.003);
   });
 }
-// Hände in Handschuhen und Unterarme am Lenker (Ich-Sicht und Außensicht); ell: Ellbogen gegenüber dem Griff
-function fzArme(w, hoch, zurueck, jacke, ell) {
-  const B = new GB(), HS = 0x1b1d21, HG = 0x2c3036;
+// ---------- Person ----------
+// Weicher Schlauch mit wechselndem Querschnitt: st = Stützstellen [x, y, z, halbe Breite, halbe Tiefe], dazwischen ein Linienzug. o.ts: Lage der
+// Ringe (0…1), o.seg: Punkte je Ring, o.falte(t, w): Aufmaß in m, o.farbe(t, w) = [Farbe, Oberfläche], o.eck: 2 = Ellipse, größer = kantiger,
+// o.ref: Richtung der Breite. Winkel w: 0 = vorn (Breite × Achse), π/2 = auf der Seite von ref. Beide Enden sind rund geschlossen
+function fzForm(B, st, o = {}) {
+  const C = (k) => new THREE.CatmullRomCurve3(st.map((p) => new THREE.Vector3(p[k], p[k + 1] ?? 0, p[k + 2] ?? 0)), false, 'catmullrom', 0.5), K = C(0), R = C(3), m = o.seg || 14, ref = new THREE.Vector3(...(o.ref || [1, 0, 0])), ex = 2 / (o.eck || 2);
+  let ts = o.ts || 12; if (!Array.isArray(ts)) ts = Array.from({ length: ts + 1 }, (_, i) => i / ts); const ring = [], po = (c) => Math.sign(c) * Math.abs(c) ** ex;
+  const rund = o.rund ?? 0.6, enden = [[0, 0.05], [0, 0.55], [0, 0.88]], alle = [...enden.map(([t, f]) => [t, f, -1]), ...ts.map((t) => [t, 1, 0]), ...enden.slice().reverse().map(([, f]) => [1, f, 1])];
+  for (const [t, f, e] of alle) {
+    const p = K.getPoint(t), q = R.getPoint(t), T = K.getTangent(t).normalize(), X = ref.clone().addScaledVector(T, -ref.dot(T)).normalize(), Z = new THREE.Vector3().crossVectors(X, T), r = [];
+    if (e) p.addScaledVector(T, e * Math.sqrt(1 - f * f) * Math.min(q.x, q.y) * rund);
+    for (let j = 0; j < m; j++) { const w = 2 * Math.PI * j / m, d = o.falte && !e ? o.falte(t, w) : 0; r.push(p.clone().addScaledVector(X, po(Math.sin(w)) * (q.x * f + d)).addScaledVector(Z, po(Math.cos(w)) * (q.y * f + d))); }
+    ring.push({ t, r });
+  }
+  const n = ring.length, N = ring.map(({ r }, i) => r.map((_, j) => { const a = ring[Math.min(n - 1, i + 1)].r[j].clone().sub(ring[Math.max(0, i - 1)].r[j]), b = r[(j + 1) % m].clone().sub(r[(j + m - 1) % m]); return b.cross(a).normalize(); })), F = new Map();
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < m; j++) {
+    const [f, mt] = o.farbe((ring[i].t + ring[i + 1].t) / 2, 2 * Math.PI * (j + 0.5) / m), k = f + '|' + (mt || 0), L = F.get(k) || F.set(k, { f, mt: mt || 0, p: [], n: [] }).get(k), E = [[i, j], [i, (j + 1) % m], [i + 1, (j + 1) % m], [i + 1, j]];
+    for (const D of [[0, 1, 2], [0, 2, 3]]) {
+      const V = D.map((d) => ring[E[d][0]].r[E[d][1]]), W = D.map((d) => N[E[d][0]][E[d][1]]), g = V[1].clone().sub(V[0]).cross(V[2].clone().sub(V[0])); if (g.lengthSq() < 1e-16) continue;
+      const u = g.dot(W[0]) + g.dot(W[1]) + g.dot(W[2]) < 0 ? [0, 2, 1] : [0, 1, 2]; for (const d of u) { L.p.push(V[d].x, V[d].y, V[d].z); L.n.push(W[d].x, W[d].y, W[d].z); }
+    }
+  }
+  for (const { f, mt, p, n: q } of F.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q, 3)); g.setIndex([...Array(p.length / 3).keys()]); B.mt(mt).round(g, f); }
+  B.mt(0);
+}
+// Falten im Stoff: Wellen quer zur Achse um die Stelle t0 (Breite b), am Winkel w0 am stärksten
+const fzFalte = (t, w, t0, b, h, w0 = 0, k = 46, v = 1.4) => h * Math.exp(-(((t - t0) / b) ** 2)) * (0.55 + 0.45 * Math.cos(w - w0)) * Math.sin(t * k + Math.cos(w - w0) * v);
+// Ringe: gleichmäßig verteilt, dazu genaue Ränder für Streifen
+const fzRinge = (n, ...x) => [...new Set([...Array.from({ length: n + 1 }, (_, i) => i / n), ...x])].sort((a, b) => a - b).filter((t, i, L) => !i || t - L[i - 1] > 0.004);
+
+// Maße der Person: Oberarm und Unterarm (bis zum Handgelenk); je Fahrzeug: sitz [y, z], Knie, Fuß (links), Farben
+const FZ_ARM = [0.3, 0.27];
+const FZ_MENSCH = {
+  skidoo: { sitz: [0.9, -0.42], knie: [0.3, 0.97, -0.06], fuss: [0.365, 0.37, -0.1], griff: [0.4, 0.13, 0.12], jacke: 0xd9482a, hose: 0x24272d, akzent: 0xf2b632, pack: true },
+  quad: { sitz: [0.86, -0.36], knie: [0.29, 0.95, 0.08], fuss: [0.4, 0.315, 0.12], griff: [0.42, 0.14, 0.13], jacke: 0x2f5f7a, hose: 0x2b2e33, akzent: 0xe0612c, pack: false },
+};
+// Gelenke in Modellkoordinaten: Hüfte (Drehpunkt des Oberkörpers), Schulter und Hals darüber, Handgelenk gegenüber der Lenkachse
+function fzGelenke(art) {
+  const q = FZ_MENSCH[art], [y, z] = q.sitz, [w, h, zu] = q.griff;
+  return { huefte: [0, y + 0.05, z], schulter: [0.188, 0.44, 0.115], hals: [0, 0.548, 0.155], hand: [w * 0.83 + 0.012, h + 0.02, -zu * 0.82 - 0.085] };
+}
+// Hände in Handschuhen am Lenker (beide Ansichten), Nullpunkt = Lenkachse
+function fzHaende(art) {
+  const B = new GB(), q = FZ_MENSCH[art], [w, hoch, zurueck] = q.griff, HS = 0x1b1d21, HG = 0x30343a, h = fzGelenke(art).hand;
   fzPaar((v) => {
-    const g = [w * 0.83 * v, hoch + 0.006, -zurueck * 0.82], e = [g[0] + ell[0] * v, g[1] + ell[1], g[2] + ell[2]], t = (k, x = 0, y = 0, z = 0) => [lerp(g[0], e[0], k) + x * v, lerp(g[1], e[1], k) + y, lerp(g[2], e[2], k) + z];
-    // Handrücken, vier Finger um den Griff, Daumen nach innen
-    B.mt(MT.POLSTER); B.sphere(0.052, g[0] + 0.004 * v, g[1] + 0.03, g[2] - 0.022, HS, 0.72, 12); B.mt(0);
-    for (let k = 0; k < 4; k++) { const x = g[0] + (k - 1.5) * 0.023; B.tube([[x, g[1] + 0.046, g[2] - 0.012], [x, g[1] + 0.04, g[2] + 0.026], [x, g[1] + 0.01, g[2] + 0.037], [x, g[1] - 0.018, g[2] + 0.024]], 0.0115, k % 2 ? HG : HS, 6); }
-    B.tube([[g[0] - 0.03 * v, g[1] + 0.03, g[2] - 0.03], [g[0] - 0.062 * v, g[1] + 0.008, g[2] - 0.016], [g[0] - 0.07 * v, g[1] - 0.012, g[2] + 0.008]], 0.013, HS, 7);
-    B.rbox(0.07, 0.014, 0.04, g[0], g[1] + 0.058, g[2] - 0.012, HG, 0.006); // Knöchelschutz
-    // Stulpe und Ärmel
-    const rohr = (a, b, ra, rb, f) => { const p = t(a, 0, 0.022, -0.02), q = t(b, 0, 0.022, -0.02), A = new THREE.Vector3(...p), E = new THREE.Vector3(...q), D = E.clone().sub(A), L = D.length(); B.round(new THREE.CylinderGeometry(rb, ra, L, 12, 1, false), f, new THREE.Matrix4().compose(A.add(E).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.normalize()), new THREE.Vector3(1, 1, 1))); };
-    rohr(0.1, 0.3, 0.04, 0.05, HS); rohr(0.27, 0.31, 0.052, 0.053, 0xd9dde1); rohr(0.3, 1, 0.048, 0.064, jacke); rohr(0.5, 0.56, 0.0575, 0.0585, 0xe9edf0);
+    const g = [w * 0.83 * v, hoch + 0.004, -zurueck * 0.82], P = (x, y, z) => [g[0] + x * v, g[1] + y, g[2] + z];
+    // Handrücken vom Handgelenk zu den Knöcheln, mit Schutz und Naht in der Farbe der Jacke
+    fzForm(B, [[...P(0.014, 0.014, -0.1), 0.031, 0.024], [...P(0.008, 0.03, -0.06), 0.043, 0.025], [...P(0, 0.04, -0.018), 0.049, 0.023], [...P(-0.002, 0.034, 0.014), 0.046, 0.019]], { ts: 7, seg: 12, eck: 2.6, farbe: () => [HS, 0] });
+    B.rbox(0.072, 0.014, 0.034, ...P(-0.001, 0.061, -0.018), HG, 0.006, 0, -0.1); B.rbox(0.05, 0.012, 0.03, ...P(0.005, 0.054, -0.055), q.jacke, 0.005, 0, -0.35);
+    // vier Finger in drei Gliedern um den Griff, Daumen von unten
+    for (let k = 0; k < 4; k++) { const x = (k - 1.5) * 0.0235, l = [0.94, 1.02, 1, 0.9][k], F = [[x, 0.04, 0.008], [x, 0.036 * l, 0.032 * l], [x, 0.008, 0.041 * l], [x, -0.02 * l, 0.028], [x, -0.026, 0.008]]; B.tube(fzBogen(F.map((p) => P(...p)), 2), 0.0118, HS, 7); B.rbox(0.017, 0.017, 0.009, ...P(x, 0.03 * l, 0.043 * l), HG, 0.004, 0, 0.7); }
+    B.tube(fzBogen([P(-0.032, 0.022, -0.045), P(-0.056, 0.006, -0.03), P(-0.06, -0.016, -0.008), P(-0.046, -0.026, 0.012)], 2), 0.0135, HS, 7);
+    // Stulpe mit Klettband
+    fzForm(B, [[h[0] * v + 0.01 * v, h[1] - 0.006, h[2] - 0.055, 0.05, 0.045], [h[0] * v + 0.004 * v, h[1], h[2] - 0.01, 0.042, 0.036], [h[0] * v, h[1] + 0.004, h[2] + 0.02, 0.034, 0.028]], { ts: [0, 0.2, 0.45, 0.7, 1], seg: 12, rund: 0.2, farbe: (t) => [t > 0.45 && t < 0.7 ? HG : HS, 0] });
   });
   return B.build();
 }
-// Fahrer für die Außensicht: sitzt auf Höhe sy bei z = sz, Füße bei fuss, Oberarme bis zum Ellbogen der Arme (aus fzArme, in Modellkoordinaten)
-function fzFahrer(sy, sz, fuss, ell, jacke, hose) {
-  const B = new GB(), HE = 0xf1f3f4, SW = 0x191b1f, glied = (a, b, ra, rb, f) => { const A = new THREE.Vector3(...a), E = new THREE.Vector3(...b), D = E.clone().sub(A), L = D.length(); B.round(new THREE.CylinderGeometry(rb, ra, L, 10, 1, true), f, new THREE.Matrix4().compose(A.clone().add(E).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.normalize()), new THREE.Vector3(1, 1, 1))); for (const [p, r] of [[a, ra], [b, rb]]) B.round(new THREE.SphereGeometry(r, 10, 8), f, B.mat(...p)); };
-  const H = [0, sy + 0.1, sz], S = [0, sy + 0.53, sz + 0.14];
-  // Rumpf als gewölbte Haut: Hüfte, Taille, Brust, Schultern, Hals
-  const ri = (y, z, a, b) => Array.from({ length: 9 }, (_, j) => { const w = Math.PI * j / 8; return [Math.sin(w) * a, y, z + Math.cos(w) * b]; });
-  const M = [[H[1] - 0.06, sz, 0.17, 0.14], [H[1] + 0.1, sz + 0.02, 0.165, 0.13], [H[1] + 0.28, sz + 0.07, 0.19, 0.14], [S[1] - 0.06, S[2] - 0.02, 0.215, 0.13], [S[1] + 0.04, S[2], 0.15, 0.1], [S[1] + 0.1, S[2] + 0.02, 0.075, 0.07]];
-  fzHaut(B, M.map((q) => ri(...q)), (j) => [j === 3 || j === 4 ? SW : jacke, 0], (i) => [0, M[i][0], M[i][1]]);
-  for (const y of [0.24, 0.36]) fzHaut(B, [0, 0.03].map((d) => ri(H[1] + y + d, sz + 0.055 + (y + d) * 0.07, 0.193 + (y - 0.24) * 0.12, 0.147)), () => [0xe9edf0, 0], () => [0, H[1] + y, sz + 0.06]); // Reflexstreifen
-  fzPaar((v) => {
-    glied([0.2 * v, S[1] - 0.01, S[2]], [ell[0] * v, ell[1], ell[2]], 0.07, 0.06, jacke);
-    const knie = [(0.27 + 0.02) * v, sy + 0.1, sz + 0.44], fu = [fuss[0] * v, fuss[1] + 0.13, fuss[2] - 0.06];
-    glied([0.1 * v, sy + 0.07, sz + 0.02], knie, 0.1, 0.075, hose); glied(knie, fu, 0.072, 0.058, hose);
-    B.rbox(0.1, 0.1, 0.29, fuss[0] * v, fuss[1], fuss[2], SW, 0.03); glied([fuss[0] * v, fuss[1] + 0.09, fuss[2] - 0.07], [fuss[0] * v, fuss[1] + 0.26, fuss[2] - 0.05], 0.062, 0.066, SW);
-  });
-  // Helm mit Schirm und Brille
-  const K = [0, S[1] + 0.24, S[2] + 0.05]; B.round(new THREE.SphereGeometry(0.145, 18, 14), HE, B.mat(...K, 0, 0, 0, 0.94, 1.04, 1.1)); B.rbox(0.16, 0.1, 0.12, 0, K[1] - 0.14, K[2] + 0.12, HE, 0.035);
-  B.mt(MT.AUTOGLAS).round(new THREE.SphereGeometry(0.138, 16, 6, Math.PI * 0.14, Math.PI * 0.72, Math.PI * 0.36, Math.PI * 0.2), 0x201a14, B.mat(K[0], K[1], K[2] + 0.014, 0, 0, 0, 1, 1.04, 1.12)).mt(0);
-  B.rbox(0.19, 0.018, 0.12, 0, K[1] + 0.08, K[2] + 0.17, SW, 0.008, 0, 0.12); fzPaar((v) => B.rbox(0.012, 0.03, 0.2, 0.135 * v, K[1] + 0.01, K[2], SW, 0.005));
+// Arm in zwei Teilen, je vom oberen Gelenk bei 0 nach +y; +z zeigt zur Außenseite des Ellbogens. Ein Modell für beide Seiten
+function fzOberarm(art) {
+  const B = new GB(), q = FZ_MENSCH[art], SW = 0x23262c, L = FZ_ARM[0];
+  fzForm(B, [[0, -0.01, 0, 0.078, 0.082], [0, L * 0.25, 0.004, 0.073, 0.076], [0, L * 0.6, 0.004, 0.064, 0.066], [0, L * 0.86, 0.002, 0.06, 0.062], [0, L + 0.01, 0, 0.058, 0.06]], { ts: fzRinge(18, 0.56, 0.64), seg: 16, ref: [1, 0, 0],
+    falte: (t, w) => fzFalte(t, w, 0.9, 0.16, 0.006, 0, 62) + fzFalte(t, w, 0.35, 0.3, 0.0025, 2.2, 30),
+    farbe: (t, w) => (t > 0.56 && t < 0.64 ? [0xe4e8ea, 0] : t > 0.64 || Math.cos(w - Math.PI) > 0.72 && t > 0.12 ? [SW, 0] : [q.jacke, 0]) });
   return B.build();
 }
+function fzUnterarm(art) {
+  const B = new GB(), q = FZ_MENSCH[art], SW = 0x23262c, L = FZ_ARM[1];
+  fzForm(B, [[0, -0.008, 0, 0.058, 0.061], [0, L * 0.22, 0.004, 0.061, 0.062], [0, L * 0.6, 0.002, 0.052, 0.053], [0, L * 0.86, 0, 0.045, 0.046], [0, L - 0.012, 0, 0.041, 0.042]], { ts: fzRinge(16, 0.7, 0.78, 0.93), seg: 16,
+    falte: (t, w) => fzFalte(t, w, 0.06, 0.15, 0.0055, 0, 58) + fzFalte(t, w, 0.82, 0.1, 0.0025, 1, 70) + (t > 0.93 ? 0.004 : 0),
+    farbe: (t, w) => (t > 0.7 && t < 0.78 ? [0xe4e8ea, 0] : t > 0.93 || t < 0.2 ? [SW, 0] : [q.jacke, 0]) });
+  // Ellbogenschutz
+  B.add(new THREE.SphereGeometry(0.043, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), 0x3a3e45, new THREE.Matrix4().makeTranslation(0, 0.014, -0.033).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
+  return B.build();
+}
+// Oberkörper, Nullpunkt = Hüfte: Jacke mit Kragen, Reißverschluss, Taschen und Reflexstreifen, beim Skidoo ein Rucksack
+function fzRumpf(art) {
+  const B = new GB(), q = FZ_MENSCH[art], SW = 0x23262c, RE = 0xe4e8ea, HG = 0x3a3e45;
+  const St = [[0, -0.06, -0.012, 0.182, 0.152], [0, 0.05, -0.006, 0.176, 0.145], [0, 0.16, 0.012, 0.168, 0.136], [0, 0.29, 0.047, 0.187, 0.143], [0, 0.4, 0.09, 0.2, 0.138], [0, 0.475, 0.122, 0.168, 0.116], [0, 0.53, 0.142, 0.098, 0.088], [0, 0.57, 0.155, 0.077, 0.08]];
+  fzForm(B, St, { ts: fzRinge(30, 0.035, 0.415, 0.465, 0.575, 0.625), seg: 32, eck: 2.35, rund: 0.15,
+    falte: (t, w) => fzFalte(t, w, 0.2, 0.13, 0.0065, 0, 54, 1.1) + fzFalte(t, w, 0.24, 0.12, 0.004, Math.PI, 44, 2) + fzFalte(t, w, 0.7, 0.12, 0.0035, 0.8, 50, 2) + (t < 0.035 ? 0.005 : 0) + (t > 0.415 && t < 0.465 || t > 0.575 && t < 0.625 ? 0.0015 : 0),
+    farbe: (t, w) => { const c = Math.cos(w), s = Math.abs(Math.sin(w)); if (t < 0.035) return [SW, 0]; if (t > 0.415 && t < 0.465 || t > 0.575 && t < 0.625 && c < 0.2) return [RE, 0]; if (s > 0.9 && t < 0.66 || t > 0.77) return [SW, 0]; return [q.jacke, 0]; } });
+  // Kragen und Halstuch
+  fzForm(B, [[0, 0.527, 0.141, 0.109, 0.1], [0, 0.56, 0.152, 0.094, 0.096], [0, 0.596, 0.164, 0.087, 0.091]], { ts: 5, seg: 32, eck: 2.35, rund: 0.1, farbe: () => [q.jacke, 0] }); fzForm(B, [[0, 0.56, 0.155, 0.068, 0.07], [0, 0.62, 0.172, 0.064, 0.067], [0, 0.68, 0.185, 0.064, 0.068]], { ts: 6, seg: 16, falte: (t) => 0.003 * Math.sin(t * 40), farbe: () => [SW, 0] });
+  // vordere Mittellinie: Punkt auf der Jacke bei Höhe y, seitlich x, d davor
+  const R = new THREE.CatmullRomCurve3(St.map((p) => new THREE.Vector3(p[1], p[2], p[4])), false, 'catmullrom', 0.5), T = R.getPoints(60), B2 = new THREE.CatmullRomCurve3(St.map((p) => new THREE.Vector3(p[1], p[3], 0)), false, 'catmullrom', 0.5).getPoints(60);
+  const vorn = (y, x = 0, d = 0, hin = 1) => { let i = 0; while (i < 59 && T[i + 1].x < y) i++; const f = clamp((y - T[i].x) / (T[i + 1].x - T[i].x || 1), 0, 1), a = lerp(B2[i].y, B2[i + 1].y, f), e = 2.35; return [x, y, lerp(T[i].y, T[i + 1].y, f) + hin * (lerp(T[i].z, T[i + 1].z, f) * (1 - Math.min(0.98, Math.abs(x) / a) ** e) ** (1 / e) + d)]; };
+  B.tube(Array.from({ length: 13 }, (_, i) => vorn(-0.03 + i * 0.044, 0, 0.002)), 0.0055, HG, 6); B.rbox(0.011, 0.026, 0.008, ...vorn(0.478, 0, 0.011), RE, 0.003);
+  fzPaar((v) => { B.tube([vorn(0.08, 0.062 * v, 0.001), vorn(0.11, 0.082 * v, 0.001), vorn(0.17, 0.112 * v, 0.001)], 0.0045, HG, 5); }); // Taschen
+  B.rbox(0.062, 0.05, 0.014, ...vorn(0.335, 0.078, 0.003), SW, 0.005, 0.35, -0.25); B.rbox(0.03, 0.014, 0.008, ...vorn(0.327, -0.07, 0.003), q.akzent, 0.003, -0.35, -0.25);
+  if (q.pack) { // Rucksack mit Trägern, Deckelfach, Seitenriemen und Schaufelstiel
+    const hi = (y, d, x = 0) => vorn(y, x, d, -1), PA = 0x30353d;
+    fzForm(B, [[...hi(0.06, 0.05), 0.118, 0.056], [...hi(0.15, 0.072), 0.132, 0.078], [...hi(0.3, 0.074), 0.13, 0.08], [...hi(0.41, 0.058), 0.112, 0.062]], { ts: fzRinge(14, 0.3, 0.335), seg: 20, eck: 3.2, rund: 0.7, falte: (t, w) => fzFalte(t, w, 0.5, 0.4, 0.0025, Math.PI, 36, 2), farbe: (t, w) => [t > 0.3 && t < 0.335 ? RE : Math.abs(Math.sin(w)) > 0.86 ? SW : PA, 0] });
+    fzForm(B, [[...hi(0.37, 0.085), 0.098, 0.05], [...hi(0.42, 0.072), 0.105, 0.062], [...hi(0.455, 0.05), 0.09, 0.045]], { ts: 6, seg: 16, eck: 2.8, farbe: () => [q.akzent, 0] }); B.rbox(0.12, 0.1, 0.03, ...hi(0.17, 0.148), SW, 0.012, 0, 0.12); B.rbox(0.1, 0.006, 0.008, ...hi(0.205, 0.168), RE, 0.002);
+    fzPaar((v) => {
+      const G = [[0.43, -1], [0.475, -1], [0.497, -0.2], [0.478, 1], [0.42, 1], [0.34, 1], [0.24, 1], [0.15, 1]].map(([y, h], i) => { const x = (i < 4 ? 0.098 : 0.108 + (i - 4) * 0.012) * v, p = vorn(y, x, 0.006, h < 0 ? -1 : 1); if (i === 2) p[2] = vorn(0.475, 0)[2] - 0.11; return p; });
+      fzBand(B, fzBogen(G, 3), 0.04, 0.011, SW, v); B.rbox(0.03, 0.02, 0.012, ...vorn(0.3, 0.128 * v, 0.014), HG, 0.004, 0.5 * v);
+    });
+    B.tube([vorn(0.365, -0.112, 0.014), vorn(0.365, 0, 0.007), vorn(0.365, 0.112, 0.014)], 0.006, SW, 6); B.rbox(0.03, 0.018, 0.012, ...vorn(0.365, 0, 0.01), HG, 0.004); B.tube([hi(0.08, 0.06, 0.137), hi(0.5, 0.075, 0.118)], 0.011, 0xb9bec4, 8); for (const y of [0.16, 0.34]) B.rbox(0.03, 0.02, 0.05, ...hi(y, 0.064, 0.133), SW, 0.006);
+  } else { // Kapuze, zusammengerollt im Nacken, und Brustgurt mit Funkgerät
+    fzForm(B, [[0.1, 0.515, 0.1, 0.028, 0.028], [0.085, 0.5, 0.05, 0.036, 0.036], [0, 0.485, 0.022, 0.05, 0.046], [-0.085, 0.5, 0.05, 0.036, 0.036], [-0.1, 0.515, 0.1, 0.028, 0.028]], { ts: 16, seg: 12, ref: [0, 1, 0], falte: (t, w) => fzFalte(t, w, 0.5, 0.4, 0.004, 1, 40, 2), farbe: () => [q.jacke, 0] });
+    B.rbox(0.05, 0.085, 0.03, ...vorn(0.36, -0.095, 0.012), 0x17191c, 0.008, -0.4, -0.25); B.tube([vorn(0.4, -0.113, 0.016), vorn(0.475, -0.12, 0.03)], 0.005, 0x17191c, 6);
+  }
+  return B.build();
+}
+// flaches Band entlang P (Gurte): Breite quer zur Laufrichtung in x
+function fzBand(B, P, b, d, f) {
+  for (let i = 0; i < P.length - 1; i++) { const A = new THREE.Vector3(...P[i]), E = new THREE.Vector3(...P[i + 1]), D = E.clone().sub(A), L = D.length(), y = D.normalize(), x = new THREE.Vector3(1, 0, 0).addScaledVector(y, -y.x).normalize(), z = new THREE.Vector3().crossVectors(x, y); B.add(new THREE.BoxGeometry(b, L * 1.12, d), f, new THREE.Matrix4().makeBasis(x, y, z).setPosition(A.add(E).multiplyScalar(0.5))); }
+}
+// Kopf, Nullpunkt = Hals: Helm mit Kinnbügel, Schirm, Lüftung und Streifen, darunter Sturmhaube, Gesicht und Brille mit Band
+function fzKopf(art) {
+  const B = new GB(), q = FZ_MENSCH[art], HE = 0xf1f3f4, SW = 0x191b1f, HG = 0x3a3e45, M = [0, 0.168, 0.058], D = Math.PI / 180;
+  // Schale: th von oben, ph von vorn; unten vorn zum Kinnbügel ausgezogen
+  const P = (th, ph, f = 1, d = 0) => { const s = Math.sin(th), c = Math.cos(th), vo = Math.max(0, Math.cos(ph)), kinn = vo ** 1.6 * smoothstep(96 * D, 124 * D, th) * 0.062, na = Math.max(0, -Math.cos(ph)) * smoothstep(105 * D, 150 * D, th) * 0.018; return [M[0] + (0.129 * s * f + d * s) * Math.sin(ph), M[1] + 0.142 * c * f + d * c, M[2] + (0.158 * s * f + kinn * f - na + d * s) * Math.cos(ph)]; };
+  const offen = (th, ph) => Math.abs(ph) < 66 * D && th > 62 * D && th < 113 * D;
+  const netz = (T, H, f, d, farbe, weg) => { const nor = (a, b) => { const e = 0.02, u = new THREE.Vector3(...P(a + e, b, f, d)).sub(new THREE.Vector3(...P(Math.max(0.001, a - e), b, f, d))), v = new THREE.Vector3(...P(a, b + e, f, d)).sub(new THREE.Vector3(...P(a, b - e, f, d))), n = u.cross(v).normalize(), p = P(a, b, f, d); return n.dot(new THREE.Vector3(p[0] - M[0], p[1] - M[1], p[2] - M[2])) < 0 ? n.negate() : n; }, F = new Map();
+    for (let i = 0; i < T.length - 1; i++) for (let j = 0; j < H.length - 1; j++) { const a = (T[i] + T[i + 1]) / 2, b = (H[j] + H[j + 1]) / 2; if (weg && weg(a, b)) continue; const [fa, mt] = farbe(a, b), k = fa + '|' + mt, L = F.get(k) || F.set(k, { fa, mt, p: [], n: [] }).get(k), E = [[T[i], H[j]], [T[i], H[j + 1]], [T[i + 1], H[j + 1]], [T[i + 1], H[j]]];
+      for (const Q of [[0, 1, 2], [0, 2, 3]]) { const V = Q.map((e) => new THREE.Vector3(...P(Math.max(0.001, E[e][0]), E[e][1], f, d))), N = Q.map((e) => nor(Math.max(0.03, E[e][0]), E[e][1])), g = V[1].clone().sub(V[0]).cross(V[2].clone().sub(V[0])); if (g.lengthSq() < 1e-16) continue; for (const e of g.dot(N[0]) + g.dot(N[1]) < 0 ? [0, 2, 1] : [0, 1, 2]) { L.p.push(V[e].x, V[e].y, V[e].z); L.n.push(N[e].x, N[e].y, N[e].z); } } }
+    for (const { fa, mt, p, n } of F.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setIndex([...Array(p.length / 3).keys()]); B.mt(mt).round(g, fa); } B.mt(0); };
+  const gr = (...L) => L.map((v) => v * D), TH = gr(0, 9, 18, 28, 38, 46, 54, 62, 71, 80, 89, 97, 105, 113, 121, 129, 137, 145), PH = gr(-180, -168, -156, -144, -132, -120, -108, -96, -86, -76, -66, -55, -44, -33, -22, -11, 0, 11, 22, 33, 44, 55, 66, 76, 86, 96, 108, 120, 132, 144, 156, 168, 180);
+  netz(TH, PH, 1, 0, (a, b) => { const g = Math.abs(b) / D, t = a / D; if (t > 137) return [SW, 0]; if (g > 66 && g < 144 && t > 97 && t < 121) return [q.jacke, MT.LACK]; if (g < 22 && t > 113) return [HG, 0]; return [HE, MT.LACK]; }, offen);
+  // Streifen über den Scheitel, am Hinterkopf schmaler
+  { const Q = []; for (let i = 0; i <= 18; i++) { const w = lerp(-60, 104, i / 18) * D, br = lerp(0.034, 0.02, i / 18); Q.push([-1, -0.72, -0.68, 0, 0.68, 0.72, 1].map((x) => { const u = x * br, k = Math.sqrt(1 - (u / 0.129) ** 2) * 1.008; return [u, M[1] + 0.142 * k * Math.cos(w), M[2] - 0.158 * k * Math.sin(w)]; })); } fzHaut(B, Q, (j) => [j === 0 || j === 5 ? q.akzent : q.jacke, MT.LACK], () => M, false); }
+  // Rand der Öffnung, Dichtung am Hals, innen Polster und Gesicht
+  const rand = []; for (let i = 0; i <= 12; i++) rand.push(P(62 * D, (-66 + 11 * i) * D, 1, 0.001)); for (let i = 1; i <= 6; i++) rand.push(P((62 + 8.5 * i) * D, 66 * D, 1, 0.001)); for (let i = 1; i <= 12; i++) rand.push(P(113 * D, (66 - 11 * i) * D, 1, 0.001)); for (let i = 1; i <= 6; i++) rand.push(P((113 - 8.5 * i) * D, -66 * D, 1, 0.001)); B.tube(rand, 0.0055, SW, 6);
+  B.tube(Array.from({ length: 25 }, (_, i) => P(145 * D, i * 15 * D, 0.97)), 0.011, SW, 6); B.round(new THREE.SphereGeometry(1, 20, 14), SW, B.mat(M[0], M[1] - 0.006, M[2] - 0.006, 0, 0, 0, 0.116, 0.128, 0.143));
+  B.round(new THREE.SphereGeometry(1, 16, 12), 0xd9a684, B.mat(0, M[1] - 0.018, M[2] + 0.052, 0, 0, 0, 0.074, 0.07, 0.092)); fzForm(B, [[0, M[1] + 0.004, M[2] + 0.136, 0.01, 0.01], [0, M[1] - 0.022, M[2] + 0.148, 0.014, 0.014], [0, M[1] - 0.036, M[2] + 0.145, 0.015, 0.012]], { ts: 4, seg: 8, farbe: () => [0xd9a684, 0] }); // Nase
+  // Brille: Rahmen, verspiegelte Scheibe, Band um den Helm mit Schnalle
+  const bt = gr(69, 74, 80, 86, 92, 98, 103), bp = gr(-56, -46, -35, -23, -12, 0, 12, 23, 35, 46, 56), unten = (b) => 103 * D - 9 * D * Math.max(0, 1 - Math.abs(b) / (16 * D)); // Ausschnitt für die Nase
+  { const V = [], N = [], I = [], m = bp.length; for (const a of bt) for (const b of bp) { const t = lerp(69 * D, unten(b), (a - 69 * D) / (34 * D)), p = P(t, b, 1, 0.006); V.push(...p); const n = new THREE.Vector3((p[0] - M[0]) / 0.0166, (p[1] - M[1]) / 0.06, (p[2] - M[2]) / 0.025).normalize(); N.push(n.x, n.y, n.z); } for (let i = 0; i < bt.length - 1; i++) for (let j = 0; j < m - 1; j++) { const a = i * m + j; I.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); B.mt(MT.AUTOGLAS).round(g, 0x7a4a1c).mt(0); }
+  const ra = [...bp.map((b) => P(68 * D, b, 1, 0.004)), P(78 * D, 61 * D, 1, 0.003), P(94 * D, 61 * D, 1, 0.003), ...bp.slice().reverse().map((b) => P(unten(b) + 1.5 * D, b, 1, 0.004)), P(94 * D, -61 * D, 1, 0.003), P(78 * D, -61 * D, 1, 0.003)]; ra.push(ra[0]); B.tube(ra, 0.0095, HG, 8);
+  netz(gr(78, 83, 89, 94), [...gr(60, 72, 84, 96, 108, 120, 132, 144, 156, 168, 180, 192, 204, 216, 228, 240, 252, 264, 276, 288, 300)], 1, 0.005, (a) => [a > 83 * D && a < 89 * D ? q.akzent : SW, 0]); B.rbox(0.014, 0.034, 0.03, ...P(86 * D, 69 * D, 1, 0.006), HG, 0.004, 0.35); B.rbox(0.014, 0.034, 0.03, ...P(86 * D, -69 * D, 1, 0.006), HG, 0.004, -0.35);
+  // Schirm: gewölbte Platte mit Mittelrippe, seitlich verschraubt
+  { const O = [], U = []; for (let i = 0; i <= 5; i++) { const t = i / 5, br = 0.118 - 0.034 * t * t, z = M[2] + 0.088 + 0.155 * t, y = M[1] + 0.112 + 0.03 * t - 0.022 * t * t, R = []; for (let j = 0; j <= 10; j++) { const x = (j / 5 - 1), zi = z - Math.abs(x) ** 2.4 * 0.05 * (0.5 + t); R.push([x * br, y - x * x * 0.04, zi]); } O.push(R); U.push(R.map((p) => [p[0], p[1] - 0.007, p[2]])); }
+    fzHaut(B, O, (j) => [j > 3 && j < 6 ? HE : q.jacke, MT.LACK], () => [0, -3, 0], false); fzHaut(B, U, () => [SW, 0], () => [0, 9, 0], false); B.tube([...O.map((R) => R[0]), ...O[5].slice(1, 10), ...O.slice().reverse().map((R) => R[10])].map((p) => [p[0], p[1] - 0.0035, p[2]]), 0.0045, SW, 6); fzPaar((v) => { B.tube([[0.116 * v, M[1] + 0.07, M[2] + 0.085], [0.12 * v, M[1] + 0.045, M[2] + 0.04]], 0.012, q.jacke, 6); B.sphere(0.013, 0.122 * v, M[1] + 0.045, M[2] + 0.04, HG, 1, 8); }); }
+  // Lüftungsschlitze an Kinn, Stirn und hinten
+  for (const y of [0, 1, 2]) B.rbox(0.05 - y * 0.008, 0.006, 0.012, ...P((118 + y * 5) * D, 0, 1, 0.001), SW, 0.002); fzPaar((v) => { for (const [a, b] of [[120, 32], [126, 30]]) B.rbox(0.028, 0.008, 0.01, ...P(a * D, b * D * v, 1, 0), SW, 0.002, 0.55 * v); B.rbox(0.016, 0.008, 0.04, ...P(40 * D, 42 * D * v, 1, 0.001), SW, 0.003, 0.2 * v, 0.55); B.rbox(0.03, 0.01, 0.014, ...P(64 * D, 155 * D * v, 1, 0.001), SW, 0.003); });
+  return B.build();
+}
+// Becken, Beine und Stiefel (sitzen fest auf dem Fahrzeug)
+function fzBeine(art) {
+  const B = new GB(), q = FZ_MENSCH[art], [sy, sz] = q.sitz, HO = q.hose, SW = 0x17191c, HG = 0x3a3e45, RE = 0xe4e8ea;
+  fzForm(B, [[0, sy - 0.03, sz - 0.02, 0.155, 0.125], [0, sy + 0.02, sz - 0.012, 0.163, 0.132], [0, sy + 0.08, sz - 0.004, 0.15, 0.12]], { ts: 6, seg: 20, eck: 2.5, farbe: () => [HO, 0] });
+  fzPaar((v) => {
+    const k = [q.knie[0] * v, q.knie[1], q.knie[2]], f = [q.fuss[0] * v, q.fuss[1], q.fuss[2]], h = [0.078 * v, sy + 0.035, sz + 0.03], kn = [k[0], f[1] + 0.2, f[2] - 0.055], mi = (a, b, t, x = 0, y = 0, z = 0) => [lerp(a[0], b[0], t) + x * v, lerp(a[1], b[1], t) + y, lerp(a[2], b[2], t) + z]; kn[0] = lerp(k[0], f[0], 0.72);
+    // Oberschenkel, Knie mit Schoner, Unterschenkel
+    fzForm(B, [[...h, 0.088, 0.085], [...mi(h, k, 0.35, 0.008, 0.012), 0.094, 0.092], [...mi(h, k, 0.72, 0.004, 0.008), 0.08, 0.08], [...k, 0.071, 0.073]], { ts: 18, seg: 16, falte: (t, w) => fzFalte(t, w, 0.12, 0.16, 0.007, 0, 50, 2) + fzFalte(t, w, 0.9, 0.14, 0.006, Math.PI, 56, 1.5), farbe: (t, w) => [v * Math.sin(w) > 0.9 && t > 0.15 && t < 0.86 ? q.jacke : HO, 0] });
+    fzForm(B, [[k[0], k[1] - 0.004, k[2], 0.07, 0.072], [...mi(k, kn, 0.3, 0.004, 0, -0.012), 0.069, 0.073], [...mi(k, kn, 0.7, 0, 0, -0.01), 0.062, 0.068], [...kn, 0.062, 0.066]], { ts: fzRinge(18, 0.62, 0.69), seg: 16, falte: (t, w) => fzFalte(t, w, 0.08, 0.12, 0.006, Math.PI, 60, 1.5) + fzFalte(t, w, 0.9, 0.18, 0.008, 1, 44, 2), farbe: (t) => [t > 0.62 && t < 0.69 ? RE : HO, 0] });
+    { const n = new THREE.Vector3(0.25 * v, 0.55, 0.8).normalize(), Q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n); for (const [r, d, fa] of [[0.064, 0.022, HG], [0.05, 0.036, SW]]) B.round(new THREE.SphereGeometry(r, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), fa, new THREE.Matrix4().compose(new THREE.Vector3(...k).addScaledVector(n, d), Q, new THREE.Vector3(1, 0.72, 1.1))); }
+    // Stiefel: Schaft mit drei Schnallen, Fuß, Sohle mit Absatz
+    const a = [f[0], f[1] + 0.045, f[2] - 0.07], ob = [lerp(f[0], kn[0], 0.8), f[1] + 0.25, f[2] - 0.062];
+    fzForm(B, [[...a, 0.05, 0.062], [lerp(a[0], ob[0], 0.4), f[1] + 0.12, a[2] + 0.002, 0.05, 0.06], [...ob, 0.064, 0.072]], { ts: fzRinge(10, 0.9), seg: 16, rund: 0.1, falte: (t) => (t > 0.9 ? 0.004 : 0.002 * Math.sin(t * 30)), farbe: (t) => [t > 0.9 ? HG : SW, 0] });
+    fzForm(B, [[f[0], f[1] + 0.006, f[2] - 0.11, 0.041, 0.044], [f[0], f[1] + 0.02, f[2] - 0.05, 0.047, 0.056], [f[0] + 0.004 * v, f[1] + 0.004, f[2] + 0.04, 0.05, 0.042], [f[0] + 0.006 * v, f[1] - 0.008, f[2] + 0.11, 0.047, 0.033], [f[0] + 0.005 * v, f[1] - 0.012, f[2] + 0.145, 0.037, 0.026]], { ts: 12, seg: 14, eck: 2.5, farbe: (t) => [t > 0.84 ? HG : SW, 0] });
+    for (const [z, l, w] of [[0.07, 0.17, 0.103], [-0.095, 0.085, 0.092]]) B.rbox(w, 0.026, l, f[0] + 0.003 * v, f[1] - 0.038, f[2] + z, 0x0e0f11, 0.008); B.rbox(0.088, 0.014, 0.1, f[0], f[1] - 0.03, f[2] - 0.02, 0x0e0f11, 0.004);
+    for (const [t, r] of [[0.25, 0.062], [0.52, 0.066], [0.8, 0.072]]) { const c = [lerp(a[0], ob[0], t), lerp(a[1], ob[1], t), lerp(a[2], ob[2], t)]; B.tube(Array.from({ length: 9 }, (_, i) => { const w = -0.6 + i * 0.4; return [c[0] + Math.sin(w) * r * 0.9 * v, c[1] + 0.006, c[2] + Math.cos(w) * (r + 0.004)]; }), 0.0065, HG, 6); B.rbox(0.014, 0.024, 0.036, c[0] + r * 0.9 * v, c[1] + 0.006, c[2] + 0.012, 0xc9ced3, 0.004); }
+  });
+  return B.build();
+}
+// Arm zwischen Schulter S und Handgelenk H (THREE.Vector3): Lage und Drehung von Oberarm o und Unterarm u (Object3D). Der Ellbogen weicht nach
+// außen, unten und hinten aus; reicht die Länge nicht, strecken sich beide Teile ein wenig
+const FZ_V = Array.from({ length: 6 }, () => new THREE.Vector3()), FZ_M = new THREE.Matrix4();
+function fzArm(S, H, v, o, u) {
+  const [D, K, E, X, Y, Z] = FZ_V, [a, b] = FZ_ARM; D.copy(H).sub(S); const d0 = D.length(), f = Math.max(1, d0 / (a + b) / 0.985), A = a * f, C = b * f, d = Math.max(d0, 0.08); D.normalize();
+  const c = clamp((A * A + d * d - C * C) / (2 * A * d), -1, 1); K.set(0.62 * v, -0.72, -0.32).addScaledVector(D, -K.dot(D)).normalize(); E.copy(S).addScaledVector(D, A * c).addScaledVector(K, A * Math.sqrt(1 - c * c));
+  for (const [t, p, q, l] of [[o, S, E, a], [u, E, H, b]]) { Y.copy(q).sub(p); const L = Y.length(); Y.normalize(); Z.copy(K).addScaledVector(Y, -K.dot(Y)).normalize(); X.crossVectors(Y, Z); t.position.copy(p); t.quaternion.setFromRotationMatrix(FZ_M.makeBasis(X, Y, Z)); t.scale.set(1, L / l, 1); }
+}
+const fzPerson = (art) => ({ arme: fzHaende(art), fahrer: fzRumpf(art), kopf: fzKopf(art), beine: fzBeine(art), oberarm: fzOberarm(art), unterarm: fzUnterarm(art) });
 
 // ---------- Skidoo ----------
 function makeSkidoo() {
@@ -162,7 +292,7 @@ function makeSkidoo() {
   // Lenker und Ski
   const H = new GB(); fzLenker(H, 0.4, 0.13, 0.12); H.rbox(0.1, 0.05, 0.09, 0, 0.02, 0.02, SW, 0.015);
   fzPaar((v) => H.add(new THREE.SphereGeometry(0.1, 12, 8, 0, Math.PI, Math.PI * 0.2, Math.PI * 0.42), SW, H.mat(0.33 * v, 0.095, -0.03, 0, 0, 0, 1.15, 1, 1.05)));
-  return { fest: B.build(), glas: G.build(), lenker: H.build(), ski: fzSki(), raupe: [0, 1, 2, 3].map((k) => fzStollen(L, k / 4)), arme: fzArme(0.4, 0.13, 0.12, 0xd9482a, [0.13, -0.12, -0.3]), fahrer: fzFahrer(0.9, -0.42, [0.34, 0.37, 0.12], [0.47, 1.07, -0.2], 0xd9482a, 0x24272d) };
+  return { fest: B.build(), glas: G.build(), lenker: H.build(), ski: fzSki(), raupe: [0, 1, 2, 3].map((k) => fzStollen(L, k / 4)), ...fzPerson('skidoo') };
 }
 // Lauf der Raupe als Schleife: gerade Stücke und Bögen um Antrieb und Umlenkrolle; at(s) = Punkt und Normale nach außen
 function fzRaupe() {
@@ -245,7 +375,7 @@ function makeQuad() {
     H.tube(fzBogen([[0.25 * v, 0.14, -0.02], [0.3 * v, 0.24, 0.02], [0.37 * v, 0.36, 0.03]], 4), 0.007, SW, 6);
     const m = H.mat(0.4 * v, 0.415, 0.03, 0.12 * v, 0, -0.5 * v), sp = (r, d, f, mt) => H.mt(mt).round(new THREE.SphereGeometry(r, 14, 10), f, m.clone().multiply(new THREE.Matrix4().makeScale(0.72, 1.2, 0.3)).multiply(new THREE.Matrix4().makeTranslation(0, 0, d))); sp(0.072, 0, SW, 0); sp(0.064, -0.05, 0x8fa4b4, MT.AUTOGLAS); H.mt(0);
   });
-  return { fest: B.build(), lenker: H.build(), rad: [fzRad(0.2), fzRad(0.25)], arme: fzArme(0.42, 0.14, 0.13, 0x2f5f7a, [0.14, -0.1, -0.3]), fahrer: fzFahrer(0.86, -0.36, [0.4, 0.315, 0.12], [0.49, 1.07, -0.13], 0x2f5f7a, 0x2b2e33) };
+  return { fest: B.build(), lenker: H.build(), rad: [fzRad(0.2), fzRad(0.25)], ...fzPerson('quad') };
 }
 // Rad mit grobem Stollenprofil und Leichtmetallfelge (Achse entlang x, Nullpunkt in der Nabe, Außenseite +x)
 function fzRad(b) {

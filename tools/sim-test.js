@@ -924,7 +924,8 @@ const HARNESS = String.raw`(() => {
     for (let i = 11; i < 16; i++) b.bad += b.art[i];
     const inQ = (Q, x, z) => { let r = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][2] > z) !== (Q[j][2] > z) && x < (Q[j][0] - Q[i][0]) * (z - Q[i][2]) / (Q[j][2] - Q[i][2]) + Q[i][0]) r = !r; return r; };
     const nah = decorNear(G), haus = (x, z, e) => nah(x, z, 5).some((d) => d.kind === 'haus' && !d.neu && !d.fh && pointInRect(d, x, z, -e) && (!d.fo || d.fo.T.some((t) => t.F.some((f) => inQ(f.Q, x - d.x, z - d.z)))));
-    for (let i = 0; i < O.n; i++) { if (!(O.h[i] > 1 && O.h[i] < 52 && O.r[i] > 0)) b.bad++; if (haus(O.x[i], O.z[i], 1.5)) b.imHaus++; }
+    for (let i = 0; i < O.n; i++) { if (!(O.h[i] > 1 && O.h[i] < 52 && O.r[i] > 0)) b.bad++; if (haus(O.x[i], O.z[i], 1.5)) b.imHaus++; if (Maps.belagAt(M, O.x[i], O.z[i])) b.imWeg++; }
+    for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k] && (Maps.onTrack(M, G.trees[k * 4], G.trees[k * 4 + 1]) || Maps.onRoad(M, G.trees[k * 4], G.trees[k * 4 + 1]) || Maps.aufAsphalt(M, G.trees[k * 4], G.trees[k * 4 + 1]))) b.imWeg++;
     for (const [x, z] of O.autos) { if (haus(x, z, 1.5)) b.autoHaus++; if (Maps.bodenAt(M, x, z) === 8) b.autoWiese++; }
     for (const t of O.tile.values()) { b.hecken += t.h.length; for (const h of t.h) if (!h.every(Number.isFinite) || h[2] > 64) b.bad++; }
     if (typeof fassadenAn === 'function') {
@@ -944,7 +945,7 @@ const HARNESS = String.raw`(() => {
       b.sportHub = Math.max(...H) - Math.min(...H); b.sport = G.decor.filter((d) => d.kind !== 'teil' && auf(d.x, d.z, 2)).length; for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k] && auf(G.trees[k * 4], G.trees[k * 4 + 1], 1)) b.sport++;
     }
     b.stelle = [[6518, 5838], [6361, 5760], [6470, 5795]].map(([x, z]) => Maps.bodenAt(M, x, z));
-    b.brueck = M.brueck.length; for (const q of M.brueck) { let w = 0; for (let i = 0; i <= 40; i++) for (const s of [-1, 0, 1]) { const x = (q[0] + (q[2] - q[0]) * i / 40) / 10, z = (q[1] + (q[3] - q[1]) * i / 40) / 10, l = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1, o = s * (q[4] / 20 + 2); if (Maps.bodenAt(M, x - (q[3] - q[1]) / l * o, z + (q[2] - q[0]) / l * o) === 8) w = 1; } if (!w) b.lose++; }
+    b.brueck = M.brueck.length; for (const q of M.brueck) { let w = 0; for (let i = 0; i <= 40; i++) for (const s of [-1, 0, 1]) { const x = (q[0] + (q[2] - q[0]) * i / 40) / 10, z = (q[1] + (q[3] - q[1]) * i / 40) / 10, l = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1, o = s * (q[4] / 20 + 2); if (Maps.bodenAt(M, x - (q[3] - q[1]) / l * o, z + (q[2] - q[0]) / l * o) === 8) w = 1; } if (!w && !BRUECK_DAZU.some((d) => Math.hypot(d[0] - q[0] / 10, d[1] - q[1] / 10) < 3 && Math.min(th(G, d[0], d[1]), th(G, d[2], d[3])) - th(G, (d[0] + d[2]) / 2, (d[1] + d[3]) / 2) > 5)) b.lose++; }
   }
 
   setWorld(null);
@@ -1033,7 +1034,8 @@ check('Felswände: Speichern und Laden identisch', FW.rt, FW.rtDiff);
   check('Boden der Orte: jede Kachel lesbar, nur bekannte Beläge', B.n > 900 && B.bad === 0 && B.art[1] > 0 && B.art[2] > 0 && B.art[5] > 0, B.n + ' Kacheln, fehlerhaft ' + B.bad);
   check('Boden der Orte: Pflaster in der Altstadt, Donau an ihrem Platz', (B.stelle[0] === 2 || B.stelle[0] === 7), 'Klassen ' + B.stelle.join(', '));
   check('Boden der Orte: Bäume und geparkte Autos stehen nicht in Häusern', B.baum > 30000 && B.autos > 1000 && B.imHaus < B.baum * 0.002 && B.autoHaus < B.autos * 0.01 && B.autoWiese === 0, B.imHaus + ' von ' + B.baum + ' Bäumen, ' + B.autoHaus + ' von ' + B.autos + ' Autos, im Wasser ' + B.autoWiese);
-  check('Boden der Orte: jede Brücke führt über Wasser', B.brueck > 10 && B.lose === 0, B.brueck + ' Brücken, ohne Wasser ' + B.lose);
+  check('Boden der Orte: kein Baum steht auf einer Straße oder einem Feldweg', B.imWeg <= 5, B.imWeg + ' auf der Fahrbahn');
+  check('Boden der Orte: jede Brücke führt über Wasser oder einen Einschnitt', B.brueck > 10 && B.lose === 0, B.brueck + ' Brücken, ohne Wasser ' + B.lose);
 }
 { const F = R.fels.form;
   check('Hausformen: alle lesbar, jede gehört zu einem Haus', F.n > 5000 && F.bad === 0 && F.fremd === 0 && F.weit < 60, JSON.stringify(F));

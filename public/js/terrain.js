@@ -325,6 +325,20 @@ function genTreesReal(G, r, nz2) {
     out.push(x, z, 0.7 + r() * 0.6 * (0.6 + near * 0.4), Math.floor(r() * 4));
   }
   finishTrees(G, out);
+  // mitten auf einem Feldweg steht kein Baum (die Liste selbst bleibt gleich, von den Straßen hält sie schon Abstand)
+  for (let k = 0; k < G.treeCount; k++) if (Maps.onTrack(M, G.trees[k * 4], G.trees[k * 4 + 1], 0.9)) G.treeAlive[k] = 0;
+  if (M.boden) { // auch nicht auf dem echten Asphalt; nach Kacheln geordnet, damit jede nur einmal gelesen wird
+    const L = [], B = M.boden, n = ORT.grob, K = new Map(), hart = (k) => k === 1 || k === 7 || k === 9;
+    for (let k = 0; k < G.treeCount; k++) if (G.treeAlive[k]) { const t = Math.floor(G.trees[k * 4 + 1] / 128) * 256 + Math.floor(G.trees[k * 4] / 128); if (B.fein.has(t)) L.push(t * 1048576 + k); }
+    L.sort((a, b) => a - b);
+    for (const q of L) { // Vorauswahl mit der groben Fassung (4 m): Asphalt im eigenen oder einem Nachbarfeld
+      const k = q % 1048576, t = (q - k) / 1048576, x = G.trees[k * 4], z = G.trees[k * 4 + 1]; let g = K.get(t); if (!g) { g = Maps.bodenKachel(B.D, B.grob.get(t), n, new Uint8Array(n * n)); K.set(t, g); }
+      const ci = Math.floor((x % 128) / 4), cj = Math.floor((z % 128) / 4); let da = false;
+      for (let b = cj - 1; b <= cj + 1; b++) for (let a = ci - 1; a <= ci + 1; a++) if (a < 0 || b < 0 || a >= n || b >= n || hart(g[b * n + a])) da = true;
+      if (!da && Maps.unterBruecke(M, x, z)) da = true;
+      if (da && Maps.aufAsphalt(M, x, z)) G.treeAlive[k] = 0;
+    }
+  }
   // direkt vor einer Felswand stünden Bäume in der Wand
   if (waldFreiBox(M.id).length) for (let k = 0; k < G.treeCount; k++) if (waldFrei(M.id, G.trees[k * 4], G.trees[k * 4 + 1])) G.treeAlive[k] = 0;
   if (M.fels) { for (let k = 0; k < G.treeCount; k++) if (felsSteil(G.trees[k * 4], G.trees[k * 4 + 1]) > FELS_KAHL) G.treeAlive[k] = 0; } // auf Fels steht kein Baum

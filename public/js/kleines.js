@@ -77,7 +77,7 @@ const KLEIN_FERN = {
     [[6352,2735], [6372,2759], [6405,2828], [6479,2888]],
     [[6999,4704], [7110,4645], [7217,4587], [7309,4543], [7409,4439], [7429,4290], [7683,4306], [7758,4310], [7867,4317], [8037,4306], [8263,4254]],
     [[8689,10120], [8757,10111], [8873,10098], [8990,10086], [9103,10073], [9155,9937], [9213,9786], [9278,9617], [9328,9489], [9385,9341], [9461,9174], [9539,9003], [9610,8847], [9652,8653], [9694,8457], [9774,8318], [9856,8175], [9932,8037], [10016,7894], [10082,7776], [10162,7637], [10240,7501], [10304,7393], [10362,7288], [10424,7183]]],
-  weg: [[6825, 5986], [6781, 5204]], // Häuser der Karte, die hier als Bauwerk stehen (Grotte) oder zur Fassade daneben gehören (sb31)
+  weg: [[6825, 5986], [6781, 5204], [9360, 2593]], // Häuser der Karte, die hier als Bauwerk stehen (Grotte) oder zur Fassade daneben gehören (sb31), und das alte Widerlager der Straßenbrücke in Beuron
   bahn: [[6426, 4443.7, 6318.3, 4404.9, 9], [5365.7, 4199, 5279.3, 4242.2, 8], [8930, 2896.7, 8859, 2972.7, 9], [7453.2, 4411.9, 7428.2, 4416.4, 0]],
 };
 // Straßenlaternen: Abstand (m), Umkreis der alten Laternen (Altstadt), der Tellerleuchten (Unterstadt von Mühlheim) und der Gemeinden [x, z, Radius]
@@ -316,7 +316,7 @@ function kleinBuehne(k, um, G, S) {
   const g = [0, 13].map((r) => [-6, -2, 2, 6].reduce((s, x) => { const p = um([7262.4 + x - r * 0.18, 5904 + r * 0.92 - x * 0.2]); return s + S.groundH(p[0], p[1]) / 4; }, 0));
   for (let r = 0; r < 14; r++) for (let i = -2; i <= 2; i++) { const x = i * 3.3, q = um([7262.4 + x - r * 0.18, 5904 + r * 0.92 - x * 0.2 - i * i * 0.12]), y = lerp(g[0], g[1], r / 13); k.an(q[0], y, q[1], 0.2 + i * 0.07); k.bx(3.36, 2.6, 0.75, 0, -2.5, -0.2, r % 3 ? 0x9a9582 : 0x8b8c6a, MT.STONE); k.bx(3.3, 0.06, 0.36, 0, 0.42, 0.05, 0x8d9296); k.bx(3.3, 0.24, 0.05, 0, 0.6, -0.18, 0x7d8387); for (const u of [-1.3, 0, 1.3]) k.bx(0.08, 0.75, 0.08, u, 0.05, -0.15, 0x5f6569); }
 }
-const kleinWeg = (d) => !!CURMAP && (CURMAP.id === 'donautal' || CURMAP.id === 'fridingen') && d.w < 14 && KLEIN_FERN.weg.some((q) => { const p = CURMAP.id === 'donautal' ? q : friUm(q); return Math.hypot(p[0] - d.x, p[1] - d.z) < 4; });
+const kleinWeg = (d) => !!CURMAP && (CURMAP.id === 'donautal' || CURMAP.id === 'fridingen') && d.w < 15 && KLEIN_FERN.weg.some((q) => { const p = CURMAP.id === 'donautal' ? q : friUm(q); return Math.hypot(p[0] - d.x, p[1] - d.z) < 4; });
 
 Object.assign(S3, {
   // Listen der Karte: Kleines je Kachel, Laternen an den Straßen der Orte
@@ -351,6 +351,7 @@ Object.assign(S3, {
   // Lage eines Gegenstands: neben der Fahrbahn, Vorderseite zur Straße oder talwärts
   kleinOrt(e) {
     let [art, x, z, zu, ry] = e; const M = CURMAP;
+    if (art === 'laterne') { for (let i = 0; i < 6 && Maps.bodenAt(M, x, z) === 1; i++) { x -= Math.sin(ry) * 0.5; z -= Math.cos(ry) * 0.5; } return [x, z, ry]; } // der wirkliche Asphalt reicht oft weiter als die Linie der Karte
     if (zu === 'k' && art === 'bildstock') ry = Math.PI / 2; else if (KL_FEST[art] != null) return [x, z, KL_FEST[art]];
     if (ry == null) {
       const s = Maps.roadSeg(M, x, z, 9), an = s && art !== 'hochsitz' && art !== 'tisch';

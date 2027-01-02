@@ -4,6 +4,15 @@
 // kennt nichts davon, und gespeichert wird auch nichts.
 // Aus der Nähe zeichnet der Geländeshader die Beläge (ORT_GLSL): Er liest sie aus einem Fenster von 1024 × 1024 m um die Kamera
 // (uOrt), das kachelweise mitwandert (S3.ortStep). Weiter weg reicht die grobe Fassung (4 m) in der Bodentextur (osmLayer).
+// Straßenbrücken, die von Ufer zu Ufer auf Höhe der Straße liegen müssen: [x0, z0, x1, z1, Breite, Art wie M.brueck, Höhe Anfang, Höhe Ende]
+// in Donautal-Koordinaten. M.brueck kennt nur das Stück über dem Wasser, und das Laserbild zeigt unter einer Brücke die Böschung: Die
+// Fahrbahn hinge dort bis zu 4 m durch. Die Enden liegen da, wo die Straße wieder ihre gewohnte Höhe hat; Höhe nur, wo zwei Brücken
+// auf einer Insel aneinanderstoßen. Die erste führt über den Bahneinschnitt (kein Wasser, fehlt in der Karte)
+const BRUECK_DAZU = [
+  [9360.1, 2586.1, 9357.3, 2634, 7.5, 1], [6328.8, 5778.9, 6389, 5799.6, 8, 2], [9183.1, 2009.6, 9199.1, 2086.4, 7, 1], [2320.3, 5747, 2342.5, 5770.9, 7, 1],
+  [3342.3, 5099.5, 3399.7, 5127.1, 5, 1, 634.2, 635.1], [2978.7, 5433, 2979.2, 5404.6, 8, 2], [3139.1, 4621, 3139.3, 4610, 8, 2],
+  [6774.4, 4867.9, 6765.2, 4854.1, 5, 1, 0, 627.3], [6761.3, 4849.4, 6750.1, 4837.5, 5, 1, 627.3, 0],
+];
 const ORT = {
   kachel: 128, n: 256, grob: 32,     // Meter je Kachel, Zellen je Kachel fein und grob
   fenster: 1024, px: 2048,           // Fenster in Metern und Bildpunkten
@@ -40,6 +49,21 @@ Object.assign(Maps, {
       const um = M.id === 'donautal' ? (q) => q : friUm;
       if (typeof ORT_DAZU !== 'undefined') { for (const q of ORT_DAZU.baum) { const [x, z] = um(q); bx.push(x); bz.push(z); bh.push(q[2]); br.push(q[3]); bf.push(q[4]); } for (const q of ORT_DAZU.auto) { const [x, z] = um(q); if (!autos.some((a) => Math.hypot(a[0] - x, a[1] - z) < 2.3)) autos.push([x, z, q[2], q[3]]); }
         for (const [h, P] of ORT_DAZU.hecke) for (let i = 0; i < P.length - 1; i++) { const [a, b] = um(P[i]), [c, d] = um(P[i + 1]), l = Math.hypot(c - a, d - b), n = Math.ceil(l / 9); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = a + (c - a) * t, z = b + (d - b) * t, tk = (z >> 8) * 256 + (x >> 8); if (!tile.has(tk)) tile.set(tk, { h: [], b: [] }); tile.get(tk).h.push([x, z, l / n + 0.3, 0.9, h, Math.atan2(d - b, c - a)]); } } }
+    }
+    // Brücken auf Straßenhöhe (BRUECK_DAZU) statt der kurzen Stücke der Karte; dort und dicht daneben kein Baum und kein Busch
+    if (M.brueck && (M.id === 'donautal' || M.id === 'fridingen')) for (const q of BRUECK_DAZU) {
+      const um = M.id === 'donautal' ? (p) => p : friUm, [a, b] = um(q), [c, d] = um([q[2], q[3]]); if (Math.max(a, b, c, d) > M.world - 50 || Math.min(a, b, c, d) < 50) continue;
+      M.brueck = M.brueck.filter((o) => o.lang || !nahSeg((o[0] + o[2]) / 20, (o[1] + o[3]) / 20, a, b, c, d, 5)); const neu = [a * 10, b * 10, c * 10, d * 10, q[4] * 10, q[5], q[6] || 0, q[7] || 0]; neu.lang = true;
+      if (!M.brueck.some((o) => o.lang && Math.hypot(o[0] - neu[0], o[1] - neu[1]) < 1)) M.brueck.push(neu);
+      const nah = (x, z, r) => nahSeg(x, z, a, b, c, d, q[4] / 2 + r); let n = 0; for (let i = 0; i < bx.length; i++) if (!nah(bx[i], bz[i], 4)) { bx[n] = bx[i]; bz[n] = bz[i]; bh[n] = bh[i]; br[n] = br[i]; bf[n++] = bf[i]; } bx.length = bz.length = bh.length = br.length = bf.length = n;
+      for (const T of tile.values()) { T.b = T.b.filter((u) => !nah(u[0], u[1], 2)); T.h = T.h.filter((u) => !nah(u[0], u[1], 2)); }
+      for (let i = autos.length; i--;) if (nah(autos[i][0], autos[i][1], 1.5)) autos.splice(i, 1);
+    }
+    // auch vor und auf den Brücken nach Fotos samt Rampen wächst nichts: [Mitte x, z, Drehung, halbe Länge, Breite]
+    M.stegFrei = []; if (M.id === 'donautal' || M.id === 'fridingen') for (const [x, z, rot, h, w] of [[6336, 5859.5, 0.33, 39, 5], [9073.5, 2164, 0.65, 46, 6], [8812, 4737, -0.266, 22, 2]]) {
+      const [a, b] = M.id === 'donautal' ? [x, z] : friUm([x, z]), ux = Math.cos(rot) * h, uz = Math.sin(rot) * h; if (!(a > 50 && b > 50 && a < M.world - 50 && b < M.world - 50)) continue; M.stegFrei.push([a - ux, b - uz, a + ux, b + uz, w]);
+      const nah = (x, z, r) => nahSeg(x, z, a - ux, b - uz, a + ux, b + uz, w / 2 + r); let n = 0; for (let i = 0; i < bx.length; i++) if (!nah(bx[i], bz[i], 2.5)) { bx[n] = bx[i]; bz[n] = bz[i]; bh[n] = bh[i]; br[n] = br[i]; bf[n++] = bf[i]; } bx.length = bz.length = bh.length = br.length = bf.length = n;
+      for (const T of tile.values()) { T.b = T.b.filter((u) => !nah(u[0], u[1], 1)); T.h = T.h.filter((u) => !nah(u[0], u[1], 1)); }
     }
     const nB = bx.length, art = new Uint8Array(nB);
     // Nadelbaum: dunkel und deutlich höher als breit; sonst Laubbaum
@@ -230,11 +254,11 @@ Object.assign(S3, {
   bruecken() {
     if (this.brueckN) { this.drop(this.brueckN); this.brueckN = null; }
     this.brueckL = []; const M = CURMAP; if (!M || !M.brueck || !M.boden) return;
-    const B = new GB(), haus = (this.G.village && this.G.village.decor || []).filter((d) => d.fh), be = 0xb3aea4, gel = 0x5d666c;
+    const B = new GB(), haus = this.G.decor.filter((d) => /^(br(ue)?cke|steg)_/.test(d.fh || '')), be = 0xb3aea4, gel = 0x5d666c;
     for (const q of M.brueck) {
-      let [x0, z0, x1, z1] = q.map((v) => v / 10); const w = q[4] / 10, art = q[5], l0 = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / l0, uz = (z1 - z0) / l0; x0 -= ux * 5; z0 -= uz * 5; x1 += ux * 5; z1 += uz * 5;
-      const L = l0 + 10, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; if (haus.some((d) => /br(ue)?cke|steg/.test(d.fh) && Math.hypot(d.x - cx, d.z - cz) < 30)) continue;
-      const y0 = this.groundH(x0, z0) + 0.12, y1 = this.groundH(x1, z1) + 0.12, st = Math.atan2(y1 - y0, L), ry = -Math.atan2(uz, ux), W = w + (art ? 2.2 : 0.6), LL = Math.hypot(L, y1 - y0);
+      let [x0, z0, x1, z1] = q.slice(0, 4).map((v) => v / 10); const w = q[4] / 10, art = q[5], l0 = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / l0, uz = (z1 - z0) / l0; x0 -= ux * 5; z0 -= uz * 5; x1 += ux * 5; z1 += uz * 5;
+      const L = l0 + 10, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; if (haus.some((d) => Math.hypot(d.x - cx, d.z - cz) < 30)) continue;
+      const y0 = (q[6] || this.groundH(x0, z0)) + 0.08, y1 = (q[7] || this.groundH(x1, z1)) + 0.08, st = Math.atan2(y1 - y0, L), ry = -Math.atan2(uz, ux), W = w + (art ? 2.2 : 0.6), LL = Math.hypot(L, y1 - y0);
       const T = new THREE.Matrix4().makeTranslation(cx, (y0 + y1) / 2, cz).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, ry, st, 'YXZ'))), kiste = (a, b, c, x, y, z, f) => B.add(new THREE.BoxGeometry(a, b, c), f, new THREE.Matrix4().multiplyMatrices(T, new THREE.Matrix4().makeTranslation(x, y + b / 2, z)));
       kiste(LL, 0.62, W, 0, -0.66, 0, be); kiste(LL + 0.4, 0.05, w, 0, -0.04, 0, art ? 0x74767a : 0x8f8674);
       for (const s of [-1, 1]) {
@@ -243,8 +267,27 @@ Object.assign(S3, {
         const n = Math.max(1, Math.round(LL / 2)); for (let i = 0; i <= n; i++) kiste(0.07, 1.05, 0.07, -LL / 2 + 0.05 + (LL - 0.1) * i / n, 0, s * (W / 2 - 0.12), gel);
       }
       if (art === 2) for (let v = -LL / 2 + 2; v < LL / 2 - 3; v += 6) kiste(3, 0.012, 0.13, v + 1.5, 0.01, 0, 0xe4e4de);
-      const np = Math.floor((LL - 8) / 14); for (let i = 1; i <= np; i++) kiste(1.1, 5, W - 1, -LL / 2 + LL * i / (np + 1), -5.6, 0, 0xa09a8f);
+      const np = Math.floor((LL - 8) / 14); for (let i = 1; i <= np; i++) { const f = i / (np + 1), px = lerp(x0, x1, f), pz = lerp(z0, z1, f), t = Math.max(5, lerp(y0, y1, f) - this.groundH(px, pz) + 0.5); kiste(1.1, t, W - 1, -LL / 2 + LL * f, -0.6 - t, 0, 0xa09a8f); } // bis zum Boden
+      // Widerlager: an beiden Enden bis zum Boden gemauert, solange die Fahrbahn niedrig darüber liegt
+      for (const s of [-1, 1]) for (let a = 0; a < LL / 2 - 1; a += 1.5) {
+        const v = s * (LL / 2 - a - 0.75), f = v / LL + 0.5, px = lerp(x0, x1, f), pz = lerp(z0, z1, f), o = W / 2 - 0.2, t = lerp(y0, y1, f) - 0.5 - Math.min(this.groundH(px, pz), this.groundH(px - uz * o, pz + ux * o), this.groundH(px + uz * o, pz - ux * o));
+        if (a && t > 1.3) break; if (t > -0.1) kiste(1.52, t + 0.6, W - 0.3, v, -1.1 - t, 0, 0xa09a8f);
+      }
       this.brueckL.push({ cx, cz, ux, uz, h: L / 2, b: W / 2, y0, y1 });
+    }
+    // Brücken nach Fotos (Modelle): Fahrbahn für Fahrzeuge und an beiden Enden eine Rampe, bis sie auf den Boden trifft
+    for (const d of haus) {
+      const [D, h, w, lang = 36] = { bruecke_o: [0.05, 27, 5], steg_f: [1.2, 29.5, 3.9, 8], steg_o: [0, 17, 1.3] }[d.fh] || []; if (!h || !(d.y0 || d.fy)) continue;
+      const y = (d.y0 || d.fy) + D, c = Math.cos(d.rot), n = Math.sin(d.rot); this.brueckL.push({ cx: d.x, cz: d.z, ux: c, uz: n, h, b: w / 2, y0: y, y1: y });
+      for (const s of [-1, 1]) {
+        const ux = c * s, uz = n * s, ax = d.x + ux * (h - 0.1), az = d.z + uz * (h - 0.1), g = (v) => this.groundH(ax + ux * v, az + uz * v); let l = 0; while (l < lang && y - l * 0.11 > g(l) + 0.06) l += 0.5; if (l < 1) continue;
+        const e = Math.min(y, g(l) + 0.05) /* lang: höchstens so lang (daneben eine Straße), dann steiler */, W = w + 0.5, LL = Math.hypot(l, y - e), T = new THREE.Matrix4().makeTranslation(ax + ux * l / 2, (y + e) / 2, az + uz * l / 2).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -Math.atan2(uz, ux), Math.atan2(e - y, l), 'YXZ'))), kiste = (a, b, q, x, yy, z, f) => B.add(new THREE.BoxGeometry(a, b, q), f, new THREE.Matrix4().multiplyMatrices(T, new THREE.Matrix4().makeTranslation(x, yy + b / 2, z)));
+        kiste(LL, 0.25, w, 0, -0.24, 0, d.fh === 'bruecke_o' ? 0x8b8780 : 0x8f8674); for (const q of [-1, 1]) kiste(LL, 0.4, 0.28, 0, -0.3, q * (W / 2 - 0.13), 0xb8a888);
+        B.mt(MT.STONE); for (let v = 0; v < LL; v += 1.5) { const k = Math.min(1.5, LL - v), t = lerp(y, e, (v + k / 2) / LL) - Math.min(g(v), g(v + k)); kiste(k + 0.02, Math.max(0.3, t + 0.5), W - 0.06, -LL / 2 + v + k / 2, -0.25 - Math.max(0.3, t + 0.5), 0, 0xb8a888); } B.mt(MT.PLAIN);
+        const hl = LL * clamp((y - e - 0.5) / Math.max(0.1, y - e), 0, 1), p = Math.round(hl / 2); // Geländer, wo es mehr als einen halben Meter hinuntergeht
+        if (p) for (const q of [-1, 1]) { for (const hh of [0.55, 1.02]) kiste(hl, 0.06, 0.06, -LL / 2 + hl / 2, hh, q * (W / 2 - 0.13), gel); for (let i = 0; i <= p; i++) kiste(0.07, 1.0, 0.07, -LL / 2 + 0.05 + (hl - 0.1) * i / p, 0.05, q * (W / 2 - 0.13), gel); }
+        this.brueckL.push({ cx: ax + ux * l / 2, cz: az + uz * l / 2, ux, uz, h: l / 2, b: w / 2 + 0.1, y0: y, y1: e });
+      }
     }
     if (B.empty) return;
     const m = new THREE.Mesh(B.build(), this.matBody); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; this.brueckN = m; this.root.add(m);

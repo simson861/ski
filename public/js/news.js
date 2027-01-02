@@ -3,6 +3,15 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.34.0', items: [
+    '🌳 Auf Straßen und Feldwegen stehen keine Bäume mehr, auch keine Hecken, Büsche und Vorgartenmauern',
+    '🏍️ Das Quad fährt rund ein Viertel langsamer und zieht ruhiger an',
+    '🏘️ In Mühlheim und den anderen Orten bleibt man nicht mehr an unsichtbaren Ecken hängen: Häuser stoßen nur noch dort an, wo ihre Wände stehen, und durch das Stadttor kann man hindurchfahren',
+    '🚗 Geparkte Autos stehen am Rand und lassen die Fahrbahn frei',
+    '🛡️ Wer mit Skidoo oder Quad irgendwo dagegen fährt, bleibt stehen oder gleitet ab, statt gleich umzukippen. Stoßstangen, Autos, Bänke und Haltestellen sind nur noch so groß, wie man sie sieht',
+    '🌉 Alle Brücken liegen jetzt auf Höhe der Straße, zum Beispiel die Donaubrücke in Fridingen. Die Holzstege haben Rampen, und in Beuron führt eine Brücke über den Bahneinschnitt',
+    '🪖 Die Person auf Skidoo und Quad ist neu: Helm mit Brille und Schirm, Jacke, Handschuhe und Stiefel. Sie lehnt sich in die Kurve und lenkt mit beiden Armen',
+  ] },
   { v: '3.33.0', items: [
     '🚀 Das Spiel startet schneller, vor allem beim allerersten Mal. Auch Karten echter Gebiete laden schneller',
     '🏘️ Rund um die Kamera stehen Häuser, Gärten, Bäume und Straßen etwa doppelt so schnell da, auch in der Pause – und das Bild ruckelt dabei weniger',

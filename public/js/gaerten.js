@@ -185,17 +185,18 @@ const gartenHier = (() => {
   };
 })();
 // alle Stücke als Einträge für die Kacheln von kleines.js: [x, z, { a: Art, q: Eintrag mit umgerechneten Punkten }]
+const gartenFrei = (a, x, z) => (GARTEN.frei ? GARTEN.frei[a + ':' + (+x.toFixed(1)) + ',' + (+z.toFixed(1))] : undefined);
 function gartenListe(um) {
-  const L = [], P = (l) => { const r = []; for (let i = 0; i < l.length; i += 2) r.push(um([l[i], l[i + 1]])); return r; }, da = (a, p, q) => L.push([p[0], p[1], { a, q }]);
+  const L = [], P = (l) => { const r = []; for (let i = 0; i < l.length; i += 2) r.push(um([l[i], l[i + 1]])); return r; }, da = (a, p, q) => L.push([p[0], p[1], { a, q }]), rest = (a, l) => { const f = gartenFrei(a, l[0], l[1]); return f === undefined ? l : f; }; // rest: was neben der Fahrbahn steht (GARTEN.frei)
   for (const [art, l] of GARTEN.belag) { const p = P(l); da('belag', p[0], [art, p]); }
-  for (const [art, h, l, c] of GARTEN.mauer) { const p = P(l); da('mauer', p[0], [art, h, p, c]); }
-  for (const [art, h, w, l] of GARTEN.hecke) { const p = P(l); da('hecke', p[0], [art, h, w, p]); }
-  for (const [h, l, art] of GARTEN.zaun) { const p = P(l); da('zaun', p[0], [h, p, art]); }
-  for (const l of GARTEN.gelaender) { const p = P(l); da('gelaender', p[0], [p]); }
-  for (const [h, ab, l] of GARTEN.thuja) { const [a, b] = P(l), n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / ab); for (let i = 0; i <= n; i++) { const p = [lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)]; da('busch', p, [...p, h * (0.88 + 0.24 * hash01(i, 3, 7)), 0.3, 'i']); } }
-  for (const [h, l] of GARTEN.reihe) { const [a, b] = P(l), n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.3); for (let i = 0; i <= n; i++) { const p = [lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)], r = hash01(i, 5, 11); da('busch', p, [...p, h * (0.75 + 0.45 * r), 0.9, 'gdygi'[Math.floor(r * 5)]]); } }
-  for (const a of ['kugelbaum', 'baum', 'busch', 'gras', 'findling']) for (const e of GARTEN[a]) { const p = um(e); da(a, p, [p[0], p[1], ...e.slice(2)]); }
-  for (const [a, x, z, ...r] of GARTEN.ding) { const p = um([x, z]); da(a, p, [p[0], p[1], ...r]); }
+  for (const [art, h, l, c] of GARTEN.mauer) { const f = rest('mauer', l); if (!f) continue; const p = P(f); da('mauer', p[0], [art, h, p, c]); }
+  for (const [art, h, w, l] of GARTEN.hecke) { const f = rest('hecke', l); if (!f) continue; const p = P(f); da('hecke', p[0], [art, h, w, p]); }
+  for (const [h, l, art] of GARTEN.zaun) { const f = rest('zaun', l); if (!f) continue; const p = P(f); da('zaun', p[0], [h, p, art]); }
+  for (const l of GARTEN.gelaender) { const f = rest('gelaender', l); if (!f) continue; const p = P(f); da('gelaender', p[0], [p]); }
+  for (const [h, ab, l] of GARTEN.thuja) { const [a, b] = P(l), n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / ab); for (let i = 0; i <= n; i++) { const p = [lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)]; if (gartenFrei('busch', lerp(l[0], l[2], i / n), lerp(l[1], l[3], i / n)) === undefined) da('busch', p, [...p, h * (0.88 + 0.24 * hash01(i, 3, 7)), 0.3, 'i']); } }
+  for (const [h, l] of GARTEN.reihe) { const [a, b] = P(l), n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.3); for (let i = 0; i <= n; i++) { const p = [lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)], r = hash01(i, 5, 11); if (gartenFrei('busch', lerp(l[0], l[2], i / n), lerp(l[1], l[3], i / n)) === undefined) da('busch', p, [...p, h * (0.75 + 0.45 * r), 0.9, 'gdygi'[Math.floor(r * 5)]]); } }
+  for (const a of ['kugelbaum', 'baum', 'busch', 'gras', 'findling']) for (const e of GARTEN[a]) { if (gartenFrei(a, e[0], e[1]) !== undefined) continue; const p = um(e); da(a, p, [p[0], p[1], ...e.slice(2)]); }
+  for (const [a, x, z, ...r] of GARTEN.ding) { if (gartenFrei(a, x, z) !== undefined) continue; const p = um([x, z]); da(a, p, [p[0], p[1], ...r]); }
   return L;
 }
 // Dreiecke mit eigenen Normalen an die Sammlung hängen (weich beleuchtetes Laub)
@@ -371,5 +372,5 @@ const GARTEN_BAU = {
   treppe(k, S, [x, z, ry, n]) { k.an(x, S.groundH(x, z), z, ry); for (let i = 0; i < n; i++) k.bx(1.3, 0.17 * (i + 1) + 0.4, 0.31, 0, -0.4, i * 0.3, gartenTon(0xa9a7a2, 0.94 + (i % 2) * 0.08)); for (const s of [-0.62, 0.62]) { k.st([s, 1.05, 0], [s, 1.05 + 0.17 * n, 0.3 * n], 0.025, 0x8e9396, MT.PLAIN, 5); for (let i = 0; i <= n; i += 2) k.bx(0.03, 1, 0.03, s, 0.17 * i, 0.3 * i, 0x8e9396); } },
 };
 // Autos an der Straße, umgerechnet für die Karte (autoStep in boden.js)
-const gartenAutos = (() => { let M = null, L = []; return () => { if (M !== CURMAP) { M = CURMAP; L = GARTEN.auto.map((a) => [...(M.id === 'fridingen' ? friUm(a) : a.slice(0, 2)), a[2], a[3], a[4]]); } return L; }; })();
+const gartenAutos = (() => { let M = null, L = []; return () => { if (M !== CURMAP) { M = CURMAP; L = GARTEN.auto.filter((a) => gartenFrei('auto', a[0], a[1]) === undefined).map((a) => [...(M.id === 'fridingen' ? friUm(a) : a.slice(0, 2)), a[2], a[3], a[4]]); } return L; }; })();
 KLEIN_BAU.garten = (k, h, { a, q }) => { if ((a !== 'belag' && a !== 'mauer' && a !== 'hecke' && a !== 'zaun') && S3.ortFrei && !S3.ortFrei(q[0], q[1])) return; GARTEN_BAU[a](k, S3, q); };

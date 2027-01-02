@@ -301,6 +301,16 @@ const Maps = {
     if (c) for (const s of c) if (nahSeg(x, z, s[0], s[1], s[2], s[3], s[4] + pad)) return true;
     return false;
   },
+  // Liegt (x, z) auf einer Fahrbahn oder einem Feldweg (plus Abstand pad)? In den Orten zählt der wirkliche Belag, die Linien der Karte liegen bis zu
+  // 2 m daneben; außerhalb die Linie. Hier steht kein Baum (terrain.js, scene.js, tools/maps/frei.js)
+  belagAt(M, x, z, pad = 0) {
+    if (this.onTrack(M, x, z, pad)) return true; const k = M.boden ? this.bodenAt(M, x, z) : 0; if (k === 1 || k === 7 || k === 9) return true;
+    return this.onRoad(M, x, z, k ? (k === 5 || k === 6 || k === 10 ? -1.2 : -0.4) : pad);
+  },
+  // liegt (x, z) unter oder dicht neben einer Brücke auf Straßenhöhe (BRUECK_DAZU)? Dort wächst kein Baum
+  unterBruecke(M, x, z, pad = 3) { for (const q of M.brueck || []) if (q.lang && nahSeg(x, z, q[0] / 10, q[1] / 10, q[2] / 10, q[3] / 10, q[4] / 20 + pad)) return true; for (const q of M.stegFrei || []) if (nahSeg(x, z, q[0], q[1], q[2], q[3], q[4] / 2 + pad)) return true; return false; },
+  // echter Asphalt der Orte, auch abseits der Linien der Karte: breite Straßen, Parkplätze, Zufahrten
+  aufAsphalt(M, x, z) { if (!M.boden) return false; if (this.unterBruecke(M, x, z)) return true; const k = this.bodenAt(M, x, z); return k === 1 || k === 7 || k === 9; },
   // nächstes Straßen- oder Gleisstück an (x, z): [ax, az, bx, bz, halbe Breite] oder null (Parameter wie onRoad)
   roadSeg(M, x, z, pad = 0, minW = 0) {
     const g = M.segGrid, i = Math.floor(x / g.GS), j = Math.floor(z / g.GS);
