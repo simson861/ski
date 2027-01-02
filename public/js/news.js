@@ -3,6 +3,11 @@
 
 // Neueste Version zuerst. Kurze Punkte in Spielersprache – bei jeder Version oben ergänzen.
 const CHANGELOG = [
+  { v: '3.36.0', items: [
+    '🛣️ Gerade Straßen verlaufen jetzt wirklich gerade: Knicke und Zickzack sind auf allen echten Karten geglättet, Kurven laufen in sauberen Bögen',
+    '〰️ Im Donautal und in Fridingen sind die Buckel und Wellen auf Straßen und Feldwegen fast überall verschwunden. Das merkst du vor allem beim Fahren mit Skidoo und Quad',
+    '➖ Die Mittellinie springt in den Orten nicht mehr zur Seite',
+  ] },
   { v: '3.35.0', items: [
     '🛷 Das Skidoo klettert jetzt auch steile Hänge hinauf. Bisher blieb es auf steilen Straßen und im Tiefschnee einfach stehen',
     '🏍️ Auch das Quad kommt auf Wiesen und im Wald besser den Berg hinauf',

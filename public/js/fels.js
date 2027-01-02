@@ -128,7 +128,7 @@ Object.assign(S3, {
   // ein Feld in den Puffer: Raster mit einem Rand (Normalen aus der versetzten Fläche), Kanten zu gröberen Nachbarn begradigt,
   // Schürzen an den Bündelgrenzen (Nachbarbündel können eine andere Stufe zeigen). M: merkt sich die Punkte je Feld (gleiche Stufe)
   felsCell(B, c, k, l, M) {
-    const F = this.G.fels, nc = F.nc, cs = F.cs, part = FELS.part[l], n = part[F.cl[k]], i0 = k % nc, j0 = (k - i0) / nc, x0 = i0 * cs, z0 = j0 * cs, st = cs / n, rau = l < 2, W = n + 3, S = F.sag, hk = j0 * HN + i0, inn = [S[hk], S[hk + 1], S[hk + HN], S[hk + HN + 1]].map((v) => (v > 0 ? 1 : 0));
+    const F = this.G.fels, nc = F.nc, cs = F.cs, part = FELS.part[l], teile = (q) => part[Math.max(F.cl[q], 30 - Math.clz32(F.r[q]))], n = teile(k), i0 = k % nc, j0 = (k - i0) / nc, x0 = i0 * cs, z0 = j0 * cs, st = cs / n, rau = l < 2, W = n + 3, S = F.sag, hk = j0 * HN + i0, inn = [S[hk], S[hk + 1], S[hk + HN], S[hk + HN + 1]].map((v) => (v > 0 ? 1 : 0));
     const at = (a, b) => ((b + 1) * W + a + 1) * 7; let Q = M && M.get(k);
     if (!Q) {
       Q = new Float32Array(W * W * 7); const o = new Float32Array(7); if (M) M.set(k, Q);
@@ -136,7 +136,7 @@ Object.assign(S3, {
       const nb = [[-1, (t) => at(0, t), i0 > 0], [1, (t) => at(n, t), i0 < nc - 1], [-nc, (t) => at(t, 0), j0 > 0], [nc, (t) => at(t, n), j0 < nc - 1]];
       for (const [d, q] of nb) {
         // Nachbar ohne Fels: seine Kante ist die Gerade zwischen den Rasterpunkten (dort liegt das Geländenetz)
-        const m = F.cell[k + d] === -1 ? 1 : part[F.cl[k + d]]; if (m >= n) continue;
+        const m = F.cell[k + d] === -1 ? 1 : teile(k + d); if (m >= n) continue;
         const s = n / m; for (let t = 0; t < n; t++) if (t % s) { const p = q(t), p0 = q(t - t % s), p1 = q(t - t % s + s), f = (t % s) / s; for (let e = 0; e < 7; e++) Q[p + e] = Q[p0 + e] + (Q[p1 + e] - Q[p0 + e]) * f; }
       }
     }

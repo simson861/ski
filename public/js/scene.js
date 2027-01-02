@@ -2049,8 +2049,9 @@ const S3 = {
     // Straßen: geräumt (grau) mit hellem Rand; im Sommer dunkler Asphalt mit schmalem Bankett
     const order = ['residential', 'unclassified', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
     const roads = M.roads.slice().sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
-    for (const r of roads) line(r.p, r.w + (winter ? 2 : 1), winter ? 'rgba(206,203,199,0.9)' : 'rgba(170,165,150,0.8)');
-    for (const r of roads) line(r.p, r.w, winter ? '#a9a6a2' : '#6a6a6c');
+    const glatt = new Map(Maps.strNetz(M).W.slice(0, M.roads.length).map((w, i) => [M.roads[i], w.q])); // dieselbe geglättete Linie wie das Straßenband
+    for (const r of roads) line(glatt.get(r), r.w + (winter ? 2 : 1), winter ? 'rgba(206,203,199,0.9)' : 'rgba(170,165,150,0.8)');
+    for (const r of roads) line(glatt.get(r), r.w, winter ? '#a9a6a2' : '#6a6a6c');
     this._osm = { key, c };
     return c;
   },
@@ -3647,7 +3648,7 @@ const S3 = {
       const best = (list, rank) => { let bi = -1, bd = Infinity; list.forEach((r, i) => { if (rank(r) < 1) return; const P = r.p || r; for (let k = 0; k < P.length - 1; k++) { const d = distSeg(town[0], town[1], P[k][0], P[k][1], P[k + 1][0], P[k + 1][1])[0] - rank(r) * 120; if (d < bd) { bd = d; bi = i; } } }); return bi; };
       const halves = (list, i0, rank) => {
         if (i0 < 0) return [];
-        const pts = (i) => list[i].p || list[i];
+        const pts = (i) => (list[i].p ? Maps.strNetz(CURMAP).W[CURMAP.roads.indexOf(list[i])].q : list[i]); // Autos fahren auf der geglätteten Linie
         const key = (q) => q[0] + ',' + q[1], ends = new Map();
         list.forEach((r, i) => { const P = pts(i); for (const q of [P[0], P[P.length - 1]]) { const k = key(q); if (!ends.has(k)) ends.set(k, []); ends.get(k).push(i); } });
         const used = new Set([i0]);
@@ -4637,7 +4638,7 @@ const S3 = {
   // flimmern Kreuzungen nicht). Nur Bild; die Simulation kennt nur die Straßen (Maps.onRoad).
   ROAD_LIFT: [0.08, 0.1, 0.12, 0.14, 0.16],
   roadR() { return !CURMAP || this.lowMem || !this.Q.close ? 0 : Math.min(this.Q.coarse || 1000, 1200); },
-  roadKind(k) { return k === 'tertiary' ? 2 : k === 'secondary' ? 3 : k === 'primary' || k === 'trunk' || k === 'motorway' ? 4 : 1; },
+  roadKind(k) { return Maps.strArt(k); },
   // Feldwege der Güte 1 sind rund um Fridingen asphaltiert (OSM surface), sonst Schotter mit Grasnarbe
   wegFest() { return !!CURMAP && (CURMAP.id === 'donautal' || CURMAP.id === 'fridingen'); },
   buildRoads() {
@@ -4647,7 +4648,7 @@ const S3 = {
     // Linienzüge in Kachelstücke teilen (jedes Stück endet am Punkt, mit dem das nächste beginnt: keine Fugen)
     let nr = 0; this.strBankWeg(); // nr: Nummer der Straße wie in strKetten
     const add = (pts, kind, hw) => {
-      let cur = null, ct = -1; const w = nr++; pts = this.strRund(pts);
+      let cur = null, ct = -1; const w = nr++; pts = Maps.strNetz(M).W[w].q;
       for (let i = 0; i < pts.length - 1; i++) {
         const mx = (pts[i][0] + pts[i + 1][0]) / 2, mz = (pts[i][1] + pts[i + 1][1]) / 2;
         if (mx < 0 || mz < 0 || mx >= WORLD || mz >= WORLD) { cur = null; ct = -1; continue; }
@@ -4680,7 +4681,8 @@ const S3 = {
   // Querschnitten durch die Fahrbahn
   roadH(x, z) {
     let h = this.groundH(x, z);
-    if (this.inFels(x, z)) h = Math.max(h, this.groundH(x + 2, z), this.groundH(x - 2, z), this.groundH(x, z + 2), this.groundH(x, z - 2));
+    const F = this.G.fels; if (F && F.cl[clamp(Math.floor(z / F.cs), 0, F.nc - 1) * F.nc + clamp(Math.floor(x / F.cs), 0, F.nc - 1)] > 2) h = Math.max(h, // nur im Fels: sonst ist das Gelände unter der Straße eingeebnet (Maps.strEben)
+      this.groundH(x + 2, z), this.groundH(x - 2, z), this.groundH(x, z + 2), this.groundH(x, z - 2));
     return h;
   },
   roadMaterial() {
